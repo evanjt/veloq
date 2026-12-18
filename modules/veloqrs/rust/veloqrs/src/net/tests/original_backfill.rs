@@ -166,20 +166,48 @@ fn a_file_is_labelled_by_its_own_bytes() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_library_past_the_threshold_waits_for_the_athletes_yes() {
-    assert!(should_autostart(ORIGINAL_CONSENT_THRESHOLD, false, false));
+fn the_originals_pass_starts_only_when_the_one_permission_grants_it() {
+    use crate::net::stream_backfill::{STREAM_CONSENT_THRESHOLD, series_permission};
+    let threshold = STREAM_CONSENT_THRESHOLD as u64;
+    let permission =
+        |owed: u64, consented: bool, held: bool| series_permission(0, owed, held, consented);
+    let may = |owed: usize, consented: bool, held: bool, running: bool| {
+        should_autostart(owed, permission(owed as u64, consented, held), running)
+    };
+    assert!(may(ORIGINAL_CONSENT_THRESHOLD, false, false, false));
+    assert!(!may(ORIGINAL_CONSENT_THRESHOLD + 1, false, false, false));
+    assert!(may(ORIGINAL_CONSENT_THRESHOLD + 1, true, false, false));
+    assert!(!may(0, true, false, false));
+    assert!(!may(5, true, false, true));
+    assert_eq!(
+        permission(threshold + 1, false, false),
+        SeriesPermission::AwaitingConsent
+    );
+}
+
+#[test]
+fn the_athletes_stop_holds_the_originals_pass_even_after_a_yes() {
     assert!(!should_autostart(
         ORIGINAL_CONSENT_THRESHOLD + 1,
-        false,
+        SeriesPermission::Held,
         false
     ));
-    assert!(should_autostart(
+    assert!(!should_autostart(1, SeriesPermission::Held, false));
+}
+
+#[test]
+fn a_few_climb_files_go_ahead_of_an_ask_but_never_past_the_stop() {
+    assert!(climbs_may_start(3, SeriesPermission::AwaitingConsent));
+    assert!(!climbs_may_start(
         ORIGINAL_CONSENT_THRESHOLD + 1,
-        true,
-        false
+        SeriesPermission::AwaitingConsent
     ));
-    assert!(!should_autostart(0, true, false));
-    assert!(!should_autostart(5, true, true));
+    assert!(climbs_may_start(
+        ORIGINAL_CONSENT_THRESHOLD + 1,
+        SeriesPermission::Granted
+    ));
+    assert!(!climbs_may_start(3, SeriesPermission::Held));
+    assert!(!climbs_may_start(0, SeriesPermission::Granted));
 }
 
 /// A FIT file whose session states `ascent` metres, or states none.
@@ -475,4 +503,18 @@ fn a_moved_version_keeps_one_copy_and_waits_for_its_file() {
     climb_pass(&server, &engine);
     assert_eq!(climb_of(&engine, "i1"), (Some(118.0), 118.0));
     assert_eq!(recorded_climbs::owed(&engine.db).unwrap().len(), 1);
+}
+
+/// Scenario: the download ask prices the original files an athlete still owes
+/// at one flat rate, whatever their format.
+///
+/// Expected behaviour: nothing owed costs nothing, each owed original costs one
+/// rate, and a count too large for the price saturates rather than wraps.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn each_owed_original_is_priced_at_the_one_flat_rate() {
+    assert_eq!(owed_original_bytes(0), 0);
+    assert_eq!(owed_original_bytes(1), WIRE_BYTES_PER_ORIGINAL);
+    assert_eq!(owed_original_bytes(1_000), 1_000 * WIRE_BYTES_PER_ORIGINAL);
+    assert_eq!(owed_original_bytes(u64::MAX), u64::MAX);
 }

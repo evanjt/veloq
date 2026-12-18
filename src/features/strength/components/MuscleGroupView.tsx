@@ -1,5 +1,5 @@
 import React, { useState, useCallback, useMemo } from 'react';
-import { View, ScrollView, StyleSheet, useWindowDimensions } from 'react-native';
+import { View, StyleSheet, useWindowDimensions } from 'react-native';
 import { Text } from 'react-native-paper';
 import type { ExtendedBodyPart } from 'react-native-body-highlighter';
 import { useTranslation } from 'react-i18next';
@@ -33,7 +33,6 @@ import { BodyPairWithLoupe } from './BodyPairWithLoupe';
 import { IconButton, Stack as UiStack, Txt, textTone, useHeroHeaderBottom } from '@/shared/ui';
 import { ChartKey } from '@/shared/charts';
 import { Icon } from '@/shared/ui/Icon';
-import { RowDivider } from '@/shared/ui/RowGroup';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { NAME_LINES, NameText } from '@/shared/ui/NameText';
 import { useLargeText } from '@/shared/ui/useLargeText';
@@ -132,11 +131,12 @@ export function MuscleGroupView({
       bodyType: t(athleteSex === 'F' ? 'strength.female' : 'strength.male'),
     });
   };
+  const titleRowHeight = Math.max(STRENGTH_HERO_TITLE_ROW, infoHeight);
   const hasInteractiveData = (exerciseSets ?? []).length > 0 && tappableSlugs.size > 0;
 
   return (
     <View style={styles.hero}>
-      {/* Body diagrams with unified loupe + center column */}
+      {/* Body diagrams with loupe */}
       <View
         testID="muscle-hero-body"
         style={[
@@ -144,7 +144,7 @@ export function MuscleGroupView({
           {
             paddingTop: heroLayout.topPadding,
             // The title row grows with the text size, so the figures clear it at any size.
-            paddingBottom: STRENGTH_HERO_KEY_ROW + Math.max(STRENGTH_HERO_TITLE_ROW, infoHeight),
+            paddingBottom: STRENGTH_HERO_KEY_ROW + titleRowHeight,
           },
         ]}
       >
@@ -163,118 +163,103 @@ export function MuscleGroupView({
               ? `${muscleDetail.name}, ${t('activity.muscle.setCount', { count: muscleDetail.totalSets })}, ${t('activity.muscle.repsCount', { count: muscleDetail.totalReps })}`
               : undefined
           }
-          centerWidth={CENTER_COLUMN_WIDTH}
-          centerContent={
-            <View style={styles.centerColumn}>
-              <UiStack row gap="xs">
-                <ChartKey
-                  isDark={isDark}
-                  entries={[
-                    {
-                      kind: 'dot',
-                      color: roleColours.primary,
-                      label: t('activityDetail.primary'),
-                    },
-                    {
-                      kind: 'dot',
-                      color: roleColours.secondary,
-                      label: t('activityDetail.secondary'),
-                    },
-                  ]}
-                />
-                <IconButton
-                  testID="muscle-data-info"
-                  accessibilityLabel={t('strength.muscleDataInfo')}
-                  onPress={openSourceInfo}
-                >
-                  <Icon
-                    name="information-outline"
-                    size={iconSize.md}
-                    color={textTone('secondary', isDark)}
-                  />
-                </IconButton>
-              </UiStack>
-
-              {muscleGroupsError ? (
-                <ErrorState
-                  variant="inline"
-                  error={muscleGroupsError}
-                  onRetry={() => void refetchMuscleGroups()}
-                  testID="muscle-groups-failure"
-                />
-              ) : null}
-
-              {muscleDetail ? (
-                <>
-                  <RowDivider inset="none" space="xs" />
-                  <UiStack row gap="xs">
-                    <View
-                      style={[
-                        styles.detailDot,
-                        {
-                          backgroundColor:
-                            muscleDetail.primaryExercises > 0
-                              ? roleColours.primary
-                              : roleColours.secondary,
-                        },
-                      ]}
-                    />
-                    <Txt role="bodyCompactBold">{muscleDetail.name}</Txt>
-                    <IconButton
-                      accessibilityLabel={t('common.close', 'Close')}
-                      onPress={() => setSelectedMuscle(null)}
-                    >
-                      <Icon name="close" size={iconSize.xs} color={textTone('secondary', isDark)} />
-                    </IconButton>
-                  </UiStack>
-                  <Txt role="caption" tone="secondary">
-                    {t('activity.muscle.setCount', {
-                      count: muscleDetail.totalSets,
-                    })}{' '}
-                    ·{' '}
-                    {t('activity.muscle.repsCount', {
-                      count: muscleDetail.totalReps,
-                    })}
-                  </Txt>
-                  {muscleDetail.volumeKg > 0 && (
-                    <Txt role="caption" tone="secondary">
-                      {formatWeightRounded(muscleDetail.volumeKg, isMetric)}
-                    </Txt>
-                  )}
-                  <ScrollView
-                    style={styles.detailExList}
-                    showsVerticalScrollIndicator={muscleDetail.exercises.length > 3}
-                    nestedScrollEnabled
-                  >
-                    {muscleDetail.exercises.map((ex, idx) => (
-                      <View key={`${ex.name}-${idx}`} style={styles.detailExItem}>
-                        <View style={styles.detailExNameRow}>
-                          <View
-                            style={[
-                              styles.detailExDot,
-                              {
-                                backgroundColor:
-                                  ex.role === 'primary'
-                                    ? roleColours.primary
-                                    : roleColours.secondary,
-                              },
-                            ]}
-                          />
-                          <NameText style={styles.detailExName}>{ex.name}</NameText>
-                        </View>
-                        <Text style={styles.detailExSub}>
-                          {t('activity.muscle.setCount', { count: ex.sets })} ·{' '}
-                          {t('activity.muscle.repsCount', { count: ex.reps })}
-                        </Text>
-                      </View>
-                    ))}
-                  </ScrollView>
-                </>
-              ) : null}
-            </View>
-          }
         />
       </View>
+
+      <View testID="muscle-hero-key" style={[styles.keyRow, { bottom: titleRowHeight }]}>
+        <UiStack row gap="xs">
+          <ChartKey
+            isDark={isDark}
+            entries={[
+              { kind: 'dot', color: roleColours.primary, label: t('activityDetail.primary') },
+              { kind: 'dot', color: roleColours.secondary, label: t('activityDetail.secondary') },
+            ]}
+          />
+          <IconButton
+            testID="muscle-data-info"
+            accessibilityLabel={t('strength.muscleDataInfo')}
+            onPress={openSourceInfo}
+          >
+            <Icon
+              name="information-outline"
+              size={iconSize.md}
+              color={textTone('secondary', isDark)}
+            />
+          </IconButton>
+        </UiStack>
+      </View>
+
+      {muscleGroupsError ? (
+        <View style={[styles.strip, { bottom: titleRowHeight + STRENGTH_HERO_KEY_ROW }]}>
+          <ErrorState
+            variant="inline"
+            error={muscleGroupsError}
+            onRetry={() => void refetchMuscleGroups()}
+            testID="muscle-groups-failure"
+          />
+        </View>
+      ) : null}
+
+      {muscleDetail ? (
+        <View
+          testID="muscle-hero-selection"
+          style={[styles.strip, { bottom: titleRowHeight + STRENGTH_HERO_KEY_ROW }]}
+        >
+          <UiStack row gap="xs">
+            <View
+              style={[
+                styles.detailDot,
+                {
+                  backgroundColor:
+                    muscleDetail.primaryExercises > 0 ? roleColours.primary : roleColours.secondary,
+                },
+              ]}
+            />
+            <Txt role="bodyCompactBold" style={styles.stripName}>
+              {muscleDetail.name}
+            </Txt>
+            <Txt role="caption" tone="secondary" style={styles.stripTotals}>
+              {[
+                t('activity.muscle.setCount', { count: muscleDetail.totalSets }),
+                t('activity.muscle.repsCount', { count: muscleDetail.totalReps }),
+                muscleDetail.volumeKg > 0
+                  ? formatWeightRounded(muscleDetail.volumeKg, isMetric)
+                  : null,
+              ]
+                .filter((part): part is string => part !== null)
+                .join(' · ')}
+            </Txt>
+            <IconButton
+              accessibilityLabel={t('common.close', 'Close')}
+              onPress={() => setSelectedMuscle(null)}
+            >
+              <Icon name="close" size={iconSize.xs} color={textTone('secondary', isDark)} />
+            </IconButton>
+          </UiStack>
+          <View style={styles.detailExList}>
+            {muscleDetail.exercises.map((ex, idx) => (
+              <View key={`${ex.name}-${idx}`} style={styles.detailExItem}>
+                <View style={styles.detailExNameRow}>
+                  <View
+                    style={[
+                      styles.detailExDot,
+                      {
+                        backgroundColor:
+                          ex.role === 'primary' ? roleColours.primary : roleColours.secondary,
+                      },
+                    ]}
+                  />
+                  <NameText style={styles.detailExName}>{ex.name}</NameText>
+                </View>
+                <Text style={styles.detailExSub}>
+                  {t('activity.muscle.setCount', { count: ex.sets })} ·{' '}
+                  {t('activity.muscle.repsCount', { count: ex.reps })}
+                </Text>
+              </View>
+            ))}
+          </View>
+        </View>
+      ) : null}
 
       {/* Title row under the figures */}
       <View
@@ -302,9 +287,6 @@ export function MuscleGroupView({
   );
 }
 
-/** The legend between the two figures. */
-const CENTER_COLUMN_WIDTH = 120;
-
 const makeStyles = (palette: Palette) =>
   StyleSheet.create({
     hero: {
@@ -314,13 +296,30 @@ const makeStyles = (palette: Palette) =>
     bodyContainer: {
       paddingHorizontal: spacing.sm,
     },
-    centerColumn: {
-      width: CENTER_COLUMN_WIDTH,
-      alignItems: 'flex-start',
-      justifyContent: 'flex-start',
-      gap: spacing.xs,
-      paddingHorizontal: spacing.xs,
-      paddingTop: spacing.xl,
+    keyRow: {
+      position: 'absolute',
+      left: spacing.md,
+      right: spacing.md,
+      height: STRENGTH_HERO_KEY_ROW,
+      alignItems: 'center',
+      justifyContent: 'center',
+      zIndex: layers.raised,
+    },
+    // The selected muscle's strip spans the hero over the figures, above the key row.
+    strip: {
+      position: 'absolute',
+      left: 0,
+      right: 0,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
+      backgroundColor: palette.surfaceRaised,
+      zIndex: layers.raised,
+    },
+    stripName: {
+      flexShrink: 1,
+    },
+    stripTotals: {
+      flex: 1,
     },
     detailDot: {
       width: sizes.dot,
@@ -328,18 +327,18 @@ const makeStyles = (palette: Palette) =>
       borderRadius: layout.borderRadiusFull,
     },
     detailExList: {
-      maxHeight: 120,
       width: '100%',
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      columnGap: spacing.md,
     },
     detailExItem: {
       marginBottom: spacing.xs,
-      width: '100%',
     },
     detailExNameRow: {
       flexDirection: 'row',
       alignItems: 'center',
       gap: spacing.xs,
-      width: '100%',
     },
     detailExDot: {
       width: sizes.dotSm,

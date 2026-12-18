@@ -81,6 +81,7 @@ jest.mock('@/features/settings', () =>
       SettingsCard: jest.requireActual('@/features/settings/components/SettingsCard').SettingsCard,
       SupportSection: () => null,
       FooterSection: () => null,
+      DeveloperSection: () => null,
     }),
     () => ({
       mapsHubSubtitle: () => '',
@@ -114,6 +115,7 @@ jest.mock('@/features/settings', () =>
       SettingsCard: jest.requireActual('@/features/settings/components/SettingsCard').SettingsCard,
       SupportSection: () => null,
       FooterSection: () => null,
+      DeveloperSection: () => null,
     }),
   ])
 );

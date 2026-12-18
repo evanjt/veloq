@@ -310,6 +310,48 @@ fn an_outdoor_ride_reads_back_its_start_series_and_totals() {
     assert_eq!(totals.calories, Some(11.0));
 }
 
+/// Scenario: a head unit with a temperature sensor writes each second's
+/// reading into its records and the ride's average into its session.
+///
+/// Expected behaviour: each record's reading and the session's average come
+/// back, and the readings are a `temp` series after `velocity_smooth`, with
+/// no reading where the record has none.
+#[test]
+fn a_ride_read_from_a_file_keeps_the_temperature_its_records_carry() {
+    let mut ride = crate::fit::synthetic::outdoor_ride();
+    for (sample, celsius) in ride.samples.iter_mut().zip([18.0, 19.0, 21.0]) {
+        sample.temperature = Some(celsius);
+    }
+    ride.totals.avg_temperature = Some(19.0);
+    let activity = parse_fit_activity(&ride.to_fit()).expect("a readable FIT");
+
+    let readings: Vec<Option<f64>> = activity.samples.iter().map(|s| s.temperature).collect();
+    assert_eq!(readings[..4], [Some(18.0), Some(19.0), Some(21.0), None]);
+    assert_eq!(activity.totals.avg_temperature, Some(19.0));
+
+    let streams = activity.streams();
+    assert_eq!(kinds(&streams).last(), Some(&"temp"));
+    let temp = stream(&streams, "temp");
+    assert_eq!(temp.data[..4], [Some(18.0), Some(19.0), Some(21.0), None]);
+}
+
+/// Scenario: a sensor that reads below zero writes its negative readings, and
+/// a file with no session average has the records' mean.
+///
+/// Expected behaviour: the sub-zero readings come back as readings, and the
+/// average is the plain mean of the readings the records hold.
+#[test]
+fn a_ride_with_no_session_average_averages_its_records_below_zero_too() {
+    let mut ride = crate::fit::synthetic::outdoor_ride();
+    for (sample, celsius) in ride.samples.iter_mut().zip([-4.0, -2.0, 0.0]) {
+        sample.temperature = Some(celsius);
+    }
+    let activity = parse_fit_activity(&ride.to_fit()).expect("a readable FIT");
+
+    assert_eq!(activity.samples[0].temperature, Some(-4.0));
+    assert_eq!(activity.totals.avg_temperature, Some(-2.0));
+}
+
 /// Scenario: a trainer ride has no fix and no altitude, and the device
 /// writes those fields as invalid values.
 ///

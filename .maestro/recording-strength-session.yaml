@@ -131,7 +131,14 @@ onFlowComplete:
 - tapOn:
     id: "strength-set-0-0-done"
 - assertVisible:
+    id: "strength-set-sheet"
+- takeScreenshot: "screenshots/strength-end-set"
+- tapOn:
+    id: "strength-set-done"
+- assertVisible:
     id: "strength-rest-elapsed"
+- assertVisible:
+    id: "strength-rest-start"
 - takeScreenshot: "screenshots/strength-rest-bar"
 
 # Sets are left unticked, so Finish asks first.

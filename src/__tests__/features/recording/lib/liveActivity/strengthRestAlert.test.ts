@@ -15,6 +15,9 @@ function fakePort() {
       calls.push(`cancel ${id}`);
       scheduled.delete(id);
     },
+    present: async (id, title) => {
+      calls.push(`present ${id} ${title}`);
+    },
   };
   return { port, scheduled, calls };
 }
@@ -80,7 +83,62 @@ describe('rest alert', () => {
         throw new Error('denied');
       },
       cancel: async () => undefined,
+      present: async () => undefined,
     });
     await expect(alert.sync(100_000, 1_000, 'Next')).resolves.toBeUndefined();
+  });
+
+  describe('while the process runs', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('presents the alert at the rest end and cancels the scheduled one first', async () => {
+      const { port, scheduled, calls } = fakePort();
+      const alert = createRestAlert(port);
+      const now = Date.now();
+      await alert.sync(now + 60_000, now, 'Bench press');
+      calls.length = 0;
+      await jest.advanceTimersByTimeAsync(59_999);
+      expect(calls).toEqual([]);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(calls).toEqual(['cancel strength-rest-end', 'present strength-rest-end Bench press']);
+      expect(scheduled.size).toBe(0);
+    });
+
+    it('presents nothing once the rest was cleared', async () => {
+      const { port, calls } = fakePort();
+      const alert = createRestAlert(port);
+      const now = Date.now();
+      await alert.sync(now + 60_000, now, 'Next');
+      await alert.clear();
+      calls.length = 0;
+      await jest.advanceTimersByTimeAsync(61_000);
+      expect(calls).toEqual([]);
+    });
+
+    it('presents only the replacing rest end', async () => {
+      const { port, calls } = fakePort();
+      const alert = createRestAlert(port);
+      const now = Date.now();
+      await alert.sync(now + 30_000, now, 'First');
+      await alert.sync(now + 90_000, now + 10_000, 'Second');
+      calls.length = 0;
+      await jest.advanceTimersByTimeAsync(31_000);
+      expect(calls).toEqual([]);
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(calls).toContain('present strength-rest-end Second');
+      expect(calls.filter((c) => c.startsWith('present'))).toHaveLength(1);
+    });
+
+    it('presents once, and a later clear cancels nothing', async () => {
+      const { port, calls } = fakePort();
+      const alert = createRestAlert(port);
+      const now = Date.now();
+      await alert.sync(now + 5_000, now, 'Next');
+      await jest.advanceTimersByTimeAsync(6_000);
+      calls.length = 0;
+      await alert.clear();
+      expect(calls).toEqual([]);
+    });
   });
 });

@@ -143,12 +143,9 @@ describe('settings list rows', () => {
 });
 
 describe('chevrons on the settings screens', () => {
-  vaultIt(
-    'draws the shared chevron on the licences and experimental rows of About and nowhere else',
-    async () => {
-      expectOnlyRowChevrons(await render(<AboutScreen />), 2);
-    }
-  );
+  vaultIt('draws the shared chevron on the licences row of About and nowhere else', async () => {
+    expectOnlyRowChevrons(await render(<AboutScreen />), 1);
+  });
 
   vaultIt(
     'draws the shared chevron on the tour, release notes and About rows of the footer',

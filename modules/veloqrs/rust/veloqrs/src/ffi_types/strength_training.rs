@@ -387,6 +387,8 @@ pub enum FfiLiveEditKind {
     SetSide,
     SetWarmUp,
     SelectSet,
+    /// Mark a set done. `value` is the count really done on it, which the set keeps in place of
+    /// its planned value; empty keeps the planned value.
     CompleteSet,
     ReopenSet,
     StartRest,
@@ -403,9 +405,9 @@ pub enum FfiLiveEditKind {
 /// moved exercise goes to or the exercise a grouped one joins. `group_no`
 /// names a group for its rest. `category` and `name` pick the exercise to add.
 /// `value` is the new reps, weight or duration, the rest in seconds, or the
-/// direction of a stepper tap (1 up, -1 down); empty clears a value that may
-/// be empty. `text` is a side and `flag` a warm-up, or for a stop, that the workout
-/// ends at its last tick.
+/// direction of a stepper tap (1 up, -1 down), or the count done on a set a tick
+/// ends; empty clears a value that may be empty. `text` is a side and `flag` a
+/// warm-up, or for a stop, that the workout ends at its last tick.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLiveEdit {

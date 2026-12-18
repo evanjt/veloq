@@ -55,6 +55,7 @@ export interface SheetContracts {
   'sheets/activity-labels': { input: ActivityLabelsSheetInput; result: true };
   'sheets/activity-type': { input: ActivityTypeSheetInput; result: ActivityType };
   'sheets/chart-data': { input: ChartTable; result: never };
+  'sheets/crash-log': { input: null; result: never };
   'sheets/day-activities': { input: DayActivitiesInput; result: string };
   'sheets/edit-layout': { input: LayoutSheetInput; result: true };
   'sheets/exercise-picker': { input: ExercisePickerSheetInput; result: FfiExercisePickerRow };
@@ -75,7 +76,7 @@ export interface SheetContracts {
   'sheets/rename': { input: RenameSheetInput; result: void };
   'sheets/route-overlay': { input: RouteOverlaySheetInput; result: string | null };
   'sheets/section-chooser': { input: SectionChooserInput; result: string };
-  'sheets/strength-set': { input: StrengthSetSheetInput; result: true };
+  'sheets/strength-set': { input: StrengthSetSheetInput; result: true | number };
   'sheets/strength-import': { input: StrengthImportSheetInput; result: true };
   'sheets/smoothing': { input: SmoothingSheetInput; result: SmoothingWindow };
   'sheets/stat-detail': { input: StatDetail; result: never };

@@ -1,9 +1,9 @@
 //! Scenario: an intervals.icu library whose streams were stored before the
 //! per-ride figures were kept as streams were written.
 //!
-//! Expected behaviour: the backfill summarises each such activity once, and
-//! leaves alone one with nothing to summarise, one with a row, and a
-//! Garmin-only library.
+//! Expected behaviour: the backfill summarises each such activity once, in
+//! every library, and leaves alone one with nothing to summarise and one with
+//! a row.
 
 use super::*;
 use crate::net::types::StreamDto;
@@ -157,11 +157,14 @@ fn an_activity_whose_streams_hold_only_zero_watts_is_tried_once_per_pass() {
 }
 
 #[test]
-fn a_garmin_only_library_is_left_to_refresh() {
+fn a_garmin_only_librarys_activity_stored_before_the_hook_is_owed() {
     let (_dir, engine) = engine();
     add(&engine, "src-g1", "Ride", AT, 250.0);
-
     assert!(owed_ids(&engine.db).unwrap().is_empty());
+
+    forget_figures(&engine);
+
+    assert_eq!(owed_ids(&engine.db).unwrap(), ["src-g1"]);
 }
 
 /// Waits until a pass started on the global engine has returned.

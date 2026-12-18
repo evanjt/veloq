@@ -2,7 +2,6 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { View, StyleSheet, Image, type ScrollViewInstance } from 'react-native';
 import {
   canDrawProfilePhoto,
-  NavRow,
   Row,
   RowGroup,
   ScreenSafeAreaView,
@@ -10,6 +9,7 @@ import {
   SectionTitle,
 } from '@/shared/ui';
 import { Stack as UiStack } from '@/shared/ui/Stack';
+import { SpokeRow } from '@/features/settings/components/SpokeRow';
 import { textStyle, Txt } from '@/shared/ui/Txt';
 import { logScreenRender } from '@/shared/debug/renderTimer';
 import { useTabFirstFrame } from '@/shared/debug/tabSwitchTiming';
@@ -36,6 +36,7 @@ import {
   EditScreensRow,
   OfflineRow,
   RecordingPermissionSection,
+  DeveloperSection,
   FooterSection,
   SupportSection,
   settingsStyles,
@@ -54,7 +55,6 @@ import { useUnitPreference } from '@/shared/app/UnitPreferenceStore';
 import { navigateTo } from '@/shared/app/navigation';
 import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
 import { useHistoryRangeOffered, useOpenHistoryRangeFromLink } from '@/shared/app/historyRange';
-import { SCREEN_HEADERS, headerTitleOf } from '@/shared/app/screenHeaders';
 import { formatFileSize, formatFullDate } from '@/shared/format/format';
 import { colors, darkColors, iconSize, layout, spacing, sizes } from '@/theme';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
@@ -123,46 +123,6 @@ function AccountRow({
         </View>
       </Row>
     </SettingsCard>
-  );
-}
-
-/** The root-stack screens the hub opens. */
-type SpokeRoute =
-  | 'display-settings'
-  | 'map-settings'
-  | 'summary-card-settings'
-  | 'athlete-thresholds'
-  | 'recording-settings'
-  | 'sensor-settings'
-  | 'notification-settings'
-  | 'detection-settings'
-  | 'backup-settings'
-  | 'linked-devices'
-  | 'import-collection'
-  | 'cache-settings';
-
-interface SpokeRowProps {
-  /** The root-stack route the row opens, which is also where its title comes from. */
-  route: SpokeRoute;
-  icon: React.ComponentProps<typeof NavRow>['icon'];
-  subtitle?: string | undefined;
-  testID: string;
-}
-
-/**
- * A hub row titled from the header of the screen it opens, so the row and the
- * screen cannot carry two names for one place.
- */
-function SpokeRow({ route, icon, subtitle, testID }: SpokeRowProps) {
-  const { t } = useTranslation();
-  return (
-    <NavRow
-      icon={icon}
-      title={headerTitleOf(SCREEN_HEADERS[route], t)}
-      subtitle={subtitle}
-      onPress={() => navigateTo(`/${route}`)}
-      testID={testID}
-    />
   );
 }
 
@@ -406,6 +366,8 @@ function SettingsScreenContent() {
         <SupportSection />
 
         <FooterSection />
+
+        <DeveloperSection />
       </ScreenScrollView>
     </ScreenSafeAreaView>
   );

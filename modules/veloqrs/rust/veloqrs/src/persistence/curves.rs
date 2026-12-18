@@ -389,8 +389,9 @@ pub(crate) mod pooled {
     use crate::persistence::bodies::{CurveKind, pooled::stored_curve};
     use crate::persistence::fitness::curves_local::{self, ends_before_today};
 
-    /// [`power_curve`] with the best of the rides intervals.icu does not
-    /// serve in the window ending now laid over the server's points.
+    /// The stored power curve read against `clock` through
+    /// [`curves_local::read_served_body`]: the points whose rides left the
+    /// window give way to the rides still in it.
     pub(crate) fn power_curve_with_unserved(
         conn: &Connection,
         sport: &str,
@@ -402,11 +403,12 @@ pub(crate) mod pooled {
         let Some(body) = stored else {
             return Ok((fetched, None));
         };
-        let raw = curves_local::with_unserved_rides(
+        let raw = curves_local::read_served_body(
             conn,
             CurveKind::Power,
             sport,
             days,
+            false,
             &body.raw,
             clock,
         )?;
@@ -417,7 +419,7 @@ pub(crate) mod pooled {
     }
 
     /// [`pace_curve`] as [`power_curve_with_unserved`] reads power. The rides
-    /// hold no grade adjusted pace, so that curve is the server's alone.
+    /// hold no grade adjusted pace, so nothing is laid over that curve.
     pub(crate) fn pace_curve_with_unserved(
         conn: &Connection,
         sport: &str,
@@ -430,11 +432,15 @@ pub(crate) mod pooled {
         let Some(body) = stored else {
             return Ok((fetched, None));
         };
-        let raw = if gap {
-            body.raw.clone()
-        } else {
-            curves_local::with_unserved_rides(conn, CurveKind::Pace, sport, days, &body.raw, clock)?
-        };
+        let raw = curves_local::read_served_body(
+            conn,
+            CurveKind::Pace,
+            sport,
+            days,
+            gap,
+            &body.raw,
+            clock,
+        )?;
         Ok((
             fetched,
             parse_pace_curve(&raw, sport, body.fetched_at as i64),

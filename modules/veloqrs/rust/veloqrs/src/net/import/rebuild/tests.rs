@@ -322,3 +322,202 @@ fn the_rebuild_pass_announces_the_rides_it_rebuilt() {
     assert_eq!(recorder.count("activities_stored"), 1);
     set_observer(None);
 }
+
+/// Scenario: rides read from files before the decoder kept temperature, whose
+/// originals carry it.
+///
+/// Expected behaviour: the pass adds the `temp` series, names it in
+/// `stream_types` and sets `average_temp` when the body has none, leaving the
+/// other series and the track as they were; a body that already has an
+/// average keeps it; a ride whose file holds no temperature is looked at once.
+mod temperature {
+    use super::*;
+    use crate::net::import::rebuild::temperature::temperature_all;
+
+    fn warm_ride(start_offset: i64) -> Vec<u8> {
+        let mut ride = outdoor_ride();
+        ride.start_unix += start_offset;
+        for (i, sample) in ride.samples.iter_mut().enumerate() {
+            sample.temperature = Some(18.0 + (i % 3) as f64);
+        }
+        ride.totals.avg_temperature = Some(19.0);
+        ride.to_fit()
+    }
+
+    /// The rows of a ride imported before the decoder kept temperature.
+    fn forget_temperature(engine: &mut PersistentEngine, key: &str) {
+        engine
+            .db
+            .execute(
+                "DELETE FROM activity_streams WHERE activity_id = ?1 AND kind = 'temp'",
+                [key],
+            )
+            .unwrap();
+        let mut body = raw_of(engine, key);
+        body.as_object_mut().unwrap().remove("average_temp");
+        body["stream_types"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|kind| kind != "temp");
+        set_body(engine, key, &body);
+    }
+
+    fn set_body(engine: &mut PersistentEngine, key: &str, body: &serde_json::Value) {
+        let date: i64 = engine
+            .db
+            .query_row(
+                "SELECT date FROM activity_bodies WHERE activity_id = ?1",
+                [key],
+                |r| r.get(0),
+            )
+            .unwrap();
+        engine
+            .restore_stored_body(key, date, &body.to_string(), None)
+            .unwrap();
+    }
+
+    fn series_without_temperature(engine: &PersistentEngine, key: &str) -> String {
+        let streams: Vec<_> = engine
+            .load_activity_streams(key)
+            .unwrap()
+            .into_iter()
+            .filter(|s| s.kind != "temp")
+            .collect();
+        assert!(streams.iter().any(|s| s.kind == "heartrate"));
+        serde_json::to_string(&streams).unwrap()
+    }
+
+    fn track_of(engine: &PersistentEngine, key: &str) -> String {
+        format!("{:?}", engine.get_gps_track(key))
+    }
+
+    fn temp_of(engine: &PersistentEngine, key: &str) -> Option<Vec<Option<f64>>> {
+        engine
+            .load_activity_streams(key)
+            .unwrap()
+            .into_iter()
+            .find(|s| s.kind == "temp")
+            .map(|s| s.data)
+    }
+
+    #[test]
+    fn a_stored_ride_gains_the_temperature_its_original_holds() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        let ride = store(&mut engine, warm_ride(0));
+        let whole = temp_of(&engine, &ride.key).expect("decoded with temperature");
+        let series = series_without_temperature(&engine, &ride.key);
+        let track = track_of(&engine, &ride.key);
+        let before = raw_of(&engine, &ride.key);
+        forget_temperature(&mut engine, &ride.key);
+        assert!(temp_of(&engine, &ride.key).is_none());
+
+        let pass = temperature_all(&mut engine, 5);
+
+        assert_eq!(pass.added, vec![ride.key.clone()]);
+        assert_eq!(temp_of(&engine, &ride.key), Some(whole));
+        assert_eq!(series_without_temperature(&engine, &ride.key), series);
+        assert_eq!(track_of(&engine, &ride.key), track);
+        let after = raw_of(&engine, &ride.key);
+        assert_eq!(after["average_temp"], 19.0);
+        assert!(
+            after["stream_types"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|kind| kind == "temp")
+        );
+        let mut expected = before;
+        expected["stream_types"] = after["stream_types"].clone();
+        assert_eq!(after, expected);
+    }
+
+    #[test]
+    fn a_body_that_has_an_average_keeps_it() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        let ride = store(&mut engine, warm_ride(0));
+        forget_temperature(&mut engine, &ride.key);
+        let mut body = raw_of(&engine, &ride.key);
+        body["average_temp"] = 21.into();
+        set_body(&mut engine, &ride.key, &body);
+
+        temperature_all(&mut engine, 5);
+
+        assert!(temp_of(&engine, &ride.key).is_some());
+        assert_eq!(raw_of(&engine, &ride.key)["average_temp"], 21);
+    }
+
+    #[test]
+    fn a_file_with_no_temperature_is_decoded_once() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        let ride = store(&mut engine, outdoor_ride().to_fit());
+        let before = raw_of(&engine, &ride.key);
+
+        let first = temperature_all(&mut engine, 5);
+        let second = temperature_all(&mut engine, 5);
+
+        assert_eq!(first.decoded, 1);
+        assert!(first.added.is_empty());
+        assert_eq!(second.decoded, 0);
+        assert_eq!(second.last, None);
+        assert_eq!(raw_of(&engine, &ride.key), before);
+        assert!(temp_of(&engine, &ride.key).is_none());
+    }
+
+    #[test]
+    fn a_ride_with_its_temperature_is_not_decoded() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        store(&mut engine, warm_ride(0));
+
+        let pass = temperature_all(&mut engine, 5);
+
+        assert_eq!(pass.decoded, 0);
+        assert!(pass.added.is_empty());
+    }
+
+    #[test]
+    fn a_ride_whose_parts_did_not_come_from_its_original_is_left_alone() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        let held = store(&mut engine, warm_ride(0));
+        forget_temperature(&mut engine, &held.key);
+        engine
+            .db
+            .execute(
+                "DELETE FROM ride_sources WHERE activity_id = ?1",
+                [&held.key],
+            )
+            .unwrap();
+        let kept_none = store(&mut engine, warm_ride(86_400));
+        forget_temperature(&mut engine, &kept_none.key);
+        engine
+            .db
+            .execute(
+                "DELETE FROM ride_originals WHERE activity_id = ?1",
+                [&kept_none.key],
+            )
+            .unwrap();
+
+        let pass = temperature_all(&mut engine, 5);
+
+        assert_eq!(pass.decoded, 0);
+        assert!(temp_of(&engine, &held.key).is_none());
+        assert!(temp_of(&engine, &kept_none.key).is_none());
+        assert!(raw_of(&engine, &held.key).get("average_temp").is_none());
+    }
+
+    #[test]
+    fn an_original_that_fails_its_digest_is_marked_and_changes_nothing() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        let ride = store(&mut engine, warm_ride(0));
+        forget_temperature(&mut engine, &ride.key);
+        flip_a_byte_of_the_original(&engine, &ride.key);
+        let before = raw_of(&engine, &ride.key);
+
+        let first = temperature_all(&mut engine, 5);
+        let second = temperature_all(&mut engine, 5);
+
+        assert!(first.added.is_empty());
+        assert_eq!(second.last, None);
+        assert_eq!(raw_of(&engine, &ride.key), before);
+        assert!(temp_of(&engine, &ride.key).is_none());
+    }
+}

@@ -58,7 +58,7 @@ pub(crate) fn fitness_days_on(events_json: &str, date: chrono::NaiveDate) -> (u3
 }
 
 /// The fitness and fatigue days each date is folded at: the athlete's own
-/// where intervals.icu is not among the library's sources, else the stored
+/// while intervals.icu is not connected, else the stored
 /// fitness model events, else the defaults. Read once, so a fold over many
 /// days asks the database nothing per day.
 pub(crate) struct FitnessDaysModel {
@@ -77,9 +77,11 @@ impl FitnessDaysModel {
         .ok()
         .flatten()
         .unwrap_or_default();
-        let athlete_applies =
-            crate::persistence::fitness::curves_local::holds_no_server_figures(conn)
-                .unwrap_or(false);
+        let athlete_applies = !crate::persistence::library_sources::is_enabled(
+            conn,
+            crate::persistence::library_sources::FfiSourceKind::Intervals,
+        )
+        .unwrap_or(true);
         Self {
             events,
             athlete: if athlete_applies {

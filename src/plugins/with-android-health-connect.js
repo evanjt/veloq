@@ -5,8 +5,8 @@ const { withAndroidManifest } = require('expo/config-plugins');
  * Android manifest, so Play sees each one and asks for its declared use.
  *
  * The list is the read-only slice the source requests (the record types in
- * `healthConnectPlatform.ts`), the cadence records that slice asks for, and the
- * wellness types the athlete can turn on for the source. Each is a
+ * `healthConnectPlatform.ts`) and the wellness types the athlete can turn on for
+ * the source. Each is a
  * `uses-permission` entry, and each entry needs its console text in
  * `config/fastlane/health-connect-declaration.txt`, which the test beside this
  * plugin keeps in step with this list. Background reads are not
@@ -29,8 +29,6 @@ const HEALTH_CONNECT_PERMISSIONS = [
   'android.permission.health.READ_HEART_RATE_VARIABILITY',
   'android.permission.health.READ_SLEEP',
   'android.permission.health.READ_WEIGHT',
-  'android.permission.health.READ_CYCLING_PEDALING_CADENCE',
-  'android.permission.health.READ_STEPS_CADENCE',
 ];
 
 /** Add each declared permission to a parsed AndroidManifest, once, in place. */

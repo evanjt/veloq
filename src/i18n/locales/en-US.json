@@ -57,7 +57,7 @@
   "recording": {
     "splitAnnouncementKm": "Kilometer {{index}}, {{pace}}",
     "splitReachedKm": "Kilometer {{index}}",
-    "batteryOptNudge": "Battery optimization on"
+    "batteryOptNudge": "Battery optimization"
   },
   "sections": {},
   "settings": {

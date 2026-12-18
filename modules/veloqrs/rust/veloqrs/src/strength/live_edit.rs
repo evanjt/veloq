@@ -207,9 +207,12 @@ pub enum LiveEdit {
         exercise: u32,
         set: u32,
     },
+    /// Mark a set done. `done` is the count really done on it: the set keeps
+    /// it in place of its planned value, and the sets below keep theirs.
     CompleteSet {
         exercise: u32,
         set: u32,
+        done: Option<u32>,
     },
     ReopenSet {
         exercise: u32,
@@ -1049,8 +1052,8 @@ impl StrengthSession {
 
     /// The rest planned after a set of this exercise: its group's when the
     /// group has one stored, else its own. None when neither is stored, and
-    /// None when the stored rest is Off (0), so a tick then starts no rest and
-    /// the header reads Rest off.
+    /// None when the stored rest is Off (0). A tick then starts a rest with no
+    /// planned end, which counts up, and the header reads Rest off.
     pub fn rest_secs_after(&self, exercise: u32) -> Option<u32> {
         let found = self.exercises.get(exercise as usize)?;
         found
@@ -1073,28 +1076,47 @@ impl StrengthSession {
     }
 
     /// Mark a set done at `now`. A rest in progress ends, and a session still
-    /// being prepared begins. A set with neither reps nor a duration has
-    /// nothing to record, so it cannot be marked done, and a stopped workout
-    /// takes no tick.
-    pub fn complete_set(&mut self, exercise: u32, set: u32, now: i64) -> Result<(), LiveError> {
+    /// being prepared begins. When a set is left and the round is over, a rest
+    /// starts: timed when a rest is planned, else open-ended and counting up.
+    /// A set with neither reps nor a duration has nothing to record unless
+    /// `done` gives the count, and a stopped workout takes no tick. `done` is
+    /// what was really done on this set: it is written to this set alone, to
+    /// its duration for a timed set and to its reps otherwise, so the sets
+    /// below keep their values. Zero is refused.
+    pub fn complete_set(
+        &mut self,
+        exercise: u32,
+        set: u32,
+        done: Option<u32>,
+        now: i64,
+    ) -> Result<(), LiveError> {
         self.check_set(exercise, set)?;
         if self.ended_at.is_some() {
             return Err(LiveError::Stopped);
         }
+        if done.is_some_and(|done| !Self::recordable_reps(&done)) {
+            return Err(LiveError::InvalidValue);
+        }
         let found = &self.exercises[exercise as usize].sets[set as usize];
-        if found.reps.is_none() && found.duration_secs.is_none() {
+        let timed = found.reps.is_none() && found.duration_secs.is_some();
+        if found.reps.is_none() && found.duration_secs.is_none() && done.is_none() {
             return Err(LiveError::NothingToRecord);
         }
         self.end_rest(now);
         self.started_at.get_or_insert(now);
         let row = &mut self.exercises[exercise as usize].sets[set as usize];
+        if let Some(done) = done {
+            if timed {
+                row.duration_secs = Some(f64::from(done));
+            } else {
+                row.reps = Some(done);
+            }
+        }
         row.done = true;
         row.done_at = Some(now);
         let next = self.position_after(exercise, set);
         self.put_position(next);
-        if next.is_some_and(|(next_exercise, _)| !self.round_goes_on(exercise, next_exercise))
-            && self.rest_secs_after(exercise).is_some()
-        {
+        if next.is_some_and(|(next_exercise, _)| !self.round_goes_on(exercise, next_exercise)) {
             self.rest_started_at = Some(now);
             self.rest_target_secs = self.rest_secs_after(exercise);
         }
@@ -1338,8 +1360,12 @@ impl StrengthSession {
                 self.select_set(*exercise, *set)?;
                 Vec::new()
             }
-            LiveEdit::CompleteSet { exercise, set } => {
-                self.complete_set(*exercise, *set, now)?;
+            LiveEdit::CompleteSet {
+                exercise,
+                set,
+                done,
+            } => {
+                self.complete_set(*exercise, *set, *done, now)?;
                 Vec::new()
             }
             LiveEdit::ReopenSet { exercise, set } => {

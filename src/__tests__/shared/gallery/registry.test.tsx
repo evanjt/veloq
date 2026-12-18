@@ -1,5 +1,6 @@
 import { render } from '@testing-library/react-native';
 import { findVariant, GALLERY_ENTRIES, galleryEnabled } from '@/shared/gallery/registry';
+import committedCatalogue from '../../../../scripts/lib/galleryCatalogue.json';
 import fs from 'fs';
 import path from 'path';
 import React from 'react';
@@ -254,5 +255,15 @@ describe('registry', () => {
         tree.unmount();
       });
     });
+  });
+});
+
+describe('the committed gallery catalogue', () => {
+  it('lists every entry and variant name the registry holds, so docs pages are checked against it', () => {
+    const fromRegistry = Object.fromEntries(
+      GALLERY_ENTRIES.map((e) => [e.id, e.variants.map((v) => v.name)])
+    );
+
+    expect(committedCatalogue).toEqual(fromRegistry);
   });
 });

@@ -724,6 +724,22 @@ pub struct OwedOriginal {
     pub upstream_id: String,
 }
 
+/// The owed queue's `FROM` and `WHERE`, shared by [`originals_owed`] and
+/// [`originals_owed_count`] so the list and its count read the same rows.
+macro_rules! owed_from_sql {
+    () => {
+        concat!(
+            " FROM activities a
+          WHERE ",
+            crate::persistence::ride_sources::intervals_linked_sql!("a.id"),
+            "
+            AND a.id NOT LIKE 'demo-%'
+            AND NOT EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = a.id)
+            AND NOT EXISTS (SELECT 1 FROM original_absent n WHERE n.activity_id = a.id)"
+        )
+    };
+}
+
 /// The activities linked to intervals.icu that hold no original and have not
 /// been found to have none upstream, newest first. A demo ride has no upstream
 /// copy, and a ride whose file a connector or an import already kept is not
@@ -732,14 +748,8 @@ pub fn originals_owed(conn: &Connection) -> SqlResult<Vec<OwedOriginal>> {
     let mut statement = conn.prepare_cached(concat!(
         "SELECT a.id, ",
         crate::persistence::ride_sources::intervals_ref_sql!("a.id"),
-        " FROM activities a
-          WHERE ",
-        crate::persistence::ride_sources::intervals_linked_sql!("a.id"),
-        "
-            AND a.id NOT LIKE 'demo-%'
-            AND NOT EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = a.id)
-            AND NOT EXISTS (SELECT 1 FROM original_absent n WHERE n.activity_id = a.id)
-          ORDER BY a.start_date DESC, a.id"
+        owed_from_sql!(),
+        " ORDER BY a.start_date DESC, a.id"
     ))?;
     statement
         .query_map([], |r| {
@@ -749,6 +759,15 @@ pub fn originals_owed(conn: &Connection) -> SqlResult<Vec<OwedOriginal>> {
             })
         })?
         .collect()
+}
+
+/// How many activities [`originals_owed`] lists, counted over the same rows
+/// without building the list.
+pub fn originals_owed_count(conn: &Connection) -> SqlResult<u64> {
+    let count: i64 = conn
+        .prepare_cached(concat!("SELECT COUNT(*)", owed_from_sql!()))?
+        .query_row([], |r| r.get(0))?;
+    Ok(count.max(0) as u64)
 }
 
 /// Record that intervals.icu holds no file for `key`, so it is not asked again.

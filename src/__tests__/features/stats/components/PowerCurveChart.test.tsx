@@ -626,7 +626,7 @@ vaultDescribe('durationLabelsAreMinutes', () => {
         '5 min',
         '1 h',
       ]);
-      expect(climbBestsOf(read, 'Cycling').map((b) => b.label)).toEqual(['10 min']);
+      expect(climbBestsOf(read, 'Cycling', NOW_MS).map((b) => b.label)).toEqual(['10 min']);
       expect(bestEffortsOf(read, 'Swimming', i18n.t, NOW_MS).map((e) => e.label)).toEqual([
         '400 m',
       ]);

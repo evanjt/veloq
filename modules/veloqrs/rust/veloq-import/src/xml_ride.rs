@@ -9,7 +9,7 @@
 //! none of whose points has a time has no start and is refused, as a FIT with
 //! no date is.
 
-use crate::fit::{FitActivity, FitSample, FitTotals};
+use crate::fit::{FitActivity, FitSample, FitTotals, mean};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 
@@ -123,11 +123,6 @@ fn valid_fix(lat: f64, lon: f64) -> bool {
     (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lon)
 }
 
-fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
-    let (sum, n) = values.fold((0.0, 0_u32), |(s, n), v| (s + v, n + 1));
-    (n > 0).then(|| sum / f64::from(n))
-}
-
 /// Build the activity from the points of the file, in file order.
 ///
 /// `sport` is the profile's Sport number when the file names one. Distance is
@@ -168,6 +163,7 @@ pub(crate) fn activity(points: Vec<Point>, sport: Option<u8>) -> Result<FitActiv
             },
             speed: point.speed,
             power: point.power,
+            temperature: None,
         });
     }
 

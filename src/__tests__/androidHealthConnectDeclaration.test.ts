@@ -135,27 +135,43 @@ describe('Health Connect in the app config', () => {
   });
 
   it('declares a permission for every record type the read asks for', () => {
-    const permissionOf: Record<string, string[]> = {
-      ExerciseSession: ['READ_EXERCISE', 'READ_EXERCISE_ROUTES'],
-      HeartRate: ['READ_HEART_RATE'],
-      Power: ['READ_POWER'],
-      Speed: ['READ_SPEED'],
-      CyclingPedalingCadence: ['READ_CYCLING_PEDALING_CADENCE'],
-      StepsCadence: ['READ_STEPS_CADENCE'],
-      Distance: ['READ_DISTANCE'],
-      ElevationGained: ['READ_ELEVATION_GAINED'],
-      RestingHeartRate: ['READ_RESTING_HEART_RATE'],
-      HeartRateVariabilityRmssd: ['READ_HEART_RATE_VARIABILITY'],
-      SleepSession: ['READ_SLEEP'],
-      Weight: ['READ_WEIGHT'],
-      ReadHealthDataHistory: ['READ_HEALTH_DATA_HISTORY'],
-    };
-    const needed = READ_REQUEST.flatMap((request) => permissionOf[request.recordType]).map(
-      (name) => `${PERMISSION_PREFIX}${name}`
-    );
+    const needed = neededPermissions();
     expect(needed.filter((name) => !declared.includes(name))).toEqual([]);
   });
+
+  it('declares no permission that no record type the read asks for is enforced by', () => {
+    const needed = neededPermissions();
+    expect(declared.filter((name) => !needed.includes(name))).toEqual([]);
+  });
 });
+
+/**
+ * The permission the platform checks before it returns each record type.
+ * Pedalling cadence is guarded by the exercise permission, not by a cadence one.
+ */
+const PERMISSION_ENFORCED_FOR: Record<string, string[]> = {
+  ExerciseSession: ['READ_EXERCISE', 'READ_EXERCISE_ROUTES'],
+  HeartRate: ['READ_HEART_RATE'],
+  Power: ['READ_POWER'],
+  Speed: ['READ_SPEED'],
+  CyclingPedalingCadence: ['READ_EXERCISE'],
+  StepsCadence: ['READ_STEPS'],
+  Distance: ['READ_DISTANCE'],
+  ElevationGained: ['READ_ELEVATION_GAINED'],
+  RestingHeartRate: ['READ_RESTING_HEART_RATE'],
+  HeartRateVariabilityRmssd: ['READ_HEART_RATE_VARIABILITY'],
+  SleepSession: ['READ_SLEEP'],
+  Weight: ['READ_WEIGHT'],
+  ReadHealthDataHistory: ['READ_HEALTH_DATA_HISTORY'],
+};
+
+function neededPermissions(): string[] {
+  return READ_REQUEST.flatMap((request) => {
+    const enforced = PERMISSION_ENFORCED_FOR[request.recordType];
+    if (!enforced) throw new Error(`no enforced permission for ${request.recordType}`);
+    return enforced;
+  }).map((name) => `${PERMISSION_PREFIX}${name}`);
+}
 
 const ROOT = path.join(__dirname, '../..');
 const CAPABILITY_PLUGIN = './src/plugins/with-ios-health';

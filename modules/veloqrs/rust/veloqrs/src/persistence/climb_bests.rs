@@ -59,7 +59,25 @@ pub(crate) fn refreshes() -> usize {
 /// A window the track cannot measure gets no row. An activity that would be
 /// owed and measures to no window at all gets the [`NO_WINDOW_S`] row, so it
 /// leaves the owed set until its inputs move.
+///
+/// The climb cells of the Best Efforts seen-state are judged after the rows
+/// land, so a best from an import, a recording or a retype is new like one
+/// from a sync. The backfill writes through [`rewrite`] and judges once per page.
 pub(crate) fn refresh(conn: &Connection, activity_id: &str) -> SqlResult<()> {
+    rewrite(conn, activity_id)?;
+    judge_seen(conn);
+    Ok(())
+}
+
+/// Judge the Best Efforts seen-state against the climb rows now stored. A
+/// failure leaves the highlight unjudged and never fails the write behind it.
+pub(crate) fn judge_seen(conn: &Connection) {
+    if let Err(error) = super::fitness::bests_seen::refresh(conn, crate::clock::Clock::now()) {
+        log::warn!("[Climb] best efforts seen-state not judged: {error}");
+    }
+}
+
+fn rewrite(conn: &Connection, activity_id: &str) -> SqlResult<()> {
     REFRESHES.with(|count| count.set(count.get() + 1));
     let bests = measure(conn, activity_id)?;
     conn.prepare_cached("DELETE FROM activity_climb_bests WHERE activity_id = ?1")?
@@ -231,7 +249,13 @@ impl PersistentEngine {
             .collect();
         for id in &ids {
             attempted.insert(id.clone());
-            in_connection_write_txn(&self.db, |conn| refresh(conn, id))?;
+            in_connection_write_txn(&self.db, |conn| rewrite(conn, id))?;
+        }
+        if !ids.is_empty() {
+            in_connection_write_txn(&self.db, |conn| {
+                judge_seen(conn);
+                Ok(())
+            })?;
         }
         Ok(ids.len())
     }

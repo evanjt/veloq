@@ -20,7 +20,7 @@ import {
 import { useBackupSectionState } from '@/features/settings/components/backup/useBackupSectionState';
 import { BackupHistoryScreen } from '@/features/settings/components/BackupHistoryScreen';
 import * as restorePackOffer from '@/features/settings/lib/backup/restorePackOffer';
-import { darkColors } from '@/theme';
+import { darkColors, layout } from '@/theme';
 import { formatDateTime } from '@/shared/format/format';
 import { performBackup, turnOnAutoBackup } from '@/features/settings/lib/autobackup';
 import {
@@ -1295,6 +1295,14 @@ describe('BackupSection', () => {
         expect.objectContaining({ cancelable: true })
       );
       expect(screen.getByTestId('backup-unplaced-records')).toBeTruthy();
+    });
+
+    it('insets the history card from the screen edges', async () => {
+      await openHistory();
+      const root = screen.toJSON() as unknown as { props: { style: object } };
+      expect(StyleSheet.flatten(root.props.style as never).marginHorizontal).toBe(
+        layout.screenPadding
+      );
     });
 
     it('downloads and restores a selected archive from WebDAV', async () => {

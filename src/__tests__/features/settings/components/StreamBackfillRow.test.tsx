@@ -165,6 +165,23 @@ describe('StreamBackfillRow', () => {
   });
 
   /**
+   * Scenario: every series is in and only original files are owed past the
+   * large-download threshold, so the series count is zero.
+   * Expected behaviour: the row still shows, with the Download action.
+   */
+  it('stays while the ask is outstanding with no series owed', async () => {
+    mockUseStreamBackfill.mockReturnValue(
+      state({
+        remaining: 0,
+        phase: 'awaiting_consent',
+        awaitingConsent: true,
+        estimateMegabytes: 60,
+      })
+    );
+    expect((await row()).getByTestId('settings-stream-backfill-action')).toBeTruthy();
+  });
+
+  /**
    * Scenario: the athlete stopped the pass and opens Settings later.
    * Expected behaviour: the row says how much the owed queue downloads, from
    * the engine's byte figure, and a queue under a megabyte is not "0 MB".

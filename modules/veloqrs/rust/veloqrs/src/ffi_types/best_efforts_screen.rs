@@ -109,4 +109,6 @@ pub struct FfiClimbBest {
     /// The name and start of the activity holding the best, when the device
     /// holds that activity.
     pub activity: Option<FfiActivityName>,
+    /// Whether the athlete has not seen this best in the period read.
+    pub is_new: bool,
 }

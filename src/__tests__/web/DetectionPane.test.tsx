@@ -805,6 +805,9 @@ describe('connectPageWriteReads', () => {
       await act(async () => {
         root.root.findByProps({ id: 'live-tick' }).props.onClick();
       });
+      await act(async () => {
+        root.root.findByProps({ id: 'live-confirm-ok' }).props.onClick();
+      });
       await settle();
       expect(phone.callsOf('strength.liveEdit')).toHaveLength(1);
       expect(phone.callsOf('strength.live')).toHaveLength(liveBefore + 1);

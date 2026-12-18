@@ -2112,6 +2112,7 @@ function bestEfforts(): Result<'fitness.bestEfforts'> {
             wattsPerKg: 4.4,
             activityId: rides[0]?.id ?? null,
             activity: named(rides[0]),
+            isNew: false,
           },
           {
             label: '20 min',
@@ -2120,6 +2121,7 @@ function bestEfforts(): Result<'fitness.bestEfforts'> {
             wattsPerKg: 3.8,
             activityId: rides[1]?.id ?? null,
             activity: named(rides[1]),
+            isNew: false,
           },
         ],
       },

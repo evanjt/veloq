@@ -91,6 +91,23 @@ export function resolveLabel(
   return undefined;
 }
 
+/**
+ * The text of the page at `path` with every `{{label KEY}}` replaced by the label in the page's
+ * language. A key that resolves in no bundle of its chain throws, naming the page, as the check does.
+ */
+export function substituteLabels(text: string, path: string, bundles: LabelBundles): string {
+  const locale = pageLocale(path);
+  return text.replace(LABEL_TOKEN, (_, key: string) => {
+    const label = resolveLabel(key, locale, bundles);
+    if (label === undefined) {
+      throw new Error(
+        `${path}: {{label ${key}}} names no label in ${locale} or the locales it falls back to`
+      );
+    }
+    return label;
+  });
+}
+
 /** Every label key a page names that does not resolve, once per page and key. */
 export function labelProblems(pages: DocPage[], bundles: LabelBundles): string[] {
   const problems: string[] = [];

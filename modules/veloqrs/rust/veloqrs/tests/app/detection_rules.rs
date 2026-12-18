@@ -48,6 +48,7 @@ fn grouped(a: &[GpsPoint], b: &[GpsPoint]) -> bool {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_line_within_fifteen_metres_matches_in_full() {
     let config = MatchConfig::default();
     let percentage = |amd| amd_to_percentage(amd, config.perfect_threshold, config.zero_threshold);
@@ -56,6 +57,7 @@ fn a_line_within_fifteen_metres_matches_in_full() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn routes_group_from_a_fifty_five_per_cent_match() {
     // 55 % is an average of 53.25 m apart, on the way from 15 m to 100 m.
     let beside = |east: f64| through(&[(east, 0.0), (east, 2_000.0)]);

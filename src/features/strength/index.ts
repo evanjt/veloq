@@ -12,6 +12,7 @@ export { default as ExerciseDetailScreen } from './components/ExerciseDetailScre
 export { StrengthBalanceView } from './components/StrengthBalanceView';
 export { StrengthBalanceScale } from './components/StrengthBalanceScale';
 export { StrengthPairsInfoSheet } from './components/StrengthPairsInfoSheet';
+export { StrengthPairsInfoRoute } from './components/StrengthPairsInfoRoute';
 
 export { useExerciseSets, useStrengthCardData } from './hooks/useExerciseSets';
 export {

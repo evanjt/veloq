@@ -1004,9 +1004,9 @@
     },
     "noActivitiesFor": "Geen activiteiten voor {{filters}}",
     "searchPlaceholder": "Activiteiten zoeken…",
-    "streamConsentTitle": "Ontbrekende activiteitsgegevens downloaden?",
-    "streamConsentBody_one": "Bij {{count}} activiteit ontbreken de reeksen voor hartslag, vermogen en cadans. Het downloaden gebruikt ongeveer {{megabytes}} MB aan data.",
-    "streamConsentBody_other": "Bij {{count}} activiteiten ontbreken de reeksen voor hartslag, vermogen en cadans. Het downloaden gebruikt ongeveer {{megabytes}} MB aan data.",
+    "streamConsentTitle": "Ontbrekende activiteitsgegevens en originele bestanden downloaden?",
+    "streamConsentBody_one": "Bij {{count}} activiteit ontbreken de opgeslagen gegevens of het originele bestand. Downloaden gebruikt ongeveer {{megabytes}} MB aan data.",
+    "streamConsentBody_other": "Bij {{count}} activiteiten ontbreken de opgeslagen gegevens of de originele bestanden. Downloaden gebruikt ongeveer {{megabytes}} MB aan data.",
     "streamConsentDownload": "Downloaden",
     "streamConsentDecline": "Niet nu",
     "sectionsChangedTitleOwed": "Je secties worden bijgewerkt",
@@ -1954,7 +1954,7 @@
       "turnBack": "Keer om over {{distance}}"
     },
     "returnToRecording": "Terug naar de opname",
-    "batteryOptNudge": "Batterijoptimalisatie staat aan",
+    "batteryOptNudge": "Batterijoptimalisatie",
     "batteryOptOpenSettings": "Oplossen",
     "writeScopeNotGranted": "Schrijfrechten zijn niet verleend",
     "signInRequired": "Log in om op te nemen",
@@ -2742,8 +2742,6 @@
     "debugMode": "Debugmodus",
     "debugModeDescription": "Interne diagnostiek tonen op detailpagina's",
     "developerDashboardDescription": "Engine-statistieken, FFI-prestaties, geheugen",
-    "experimentalFeatures": "Experimentele functies",
-    "experimentalDashboardDescription": "Zet elke experimentele functie aan of uit en open haar",
     "editProfile": "Profiel bewerken",
     "computedFigures": "Veloqs eigen fitheidscijfers",
     "computedFiguresDescription": "Veloq berekent fitheid, vermoeidheid en vorm voor ritten die intervals.icu niet heeft, en voor een bibliotheek zonder intervals.icu-account. Zet dit uit om alleen te tonen wat intervals.icu levert."
@@ -3262,8 +3260,6 @@
       "next": "Volgende",
       "rest": "Rust",
       "upNext": "Hierna",
-      "done": "Set klaar",
-      "skipRest": "Rust overslaan",
       "progress": "{{done}} van {{total}} klaar",
       "setOf": "Set {{n}} van {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3351,7 +3347,6 @@
       "ungroup": "Uit de groep halen",
       "dragHandle": "Sleep om te herordenen, of zet neer op een andere oefening om te groeperen",
       "resting": "Rust {{time}}",
-      "skipRest": "Rust overslaan",
       "refused": "Die wijziging is geweigerd.",
       "reviewName": "Krachttraining",
       "saveAsWorkout": "Opslaan als training",
@@ -3390,7 +3385,8 @@
       "noneTickedMessage": "Voer het handmatig in of gooi de training weg.",
       "logManually": "Handmatig invoeren",
       "forgottenTitle": "Training afronden vanaf {{time}}?",
-      "import": "Importeren"
+      "import": "Importeren",
+      "confirmSet": "Bevestigen"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Set {{n}} van {{total}}",
@@ -3401,9 +3397,10 @@
       "allDone": "Alle sets klaar",
       "totals": "{{sets}} · {{volume}}",
       "emptyHint": "Voeg een oefening toe om te beginnen",
-      "done": "Klaar",
       "sets_one": "{{count}} set",
-      "sets_other": "{{count}} sets"
+      "sets_other": "{{count}} sets",
+      "endSet": "Set beëindigen",
+      "startSet": "Set starten"
     }
   },
   "support": {
@@ -3423,7 +3420,9 @@
     "tipLarge": "Groot",
     "tipNote": "Een fooi is een gift en ontgrendelt niets. Veloq is voor iedereen gratis.",
     "shareCrashLog": "Crashlogboek delen",
-    "noCrashLog": "Geen crashes geregistreerd"
+    "viewCrashLog": "Crashlogboek bekijken",
+    "noCrashLog": "Geen crashes geregistreerd",
+    "crashLogUnreadable": "Het crashlogboek kon niet worden gelezen"
   },
   "sensors": {
     "title": "Sensoren",
@@ -3903,6 +3902,8 @@
     }
   },
   "experimental": {
+    "onCount_one": "{{count}} aan",
+    "onCount_other": "{{count}} aan",
     "title": "Experimentele functies",
     "previewNote": "Dit zijn vroege previews die nog niet af zijn. Door er een aan te zetten, accepteer je dat de gegevens ervan bij een toekomstige update gewist kunnen worden.",
     "open": "Openen",
@@ -5519,7 +5520,13 @@
       "finished": "Alle sets zijn klaar",
       "rest": "Rust {{time}}",
       "startRest": "Rust starten",
-      "endRest": "Rust beëindigen",
+      "endSet": "Set beëindigen",
+      "countReps": "Herhalingen gedaan",
+      "countSeconds": "Seconden gedaan",
+      "confirmSet": "Bevestigen",
+      "cancelSet": "Annuleren",
+      "countInvalid": "Ongeldig aantal",
+      "startSet": "Set starten",
       "previous": "Ervoor: {{done}} van {{of}} sets klaar",
       "next": "Daarna: {{done}} van {{of}} sets klaar",
       "all": "Sessie",

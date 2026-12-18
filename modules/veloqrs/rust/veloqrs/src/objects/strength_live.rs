@@ -387,6 +387,7 @@ fn live_edit(edit: &FfiLiveEdit, unit: WeightUnit) -> Result<LiveEdit, VeloqErro
         Kind::CompleteSet => LiveEdit::CompleteSet {
             exercise: exercise()?,
             set: set()?,
+            done: reps_or_secs(kind, edit.value)?,
         },
         Kind::ReopenSet => LiveEdit::ReopenSet {
             exercise: exercise()?,
@@ -760,6 +761,7 @@ mod tests {
             LiveEdit::CompleteSet {
                 exercise: 0,
                 set: 0,
+                done: None,
             },
         );
         apply(
@@ -767,6 +769,7 @@ mod tests {
             LiveEdit::CompleteSet {
                 exercise: 0,
                 set: 1,
+                done: None,
             },
         );
 
@@ -1102,12 +1105,94 @@ mod tests {
         );
         assert!(!live_read(&engine).exercises[0].sets[0].done);
 
+        apply(
+            &engine,
+            LiveEdit::AddSet {
+                exercise: 0,
+                after: None,
+            },
+        );
+        tick.set = Some(1);
+        tick.value = Some(5.0);
+        edit_session(&engine, &tick, NOW + 10).unwrap();
+        let counted = live_read(&engine).exercises[0].sets[1].clone();
+        assert!(counted.done);
+        assert_eq!(counted.reps, Some(5));
+
         let mut reps = edit(FfiLiveEditKind::SetReps);
         reps.exercise = Some(0);
         reps.set = Some(0);
         reps.value = Some(8.0);
         let outcome = edit_session(&engine, &reps, NOW).unwrap();
         assert!(!outcome.session.exercises[0].sets[0].needs_value);
+    }
+
+    #[test]
+    fn a_tick_with_a_count_records_it_on_that_set_alone() {
+        let (_dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        add_exercise(&engine, BENCH);
+        for _ in 0..2 {
+            apply(
+                &engine,
+                LiveEdit::AddSet {
+                    exercise: 0,
+                    after: None,
+                },
+            );
+        }
+        let mut reps = edit(FfiLiveEditKind::SetReps);
+        reps.exercise = Some(0);
+        reps.set = Some(0);
+        reps.value = Some(6.0);
+        edit_session(&engine, &reps, NOW).unwrap();
+
+        let mut tick = edit(FfiLiveEditKind::CompleteSet);
+        tick.exercise = Some(0);
+        tick.set = Some(0);
+        tick.value = Some(4.0);
+        let outcome = edit_session(&engine, &tick, NOW + 30).unwrap();
+        assert!(outcome.carried_to.is_empty());
+        let sets = live_read(&engine).exercises[0].sets.clone();
+        assert!(sets[0].done);
+        assert_eq!(sets[0].reps, Some(4));
+        assert_eq!(sets[1].reps, Some(6));
+        assert_eq!(sets[2].reps, Some(6));
+        assert!(!sets[1].done);
+
+        let mut plain = edit(FfiLiveEditKind::CompleteSet);
+        plain.exercise = Some(0);
+        plain.set = Some(1);
+        edit_session(&engine, &plain, NOW + 60).unwrap();
+        let sets = live_read(&engine).exercises[0].sets.clone();
+        assert!(sets[1].done);
+        assert_eq!(sets[1].reps, Some(6));
+    }
+
+    #[test]
+    fn a_timed_set_ended_with_a_time_records_that_time() {
+        let (_dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        add_exercise(&engine, PLANK);
+        let mut duration = edit(FfiLiveEditKind::SetDuration);
+        duration.exercise = Some(0);
+        duration.set = Some(0);
+        duration.value = Some(30.0);
+        edit_session(&engine, &duration, NOW).unwrap();
+
+        let mut tick = edit(FfiLiveEditKind::CompleteSet);
+        tick.exercise = Some(0);
+        tick.set = Some(0);
+        tick.value = Some(22.0);
+        edit_session(&engine, &tick, NOW + 30).unwrap();
+        let set = live_read(&engine).exercises[0].sets[0].clone();
+        assert!(set.done);
+        assert_eq!(set.duration_secs, Some(22.0));
+        assert_eq!(set.reps, None);
     }
 
     #[test]
@@ -1155,6 +1240,16 @@ mod tests {
             Err(VeloqError::ParseError { .. })
         ));
 
+        let mut tick = edit(FfiLiveEditKind::CompleteSet);
+        tick.exercise = Some(0);
+        tick.set = Some(0);
+        tick.value = Some(0.0);
+        assert!(matches!(
+            edit_session(&engine, &tick, NOW),
+            Err(VeloqError::ParseError { .. })
+        ));
+        assert!(!live_read(&engine).exercises[0].sets[0].done);
+
         let mut weight = edit(FfiLiveEditKind::SetWeight);
         weight.exercise = Some(0);
         weight.set = Some(0);
@@ -1181,6 +1276,14 @@ mod tests {
         reps.value = Some(-3.0);
         assert!(matches!(
             live_edit(&reps, WeightUnit::Kilogram),
+            Err(VeloqError::ParseError { .. })
+        ));
+        let mut tick = edit(FfiLiveEditKind::CompleteSet);
+        tick.exercise = Some(0);
+        tick.set = Some(0);
+        tick.value = Some(8.5);
+        assert!(matches!(
+            live_edit(&tick, WeightUnit::Kilogram),
             Err(VeloqError::ParseError { .. })
         ));
         reps.value = None;
@@ -1305,6 +1408,7 @@ mod tests {
             LiveEdit::CompleteSet {
                 exercise: 0,
                 set: 0,
+                done: None,
             },
         ] {
             engine.edit_live_strength_session(&edit, NOW + 4).unwrap();
@@ -1439,6 +1543,7 @@ mod tests {
             LiveEdit::CompleteSet {
                 exercise: 0,
                 set: 0,
+                done: None,
             },
         ] {
             engine.edit_live_strength_session(&change, NOW + 1).unwrap();

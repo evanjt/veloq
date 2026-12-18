@@ -807,6 +807,7 @@ describe('the session screen', () => {
       exercise: 0,
       set: 0,
       field: 'reps',
+      ending: true,
     });
     expect(editsSent()).toEqual([]);
   });
@@ -911,25 +912,48 @@ describe('the session screen', () => {
     back.restore();
   });
 
-  it('ticks a set done in one engine call and draws the rest the engine started', () => {
+  it("a row's tick opens the end-set confirm, and confirming completes the set in one engine call", async () => {
     renderRecorder();
+    mockOpenSheet.mockResolvedValueOnce({ kind: 'selected', value: 4 });
     answerNextEditWith(session(BENCH_AND_ROW.exercises as never, { restStartedAt: 100 }));
     const focusReads = strength.getLiveFocusState.mock.calls.length;
 
-    fireEvent.press(screen.getByTestId('strength-set-0-0-done'));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-set-0-0-done'));
+    });
 
-    expect(editsSent()).toEqual([{ kind: 'CompleteSet', exercise: 0, set: 0 }]);
+    expect(mockOpenSheet).toHaveBeenCalledWith('sheets/strength-set', {
+      exercise: 0,
+      set: 0,
+      field: 'reps',
+      ending: true,
+    });
+    expect(editsSent()).toEqual([{ kind: 'CompleteSet', exercise: 0, set: 0, value: 4 }]);
     expect(strength.getLiveFocusState.mock.calls.length).toBe(focusReads);
-    expect(screen.getByTestId('strength-rest-skip')).toBeTruthy();
+    expect(screen.getByTestId('strength-rest-start')).toBeTruthy();
   });
 
-  it('starts no rest after the last set is done', () => {
+  it('starts no rest after the last set is done', async () => {
     renderRecorder();
+    mockOpenSheet.mockResolvedValueOnce({ kind: 'selected', value: 12 });
     answerNextEditWith(session(BENCH_AND_ROW.exercises as never, { currentExercise: undefined }));
 
-    fireEvent.press(screen.getByTestId('strength-set-1-0-done'));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-set-1-0-done'));
+    });
 
-    expect(editsSent()).toEqual([{ kind: 'CompleteSet', exercise: 1, set: 0 }]);
+    expect(editsSent()).toEqual([{ kind: 'CompleteSet', exercise: 1, set: 0, value: 12 }]);
+  });
+
+  it('ends nothing when the confirm is closed any other way', async () => {
+    renderRecorder();
+    mockOpenSheet.mockResolvedValueOnce({ kind: 'cancelled' });
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-set-0-0-done'));
+    });
+
+    expect(editsSent()).toEqual([]);
   });
 
   it('reopens a done set that is tapped again', () => {
@@ -1245,26 +1269,32 @@ describe('the session screen', () => {
     expect(screen.getByText('Pause the reps')).toBeTruthy();
   });
 
-  vaultIt('shows a refused edit as a notice', () => {
+  vaultIt('shows a refused edit as a notice', async () => {
     renderRecorder();
     strength.editLiveStrengthSession.mockImplementationOnce(() => {
       throw new Error('no set 9 of exercise 0');
     });
 
-    fireEvent.press(screen.getByTestId('strength-set-0-0-done'));
+    mockOpenSheet.mockResolvedValueOnce({ kind: 'selected', value: 8 });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-set-0-0-done'));
+    });
 
     expect(mockShowNotice).toHaveBeenCalledWith(
       expect.objectContaining({ message: 'strength.recorder.refused' })
     );
   });
 
-  it('keeps the session as it was when the engine refuses a change', () => {
+  it('keeps the session as it was when the engine refuses a change', async () => {
     renderRecorder();
     strength.editLiveStrengthSession.mockImplementationOnce(() => {
       throw new Error('no set 9 of exercise 0');
     });
 
-    fireEvent.press(screen.getByTestId('strength-set-0-0-done'));
+    mockOpenSheet.mockResolvedValueOnce({ kind: 'selected', value: 8 });
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-set-0-0-done'));
+    });
 
     expect(screen.getByTestId('strength-set-0-2')).toBeTruthy();
     expect(mockShowNotice).toHaveBeenCalledWith(
@@ -1368,6 +1398,7 @@ describe('the session screen', () => {
       exercise: 0,
       set: 0,
       field: 'reps',
+      ending: true,
     });
     expect(editsSent()).toEqual([]);
   });
@@ -1440,10 +1471,11 @@ describe('the now bar', () => {
   const resting = (restStartedAt: number, restSecs?: number) =>
     session(BENCH_AND_ROW_EXERCISES, { currentSet: 1, restStartedAt, restSecs });
 
-  it('Done in the bar completes the set in hand with one edit', () => {
+  it('End set in the bar sends no edit until the confirm settles, then completes the set with the count', async () => {
     strength.getLiveStrengthSession.mockReturnValue(BENCH_AND_ROW);
     renderRecorder();
     answerNextEditWith(BENCH_AND_ROW);
+    mockOpenSheet.mockResolvedValueOnce({ kind: 'selected', value: 4 });
 
     expect(screen.getByTestId('strength-now-caption').props.children).toBe(
       'strength.nowBar.setOf:Bench Press,1,3'
@@ -1451,9 +1483,30 @@ describe('the now bar', () => {
     expect(screen.getByTestId('strength-now-figure').props.children).toBe(
       'strength.nowBar.weightByReps:strength.recorder.weightKg:40,20'
     );
-    fireEvent.press(screen.getByTestId('strength-now-done'));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-now-done'));
+    });
 
-    expect(editsSent()).toEqual([{ kind: 'CompleteSet', exercise: 0, set: 0 }]);
+    expect(mockOpenSheet).toHaveBeenCalledWith('sheets/strength-set', {
+      exercise: 0,
+      set: 0,
+      field: 'reps',
+      ending: true,
+    });
+    expect(editsSent()).toEqual([{ kind: 'CompleteSet', exercise: 0, set: 0, value: 4 }]);
+  });
+
+  it('End set in the bar sends no edit when the confirm is dismissed', async () => {
+    strength.getLiveStrengthSession.mockReturnValue(BENCH_AND_ROW);
+    renderRecorder();
+    mockOpenSheet.mockResolvedValueOnce({ kind: 'cancelled' });
+
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-now-done'));
+    });
+
+    expect(editsSent()).toEqual([]);
+    expect(screen.getByTestId('strength-now-done')).toBeTruthy();
   });
 
   it('with every set done the bar offers Finish', () => {
@@ -1503,7 +1556,7 @@ describe('the now bar', () => {
     });
   });
 
-  it('past the rest end the bar counts overtime, and Skip rest sends EndRest', () => {
+  it('past the rest end the bar counts overtime, and Start set sends EndRest', () => {
     strength.getLiveStrengthSession.mockReturnValue(resting(NOW - 80, 90));
     renderRecorder();
     answerNextEditWith(BENCH_AND_ROW);
@@ -1511,7 +1564,7 @@ describe('the now bar', () => {
     expect(screen.getByTestId('strength-rest-elapsed').props.children).toBe('0:10');
     act(() => jest.advanceTimersByTime(22_000));
     expect(screen.getByTestId('strength-rest-elapsed').props.children).toBe('+0:12');
-    fireEvent.press(screen.getByTestId('strength-rest-skip'));
+    fireEvent.press(screen.getByTestId('strength-rest-start'));
 
     expect(editsSent()).toEqual([{ kind: 'EndRest' }]);
   });
@@ -1551,7 +1604,7 @@ describe('the now bar', () => {
     fireEvent.press(screen.getByTestId('strength-now-text'));
 
     expect(mockOpenSheet.mock.calls).toEqual([
-      ['sheets/strength-set', { exercise: 0, set: 0, field: 'reps' }],
+      ['sheets/strength-set', { exercise: 0, set: 0, field: 'reps', ending: true }],
       ['sheets/strength-set', { exercise: 0, set: 0, field: 'reps' }],
     ]);
     expect(editsSent()).toEqual([]);
@@ -1571,7 +1624,7 @@ describe('the now bar', () => {
     );
   });
 
-  vaultIt('announces the start and the end of a rest once each', () => {
+  vaultIt('announces the start and the end of a rest once each', async () => {
     const announce = jest
       .spyOn(AccessibilityInfo, 'announceForAccessibility')
       .mockImplementation(() => {});
@@ -1579,10 +1632,13 @@ describe('the now bar', () => {
     renderRecorder();
     answerNextEditWith(resting(NOW, 30));
     answerNextEditWith(BENCH_AND_ROW);
+    mockOpenSheet.mockResolvedValueOnce({ kind: 'selected', value: 8 });
 
-    fireEvent.press(screen.getByTestId('strength-now-done'));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId('strength-now-done'));
+    });
     act(() => jest.advanceTimersByTime(45_000));
-    fireEvent.press(screen.getByTestId('strength-rest-skip'));
+    fireEvent.press(screen.getByTestId('strength-rest-start'));
 
     expect(announce.mock.calls.map(([message]) => message)).toEqual([
       'strength.nowBar.restNext:Bench Press,2',
@@ -1603,8 +1659,8 @@ describe('the now bar', () => {
     expect(
       StyleSheet.flatten(row.getByTestId('strength-now-figure-column').props.style).flexShrink
     ).toBe(0);
-    expect(row.getByTestId('strength-rest-skip')).toBeTruthy();
-    expect(screen.queryByText('strength.recorder.skipRest')).toBeNull();
+    expect(row.getByTestId('strength-rest-start')).toBeTruthy();
+    expect(screen.queryByText('strength.nowBar.startSet')).toBeNull();
     scale.mockRestore();
   });
 

@@ -1026,10 +1026,10 @@
     },
     "noActivitiesFor": "Nessuna attività per {{filters}}",
     "searchPlaceholder": "Cerca attività…",
-    "streamConsentTitle": "Scaricare i dati di attività mancanti?",
-    "streamConsentBody_one": "A {{count}} attività mancano le serie di frequenza cardiaca, potenza e cadenza. Il download usa circa {{megabytes}} MB di dati.",
-    "streamConsentBody_many": "A {{count}} di attività mancano le serie di frequenza cardiaca, potenza e cadenza. Il download usa circa {{megabytes}} MB di dati.",
-    "streamConsentBody_other": "A {{count}} attività mancano le serie di frequenza cardiaca, potenza e cadenza. Il download usa circa {{megabytes}} MB di dati.",
+    "streamConsentTitle": "Scaricare i dati di attività e i file originali mancanti?",
+    "streamConsentBody_one": "A {{count}} attività mancano i dati registrati o il file originale. Il download usa circa {{megabytes}} MB di dati.",
+    "streamConsentBody_many": "A {{count}} di attività mancano i dati registrati o i file originali. Il download usa circa {{megabytes}} MB di dati.",
+    "streamConsentBody_other": "A {{count}} attività mancano i dati registrati o i file originali. Il download usa circa {{megabytes}} MB di dati.",
     "streamConsentDownload": "Scarica",
     "streamConsentDecline": "Non ora",
     "sectionsChangedTitleOwed": "Le tue sezioni sono in aggiornamento",
@@ -1995,7 +1995,7 @@
       "turnBack": "Inversione tra {{distance}}"
     },
     "returnToRecording": "Torna alla registrazione",
-    "batteryOptNudge": "Ottimizzazione batteria attiva",
+    "batteryOptNudge": "Ottimizzazione batteria",
     "batteryOptOpenSettings": "Risolvi",
     "writeScopeNotGranted": "L'autorizzazione in scrittura non è stata concessa",
     "signInRequired": "Accedi per registrare",
@@ -2814,8 +2814,6 @@
     "debugMode": "Modalità debug",
     "debugModeDescription": "Mostra la diagnostica interna nelle pagine di dettaglio",
     "developerDashboardDescription": "Statistiche del motore, prestazioni FFI, memoria",
-    "experimentalFeatures": "Funzioni sperimentali",
-    "experimentalDashboardDescription": "Attiva o disattiva ogni funzione sperimentale e aprila",
     "editProfile": "Modifica profilo",
     "computedFigures": "Valori di forma fisica propri di Veloq",
     "computedFiguresDescription": "Veloq calcola forma fisica, affaticamento e freschezza per le uscite che intervals.icu non possiede, e per una libreria senza account intervals.icu. Disattivalo per mostrare solo ciò che fornisce intervals.icu."
@@ -3346,8 +3344,6 @@
       "next": "Successivo",
       "rest": "Recupero",
       "upNext": "Prossimo",
-      "done": "Serie completata",
-      "skipRest": "Salta il recupero",
       "progress": "{{done}} di {{total}} completate",
       "setOf": "Serie {{n}} di {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3435,7 +3431,6 @@
       "ungroup": "Rimuovi dal gruppo",
       "dragHandle": "Trascina per riordinare, o rilascia su un altro esercizio per raggruppare",
       "resting": "Recupero {{time}}",
-      "skipRest": "Salta il recupero",
       "refused": "La modifica è stata rifiutata.",
       "reviewName": "Sessione di forza",
       "saveAsWorkout": "Salva come allenamento",
@@ -3478,7 +3473,8 @@
       "noneTickedMessage": "Registralo manualmente o elimina l’allenamento.",
       "logManually": "Registra manualmente",
       "forgottenTitle": "Terminare l’allenamento alle {{time}}?",
-      "import": "Importa"
+      "import": "Importa",
+      "confirmSet": "Conferma"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Serie {{n}} di {{total}}",
@@ -3489,10 +3485,11 @@
       "allDone": "Tutte le serie completate",
       "totals": "{{sets}} · {{volume}}",
       "emptyHint": "Aggiungi un esercizio per iniziare",
-      "done": "Fatto",
       "sets_one": "{{count}} serie",
       "sets_many": "{{count}} serie",
-      "sets_other": "{{count}} serie"
+      "sets_other": "{{count}} serie",
+      "endSet": "Termina serie",
+      "startSet": "Inizia serie"
     }
   },
   "support": {
@@ -3512,7 +3509,9 @@
     "tipLarge": "Grande",
     "tipNote": "Una mancia è una donazione e non sblocca nulla. Veloq è gratuita per tutti.",
     "shareCrashLog": "Condividi il log dei crash",
-    "noCrashLog": "Nessun crash registrato"
+    "viewCrashLog": "Mostra il log dei crash",
+    "noCrashLog": "Nessun crash registrato",
+    "crashLogUnreadable": "Impossibile leggere il log dei crash"
   },
   "sensors": {
     "title": "Sensori",
@@ -4010,6 +4009,9 @@
     }
   },
   "experimental": {
+    "onCount_one": "{{count}} attiva",
+    "onCount_many": "{{count}} attive",
+    "onCount_other": "{{count}} attive",
     "title": "Funzioni sperimentali",
     "previewNote": "Si tratta di anteprime in fase iniziale, non ancora completate. Se ne attivi una, accetti che i suoi dati possano essere cancellati in un futuro aggiornamento.",
     "open": "Apri",
@@ -5639,7 +5641,13 @@
       "finished": "Tutte le serie sono completate",
       "rest": "Recupero {{time}}",
       "startRest": "Avvia recupero",
-      "endRest": "Termina recupero",
+      "endSet": "Termina serie",
+      "countReps": "Ripetizioni fatte",
+      "countSeconds": "Secondi fatti",
+      "confirmSet": "Conferma",
+      "cancelSet": "Annulla",
+      "countInvalid": "Numero non valido",
+      "startSet": "Avvia serie",
       "previous": "Prima: {{done}} di {{of}} serie completate",
       "next": "Dopo: {{done}} di {{of}} serie completate",
       "all": "Sessione",

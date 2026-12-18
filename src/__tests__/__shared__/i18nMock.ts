@@ -30,6 +30,17 @@ export function fallbackOrKey() {
 }
 
 /**
+ * `fallbackOrKey`, except that interpolation values are written after the key as JSON, as
+ * `keysWithValues` does, so a suite can assert the count a plural string was given.
+ */
+export function fallbackOrKeyWithValues() {
+  return withT((key, arg) => {
+    if (typeof arg === 'string') return arg;
+    return arg ? `${key}:${JSON.stringify(arg as Values)}` : key;
+  });
+}
+
+/**
  * `t` answers the key alone, except for the keys given, which answer what their function
  * returns for the interpolation values. For a suite that asserts on one string's value.
  */

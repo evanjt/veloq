@@ -382,6 +382,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_sample_takes_its_grade_from_the_hundred_metres_around_it() {
         let distance: Vec<f64> = (0..=1000).map(f64::from).collect();
         let elevation: Vec<f64> = distance

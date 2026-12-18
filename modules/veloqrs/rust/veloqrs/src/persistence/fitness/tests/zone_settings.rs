@@ -226,6 +226,7 @@ fn power_and_pace_bounds_the_athlete_sets_keep_the_open_top_zone() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_default_power_and_pace_zones_are_these_percents() {
     let engine = PersistentEngine::in_memory().unwrap();
     let upper = |kind| bounds(&engine, "Run", kind).upper;

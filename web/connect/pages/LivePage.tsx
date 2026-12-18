@@ -28,7 +28,7 @@ import {
   completeSet,
   liveEdit,
   reopenSet,
-  restRemaining,
+  restSeconds,
   typedSet,
   typedValue,
   type LiveEdit,
@@ -87,10 +87,15 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
     void edit(typedSet(at, index, field, value));
   };
 
+  // The set being ended and the count the athlete confirms or changes before it is sent.
+  const [ending, setEnding] = useState<{ exercise: number; set: number; text: string } | null>(
+    null
+  );
+
   const live = answer?.session ?? null;
   const focus = answer?.focus ?? null;
   const symbol = answer?.weightSymbol ?? '';
-  const left = restRemaining(focus, now);
+  const left = restSeconds(focus, now);
   const current = focus?.current ?? null;
   const here =
     live && live.currentExercise !== null && live.currentSet !== null
@@ -165,6 +170,21 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
     );
   };
 
+  const startEnding = (exercise: number, index: number) => {
+    const planned = live?.exercises[exercise]?.sets[index];
+    const count = planned ? (planned.reps ?? planned.durationSecs) : null;
+    const text = count === null || count === undefined ? '' : String(count);
+    setEnding({ exercise, set: index, text });
+  };
+
+  const confirmEnding = () => {
+    if (!ending) return;
+    const value = typedValue(ending.text);
+    if (value === undefined) return;
+    setEnding(null);
+    void edit(completeSet(ending.exercise, ending.set, value));
+  };
+
   const columns: Column<SetRow>[] = [
     {
       key: 'exercise',
@@ -193,7 +213,7 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
           aria-label={t('connectPage.live.doneSet', { exercise: row.name, set: row.index + 1 })}
           checked={row.set.done}
           onChange={(checked) =>
-            void edit(checked ? completeSet(row.at, row.index) : reopenSet(row.at, row.index))
+            checked ? startEnding(row.at, row.index) : void edit(reopenSet(row.at, row.index))
           }
         />
       ),
@@ -231,6 +251,35 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
         />
       ) : null}
       {refused ? <ErrorState title={refused} /> : null}
+      {ending ? (
+        <div id="live-confirm" role="group" aria-label={t('connectPage.live.endSet')}>
+          <TextField
+            data-cell="confirm"
+            label={
+              live?.exercises[ending.exercise]?.sets[ending.set]?.reps === null
+                ? t('connectPage.live.countSeconds')
+                : t('connectPage.live.countReps')
+            }
+            inputMode="decimal"
+            defaultValue={ending.text}
+            key={`${ending.exercise}:${ending.set}`}
+            error={
+              typedValue(ending.text) === undefined ? t('connectPage.live.countInvalid') : null
+            }
+            onChange={(value) => setEnding({ ...ending, text: value })}
+            onKeyDown={(event: KeyboardEvent<HTMLInputElement>) => {
+              if (event.key === 'Enter') confirmEnding();
+              else if (event.key === 'Escape') setEnding(null);
+            }}
+          />
+          <Button id="live-confirm-ok" variant="primary" onClick={confirmEnding}>
+            {t('connectPage.live.confirmSet')}
+          </Button>
+          <Button id="live-confirm-cancel" variant="ghost" onClick={() => setEnding(null)}>
+            {t('connectPage.live.cancelSet')}
+          </Button>
+        </div>
+      ) : null}
       {live && focus ? (
         <>
           <div className="live-row">
@@ -264,7 +313,7 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
                   <Button
                     id="live-tick"
                     variant="primary"
-                    onClick={() => void edit(completeSet(here.exercise, here.set))}
+                    onClick={() => startEnding(here.exercise, here.set)}
                   >
                     {t('connectPage.live.tick')}
                   </Button>
@@ -272,15 +321,16 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
               ) : (
                 <p id="live-finished">{t('connectPage.live.finished')}</p>
               )}
-              {left !== null ? (
-                <p id="live-rest">
+              {focus.phase === 'rest' && left !== null ? (
+                <p id="live-rest" data-time={attemptTime(left)}>
                   {t('connectPage.live.rest', { time: attemptTime(left) })}{' '}
                   <Button
+                    id="live-start-set"
                     size="sm"
                     variant="secondary"
                     onClick={() => void edit(liveEdit('endRest'))}
                   >
-                    {t('connectPage.live.endRest')}
+                    {t('connectPage.live.startSet')}
                   </Button>
                 </p>
               ) : (

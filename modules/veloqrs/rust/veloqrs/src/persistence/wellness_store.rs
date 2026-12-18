@@ -216,21 +216,70 @@ pub(crate) fn write_computed_days(
     })
 }
 
-/// Remove every figure Veloq worked out and resolve the days that held one: a
-/// day another source holds shows that source's values, and a day only Veloq
-/// held is removed. Answers the dates whose shown day changed.
-pub(crate) fn clear_computed(conn: &Connection) -> SqlResult<Vec<String>> {
-    in_savepoint(conn, "wellness_computed_clear", |conn| {
+/// Remove the fitness, fatigue and ramp rate Veloq worked out for `dates`,
+/// keeping each day's eFTP, and resolve those days.
+pub(crate) fn clear_computed_load(conn: &Connection, dates: &[String]) -> SqlResult<Vec<String>> {
+    if dates.is_empty() {
+        return Ok(Vec::new());
+    }
+    in_savepoint(conn, "wellness_computed_clear_load", |conn| {
+        for date in dates {
+            conn.execute(
+                "UPDATE wellness_computed SET ctl = NULL, atl = NULL, ramp_rate = NULL
+                  WHERE date = ?1",
+                [date],
+            )?;
+            conn.execute(
+                "DELETE FROM wellness_computed WHERE date = ?1 AND eftp IS NULL",
+                [date],
+            )?;
+        }
+        resolve_dates(conn, dates.iter().map(String::as_str))
+    })
+}
+
+/// Remove every eFTP Veloq worked out, keeping its load figures, and resolve
+/// the days that held one.
+pub(crate) fn clear_computed_eftp(conn: &Connection) -> SqlResult<Vec<String>> {
+    in_savepoint(conn, "wellness_computed_clear_eftp", |conn| {
         let dates: Vec<String> = conn
-            .prepare("SELECT date FROM wellness_computed")?
+            .prepare("SELECT date FROM wellness_computed WHERE eftp IS NOT NULL")?
             .query_map([], |row| row.get(0))?
             .collect::<SqlResult<_>>()?;
         if dates.is_empty() {
             return Ok(Vec::new());
         }
-        conn.execute("DELETE FROM wellness_computed", [])?;
+        conn.execute("UPDATE wellness_computed SET eftp = NULL", [])?;
+        conn.execute(
+            "DELETE FROM wellness_computed
+              WHERE ctl IS NULL AND atl IS NULL AND ramp_rate IS NULL",
+            [],
+        )?;
         resolve_dates(conn, dates.iter().map(String::as_str))
     })
+}
+
+/// The fitness and fatigue intervals.icu served on a day, each absent where
+/// it gave none.
+pub(crate) type ServedLoad = (Option<f64>, Option<f64>);
+
+/// Every day intervals.icu gave any load figure, with what it gave.
+pub(crate) fn served_load(conn: &Connection) -> SqlResult<HashMap<chrono::NaiveDate, ServedLoad>> {
+    let mut stmt = conn.prepare(
+        "SELECT date, ctl, atl FROM wellness_intervals
+          WHERE ctl IS NOT NULL OR atl IS NOT NULL OR ramp_rate IS NOT NULL",
+    )?;
+    let rows = stmt.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get(1)?, row.get(2)?))
+    })?;
+    let mut served = HashMap::new();
+    for row in rows {
+        let (date, ctl, atl) = row?;
+        if let Ok(date) = chrono::NaiveDate::parse_from_str(&date, "%Y-%m-%d") {
+            served.insert(date, (finite(ctl), finite(atl)));
+        }
+    }
+    Ok(served)
 }
 
 /// Fitness, fatigue and ramp rate as stored, each absent where none is.

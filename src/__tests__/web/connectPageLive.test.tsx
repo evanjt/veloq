@@ -13,9 +13,11 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { LivePage } from '../../../web/connect/pages/LivePage';
 import {
   completeSet,
+  liveEdit,
   reopenSet,
   liveNow,
   restRemaining,
+  restSeconds,
   typedSet,
   typedValue,
   type LiveAnswer,
@@ -179,8 +181,13 @@ describe('the live session pane', () => {
       root.root.findByProps({ id: 'live-tick' }).props.onClick();
     });
     await settle();
+    expect(phone.callsOf('strength.liveEdit')).toHaveLength(0);
+    await act(async () => {
+      root.root.findByProps({ id: 'live-confirm-ok' }).props.onClick();
+    });
+    await settle();
     expect(phone.callsOf('strength.liveEdit')).toEqual([
-      { method: 'strength.liveEdit', params: { edit: completeSet(0, 0) } },
+      { method: 'strength.liveEdit', params: { edit: completeSet(0, 0, 8) } },
     ]);
     expect(root.root.findByProps({ id: 'live-rest' })).toBeTruthy();
     const rows = root.root
@@ -223,6 +230,9 @@ describe('the live session pane', () => {
     await settle();
     await act(async () => {
       root.root.findByProps({ id: 'live-tick' }).props.onClick();
+    });
+    await act(async () => {
+      root.root.findByProps({ id: 'live-confirm-ok' }).props.onClick();
     });
     await settle();
     expect(alerts(root)).toHaveLength(1);
@@ -413,8 +423,13 @@ describe('the live session table', () => {
       boxes[2].props.onChange(true);
     });
     await settle();
+    expect(phone.callsOf('strength.liveEdit')).toHaveLength(0);
+    await act(async () => {
+      root.root.findByProps({ id: 'live-confirm-ok' }).props.onClick();
+    });
+    await settle();
     expect(phone.callsOf('strength.liveEdit')).toEqual([
-      { method: 'strength.liveEdit', params: { edit: completeSet(0, 2) } },
+      { method: 'strength.liveEdit', params: { edit: completeSet(0, 2, 8) } },
     ]);
     root.unmount();
   });
@@ -430,6 +445,93 @@ describe('the live session table', () => {
       { method: 'strength.liveEdit', params: { edit: reopenSet(0, 0) } },
     ]);
     root.unmount();
+  });
+});
+
+describe('ending a set and resting until the next', () => {
+  const mountAt = async (held: { value: LiveAnswer }, now = 1_000_000) => {
+    const phone = phoneHolding(held);
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(phone.wrap(<LivePage nowSeconds={() => now} />));
+    });
+    await settle();
+    return { phone, root };
+  };
+
+  const restingUp = (): LiveAnswer => {
+    const base = answer(1, null) as unknown as { focus: object; session: object };
+    return {
+      ...base,
+      focus: { ...base.focus, phase: 'rest', restStartedAt: 999_900, restSecs: null },
+    } as unknown as LiveAnswer;
+  };
+
+  it('shows a rest with no end counting up, with Start set and no start-rest button', async () => {
+    const { root, phone } = await mountAt({ value: restingUp() });
+    expect(root.root.findByProps({ id: 'live-rest' }).props['data-time']).toBe('1:40');
+    const labels = root.root
+      .findAllByType('button')
+      .map((button) => wordsOf(button.props.children));
+    expect(labels).toContain('connectPage.live.startSet');
+    expect(labels).not.toContain('connectPage.live.startRest');
+    await act(async () => {
+      root.root.findByProps({ id: 'live-start-set' }).props.onClick();
+    });
+    await settle();
+    expect(phone.callsOf('strength.liveEdit')).toEqual([
+      { method: 'strength.liveEdit', params: { edit: liveEdit('endRest') } },
+    ]);
+    root.unmount();
+  });
+
+  it('sends the count typed into the confirm, once', async () => {
+    const { root, phone } = await mountAt({ value: answer(0, null) });
+    await act(async () => {
+      root.root.findByProps({ id: 'live-tick' }).props.onClick();
+    });
+    const field = root.root.findByProps({ 'data-cell': 'confirm' });
+    expect(field.props.defaultValue).toBe('8');
+    await act(async () => {
+      field.props.onChange('4');
+    });
+    await act(async () => {
+      root.root.findByProps({ id: 'live-confirm-ok' }).props.onClick();
+    });
+    await settle();
+    expect(phone.callsOf('strength.liveEdit')).toEqual([
+      { method: 'strength.liveEdit', params: { edit: completeSet(0, 0, 4) } },
+    ]);
+    expect(root.root.findAllByProps({ id: 'live-confirm' })).toHaveLength(0);
+    root.unmount();
+  });
+
+  it('sends nothing when the confirm is cancelled, and unticking stays one click', async () => {
+    const { root, phone } = await mountAt({ value: answer(2, null) });
+    await act(async () => {
+      root.root.findByProps({ id: 'live-tick' }).props.onClick();
+    });
+    await act(async () => {
+      root.root.findByProps({ id: 'live-confirm-cancel' }).props.onClick();
+    });
+    expect(root.root.findAllByProps({ id: 'live-confirm' })).toHaveLength(0);
+    expect(phone.callsOf('strength.liveEdit')).toHaveLength(0);
+    await act(async () => {
+      root.root.findAllByType(Checkbox)[0].props.onChange(false);
+    });
+    await settle();
+    expect(phone.callsOf('strength.liveEdit')).toEqual([
+      { method: 'strength.liveEdit', params: { edit: reopenSet(0, 0) } },
+    ]);
+    root.unmount();
+  });
+
+  it('reads rest seconds: left with an end, elapsed without, null outside a rest', () => {
+    expect(restSeconds(answer(1, 1_000_090).focus, 1_000_000)).toBe(90);
+    expect(restSeconds(restingUp().focus, 1_000_000)).toBe(100);
+    expect(restSeconds(restingUp().focus, 999_000)).toBe(0);
+    expect(restSeconds(answer(0, null).focus, 1_000_000)).toBeNull();
+    expect(restSeconds(null, 1)).toBeNull();
   });
 });
 

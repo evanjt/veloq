@@ -1004,9 +1004,9 @@
     },
     "noActivitiesFor": "没有符合 {{filters}} 的活动",
     "searchPlaceholder": "搜索活动…",
-    "streamConsentTitle": "下载缺失的活动数据？",
-    "streamConsentBody_one": "有 {{count}} 项活动缺少心率、功率和踏频数据序列。下载约使用 {{megabytes}} MB 流量。",
-    "streamConsentBody_other": "有 {{count}} 项活动缺少心率、功率和踏频数据序列。下载约使用 {{megabytes}} MB 流量。",
+    "streamConsentTitle": "下载缺失的活动数据和原始文件？",
+    "streamConsentBody_one": "有 {{count}} 项活动缺少记录数据或原始文件。下载约使用 {{megabytes}} MB 流量。",
+    "streamConsentBody_other": "有 {{count}} 项活动缺少记录数据或原始文件。下载约使用 {{megabytes}} MB 流量。",
     "streamConsentDownload": "下载",
     "streamConsentDecline": "暂不",
     "sectionsChangedTitleOwed": "你的路段正在更新",
@@ -1954,7 +1954,7 @@
       "turnBack": "{{distance}}后掉头"
     },
     "returnToRecording": "返回记录",
-    "batteryOptNudge": "电池优化已开启",
+    "batteryOptNudge": "电池优化",
     "batteryOptOpenSettings": "修复",
     "writeScopeNotGranted": "未授予写入权限",
     "signInRequired": "登录后即可记录",
@@ -2742,8 +2742,6 @@
     "debugMode": "调试模式",
     "debugModeDescription": "在详情页显示内部诊断信息",
     "developerDashboardDescription": "引擎统计、FFI 性能、内存",
-    "experimentalFeatures": "实验性功能",
-    "experimentalDashboardDescription": "逐项开启或关闭实验性功能并打开它",
     "editProfile": "编辑个人资料",
     "computedFigures": "Veloq 自行计算的体能数据",
     "computedFiguresDescription": "Veloq 为 intervals.icu 没有的骑行，以及没有 intervals.icu 账户的库，计算体能、疲劳和状态。关闭后，仅显示 intervals.icu 提供的数据。"
@@ -3262,8 +3260,6 @@
       "next": "下一个",
       "rest": "休息",
       "upNext": "接下来",
-      "done": "完成该组",
-      "skipRest": "跳过休息",
       "progress": "已完成 {{done}}/{{total}} 组",
       "setOf": "第 {{n}} 组，共 {{total}} 组",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3351,7 +3347,6 @@
       "ungroup": "移出组合",
       "dragHandle": "拖动以重新排序，或拖放到另一个动作上以组合",
       "resting": "休息 {{time}}",
-      "skipRest": "跳过休息",
       "refused": "该更改被拒绝。",
       "reviewName": "力量训练",
       "saveAsWorkout": "保存为训练",
@@ -3390,7 +3385,8 @@
       "noneTickedMessage": "可手动记录，或放弃本次训练。",
       "logManually": "手动记录",
       "forgottenTitle": "按 {{time}} 结束本次训练？",
-      "import": "导入"
+      "import": "导入",
+      "confirmSet": "确认"
     },
     "nowBar": {
       "setOf": "{{exercise}} · 第 {{n}} 组，共 {{total}} 组",
@@ -3401,9 +3397,10 @@
       "allDone": "所有组已完成",
       "totals": "{{sets}} · {{volume}}",
       "emptyHint": "添加动作即可开始",
-      "done": "完成",
       "sets_one": "{{count}} 组",
-      "sets_other": "{{count}} 组"
+      "sets_other": "{{count}} 组",
+      "endSet": "结束该组",
+      "startSet": "开始该组"
     }
   },
   "support": {
@@ -3423,7 +3420,9 @@
     "tipLarge": "大额",
     "tipNote": "打赏是捐赠，不会解锁任何内容。Veloq 对所有人免费。",
     "shareCrashLog": "分享崩溃日志",
-    "noCrashLog": "未记录崩溃"
+    "viewCrashLog": "查看崩溃日志",
+    "noCrashLog": "未记录崩溃",
+    "crashLogUnreadable": "无法读取崩溃日志"
   },
   "sensors": {
     "title": "传感器",
@@ -3903,6 +3902,8 @@
     }
   },
   "experimental": {
+    "onCount_one": "已开启 {{count}} 项",
+    "onCount_other": "已开启 {{count}} 项",
     "title": "实验性功能",
     "previewNote": "这些是早期预览版，尚未完成。开启其中任一功能，即表示你接受其数据可能会在未来的更新中被清除。",
     "open": "打开",
@@ -5519,7 +5520,13 @@
       "finished": "所有组均已完成",
       "rest": "休息 {{time}}",
       "startRest": "开始休息",
-      "endRest": "结束休息",
+      "endSet": "结束这一组",
+      "countReps": "完成的次数",
+      "countSeconds": "完成的秒数",
+      "confirmSet": "确认",
+      "cancelSet": "取消",
+      "countInvalid": "数值无效",
+      "startSet": "开始下一组",
       "previous": "之前：已完成 {{done}}/{{of}} 组",
       "next": "之后：已完成 {{done}}/{{of}} 组",
       "all": "训练",

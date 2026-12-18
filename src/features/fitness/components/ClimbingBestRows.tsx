@@ -37,7 +37,11 @@ export function ClimbingBestRows({ bests }: ClimbingBestRowsProps) {
             isLast={index === bests.length - 1}
             activity={
               best.activity && best.activityId
-                ? { id: best.activityId, ...best.activity }
+                ? {
+                    id: best.activityId,
+                    ...best.activity,
+                    dateTone: best.isNew ? 'record' : undefined,
+                  }
                 : undefined
             }
           />

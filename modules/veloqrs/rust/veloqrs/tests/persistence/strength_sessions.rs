@@ -363,6 +363,7 @@ fn live_with_one_done_set(engine: &PersistentEngine) {
             &LiveEdit::CompleteSet {
                 exercise: 0,
                 set: 0,
+                done: None,
             },
             5_060,
         )
@@ -667,6 +668,7 @@ fn a_live_session_whose_only_done_set_is_a_warm_up_finishes_as_no_sets() {
             &LiveEdit::CompleteSet {
                 exercise: 0,
                 set: 0,
+                done: None,
             },
             5_060,
         )

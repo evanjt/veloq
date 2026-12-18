@@ -2548,6 +2548,7 @@ pub fn start_owed_work() -> FfiStartOutcome {
     // credential and Route Matching say.
     crate::persistence::climb_bests::start_backfill();
     crate::net::import::rebuild::start_backfill();
+    crate::net::import::rebuild::start_temperature_backfill();
     crate::net::import::repair::start_pass();
     crate::persistence::fitness::ride_metrics::start_backfill();
     crate::persistence::fitness::curve_backfill::start_backfill();

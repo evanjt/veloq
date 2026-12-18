@@ -196,6 +196,7 @@ pub(super) const ACTIVITY_KEYED_TABLES: &[&str] = &[
     "recorded_climbs",
     "file_track_checks",
     "stored_part_repairs",
+    "temperature_checked",
     "ride_identity",
     "ride_sources",
     "ride_parts",
@@ -851,6 +852,7 @@ impl PersistentEngine {
              DELETE FROM original_absent;
              DELETE FROM recorded_climbs;
              DELETE FROM file_track_checks;
+             DELETE FROM temperature_checked;
              DELETE FROM stored_part_repairs;
              DELETE FROM pack_state;
              DELETE FROM pack_carried;

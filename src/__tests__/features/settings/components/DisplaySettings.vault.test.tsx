@@ -220,6 +220,7 @@ jest.mock('@/features/settings', () =>
           .SettingsCard,
         SupportSection: () => null,
         FooterSection: () => null,
+        DeveloperSection: () => null,
       }),
       () => ({
         mapsHubSubtitle: () => '',
@@ -262,8 +263,8 @@ jest.mock('@/features/settings', () =>
         FooterSection: () => null,
         DataAttribution: jest.requireActual('@/features/settings/components/DataAttribution')
           .DataAttribution,
-        DeveloperRows: jest.requireActual('@/features/settings/components/DeveloperSection')
-          .DeveloperRows,
+        DeveloperSection: jest.requireActual('@/features/settings/components/DeveloperSection')
+          .DeveloperSection,
       }),
     ],
     1
@@ -642,12 +643,12 @@ describe('settings', () => {
           'Appearance',
           'Data & recording',
           'Library & backup',
+          'about.developer',
         ]);
         await collect('about', await render(<AboutScreen />), [
           'intervals.icu',
           'Veloq',
           'about.dataAttribution',
-          'about.developer',
         ]);
 
         expect(looks[0].look.textTransform).toBe('uppercase');
@@ -694,13 +695,13 @@ describe('settings', () => {
           const expected = { height: StyleSheet.hairlineWidth, colour, inset: 48 };
 
           const hub = await render(<SettingsScreen />);
-          // Groups of four, five and five rows: one divider between each pair.
-          expect(dividerLooks(hub)).toEqual(Array(3 + 4 + 4).fill(expected));
+          // Groups of four, five and five rows, then a developer group of two: one divider per pair.
+          expect(dividerLooks(hub)).toEqual(Array(3 + 4 + 4 + 1).fill(expected));
           await hub.unmount();
 
           const about = await render(<AboutScreen />);
-          // Three intervals.icu rows, six Veloq rows and three developer rows: one divider between each pair.
-          expect(dividerLooks(about)).toEqual(Array(2 + 5 + 2).fill(expected));
+          // Three intervals.icu rows and six Veloq rows: one divider between each pair.
+          expect(dividerLooks(about)).toEqual(Array(2 + 5).fill(expected));
           await about.unmount();
         }
       );

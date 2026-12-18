@@ -794,6 +794,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_pass_deeper_inside_than_the_slack_has_no_time() {
         let run = recording(200.0, SECTION_M + 40.0, SPEED, 1, 0);
         assert_eq!(lap(&run, "same", 200.0, SECTION_M), None);
@@ -1063,6 +1064,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_end_speed_is_read_over_thirty_seconds() {
         let speed = start_speed(|k| match k {
             ..=29 => 2.0,
@@ -1074,6 +1076,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_end_speed_is_read_over_a_hundred_metres_when_that_comes_first() {
         let speed = start_speed(|k| match k {
             ..=12 => 8.0,

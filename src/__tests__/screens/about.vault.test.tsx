@@ -1,6 +1,6 @@
 import React from 'react';
 import { Image } from 'react-native';
-import { act, render, fireEvent } from '@testing-library/react-native';
+import { render, fireEvent } from '@testing-library/react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import AboutScreen from '@/app/about';
 import { DataAttribution } from '@/features/settings';
@@ -8,8 +8,6 @@ import { openExternal } from '@/shared/app/openExternal';
 import { VELOQ_TERMS_URL } from '@/shared/app/supportLinks';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { FooterSection } from '@/features/settings/components/FooterSection';
-import { SupportSection } from '@/features/settings/components/SupportSection';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
@@ -20,15 +18,6 @@ jest.mock('@/shared/app/TopSafeAreaContext', () => ({
   useScreenSafeAreaEdges: () => [],
 }));
 jest.mock('@/shared/app/openExternal', () => ({ openExternal: jest.fn() }));
-jest.mock('expo-constants', () => ({
-  ...jest.requireActual('expo-constants'),
-  __esModule: true,
-  default: {
-    get expoConfig() {
-      return mockExpoConfig;
-    },
-  },
-}));
 jest.mock('@/shared/storage', () => ({
   getSetting: jest.fn(async () => null),
   setSetting: jest.fn(async () => {}),
@@ -47,14 +36,9 @@ jest.mock('react-native-iap', () => ({
 
 const appIcon = require('../../assets/icon.png');
 
-const mockExpoConfig: { version: string; extra: Record<string, unknown> } = {
-  version: '0.9.3',
-  extra: {},
-};
-
 const DEVELOPER_IDS = [
   'settings-version-text',
-  'settings-experimental-dashboard-link',
+  'settings-nav-experimental',
   'settings-debug-switch',
   'settings-developer-dashboard-link',
   'support-crash-log',
@@ -159,98 +143,21 @@ describe('the About terms and map credit', () => {
 });
 
 /**
- * Scenario: About showed the version alone while the settings footer named
- * the commit, so the two screens described one build differently.
+ * Scenario: About carried the developer tools beside the About links: Experimental, the Debug
+ * switch, the developer dashboard, the crash log, and the version line that unlocks them.
  *
- * Expected behaviour: About carries the version line, with the commit when the build has one,
- * and five taps on it unlock the developer rows.
- */
-describe('the About version line', () => {
-  it('names the commit the build was made from', async () => {
-    mockExpoConfig.extra = { buildCommit: 'c0ffee123' };
-    const { getByText } = await render(<AboutScreen />);
-    expect(getByText(/0\.9\.3 \(c0ffee123\)/)).toBeTruthy();
-  });
-
-  it('names the whole version line to a screen reader', async () => {
-    mockExpoConfig.extra = { buildCommit: 'a8f276dff' };
-    const { getByRole } = await render(<AboutScreen />);
-    expect(getByRole('button', { name: /0\.9\.3/ }).props.accessibilityLabel).toBe(
-      'about.version 0.9.3 (a8f276dff)'
-    );
-  });
-
-  it('unlocks the debug switch after five taps and not four', async () => {
-    useDebugStore.setState({ unlocked: false, enabled: false });
-    mockExpoConfig.extra = {};
-    const { getByRole, queryByTestId } = await render(<AboutScreen />);
-    const version = getByRole('button', { name: /0\.9\.3/ });
-
-    for (let i = 0; i < 4; i++) await fireEvent.press(version);
-    expect(queryByTestId('settings-debug-switch')).toBeNull();
-
-    await fireEvent.press(version);
-    expect(queryByTestId('settings-debug-switch')).toBeTruthy();
-  });
-
-  it('unlocks when each tap follows the last by a UI-driver gap of 4.4 seconds', async () => {
-    jest.useFakeTimers();
-    try {
-      useDebugStore.setState({ unlocked: false, enabled: false });
-      mockExpoConfig.extra = {};
-      const { getByRole, queryByTestId } = await render(<AboutScreen />);
-      const version = getByRole('button', { name: /0\.9\.3/ });
-
-      for (let i = 0; i < 5; i++) {
-        await fireEvent.press(version);
-        await act(async () => {
-          jest.advanceTimersByTime(4400);
-        });
-      }
-      expect(queryByTestId('settings-debug-switch')).toBeTruthy();
-    } finally {
-      jest.useRealTimers();
-    }
-  });
-
-  it('is the version alone when the build carries no stamp', async () => {
-    mockExpoConfig.extra = {};
-    const { getByText, queryByText } = await render(<AboutScreen />);
-    expect(getByText(/0\.9\.3/)).toBeTruthy();
-    expect(queryByText(/0\.9\.3 \(/)).toBeNull();
-  });
-});
-
-/**
- * Scenario: the settings index carried the developer tools beside the athlete's
- * own settings: Experimental, the Debug switch, the developer dashboard, the
- * crash log, and the version line that unlocks them.
- *
- * Expected behaviour: the index holds none of these rows, and About holds all of them.
+ * Expected behaviour: About holds none of them. They sit at the foot of the settings hub.
  */
 describe('developer tools', () => {
   beforeEach(() => {
     useDebugStore.setState({ unlocked: true, enabled: true });
   });
 
-  it('are absent from the settings index', async () => {
-    const index = await render(
-      <>
-        <FooterSection />
-        <SupportSection />
-      </>
-    );
-
-    for (const testID of DEVELOPER_IDS) {
-      expect(index.queryByTestId(testID)).toBeNull();
-    }
-  });
-
-  it('sit on About', async () => {
+  it('are absent from About', async () => {
     const about = await render(<AboutScreen />);
 
     for (const testID of DEVELOPER_IDS) {
-      expect(about.getByTestId(testID)).toBeTruthy();
+      expect(about.queryByTestId(testID)).toBeNull();
     }
   });
 });

@@ -269,6 +269,7 @@ impl ActivityStreams for FitActivity {
         out.extend(series("altitude", &|s| s.altitude));
         out.extend(series("distance", &|s| s.distance));
         out.extend(series("velocity_smooth", &|s| s.speed));
+        out.extend(series("temp", &|s| s.temperature));
         out
     }
 }

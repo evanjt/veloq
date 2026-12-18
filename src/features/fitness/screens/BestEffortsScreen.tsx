@@ -258,8 +258,8 @@ function BestEffortsScreenContent() {
   );
 
   const climbingBySport = useMemo(
-    () => new Map(CLIMBING_SPORTS.map((sport) => [sport, climbBestsOf(data, sport)])),
-    [data]
+    () => new Map(CLIMBING_SPORTS.map((sport) => [sport, climbBestsOf(data, sport, now)])),
+    [data, now]
   );
 
   const climbStatusBySport = useMemo(

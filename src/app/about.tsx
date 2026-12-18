@@ -14,7 +14,7 @@ import { iconSize, layout, spacing, typography } from '@/theme';
 import { useTheme } from '@/shared/app';
 import { INTERVALS_URLS } from '@/features/auth';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
-import { DataAttribution, DeveloperRows, SettingsCard, settingsStyles } from '@/features/settings';
+import { DataAttribution, SettingsCard, settingsStyles } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { navigateTo } from '@/shared/app/navigation';
 import {
@@ -142,11 +142,6 @@ function AboutScreenContent() {
             </SettingsCard>
           </>
         ) : null}
-
-        <SectionTitle level="group">{t('about.developer')}</SectionTitle>
-        <SettingsCard>
-          <DeveloperRows />
-        </SettingsCard>
       </ScreenScrollView>
     </ScreenSafeAreaView>
   );

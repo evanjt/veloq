@@ -124,6 +124,8 @@ widget-captures/
 *.png
 !site/static/badges/google-play.png
 !site/static/screenshots/**/*.png
+# The docs pictures the walk capture takes, which a release's docs build from its tag.
+!site/src/assets/walks/*.png
 # The images the Expo config names, which a fresh clone needs to build.
 !src/assets/*.png
 !config/fastlane/metadata/android/*/images/*.png

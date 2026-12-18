@@ -169,9 +169,9 @@
       "emptyTitle": "No activities yet, mate",
       "emptyBody": "Activities come from your intervals.icu account, or record one right here."
     },
-    "streamConsentTitle": "Grab the missing activity data?",
-    "streamConsentBody_one": "{{count}} activity is missing its heart rate, power and cadence data. Grabbing it uses about {{megabytes}} MB.",
-    "streamConsentBody_other": "{{count}} activities are missing their heart rate, power and cadence data. Grabbing them uses about {{megabytes}} MB."
+    "streamConsentTitle": "Grab the missing activity data and original files?",
+    "streamConsentBody_one": "{{count}} activity is missing its recorded data or original file. Grabbing it uses about {{megabytes}} MB.",
+    "streamConsentBody_other": "{{count}} activities are missing their recorded data or original files. Grabbing them uses about {{megabytes}} MB."
   },
   "fitness": {
     "noData": "No fitness data yet",

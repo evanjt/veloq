@@ -95,7 +95,7 @@ describe('the activity a best names', () => {
   });
 
   it('carries the name and start day of a climbing best', () => {
-    const [short, long] = climbBestsOf(read, 'Running');
+    const [short, long] = climbBestsOf(read, 'Running', NOW_MS);
 
     expect(short.activity).toEqual({ name: 'Quarry repeats', date: '2026-03-01' });
     expect(long.activity).toBeUndefined();

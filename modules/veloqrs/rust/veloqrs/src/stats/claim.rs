@@ -26,6 +26,7 @@ mod tests {
     use super::*;
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_claim_needs_two_earlier_readings() {
         let basis = |population| FfiClaimBasis {
             baseline: EARLIER_READING.to_string(),

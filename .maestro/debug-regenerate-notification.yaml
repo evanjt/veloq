@@ -12,8 +12,8 @@ tags:
 - runFlow:
     file: helpers/open-link.yaml
     env:
-      LINK: "veloq://about"
-      TARGET: "about-screen"
+      LINK: "veloq:///settings"
+      TARGET: "settings-scrollview"
 - scrollUntilVisible:
     element:
       id: "settings-version-text"
@@ -23,11 +23,11 @@ tags:
     commands:
       - tapOn:
           id: "settings-version-text"
-# The switch mounts under the version line, below the fold the scroll above left.
+# The switch mounts above the version line, which the scroll above leaves at the foot of the hub.
 - scrollUntilVisible:
     element:
       id: "settings-debug-switch"
-    direction: DOWN
+    direction: UP
 - swipe:
     start: 50%, 75%
     end: 50%, 25%

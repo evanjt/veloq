@@ -12,7 +12,7 @@ use rusqlite::{Connection, Result as SqlResult};
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::curves_local::{curve_kinds_for, holds_no_server_figures, summarise_streamed};
+use super::curves_local::{curve_kinds_for, summarise_streamed};
 use super::hr_curve;
 use crate::persistence::start::FfiStartOutcome;
 use crate::persistence::{PersistentEngine, with_persistent_engine_for};
@@ -23,11 +23,8 @@ const PAGE: usize = 25;
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// The activities that hold the streams a curve is made from and have no
-/// figures for it, newest first. A Garmin-only library's power and pace are
-/// left to the refresh that works its curves out, so only its heart-rate
-/// figures are owed here.
+/// figures for it, newest first, in every library.
 pub(crate) fn owed_ids(conn: &Connection) -> SqlResult<Vec<String>> {
-    let server = !holds_no_server_figures(conn)?;
     let mut stmt = conn.prepare(
         "SELECT a.id, COALESCE(am.sport_type, t.sport_type),
                 EXISTS (SELECT 1 FROM activity_streams s
@@ -62,11 +59,10 @@ pub(crate) fn owed_ids(conn: &Connection) -> SqlResult<Vec<String>> {
     let mut owed = Vec::new();
     for (id, sport, watts, pace, heart_rate) in rows {
         let Some(sport) = sport else { continue };
-        let has_streams = server
-            && curve_kinds_for(&sport).iter().any(|kind| match *kind {
-                "power" => watts,
-                _ => pace,
-            });
+        let has_streams = curve_kinds_for(&sport).iter().any(|kind| match *kind {
+            "power" => watts,
+            _ => pace,
+        });
         let power_or_pace_owed = has_streams && !held.exists([&id])?;
         let heart_rate_owed = heart_rate && !held_heart_rate.exists([&id, hr_curve::KIND])?;
         if power_or_pace_owed || heart_rate_owed {
@@ -74,6 +70,15 @@ pub(crate) fn owed_ids(conn: &Connection) -> SqlResult<Vec<String>> {
         }
     }
     Ok(owed)
+}
+
+/// Summarise every owed activity on the caller's connection, for a fold that
+/// reads the figures straight after.
+pub(crate) fn summarise_owed(conn: &Connection) -> SqlResult<()> {
+    for id in owed_ids(conn)? {
+        summarise_streamed(conn, &id)?;
+    }
+    Ok(())
 }
 
 impl PersistentEngine {

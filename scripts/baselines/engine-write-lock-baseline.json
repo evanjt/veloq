@@ -9,6 +9,7 @@
   "modules/veloqrs/rust/veloqrs/src/net/garmin/pull.rs": 3,
   "modules/veloqrs/rust/veloqrs/src/net/import/mod.rs": 1,
   "modules/veloqrs/rust/veloqrs/src/net/import/rebuild.rs": 1,
+  "modules/veloqrs/rust/veloqrs/src/net/import/rebuild/temperature.rs": 2,
   "modules/veloqrs/rust/veloqrs/src/net/import/repair.rs": 3,
   "modules/veloqrs/rust/veloqrs/src/net/original_backfill.rs": 3,
   "modules/veloqrs/rust/veloqrs/src/net/resume.rs": 1,

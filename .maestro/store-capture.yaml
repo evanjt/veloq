@@ -80,8 +80,8 @@ tags:
 - runFlow:
     file: helpers/open-link.yaml
     env:
-      LINK: "veloq://about"
-      TARGET: "about-screen"
+      LINK: "veloq:///settings"
+      TARGET: "settings-scrollview"
 - scrollUntilVisible:
     element:
       id: "settings-version-text"
@@ -94,7 +94,7 @@ tags:
 - scrollUntilVisible:
     element:
       id: "settings-debug-switch"
-    direction: DOWN
+    direction: UP
 - swipe:
     start: 50%, 75%
     end: 50%, 25%
@@ -147,8 +147,8 @@ tags:
 - runFlow:
     file: helpers/open-link.yaml
     env:
-      LINK: "veloq://about"
-      TARGET: "about-screen"
+      LINK: "veloq:///settings"
+      TARGET: "settings-scrollview"
 - scrollUntilVisible:
     element:
       id: "settings-version-text"
@@ -158,14 +158,14 @@ tags:
     file: helpers/unlock-debug-retry.yaml
     env:
       STORE_SHOT_PORT: ${STORE_SHOT_PORT}
-# The switch sits below the fold once revealed, and a run that died after turning
-# it on leaves it on, so it is only tapped when it is off. A scroll stops with
-# the row ten percent in view, behind the tab bar, so the page is taken to its
-# end before the tap.
+# The switch sits above the version line once revealed, so it is looked for upwards
+# from the foot of the hub. A run that died after turning it on leaves it on, so it
+# is only tapped when it is off. A scroll stops with the row ten percent in view,
+# behind the tab bar, so the page is taken to its end before the tap.
 - scrollUntilVisible:
     element:
       id: "settings-debug-switch"
-    direction: DOWN
+    direction: UP
 - swipe:
     start: 50%, 75%
     end: 50%, 25%
@@ -271,13 +271,13 @@ tags:
 - runFlow:
     file: helpers/open-link.yaml
     env:
-      LINK: "veloq://about"
-      TARGET: "about-screen"
+      LINK: "veloq:///settings"
+      TARGET: "settings-scrollview"
 # The link is followed while the section sheets are still closing, and the
 # repeat above gives up silently, so the page is waited for here.
 - extendedWaitUntil:
     visible:
-      id: "about-screen"
+      id: "settings-scrollview"
     timeout: 20000
 - scrollUntilVisible:
     element:

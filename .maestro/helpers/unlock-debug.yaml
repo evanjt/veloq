@@ -1,4 +1,5 @@
-# Five taps on the version line on About, each within six seconds of the last.
+# Five taps on the version line at the foot of the settings hub, each within six
+# seconds of the last.
 # One tapOn with `repeat` lands a single tap in a Maestro session, so each tap
 # is its own command, with the settle wait and the retry off to keep the gaps
 # short. The version line must be on screen. Android reads no view hierarchy

@@ -1004,9 +1004,9 @@
     },
     "noActivitiesFor": "No activities for {{filters}}",
     "searchPlaceholder": "Search activities…",
-    "streamConsentTitle": "Download missing activity data?",
-    "streamConsentBody_one": "{{count}} activity is missing heart rate, power and cadence data. Grabbing it uses about {{megabytes}} MB.",
-    "streamConsentBody_other": "{{count}} activities are missing heart rate, power and cadence data. Grabbing them uses about {{megabytes}} MB.",
+    "streamConsentTitle": "Download missing activity data and original files?",
+    "streamConsentBody_one": "{{count}} activity is missing its recorded data or original file. Downloading it uses about {{megabytes}} MB.",
+    "streamConsentBody_other": "{{count}} activities are missing their recorded data or original files. Downloading them uses about {{megabytes}} MB.",
     "streamConsentDownload": "Download",
     "streamConsentDecline": "Not now",
     "sectionsChangedTitleOwed": "Your sections are being upgraded",
@@ -1954,7 +1954,7 @@
       "turnBack": "Turn back in {{distance}}"
     },
     "returnToRecording": "Return to recording",
-    "batteryOptNudge": "Battery optimisation on",
+    "batteryOptNudge": "Battery optimisation",
     "batteryOptOpenSettings": "Fix",
     "writeScopeNotGranted": "Write permission was not granted",
     "signInRequired": "Sign in to record",
@@ -2744,8 +2744,6 @@
     "debugMode": "Debug mode",
     "debugModeDescription": "Show internal diagnostics in detail pages",
     "developerDashboardDescription": "Engine stats, FFI performance, memory",
-    "experimentalFeatures": "Experimental features",
-    "experimentalDashboardDescription": "Turn each experimental feature on or off and open it",
     "editProfile": "Edit profile"
   },
   "stats": {
@@ -3262,8 +3260,6 @@
       "next": "Next",
       "rest": "Rest",
       "upNext": "Up next",
-      "done": "Set done",
-      "skipRest": "Skip rest",
       "progress": "{{done}} of {{total}} done",
       "setOf": "Set {{n}} of {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3351,7 +3347,6 @@
       "ungroup": "Take out of group",
       "dragHandle": "Drag to reorder, or drop on another exercise to group",
       "resting": "Resting {{time}}",
-      "skipRest": "Skip rest",
       "refused": "That change was refused.",
       "reviewName": "Strength session",
       "saveAsWorkout": "Save as a workout",
@@ -3390,7 +3385,8 @@
       "noneTickedMessage": "Log it as a manual entry or discard the workout.",
       "logManually": "Log as a manual entry",
       "forgottenTitle": "Finish the workout from {{time}}?",
-      "import": "Import"
+      "import": "Import",
+      "confirmSet": "Confirm"
     },
     "nowBar": {
       "setOf": "{{exercise}} · set {{n}} of {{total}}",
@@ -3401,9 +3397,10 @@
       "allDone": "All sets done",
       "totals": "{{sets}} · {{volume}}",
       "emptyHint": "Add an exercise to begin",
-      "done": "Done",
       "sets_one": "{{count}} set",
-      "sets_other": "{{count}} sets"
+      "sets_other": "{{count}} sets",
+      "endSet": "End set",
+      "startSet": "Start set"
     }
   },
   "support": {
@@ -3423,7 +3420,9 @@
     "tipLarge": "Large",
     "tipNote": "A tip is a donation. It unlocks nothing: Veloq is free for everyone.",
     "shareCrashLog": "Share crash log",
-    "noCrashLog": "No crashes recorded"
+    "viewCrashLog": "View crash log",
+    "noCrashLog": "No crashes recorded",
+    "crashLogUnreadable": "The crash log could not be read"
   },
   "sensors": {
     "title": "Sensors",
@@ -3903,6 +3902,8 @@
     }
   },
   "experimental": {
+    "onCount_one": "{{count}} on",
+    "onCount_other": "{{count}} on",
     "title": "Experimental features",
     "previewNote": "These are early previews and aren't finished. By turning one on, you accept that its data may be cleared in a future update.",
     "open": "See an example",
@@ -5519,7 +5520,13 @@
       "finished": "Every set is done",
       "rest": "Rest {{time}}",
       "startRest": "Start rest",
-      "endRest": "End rest",
+      "endSet": "End set",
+      "countReps": "Reps done",
+      "countSeconds": "Seconds done",
+      "confirmSet": "Confirm",
+      "cancelSet": "Cancel",
+      "countInvalid": "Not a valid count",
+      "startSet": "Start set",
       "previous": "Before: {{done}} of {{of}} sets done",
       "next": "Next: {{done}} of {{of}} sets done",
       "all": "Session",

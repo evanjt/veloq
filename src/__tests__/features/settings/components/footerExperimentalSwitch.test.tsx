@@ -1,7 +1,7 @@
 import React from 'react';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { DeveloperRows } from '@/features/settings/components/DeveloperSection';
+import { DeveloperSection } from '@/features/settings/components/DeveloperSection';
 import { ExperimentalFeatures } from '@/features/settings/components/ExperimentalFeatures';
 import { EXPERIMENTAL_FEATURES } from '@/features/settings/lib/experimentalFeatures';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
@@ -40,7 +40,7 @@ describe('footerExperimentalSwitch', () => {
   /**
    * Scenario: the settings footer and the experimental page.
    *
-   * Expected behaviour: the page row is always shown above the version line with no master switch,
+   * Expected behaviour: the page row is always shown in the developer group with no master switch,
    * five taps still reveal the debug switch, and the page lists one row per feature with its blurb,
    * its own switch and a link to it.
    */
@@ -52,10 +52,10 @@ describe('footerExperimentalSwitch', () => {
     useDebugStore.setState({ experimentalFeatures: {} });
   });
 
-  describe('the experimental row in the developer rows', () => {
+  describe('the experimental row in the developer group', () => {
     vaultIt('is there with no taps, and has no master switch', async () => {
-      const screen = await render(<DeveloperRows />);
-      const row = screen.getByTestId('settings-experimental-dashboard-link');
+      const screen = await render(<DeveloperSection />);
+      const row = screen.getByTestId('settings-nav-experimental');
       expect(screen.queryByTestId('settings-experimental-switch')).toBeNull();
 
       await fireEvent.press(row);
@@ -154,20 +154,20 @@ vaultDescribe('footerDebugSwitch', () => {
 
     it('is hidden until unlocked', async () => {
       useDebugStore.setState({ unlocked: false, enabled: false });
-      const { queryByRole } = await render(<DeveloperRows />);
+      const { queryByRole } = await render(<DeveloperSection />);
 
       expect(queryByRole('switch')).toBeNull();
     });
 
     it('is named by its title once unlocked', async () => {
-      const { getByRole } = await render(<DeveloperRows />);
+      const { getByRole } = await render(<DeveloperSection />);
 
       const control = getByRole('switch', { name: 't(settings.debugMode)' });
       expect(control.props.accessibilityState).toMatchObject({ checked: false });
     });
 
     it('turns debug mode on from a press on the row', async () => {
-      const { getByRole } = await render(<DeveloperRows />);
+      const { getByRole } = await render(<DeveloperSection />);
 
       await fireEvent.press(getByRole('switch', { name: 't(settings.debugMode)' }));
 

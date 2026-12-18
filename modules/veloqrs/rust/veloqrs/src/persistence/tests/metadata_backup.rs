@@ -629,6 +629,7 @@ const ALLOWED: &[Allowed] = &[
     ("athlete_profile", "updated_at", SYNCED_HERE),
     ("sport_settings", "updated_at", SYNCED_HERE),
     ("wellness", "updated_at", SYNCED_HERE),
+    ("wellness_computed", "updated_at", SYNCED_HERE),
     ("wellness_intervals", "updated_at", SYNCED_HERE),
     ("wellness_upstream", "updated_at", READ_HERE),
     ("calendar_event_bodies", "updated_at", SYNCED_HERE),
@@ -765,11 +766,12 @@ fn round_trip(replayed: &[Upstream]) {
     let mut gone_with_the_rides = 0;
     for difference in row_differences(&source, &restored, &|_| true) {
         // The upstream rows the read named are checked above; the shown day of a
-        // date only one of them gave goes with it.
+        // date only one of them gave goes with it, whole when nothing else
+        // held the day, and its upstream figures alone when the fold did.
         if matches!(
             difference.difference.table.as_str(),
             "wellness" | "wellness_upstream"
-        ) && difference.difference.column == ROWS
+        ) && (difference.difference.column == ROWS || difference.difference.table == "wellness")
             && missing_wellness.iter().any(|(source, date)| {
                 difference.line.contains(&format!("\"{date}\""))
                     && (difference.difference.table == "wellness"

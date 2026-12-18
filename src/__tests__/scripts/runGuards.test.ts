@@ -1583,3 +1583,165 @@ process.exit(Number(code));`
     rmSync(dir, { recursive: true, force: true });
   });
 });
+
+const SCHEMA_CRATE = 'modules/veloqrs/rust/veloqrs';
+const SCHEMA_GUARD = join(ROOT, 'scripts/check-schema-golden.mjs');
+
+function schemaFixture(version: number, goldens: string[]): string {
+  const root = mkdtempSync(join(tmpdir(), 'schema-golden-'));
+  mkdirSync(join(root, SCHEMA_CRATE, 'src/persistence'), { recursive: true });
+  mkdirSync(join(root, SCHEMA_CRATE, 'tests/fixtures/schema'), { recursive: true });
+  writeFileSync(
+    join(root, SCHEMA_CRATE, 'src/persistence/schema.rs'),
+    `pub const SUPPORTED_SCHEMA_VERSION: i32 = ${version};\n`
+  );
+  for (const g of goldens)
+    writeFileSync(join(root, SCHEMA_CRATE, 'tests/fixtures/schema', g), 'x\n');
+  return root;
+}
+
+function schemaGuardIn(root: string): { status: number; output: string } {
+  const r = spawnSync('node', [SCHEMA_GUARD, '--root', root], {
+    encoding: 'utf8',
+    env: gitFreeEnv(),
+  });
+  return { status: r.status ?? -1, output: `${r.stdout}${r.stderr}` };
+}
+
+/** A schema version raised without its fresh-install golden file must fail the guard. */
+describe('check-schema-golden', () => {
+  const make = (version: number, goldens: string[]) => {
+    const d = schemaFixture(version, goldens);
+    dirs.push(d);
+    return d;
+  };
+
+  it('fails when the current version has no golden, and names the write form', () => {
+    const r = schemaGuardIn(make(168, ['v167_fresh.txt']));
+    expect(r.status).toBe(1);
+    expect(r.output).toContain('v168_fresh.txt');
+    expect(r.output).toContain('UPDATE_GOLDEN=1');
+  });
+
+  it('passes once the golden exists', () => {
+    expect(schemaGuardIn(make(168, ['v167_fresh.txt', 'v168_fresh.txt'])).status).toBe(0);
+  });
+
+  it('pads a version below ten the way the test names it', () => {
+    expect(schemaGuardIn(make(7, [])).status).toBe(1);
+    expect(schemaGuardIn(make(7, ['v07_fresh.txt'])).status).toBe(0);
+  });
+
+  it('fails when the version constant cannot be read', () => {
+    const root = make(168, []);
+    writeFileSync(join(root, SCHEMA_CRATE, 'src/persistence/schema.rs'), '// nothing\n');
+    expect(schemaGuardIn(root).status).toBe(1);
+  });
+});
+
+const TABLE_GUARD = join(ROOT, 'scripts/check-table-registrations.mjs');
+
+interface TableTree {
+  /** Tables the previous fresh golden holds. */
+  before: string[];
+  /** Tables the current fresh golden holds. */
+  after: string[];
+  owner: string[];
+  clear: string[];
+  seed: string[];
+  migrations: string[];
+  checksums: string[];
+}
+
+function tableTree(t: TableTree): string {
+  const root = mkdtempSync(join(tmpdir(), 'table-registrations-'));
+  const crate = join(root, SCHEMA_CRATE);
+  for (const d of ['src/persistence/activity', 'src/persistence/tests', 'src/migrations'])
+    mkdirSync(join(crate, d), { recursive: true });
+  mkdirSync(join(crate, 'tests/fixtures/schema'), { recursive: true });
+  writeFileSync(
+    join(crate, 'src/persistence/schema.rs'),
+    'pub const SUPPORTED_SCHEMA_VERSION: i32 = 12;\n'
+  );
+  const golden = (names: string[]) => names.map((n) => `table ${n}\n  column id\n`).join('');
+  writeFileSync(join(crate, 'tests/fixtures/schema/v11_fresh.txt'), golden(t.before));
+  writeFileSync(join(crate, 'tests/fixtures/schema/v12_fresh.txt'), golden(t.after));
+  writeFileSync(
+    join(crate, 'src/persistence/tables.rs'),
+    t.owner.map((n) => `    t(\n        "${n}",\n        Derived,\n    ),\n`).join('')
+  );
+  writeFileSync(
+    join(crate, 'src/persistence/activity/removal.rs'),
+    `"${t.clear.map((n) => `DELETE FROM ${n};`).join('\n')}"\n`
+  );
+  writeFileSync(
+    join(crate, 'src/persistence/tests/full_backup.rs'),
+    t.seed.map((n) => `"INSERT INTO ${n} (id) VALUES (1)"\n`).join('')
+  );
+  for (const m of t.migrations) writeFileSync(join(crate, 'src/migrations', m), 'select 1;\n');
+  writeFileSync(
+    join(crate, 'tests/fixtures/migration_checksums.txt'),
+    `# header\n${t.checksums.map((m) => `${m}  abc123\n`).join('')}`
+  );
+  return root;
+}
+
+function tableGuardIn(root: string): { status: number; output: string } {
+  const r = spawnSync('node', [TABLE_GUARD, '--root', root], {
+    encoding: 'utf8',
+    env: gitFreeEnv(),
+  });
+  return { status: r.status ?? -1, output: `${r.stdout}${r.stderr}` };
+}
+
+/** A new table owes an owner, a wipe on clear, a seeded backup row and a checksum line. */
+describe('check-table-registrations', () => {
+  const complete: TableTree = {
+    before: ['old_one'],
+    after: ['old_one', 'fresh_two'],
+    owner: ['old_one', 'fresh_two'],
+    clear: ['old_one', 'fresh_two'],
+    seed: ['old_one', 'fresh_two'],
+    migrations: ['001_a.sql', 'm20260101_000000_fresh_two.sql'],
+    checksums: ['001_a.sql', 'm20260101_000000_fresh_two.sql'],
+  };
+  const make = (over: Partial<TableTree>) => {
+    const d = tableTree({ ...complete, ...over });
+    dirs.push(d);
+    return d;
+  };
+
+  it('passes when every piece is present', () => {
+    expect(tableGuardIn(make({})).status).toBe(0);
+  });
+
+  it.each([
+    ['owner', { owner: ['old_one'] }, 'owner'],
+    ['clear', { clear: ['old_one'] }, 'clear'],
+    ['seed', { seed: ['old_one'] }, 'backup'],
+    ['checksum', { checksums: ['001_a.sql'] }, 'm20260101_000000_fresh_two.sql'],
+  ])('fails naming the missing %s', (_n, over, word) => {
+    const r = tableGuardIn(make(over));
+    expect(r.status).toBe(1);
+    expect(r.output).toContain(word);
+  });
+
+  it('lists every missing piece at once', () => {
+    const r = tableGuardIn(make({ owner: [], clear: [], seed: [], checksums: [] }));
+    expect(r.status).toBe(1);
+    for (const word of ['owner', 'clear', 'backup', 'm20260101_000000_fresh_two.sql'])
+      expect(r.output).toContain(word);
+    expect(r.output).toContain('fresh_two');
+  });
+
+  it('does not ask a table the previous golden already held to be new', () => {
+    expect(tableGuardIn(make({ clear: ['fresh_two'], seed: ['fresh_two'] })).status).toBe(0);
+  });
+
+  it('accepts a table declared Meta without a wipe on clear', () => {
+    const root = make({ clear: ['old_one'] });
+    const f = join(root, SCHEMA_CRATE, 'src/persistence/tables.rs');
+    writeFileSync(f, `t("old_one", Derived, ""),\nt("fresh_two", Meta, ""),\n`);
+    expect(tableGuardIn(root).status).toBe(0);
+  });
+});

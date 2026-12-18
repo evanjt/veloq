@@ -85,7 +85,7 @@
   "src/app/sheets/smoothing.tsx": 85,
   "src/app/sheets/stat-detail.tsx": 19,
   "src/app/sheets/strength-import.tsx": 11,
-  "src/app/sheets/strength-pairs-info.tsx": 15,
+  "src/app/sheets/strength-pairs-info.tsx": 8,
   "src/app/sheets/strength-set.tsx": 325,
   "src/app/sheets/threshold-editor.tsx": 104,
   "src/app/sheets/tile-cache-budget.tsx": 58,

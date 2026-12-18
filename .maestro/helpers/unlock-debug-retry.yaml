@@ -1,7 +1,9 @@
 # unlock-debug.yaml, run again when the switch it reveals did not appear. The
 # five taps are driver commands and a pair of them can land outside the six
 # second window on a loaded simulator, which reports every tap as completed and
-# reveals nothing. The version line must be on screen.
+# reveals nothing. The version line must be on screen. On the settings hub the
+# switch sits above the version line, so it is looked for upwards, and the
+# version is looked for downwards when it has to be tapped again.
 appId: ${APP_ID}
 ---
 - runFlow:
@@ -9,7 +11,7 @@ appId: ${APP_ID}
 - scrollUntilVisible:
     element:
       id: "settings-debug-switch"
-    direction: DOWN
+    direction: UP
     timeout: 8000
     optional: true
 - runFlow:
@@ -20,7 +22,7 @@ appId: ${APP_ID}
       - scrollUntilVisible:
           element:
             id: "settings-version-text"
-          direction: UP
+          direction: DOWN
           timeout: 8000
           optional: true
       - runFlow:

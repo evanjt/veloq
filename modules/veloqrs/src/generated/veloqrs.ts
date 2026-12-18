@@ -10405,7 +10405,7 @@ const FfiConverterTypeRunOutcome = FfiConverterString;
 export type FfiJobRun = {
   /**
    * detection, elevationBackfill, streamBackfill, cutover, passRecount,
-   * libraryCheck or partRepair.
+   * libraryCheck, partRepair or temperatureBackfill.
    */
   job: BackgroundJob;
   /**
@@ -12067,6 +12067,10 @@ export type FfiClimbBest = {
    * holds that activity.
    */
   activity?: FfiActivityName;
+  /**
+   * Whether the athlete has not seen this best in the period read.
+   */
+  isNew: boolean;
 };
 
 /**
@@ -12097,6 +12101,7 @@ const FfiConverterTypeFfiClimbBest = (() => {
         wattsPerKg: FfiConverterOptionalFloat64.readFromCursor(c),
         activityId: FfiConverterOptionalString.readFromCursor(c),
         activity: FfiConverterOptionalTypeFfiActivityName.readFromCursor(c),
+        isNew: FfiConverterBool.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -12109,6 +12114,7 @@ const FfiConverterTypeFfiClimbBest = (() => {
         value.activity,
         c,
       );
+      FfiConverterBool.writeIntoCursor(value.isNew, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -12117,7 +12123,8 @@ const FfiConverterTypeFfiClimbBest = (() => {
         FfiConverterOptionalFloat64.allocationSize(value.vam) +
         FfiConverterOptionalFloat64.allocationSize(value.wattsPerKg) +
         FfiConverterOptionalString.allocationSize(value.activityId) +
-        FfiConverterOptionalTypeFfiActivityName.allocationSize(value.activity)
+        FfiConverterOptionalTypeFfiActivityName.allocationSize(value.activity) +
+        FfiConverterBool.allocationSize(value.isNew)
       );
     }
   }
@@ -39532,6 +39539,10 @@ export enum FfiLiveEditKind {
   SetSide,
   SetWarmUp,
   SelectSet,
+  /**
+   * Mark a set done. `value` is the count really done on it, which the set keeps in place of
+   * its planned value; empty keeps the planned value.
+   */
   CompleteSet,
   ReopenSet,
   StartRest,
@@ -39685,9 +39696,9 @@ const FfiConverterTypeFfiLiveEditKind = (() => {
  * moved exercise goes to or the exercise a grouped one joins. `group_no`
  * names a group for its rest. `category` and `name` pick the exercise to add.
  * `value` is the new reps, weight or duration, the rest in seconds, or the
- * direction of a stepper tap (1 up, -1 down); empty clears a value that may
- * be empty. `text` is a side and `flag` a warm-up, or for a stop, that the workout
- * ends at its last tick.
+ * direction of a stepper tap (1 up, -1 down), or the count done on a set a tick
+ * ends; empty clears a value that may be empty. `text` is a side and `flag` a
+ * warm-up, or for a stop, that the workout ends at its last tick.
  */
 export type FfiLiveEdit = {
   kind: FfiLiveEditKind;

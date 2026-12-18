@@ -149,18 +149,56 @@ describe('climbingBests', () => {
 
   describe('climbBestsOf', () => {
     it('picks the family of the sport and none for swimming', () => {
-      expect(climbBestsOf(read, 'Running').map((b) => b.label)).toEqual([
+      expect(climbBestsOf(read, 'Running', Date.now()).map((b) => b.label)).toEqual([
         '15 s',
         '5 min',
         '10 min',
       ]);
-      expect(climbBestsOf(read, 'Cycling')).toEqual([]);
-      expect(climbBestsOf(read, 'Swimming')).toEqual([]);
-      expect(climbBestsOf(null, 'Running')).toEqual([]);
+      expect(climbBestsOf(read, 'Cycling', Date.now())).toEqual([]);
+      expect(climbBestsOf(read, 'Swimming', Date.now())).toEqual([]);
+      expect(climbBestsOf(null, 'Running', Date.now())).toEqual([]);
+    });
+
+    it('carries a new best, and the day of one that is not new', () => {
+      const now = Date.UTC(2026, 8, 20, 12);
+      const fresh = {
+        climbing: [
+          {
+            sport: 'Run',
+            owed: 0,
+            sourceExcluded: 0,
+            bests: [
+              {
+                label: '15 s',
+                windowS: 15,
+                vam: 3000,
+                wattsPerKg: 4.9,
+                activityId: 'hill-run',
+                activity: { activityId: 'hill-run', name: 'Hill reps', date: now / 1000 - 3600 },
+                isNew: true,
+              },
+            ],
+          },
+        ],
+      } as unknown as BestEffortsData;
+      const old = {
+        climbing: [
+          {
+            ...fresh.climbing[0],
+            bests: [{ ...fresh.climbing[0].bests[0], isNew: false }],
+          },
+        ],
+      } as unknown as BestEffortsData;
+      const [best] = climbBestsOf(fresh, 'Running', now);
+      expect(best.isNew).toBe(true);
+      expect(climbBestsOf(old, 'Running', now)[0]).toMatchObject({
+        isNew: false,
+        activity: { date: '2026-09-20' },
+      });
     });
 
     it('carries a missing value as null', () => {
-      const [, unmeasured] = climbBestsOf(read, 'Running');
+      const [, unmeasured] = climbBestsOf(read, 'Running', Date.now());
       expect(unmeasured.vam).toBeNull();
       expect(unmeasured.wattsPerKg).toBeNull();
     });
@@ -170,7 +208,7 @@ describe('climbingBests', () => {
     beforeEach(() => useUnitPreference.setState({ unitPreference: 'metric' }));
 
     it('draws W/kg for a short window, m/h for a long one and the absent mark for a gap', async () => {
-      await render(<ClimbingBestRows bests={climbBestsOf(read, 'Running')} />);
+      await render(<ClimbingBestRows bests={climbBestsOf(read, 'Running', Date.now())} />);
 
       expect(screen.getByText('4.91 units.wattsPerKg')).toBeTruthy();
       expect(screen.getByText('900 units.metresPerHour')).toBeTruthy();

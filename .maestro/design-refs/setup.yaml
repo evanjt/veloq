@@ -11,8 +11,8 @@ appId: ${APP_ID}
 - runFlow:
     file: ../helpers/open-link.yaml
     env:
-      LINK: "veloq://about"
-      TARGET: "about-screen"
+      LINK: "veloq:///settings"
+      TARGET: "settings-scrollview"
 - runFlow:
     when:
       visible: "Open with"

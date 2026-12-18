@@ -54,6 +54,7 @@
 use crate::net::backfill_pass::{self, BATCH, Ended, PassState, Ran, RunGuard};
 use crate::net::governor::Lane;
 use crate::net::intervals::endpoints::DEFAULT_STREAM_TYPES;
+use crate::net::original_backfill::owed_original_bytes;
 use crate::net::source::Source;
 use crate::net::transport::{NetError, Transport};
 use crate::net::types::{
@@ -149,15 +150,52 @@ pub fn estimate_bytes(series_samples: u64, unlisted_seconds: u64) -> u64 {
     listed.saturating_add(unlisted_seconds.saturating_mul(WIRE_BYTES_PER_MOVING_SECOND))
 }
 
-/// The owed queue's length and what downloading it would cost, from the one
-/// read of its rows. The ask before a large download and the status read at
-/// rest both price the queue here, so the card and the row cannot disagree.
+/// The stream queue's length, and what a yes downloads: the series it owes plus
+/// the original files still owed, each at the flat rate, all from one read of
+/// the connection. A yes starts both passes, so the ask and the status row both
+/// price the download here and the card and the row cannot disagree. The
+/// length is the stream queue's alone, which the days-to-finish figure reads.
 pub(crate) fn queue_estimate(conn: &rusqlite::Connection) -> rusqlite::Result<(u64, u64)> {
     let queue = crate::persistence::streams::pooled::backfill_estimate(conn, STREAM_ATTEMPT_LIMIT)?;
+    let originals = crate::persistence::originals::originals_owed_count(conn)?;
     Ok((
         queue.owed as u64,
-        estimate_bytes(queue.series_samples, queue.unlisted_seconds),
+        estimate_bytes(queue.series_samples, queue.unlisted_seconds)
+            .saturating_add(owed_original_bytes(originals)),
     ))
+}
+
+/// What the owed downloads cover: the activities owing series, the activities
+/// owing an original file, and the activities owing either, each once. A yes
+/// downloads both queues, so the ask counts the third figure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct OwedCover {
+    pub series: u64,
+    pub originals: u64,
+    pub covered: u64,
+}
+
+/// The activities owing series and those owing an original, and how many
+/// activities that is once those owing both are counted once.
+pub(crate) fn owed_cover(conn: &rusqlite::Connection) -> rusqlite::Result<OwedCover> {
+    let series =
+        crate::persistence::streams::pooled::backfill_remaining(conn, STREAM_ATTEMPT_LIMIT)? as u64;
+    let originals = crate::persistence::originals::originals_owed_count(conn)?;
+    let both = if series == 0 || originals == 0 {
+        0
+    } else {
+        let ids: Vec<String> = crate::persistence::originals::originals_owed(conn)?
+            .into_iter()
+            .map(|owed| owed.activity_id)
+            .collect();
+        crate::persistence::streams::pooled::owed_among(conn, &ids, STREAM_ATTEMPT_LIMIT)?.len()
+            as u64
+    };
+    Ok(OwedCover {
+        series,
+        originals,
+        covered: series + originals - both,
+    })
 }
 
 struct BackfillState {
@@ -276,7 +314,7 @@ fn hold_autostart() {
 
 /// Whether a stop holds the automatic start: one was recorded and no yes has
 /// lifted it since.
-fn autostart_held(conn: &rusqlite::Connection) -> rusqlite::Result<bool> {
+pub(crate) fn autostart_held(conn: &rusqlite::Connection) -> rusqlite::Result<bool> {
     let held = crate::persistence::settings::setting_from(conn, STREAM_HOLD_KEY)?;
     Ok(held.is_some())
 }
@@ -291,6 +329,8 @@ pub fn release_autostart_hold() {
 struct AutostartInputs {
     /// Activities still owing their series.
     owed: u64,
+    /// Activities still owing their original file.
+    originals_owed: u64,
     /// Tracks the elevation backfill still owes.
     elevation_owed: u64,
     /// A detector cutover is owed and has not started.
@@ -329,17 +369,21 @@ pub(crate) enum SeriesPermission {
     Granted,
 }
 
-/// The one decision on whether the owed series may be downloaded. The stream
-/// pass's automatic start reads it, and so does the elevation pass, which
-/// asks a track for its series too only when this grants it.
+/// The one decision on whether the owed downloads may start: the series the
+/// stream pass owes and the original files the originals pass owes are asked
+/// about once, and either queue past the threshold asks. The stream pass's
+/// automatic start reads it, and so do the originals pass and the elevation
+/// pass, which asks a track for its series too only when this grants it.
 pub(crate) fn series_permission(
-    owed: u64,
+    series_owed: u64,
+    originals_owed: u64,
     stopped_by_athlete: bool,
     consented: bool,
 ) -> SeriesPermission {
+    let threshold = STREAM_CONSENT_THRESHOLD as u64;
     if stopped_by_athlete {
         SeriesPermission::Held
-    } else if owed > STREAM_CONSENT_THRESHOLD as u64 && !consented {
+    } else if (series_owed > threshold || originals_owed > threshold) && !consented {
         SeriesPermission::AwaitingConsent
     } else {
         SeriesPermission::Granted
@@ -350,12 +394,15 @@ pub(crate) fn series_permission(
 /// asked while the elevation pass still runs, and a yes reaches the tracks
 /// that pass has not reached yet.
 fn autostart_verdict(i: AutostartInputs) -> AutostartVerdict {
-    if i.owed == 0 {
+    if i.owed == 0 && i.originals_owed == 0 {
         return AutostartVerdict::NotOwed;
     }
-    match series_permission(i.owed, i.stopped_by_athlete, i.consented) {
+    match series_permission(i.owed, i.originals_owed, i.stopped_by_athlete, i.consented) {
         SeriesPermission::Held => AutostartVerdict::Held,
         SeriesPermission::AwaitingConsent => AutostartVerdict::AwaitingConsent,
+        // Only original files are owed and they may come: the originals pass
+        // starts them, with nothing for this pass to do.
+        SeriesPermission::Granted if i.owed == 0 => AutostartVerdict::NotOwed,
         // With Route Matching off neither the elevation backfill nor the
         // cutover runs, so waiting on what they owe is waiting for ever. A
         // cutover already running ends on its own and is still waited out.
@@ -379,11 +426,12 @@ fn autostart_verdict(i: AutostartInputs) -> AutostartVerdict {
 pub(crate) fn current_series_permission(
     conn: &rusqlite::Connection,
 ) -> rusqlite::Result<SeriesPermission> {
-    let owed = crate::persistence::streams::pooled::backfill_remaining(conn, STREAM_ATTEMPT_LIMIT)?;
+    let cover = owed_cover(conn)?;
     let consented = crate::persistence::settings::setting_from(conn, STREAM_CONSENT_KEY)?
         .is_some_and(|v| v == "yes");
     Ok(series_permission(
-        owed as u64,
+        cover.series,
+        cover.originals,
         autostart_held(conn)?,
         consented,
     ))
@@ -408,7 +456,8 @@ pub(crate) fn hold_autostart_for_test() {
 /// that cares can read it; the others ignore it.
 pub fn autostart_stream_backfill() -> Option<FfiStartOutcome> {
     let inputs = crate::error::with_reader(|conn| {
-        let (owed, bytes) = queue_estimate(conn)?;
+        let (_, bytes) = queue_estimate(conn)?;
+        let cover = owed_cover(conn)?;
         let elevation_owed =
             crate::net::elevation_backfill::pooled_elevation_backfill_remaining(conn)?;
         let consented = crate::persistence::settings::setting_from(conn, STREAM_CONSENT_KEY)?
@@ -416,7 +465,7 @@ pub fn autostart_stream_backfill() -> Option<FfiStartOutcome> {
         let detection_enabled = crate::persistence::settings::detection_enabled_from(conn);
         let held = autostart_held(conn)?;
         Ok::<_, rusqlite::Error>((
-            owed,
+            cover,
             bytes,
             elevation_owed,
             consented,
@@ -427,7 +476,8 @@ pub fn autostart_stream_backfill() -> Option<FfiStartOutcome> {
     .ok()?
     .ok()?;
     let verdict = autostart_verdict(AutostartInputs {
-        owed: inputs.0,
+        owed: inputs.0.series,
+        originals_owed: inputs.0.originals,
         elevation_owed: inputs.2,
         cutover_pending: crate::persistence::cutover::cutover_pending(),
         cutover_running: crate::persistence::cutover::cutover_running(),
@@ -440,9 +490,10 @@ pub fn autostart_stream_backfill() -> Option<FfiStartOutcome> {
         let waiting = phase == STREAM_PHASE_AWAITING_CONSENT || phase == STREAM_PHASE_DEFERRED;
         match verdict {
             AutostartVerdict::AwaitingConsent => {
-                BACKFILL
-                    .estimate_requests
-                    .store(inputs.0.try_into().unwrap_or(u32::MAX), Ordering::Relaxed);
+                BACKFILL.estimate_requests.store(
+                    inputs.0.covered.try_into().unwrap_or(u32::MAX),
+                    Ordering::Relaxed,
+                );
                 BACKFILL.estimate_bytes.store(inputs.1, Ordering::Relaxed);
                 set_phase(STREAM_PHASE_AWAITING_CONSENT);
             }
@@ -513,7 +564,21 @@ pub fn consent_stream_backfill() -> FfiStartOutcome {
         }
         return FfiStartOutcome::Held;
     }
-    start_stream_backfill()
+    match start_stream_backfill() {
+        // Only original files are owed: the yes starts their pass, and the
+        // ask is over either way.
+        FfiStartOutcome::NotOwed => {
+            if stream_backfill_progress().phase == STREAM_PHASE_AWAITING_CONSENT {
+                set_phase(STREAM_PHASE_IDLE);
+            }
+            if crate::net::original_backfill::autostart_original_backfill() {
+                FfiStartOutcome::Started
+            } else {
+                FfiStartOutcome::NotOwed
+            }
+        }
+        outcome => outcome,
+    }
 }
 
 /// Whether a stop is pending or the pass that honoured one has not been
@@ -1169,6 +1234,7 @@ pub fn start_stream_backfill() -> FfiStartOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::net::original_backfill::WIRE_BYTES_PER_ORIGINAL;
 
     /// Expected behaviour: a request the budget held back says nothing about
     /// the activity, so it is never counted as an ask for it.
@@ -1321,6 +1387,7 @@ mod tests {
     fn the_automatic_start_waits_for_what_the_cutover_waits_on() {
         let idle = AutostartInputs {
             owed: 245,
+            originals_owed: 0,
             elevation_owed: 0,
             cutover_pending: false,
             cutover_running: false,
@@ -1375,6 +1442,7 @@ mod tests {
     fn with_route_matching_off_the_automatic_start_waits_for_nothing_that_will_not_run() {
         let off = AutostartInputs {
             owed: 10,
+            originals_owed: 0,
             elevation_owed: 500,
             cutover_pending: true,
             cutover_running: false,
@@ -1435,6 +1503,7 @@ mod tests {
     fn a_queue_past_the_large_download_threshold_asks_before_it_starts() {
         let at = AutostartInputs {
             owed: STREAM_CONSENT_THRESHOLD as u64,
+            originals_owed: 0,
             elevation_owed: 0,
             cutover_pending: false,
             cutover_running: false,
@@ -1490,6 +1559,7 @@ mod tests {
     fn at_or_under_the_threshold_the_series_pass_does_not_wait_for_elevation() {
         let upgraded = AutostartInputs {
             owed: STREAM_CONSENT_THRESHOLD as u64,
+            originals_owed: 0,
             elevation_owed: 212,
             cutover_pending: false,
             cutover_running: false,
@@ -1536,17 +1606,17 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_series_permission_is_the_athletes_answers_alone() {
         let threshold = STREAM_CONSENT_THRESHOLD as u64;
-        assert_eq!(series_permission(1, true, true), SeriesPermission::Held);
+        assert_eq!(series_permission(1, 0, true, true), SeriesPermission::Held);
         assert_eq!(
-            series_permission(threshold + 1, false, false),
+            series_permission(threshold + 1, 0, false, false),
             SeriesPermission::AwaitingConsent
         );
         assert_eq!(
-            series_permission(threshold, false, false),
+            series_permission(threshold, 0, false, false),
             SeriesPermission::Granted
         );
         assert_eq!(
-            series_permission(threshold + 1, false, true),
+            series_permission(threshold + 1, 0, false, true),
             SeriesPermission::Granted
         );
     }
@@ -1569,6 +1639,148 @@ mod tests {
             estimate_bytes(4000, 0) + estimate_bytes(0, 1000)
         );
         assert_eq!(estimate_bytes(u64::MAX, u64::MAX), u64::MAX);
+    }
+
+    /// Scenario: the series are in, or fewer than the threshold are owed, and
+    /// the original files still owed are what is large.
+    ///
+    /// Expected behaviour: the one permission asks for a yes when either queue
+    /// is past the threshold, grants at the threshold, and the stop and a
+    /// recorded yes answer it as they do for series.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_permission_asks_when_either_queue_is_past_the_threshold() {
+        let threshold = STREAM_CONSENT_THRESHOLD as u64;
+        assert_eq!(
+            series_permission(0, threshold + 1, false, false),
+            SeriesPermission::AwaitingConsent
+        );
+        assert_eq!(
+            series_permission(0, threshold, false, false),
+            SeriesPermission::Granted
+        );
+        assert_eq!(
+            series_permission(0, threshold + 1, false, true),
+            SeriesPermission::Granted
+        );
+        assert_eq!(
+            series_permission(0, threshold + 1, true, true),
+            SeriesPermission::Held
+        );
+        assert_eq!(
+            series_permission(threshold, threshold, false, false),
+            SeriesPermission::Granted
+        );
+    }
+
+    /// Scenario: no series are owed and the originals owed pass the threshold.
+    ///
+    /// Expected behaviour: the automatic start asks; with a yes it has no
+    /// series to start and leaves the originals to their own pass; with the
+    /// stop it holds.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn originals_alone_past_the_threshold_raise_the_ask() {
+        let inputs = AutostartInputs {
+            owed: 0,
+            originals_owed: STREAM_CONSENT_THRESHOLD as u64 + 1,
+            elevation_owed: 0,
+            cutover_pending: false,
+            cutover_running: false,
+            detection_enabled: true,
+            stopped_by_athlete: false,
+            consented: false,
+        };
+        assert_eq!(autostart_verdict(inputs), AutostartVerdict::AwaitingConsent);
+        assert_eq!(
+            autostart_verdict(AutostartInputs {
+                consented: true,
+                ..inputs
+            }),
+            AutostartVerdict::NotOwed
+        );
+        assert_eq!(
+            autostart_verdict(AutostartInputs {
+                stopped_by_athlete: true,
+                ..inputs
+            }),
+            AutostartVerdict::Held
+        );
+        assert_eq!(
+            autostart_verdict(AutostartInputs {
+                originals_owed: 0,
+                ..inputs
+            }),
+            AutostartVerdict::NotOwed
+        );
+    }
+
+    /// Scenario: rides owe both their series and their original file.
+    ///
+    /// Expected behaviour: the ask counts each activity once.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_ask_counts_an_activity_owing_both_once() {
+        let (_dir, engine) = engine_holding_rides(&["a1", "a2", "a3"]);
+        let cover = owed_cover(&engine.db).unwrap();
+        assert_eq!(
+            cover,
+            OwedCover {
+                series: 3,
+                originals: 3,
+                covered: 3
+            }
+        );
+    }
+
+    /// What the series alone would download, from the queue's own rows.
+    fn stream_price(engine: &PersistentEngine) -> u64 {
+        let queue = crate::persistence::streams::pooled::backfill_estimate(
+            &engine.db,
+            STREAM_ATTEMPT_LIMIT,
+        )
+        .unwrap();
+        estimate_bytes(queue.series_samples, queue.unlisted_seconds)
+    }
+
+    /// What a yes downloads, priced as the ask and the status row price it.
+    fn price(engine: &PersistentEngine) -> u64 {
+        queue_estimate(&engine.db).unwrap().1
+    }
+
+    /// Scenario: the athlete is asked to download the series of a library
+    /// whose original files are still owed. Then one of those files is kept,
+    /// and then one activity is recorded as having no file upstream.
+    ///
+    /// Expected behaviour: the price is the series estimate plus one original's
+    /// wire bytes for each file still owed, and falls by one original each time
+    /// an activity gains its file or its absence.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_download_price_adds_the_originals_still_owed() {
+        let (_dir, engine) = engine_holding_rides(&["a1", "a2", "a3"]);
+        let stream = stream_price(&engine);
+        assert_eq!(
+            crate::persistence::originals::originals_owed(&engine.db)
+                .unwrap()
+                .len(),
+            3
+        );
+        assert_eq!(price(&engine), stream + 3 * WIRE_BYTES_PER_ORIGINAL);
+
+        crate::persistence::originals::keep_served(
+            &engine.db,
+            "a1",
+            crate::persistence::SourceKind::Intervals,
+            "fit",
+            &[1, 2, 3],
+            0,
+        )
+        .unwrap();
+        assert_eq!(price(&engine), stream + 2 * WIRE_BYTES_PER_ORIGINAL);
+
+        crate::persistence::originals::mark_original_absent(&engine.db, "a2", 0).unwrap();
+        assert_eq!(price(&engine), stream + WIRE_BYTES_PER_ORIGINAL);
     }
 
     /// Whether the automatic start reads as held, from the stored rows.
@@ -1924,15 +2136,22 @@ mod tests {
     }
 
     fn engine_holding(id: &str) -> (tempfile::TempDir, PersistentEngine) {
+        engine_holding_rides(&[id])
+    }
+
+    /// Rides linked to intervals.icu, each with a track and no series stored.
+    fn engine_holding_rides(ids: &[&str]) -> (tempfile::TempDir, PersistentEngine) {
         let dir = tempfile::TempDir::new().unwrap();
         let path = dir.path().join("routes.db");
         let mut engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
-        let track = (0..4)
-            .map(|i| tracematch::GpsPoint::new(46.2 + i as f64 * 0.001, 7.35))
-            .collect();
-        engine
-            .add_activity(id.to_string(), track, "Ride".into())
-            .unwrap();
+        for id in ids {
+            let track = (0..4)
+                .map(|i| tracematch::GpsPoint::new(46.2 + i as f64 * 0.001, 7.35))
+                .collect();
+            engine
+                .add_activity(id.to_string(), track, "Ride".into())
+                .unwrap();
+        }
         crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
         (dir, engine)
     }

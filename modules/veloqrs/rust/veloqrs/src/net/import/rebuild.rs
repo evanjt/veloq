@@ -13,8 +13,14 @@
 //! ride's original. A rebuilt ride takes back the name, notes and effort the
 //! athlete gave its recording, since the file holds none of them.
 //!
+//! A ride stored before the decoder kept temperature has none, though its
+//! original holds it: [`temperature`] reads such an original once and adds the
+//! series and the average, and nothing else.
+//!
 //! The pass is resumable: a batch asks for the keys after a cursor, so a key
 //! that fails is passed over within a run and met again by the next one.
+
+mod temperature;
 
 use crate::net::garmin::ingest::{IngestError, Ingested, Kept, finish_batch, settle};
 use crate::persistence::originals::original_of;
@@ -324,6 +330,8 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
     });
     FfiStartOutcome::Started
 }
+
+pub use temperature::start_backfill as start_temperature_backfill;
 
 #[cfg(test)]
 #[path = "rebuild/tests.rs"]

@@ -269,12 +269,11 @@ fn a_sync_that_links_two_rides_leaves_intervals_numbers_on_them_and_none_of_velo
             "SELECT COUNT(*) FROM wellness WHERE source = 'veloq'"
         ) > 0
     );
-    assert!(
-        count(
-            &engine,
-            "SELECT COUNT(*) FROM curve_bodies WHERE source = 'veloq'"
-        ) > 0
+    let local_curves = count(
+        &engine,
+        "SELECT COUNT(*) FROM curve_bodies WHERE source = 'veloq'",
     );
+    assert!(local_curves > 0);
     let curve_rows = count(&engine, "SELECT COUNT(*) FROM activity_curves");
     assert!(curve_rows > 0);
 
@@ -327,7 +326,8 @@ fn a_sync_that_links_two_rides_leaves_intervals_numbers_on_them_and_none_of_velo
             &engine,
             "SELECT COUNT(*) FROM curve_bodies WHERE source = 'veloq'"
         ),
-        0
+        local_curves,
+        "a library curve stays until the server's body for its key replaces it"
     );
     assert_eq!(
         count(&engine, "SELECT COUNT(*) FROM activity_curves"),
@@ -592,9 +592,10 @@ fn a_library_holding_intervals_rows_scores_nothing() {
     assert_eq!(
         count(
             &engine,
-            "SELECT COUNT(*) FROM curve_bodies WHERE source = 'veloq'"
+            "SELECT COUNT(*) FROM wellness_computed WHERE eftp IS NOT NULL"
         ),
-        0
+        0,
+        "no eFTP is fitted"
     );
 }
 
@@ -634,7 +635,8 @@ fn wellness_day(date: &str, hrv: f64) -> crate::persistence::wellness::WellnessR
 }
 
 #[test]
-fn a_wellness_page_with_no_activity_ends_the_garmin_only_library_and_drops_veloqs_series() {
+fn a_wellness_page_with_no_activity_ends_the_garmin_only_library_and_keeps_veloqs_series_where_it_serves_no_load()
+ {
     let (_dir, mut engine) = garmin_only_library();
     assert!(
         count(
@@ -653,12 +655,12 @@ fn a_wellness_page_with_no_activity_ends_the_garmin_only_library_and_drops_veloq
     assert!(
         !crate::persistence::fitness::curves_local::holds_no_server_figures(&engine.db).unwrap()
     );
-    assert_eq!(
+    assert!(
         count(
             &engine,
             "SELECT COUNT(*) FROM wellness WHERE source = 'veloq'"
-        ),
-        0
+        ) > 0,
+        "the page serves no load, so the days stay Veloq's"
     );
     for id in RIDES {
         assert_eq!(
@@ -667,7 +669,54 @@ fn a_wellness_page_with_no_activity_ends_the_garmin_only_library_and_drops_veloq
             "no ride is served, so none loses its figures"
         );
     }
-    assert_eq!(count(&engine, "SELECT COUNT(*) FROM wellness"), 1);
+    assert!(
+        count(
+            &engine,
+            "SELECT COUNT(*) FROM wellness WHERE hrv IS NOT NULL"
+        ) >= 1
+    );
+}
+
+/// Scenario: a Garmin-only library folded its series, then a synced page
+/// serves the load of one of those days.
+///
+/// Expected behaviour: the served day shows the server's figure and holds no
+/// computed load, and the days after it are folded from it.
+#[test]
+fn a_wellness_page_serving_a_folded_day_replaces_it_and_refolds_the_days_after() {
+    let (_dir, mut engine) = garmin_only_library();
+    crate::persistence::fitness::fitness_series::refresh(&engine.db, "2099-01-01").ok();
+    let date: String = engine
+        .db
+        .query_row(
+            "SELECT date FROM wellness_computed ORDER BY date LIMIT 1 OFFSET 3",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    let mut row = wellness_day(&date, 55.0);
+    row.ctl = Some(500.0);
+    row.atl = Some(400.0);
+
+    engine.upsert_wellness(&[row]).unwrap();
+
+    let held = |sql: &str| count(&engine, &sql.replace("DATE", &date));
+    assert_eq!(
+        held("SELECT COUNT(*) FROM wellness_computed WHERE date = 'DATE' AND ctl IS NOT NULL"),
+        0
+    );
+    assert_eq!(
+        held(
+            "SELECT COUNT(*) FROM wellness WHERE date = 'DATE' AND ctl = 500.0 AND source IS NULL"
+        ),
+        1
+    );
+    assert!(
+        held(
+            "SELECT COUNT(*) FROM wellness WHERE date > 'DATE' AND ctl > 400.0 AND source = 'veloq'"
+        ) >= 1,
+        "the next day continues from the served figure"
+    );
 }
 
 #[test]

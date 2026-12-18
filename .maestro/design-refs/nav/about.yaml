@@ -1,4 +1,4 @@
-# Licences and the experimental page, from About, then Linked devices, from Settings.
+# Licences from About, then the experimental page and Linked devices, from Settings.
 appId: ${APP_ID}
 ---
 - runFlow:
@@ -15,14 +15,13 @@ appId: ${APP_ID}
     env: { NAME: "licenses", ID: "licenses-screen" }
 
 - runFlow:
-    file: go.yaml
-    env: { LINK: "veloq://about", TARGET: "about-screen" }
+    file: tab.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
 - scrollUntilVisible:
-    element: { id: "settings-experimental-dashboard-link" }
+    element: { id: "settings-nav-experimental" }
     direction: DOWN
     timeout: 20000
-    optional: true
-- tapOn: { id: "settings-experimental-dashboard-link", optional: true }
+- tapOn: { id: "settings-nav-experimental" }
 - runFlow:
     file: shot.yaml
     env: { NAME: "experimental", ID: "experimental-preview-note" }

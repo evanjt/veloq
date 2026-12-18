@@ -58,6 +58,20 @@ const GUARDS = [
       'a shell script in scripts/ that starts with a shebang and is tracked without the executable bit, so running it by path fails with Permission denied on every checkout',
   },
   {
+    name: 'check:schema-golden',
+    kind: 'data',
+    cmd: node('check-schema-golden.mjs'),
+    catches:
+      'a schema version raised without its fresh-install golden file, which passes every commit check and fails only the migration tests a batch later',
+  },
+  {
+    name: 'check:table-registrations',
+    kind: 'data',
+    cmd: node('check-table-registrations.mjs'),
+    catches:
+      'a new table missing its owner declaration, its wipe on clear, its seeded backup row or its migration checksum, each of which a Rust test finds only on its own run',
+  },
+  {
     name: 'check:android-jvm-modules',
     kind: 'correctness',
     cmd: node('check-android-jvm-modules.mjs'),
@@ -91,6 +105,13 @@ const GUARDS = [
     cmd: node('check-garmin-key-sites.mjs'),
     catches:
       'the Garmin key read or written by a file outside the connector and the sign-out path, away from the keychain options',
+  },
+  {
+    name: 'check:ride-holder-sites',
+    kind: 'correctness',
+    cmd: node('check-ride-holder-sites.mjs'),
+    catches:
+      "a ride's source decided from its key's prefix or an intervals_id column outside the holder owner, so a ride a new source holds is deleted or asked for by the wrong rule",
   },
   {
     name: 'check:background-task-entry',
@@ -575,13 +596,15 @@ const GUARDS = [
       'a published API reference older than the link schema, a method added to the engine table without a doc string, a figure the docs state (a constant, a default, a host, an OS floor, the source table) changed in the tree without the facts file written again, a page naming a fact that does not exist, a page listing no claims, or a claim citing a path or symbol that is gone',
   },
   {
-    // The docs name app labels by locale key. The key is checked against the bundles the page's
-    // language falls back through, so a renamed key fails the landing and names the page.
+    // The docs name app labels by locale key, and where a picture was taken by a walk of taps by
+    // testID. The keys are checked against the bundles the page's language falls back through,
+    // and each walk against the parsed source, so a renamed key or a removed step fails the
+    // landing and names the page.
     name: 'check:docs-labels',
     kind: 'correctness',
     cmd: tsx('check-docs-labels.ts'),
     catches:
-      'a docs page naming an app label by a locale key that no bundle of its language or its fallbacks holds, or a key that names a group of labels rather than one, so the reader sees the key path where the label belongs',
+      'a docs page naming an app label by a locale key that no bundle of its language or its fallbacks holds, or a key that names a group of labels rather than one, so the reader sees the key path where the label belongs; or a docs walk tapping a testID no element carries any more, reaching a screen that was deleted, or captioned from a label its element or screen header no longer shows, so the page describes a path the app no longer has',
   },
   {
     name: 'lint:link-serialize',
@@ -623,7 +646,7 @@ const GUARDS = [
     kind: 'style',
     cmd: node('lint-maestro-debug-switch.mjs'),
     catches:
-      'a Maestro flow tapping the debug switch under the version line before scrolling to it, so the switch reads as not found below the fold and the flow stops at the tap',
+      'a Maestro flow tapping the debug switch before scrolling to it, the switch sitting above the version line on the settings hub, so it reads as not found off the fold and the flow stops at the tap',
   },
   {
     name: 'lint:maestro-store-shots',

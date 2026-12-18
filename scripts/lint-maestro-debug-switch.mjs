@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 // A flow that taps the debug switch without first scrolling the settings screen to it.
 //
-// The switch appears under the version line only after five taps on that line, so it
-// lands below the fold of a settings screen the flow has just scrolled to the version.
+// The switch appears above the version line on the settings hub only after five taps on
+// that line, so it can sit off screen of a hub the flow has just scrolled to its foot.
 // Maestro reads an element off screen as not found, and the flow stops at the tap. A
 // scroll to the switch comes first, as store-capture does.
 

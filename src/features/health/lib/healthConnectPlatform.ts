@@ -32,9 +32,8 @@ import type {
 const SESSION_PAGE_SIZE = 50;
 const SERIES_PAGE_SIZE = 5000;
 
-/** The record types a cadence reading is tagged with, as the library names them. */
+/** The record type a pedalling cadence reading is tagged with, as the library names it. */
 const PEDALLING = 'CyclingPedalingCadence';
-const STEPS = 'StepsCadence';
 
 interface Interval {
   startTime: string;
@@ -123,7 +122,6 @@ export const HEALTH_CONNECT_PERMISSIONS = [
   'Power',
   'Speed',
   'CyclingPedalingCadence',
-  'StepsCadence',
   'Distance',
   'ElevationGained',
   'RestingHeartRate',
@@ -279,24 +277,19 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
     includeRoute: boolean
   ): Promise<PlatformSession> {
     const range = { startTime: record.startTime, endTime: record.endTime };
-    const [heartRate, power, speed, pedalling, steps, distance] = await Promise.all([
+    const [heartRate, power, speed, pedalling, distance] = await Promise.all([
       seriesOf('HeartRate', range),
       seriesOf('Power', range),
       seriesOf('Speed', range),
       seriesOf('CyclingPedalingCadence', range),
-      seriesOf('StepsCadence', range),
       seriesOf('Distance', range),
     ]);
-    const cadence: CadenceReading[] = [
-      ...samplesOf<{ time: string; revolutionsPerMinute: number }>(
-        pedalling,
-        (s) => s.revolutionsPerMinute
-      ).map((r) => ({ ...r, recordType: PEDALLING })),
-      ...samplesOf<{ time: string; rate: number }>(steps, (s) => s.rate).map((r) => ({
-        ...r,
-        recordType: STEPS,
-      })),
-    ].sort((a, b) => a.startMs - b.startMs);
+    const cadence: CadenceReading[] = samplesOf<{ time: string; revolutionsPerMinute: number }>(
+      pedalling,
+      (s) => s.revolutionsPerMinute
+    )
+      .map((r) => ({ ...r, recordType: PEDALLING }))
+      .sort((a, b) => a.startMs - b.startMs);
     const session: PlatformSession = {
       id: record.metadata?.id ?? '',
       kind: kindNames.get(record.exerciseType) ?? 'OTHER_WORKOUT',

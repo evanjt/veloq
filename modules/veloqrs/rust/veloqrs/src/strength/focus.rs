@@ -585,9 +585,10 @@ mod tests {
     #[test]
     fn a_set_to_do_names_its_place_and_the_exercises_either_side() {
         let mut s = session(vec![exercise(0, 3), exercise(7, 2), exercise(23, 2)]);
-        s.complete_set(0, 0, NOW).unwrap();
-        s.complete_set(0, 1, NOW + 60).unwrap();
-        s.complete_set(0, 2, NOW + 120).unwrap();
+        s.complete_set(0, 0, None, NOW).unwrap();
+        s.complete_set(0, 1, None, NOW + 60).unwrap();
+        s.complete_set(0, 2, None, NOW + 120).unwrap();
+        s.end_rest(NOW + 150);
         let focus = s.focus_state(WeightUnit::Kilogram, &EquipmentSetup::default());
         assert_eq!(focus.phase, FocusPhase::Set);
         let current = focus.current.unwrap();
@@ -616,7 +617,7 @@ mod tests {
     fn a_rest_carries_the_next_set_and_the_moment_it_ends() {
         let mut s = session(vec![exercise(0, 2), exercise(7, 1)]);
         s.set_exercise_rest(0, Some(90)).unwrap();
-        s.complete_set(0, 0, NOW + 5).unwrap();
+        s.complete_set(0, 0, None, NOW + 5).unwrap();
         let focus = s.focus_state(WeightUnit::Kilogram, &EquipmentSetup::default());
         assert_eq!(focus.phase, FocusPhase::Rest);
         assert_eq!(focus.started_at, Some(NOW));
@@ -631,7 +632,7 @@ mod tests {
     fn adjusting_a_running_rest_moves_its_end_and_leaves_the_planned_rest() {
         let mut s = session(vec![exercise(0, 3)]);
         s.set_exercise_rest(0, Some(90)).unwrap();
-        s.complete_set(0, 0, NOW).unwrap();
+        s.complete_set(0, 0, None, NOW).unwrap();
 
         s.adjust_rest(1);
         let focus = s.focus_state(WeightUnit::Kilogram, &EquipmentSetup::default());
@@ -651,7 +652,7 @@ mod tests {
         s.end_rest(NOW + 40);
         assert_eq!(s.rest_target_secs, None);
         assert_eq!(s.rests[0].duration_secs, Some(40.0));
-        s.complete_set(0, 1, NOW + 100).unwrap();
+        s.complete_set(0, 1, None, NOW + 100).unwrap();
         assert_eq!(
             s.focus_state(WeightUnit::Kilogram, &EquipmentSetup::default())
                 .rest_ends_at,
@@ -664,7 +665,7 @@ mod tests {
     fn a_rest_never_steps_below_the_floor() {
         let mut s = session(vec![exercise(0, 2)]);
         s.set_exercise_rest(0, Some(20)).unwrap();
-        s.complete_set(0, 0, NOW).unwrap();
+        s.complete_set(0, 0, None, NOW).unwrap();
         s.adjust_rest(-1);
         s.adjust_rest(-1);
         assert_eq!(
@@ -684,14 +685,14 @@ mod tests {
 
         let mut open_ended = session(vec![exercise(0, 2)]);
         open_ended.set_exercise_rest(0, Some(0)).unwrap();
-        open_ended.complete_set(0, 0, NOW).unwrap();
+        open_ended.complete_set(0, 0, None, NOW).unwrap();
         open_ended.start_rest(NOW);
         open_ended.adjust_rest(1);
         assert_eq!(open_ended.rest_target_secs, None);
 
         let mut finished = session(vec![exercise(0, 1)]);
         finished.set_exercise_rest(0, Some(90)).unwrap();
-        finished.complete_set(0, 0, NOW).unwrap();
+        finished.complete_set(0, 0, None, NOW).unwrap();
         finished.start_rest(NOW);
         finished.adjust_rest(1);
         assert_eq!(finished.rest_target_secs, None);
@@ -702,12 +703,12 @@ mod tests {
     fn a_rest_started_by_hand_or_taken_back_keeps_no_stale_target() {
         let mut s = session(vec![exercise(0, 3)]);
         s.set_exercise_rest(0, Some(90)).unwrap();
-        s.complete_set(0, 0, NOW).unwrap();
+        s.complete_set(0, 0, None, NOW).unwrap();
         s.adjust_rest(1);
         s.reopen_set(0, 0).unwrap();
         assert_eq!(s.rest_target_secs, None);
 
-        s.complete_set(0, 0, NOW).unwrap();
+        s.complete_set(0, 0, None, NOW).unwrap();
         s.end_rest(NOW + 1);
         s.start_rest(NOW + 2);
         s.adjust_rest(1);
@@ -725,7 +726,7 @@ mod tests {
         s.group_exercises(1, 0).unwrap();
         let group = s.exercises[0].group_no.unwrap();
         s.set_group_rest(group, Some(150)).unwrap();
-        s.complete_set(1, 0, NOW).unwrap();
+        s.complete_set(1, 0, None, NOW).unwrap();
         assert_eq!(
             s.focus_state(WeightUnit::Kilogram, &EquipmentSetup::default())
                 .rest_ends_at,
@@ -738,7 +739,7 @@ mod tests {
     fn a_rest_set_to_off_has_no_end() {
         let mut s = session(vec![exercise(0, 2)]);
         s.set_exercise_rest(0, Some(0)).unwrap();
-        s.complete_set(0, 0, NOW).unwrap();
+        s.complete_set(0, 0, None, NOW).unwrap();
         s.start_rest(NOW);
         let focus = s.focus_state(WeightUnit::Kilogram, &EquipmentSetup::default());
         assert_eq!(focus.phase, FocusPhase::Rest);
@@ -750,7 +751,7 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_session_with_no_set_left_is_finished() {
         let mut s = session(vec![exercise(0, 1)]);
-        s.complete_set(0, 0, NOW).unwrap();
+        s.complete_set(0, 0, None, NOW).unwrap();
         s.start_rest(NOW);
         let focus = s.focus_state(WeightUnit::Kilogram, &EquipmentSetup::default());
         assert_eq!(focus.phase, FocusPhase::Finished);

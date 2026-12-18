@@ -49,7 +49,9 @@ export function StreamBackfillRow({ isDark }: StreamBackfillRowProps) {
 
   // A null count is an engine that could not answer, not a stocked library, so
   // the row stays away rather than claiming the work is done.
-  if (!isRunning && (remaining === null || remaining === 0)) return null;
+  // The ask stays while it is outstanding: it can cover original files alone,
+  // with no series owed.
+  if (!isRunning && !awaitingConsent && (remaining === null || remaining === 0)) return null;
 
   // A null size is an engine that could not price the queue, and a zero size
   // on a queue that owes activities is one with no known moving time. Either

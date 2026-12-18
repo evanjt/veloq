@@ -33,6 +33,8 @@
     "test:rust:synthetic": "cd modules/veloqrs/rust && ../scripts/with-cargo-slot.sh cargo test -p veloqrs --features synthetic",
     "test:rust:vault": "cd modules/veloqrs/rust && ../scripts/with-cargo-slot.sh cargo test -p veloqrs --features synthetic,vault",
     "test:widget-captures:ios": "scripts/widget-captures-ios.sh",
+    "docs:capture": "scripts/capture-docs-walks.sh",
+    "docs:stale": "tsx scripts/capture-docs-walks.ts --stale",
     "clean:rust": "npm run clean --prefix modules/veloqrs",
     "clean:rust:full": "npm run clean:full --prefix modules/veloqrs",
     "build:info": "cat modules/veloqrs/build/rust/*/*/manifest.json 2>/dev/null || echo 'No Rust build found'",

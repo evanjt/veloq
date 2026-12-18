@@ -1,8 +1,12 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
-import { render, within, act, fireEvent } from '@testing-library/react-native';
+import { ScrollView, StyleSheet } from 'react-native';
+import { render, within, act, fireEvent, waitFor } from '@testing-library/react-native';
 import { spacing } from '@/theme';
 import SettingsScreen from '@/app/(tabs)/settings';
+import BackupDestinationsRoute from '@/app/backup-destinations';
+import BackupExportRoute from '@/app/backup-export';
+import BackupRestoreRoute from '@/app/backup-restore';
+import BackupHistoryRoute from '@/app/backup-history';
 import {
   getLastBackupTimestamp,
   isAutoBackupEnabled,
@@ -10,13 +14,29 @@ import {
 } from '@/features/settings/lib/autobackup';
 import { useAuthStore, type AuthMethod } from '@/shared/app/AuthStore';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
+import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 import { FfiSourceKind } from 'veloqrs';
 import { holdSources } from '../__shared__/librarySources';
 
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 
-jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKey());
+jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKeyWithValues());
+
+const mockExpoConfig: { version: string; extra: Record<string, unknown> } = {
+  version: '0.9.3',
+  extra: {},
+};
+
+jest.mock('expo-constants', () => ({
+  ...jest.requireActual('expo-constants'),
+  __esModule: true,
+  default: {
+    get expoConfig() {
+      return mockExpoConfig;
+    },
+  },
+}));
 
 jest.mock('@/shared/app/TopSafeAreaContext', () => ({
   ...jest.requireActual('@/shared/app/TopSafeAreaContext'),
@@ -73,6 +93,12 @@ jest.mock('@/features/settings', () =>
         .AccountInitials,
       accountSubtitle: jest.requireActual('@/features/settings/lib/accountSubtitle')
         .accountSubtitle,
+      SettingsScreen: jest.requireActual('@/features/settings/components/SettingsScreen')
+        .SettingsScreen,
+      BackupDestinations: () => null,
+      BackupExport: () => null,
+      BackupRestore: () => null,
+      BackupHistoryScreen: () => null,
       OfflineRow: () => null,
       useMapPreferences: (...args: unknown[]) =>
         jest
@@ -106,7 +132,10 @@ jest.mock('@/features/settings', () =>
         .settingsStyles,
       SettingsCard: jest.requireActual('@/features/settings/components/SettingsCard').SettingsCard,
       SupportSection: () => null,
-      FooterSection: () => null,
+      FooterSection: jest.requireActual('@/features/settings/components/FooterSection')
+        .FooterSection,
+      DeveloperSection: jest.requireActual('@/features/settings/components/DeveloperSection')
+        .DeveloperSection,
     }),
     () => ({
       mapsHubSubtitle: () => '',
@@ -114,6 +143,12 @@ jest.mock('@/features/settings', () =>
         .AccountInitials,
       accountSubtitle: jest.requireActual('@/features/settings/lib/accountSubtitle')
         .accountSubtitle,
+      SettingsScreen: jest.requireActual('@/features/settings/components/SettingsScreen')
+        .SettingsScreen,
+      BackupDestinations: () => null,
+      BackupExport: () => null,
+      BackupRestore: () => null,
+      BackupHistoryScreen: () => null,
       OfflineRow: () => null,
       useMapPreferences: (...args: unknown[]) =>
         jest
@@ -142,7 +177,10 @@ jest.mock('@/features/settings', () =>
         .settingsStyles,
       SettingsCard: jest.requireActual('@/features/settings/components/SettingsCard').SettingsCard,
       SupportSection: () => null,
-      FooterSection: () => null,
+      FooterSection: jest.requireActual('@/features/settings/components/FooterSection')
+        .FooterSection,
+      DeveloperSection: jest.requireActual('@/features/settings/components/DeveloperSection')
+        .DeveloperSection,
     }),
     () => ({
       mapsHubSubtitle: () => '',
@@ -150,6 +188,12 @@ jest.mock('@/features/settings', () =>
         .AccountInitials,
       accountSubtitle: jest.requireActual('@/features/settings/lib/accountSubtitle')
         .accountSubtitle,
+      SettingsScreen: jest.requireActual('@/features/settings/components/SettingsScreen')
+        .SettingsScreen,
+      BackupDestinations: () => null,
+      BackupExport: () => null,
+      BackupRestore: () => null,
+      BackupHistoryScreen: () => null,
       OfflineRow: () => null,
       useMapPreferences: (...args: unknown[]) =>
         jest
@@ -178,7 +222,10 @@ jest.mock('@/features/settings', () =>
         .settingsStyles,
       SettingsCard: jest.requireActual('@/features/settings/components/SettingsCard').SettingsCard,
       SupportSection: () => null,
-      FooterSection: () => null,
+      FooterSection: jest.requireActual('@/features/settings/components/FooterSection')
+        .FooterSection,
+      DeveloperSection: jest.requireActual('@/features/settings/components/DeveloperSection')
+        .DeveloperSection,
     }),
   ])
 );
@@ -494,4 +541,168 @@ describe('the activity history row', () => {
 
     expect(tree.queryByTestId('history-row-stub') !== null).toBe(drawn);
   });
+});
+
+/** Every test id the tree draws, in render order. */
+function testIdsInOrder(node: unknown): string[] {
+  if (Array.isArray(node)) return node.flatMap(testIdsInOrder);
+  if (!node || typeof node !== 'object') return [];
+  const el = node as { props?: Record<string, unknown>; children?: unknown };
+  const own = typeof el.props?.testID === 'string' ? [el.props.testID] : [];
+  return [...own, ...testIdsInOrder(el.children)];
+}
+
+/** The experimental row's subtitle: its title comes first, so the subtitle is the last line. */
+function experimentalSubtitle(screen: Awaited<ReturnType<typeof render>>): string {
+  const row = screen.getByTestId('settings-nav-experimental');
+  const lines = within(row).getAllByText(/.+/);
+  return String(lines[lines.length - 1].props.children);
+}
+
+describe('the settings hub developer group', () => {
+  beforeAll(() => {
+    useVariant('@/i18n', 1);
+    useVariant('@/features/settings/lib/autobackup', 1);
+    useVariant('@/features/settings', 1);
+    useVariant('@/shared/app/navigation', 1);
+  });
+
+  /**
+   * Scenario: the developer rows sat on About, three levels from the settings hub, and the
+   * version line that unlocks the debug switch was there with them.
+   *
+   * Expected behaviour: the hub ends with a developer group, Experimental features first and the
+   * crash log after it, then the debug switch and the dashboard once unlocked. The version line is
+   * the last thing on the hub, and five taps on it unlock the debug switch.
+   */
+
+  beforeEach(() => {
+    mockNavigateTo.mockClear();
+    mockExpoConfig.extra = {};
+    useDebugStore.setState({ unlocked: false, enabled: false, experimentalFeatures: {} });
+  });
+
+  vaultIt('opens the experimental page from its row on the hub', async () => {
+    const screen = await render(<SettingsScreen />);
+    fireEvent.press(screen.getByTestId('settings-nav-experimental'));
+    expect(mockNavigateTo).toHaveBeenCalledWith('/experimental');
+  });
+
+  vaultIt.each([
+    ['locked', { unlocked: false, enabled: false }],
+    ['unlocked', { unlocked: true, enabled: false }],
+  ])('shows the experimental row with debug %s and no feature on', async (_state, debug) => {
+    useDebugStore.setState(debug);
+    const screen = await render(<SettingsScreen />);
+    expect(screen.getByTestId('settings-nav-experimental')).toBeTruthy();
+  });
+
+  vaultIt('draws the experimental row after the About row and before the crash log', async () => {
+    const screen = await render(<SettingsScreen />);
+    const ids = testIdsInOrder(screen.toJSON());
+    expect(ids.indexOf('settings-about')).toBeLessThan(ids.indexOf('settings-nav-experimental'));
+    expect(ids.indexOf('settings-nav-experimental')).toBeLessThan(ids.indexOf('support-crash-log'));
+  });
+
+  vaultIt('ends the hub with the version line', async () => {
+    const screen = await render(<SettingsScreen />);
+    expect(testIdsInOrder(screen.toJSON()).at(-1)).toBe('settings-version-text');
+  });
+
+  vaultIt('says off on the experimental row while no feature is on', async () => {
+    const screen = await render(<SettingsScreen />);
+    expect(experimentalSubtitle(screen)).toBe('common.off');
+  });
+
+  vaultIt('counts the features on, and follows a change without a remount', async () => {
+    const screen = await render(<SettingsScreen />);
+
+    act(() => {
+      useDebugStore.setState({
+        experimentalFeatures: { sectionCorrelations: true, climbingBests: true },
+      });
+    });
+    expect(experimentalSubtitle(screen)).toBe('experimental.onCount:{"count":2}');
+
+    act(() => {
+      useDebugStore.setState({ experimentalFeatures: {} });
+    });
+    expect(experimentalSubtitle(screen)).toBe('common.off');
+  });
+
+  vaultIt('names the commit the build was made from on the version line', async () => {
+    mockExpoConfig.extra = { buildCommit: 'c0ffee123' };
+    const screen = await render(<SettingsScreen />);
+    expect(screen.getByText(/0\.9\.3 \(c0ffee123\)/)).toBeTruthy();
+  });
+
+  vaultIt('names the whole version line to a screen reader', async () => {
+    mockExpoConfig.extra = { buildCommit: 'a8f276dff' };
+    const screen = await render(<SettingsScreen />);
+    expect(screen.getByRole('button', { name: /0\.9\.3/ }).props.accessibilityLabel).toBe(
+      'about.version 0.9.3 (a8f276dff)'
+    );
+  });
+
+  vaultIt('is the version alone when the build carries no stamp', async () => {
+    const screen = await render(<SettingsScreen />);
+    expect(screen.getByText(/0\.9\.3/)).toBeTruthy();
+    expect(screen.queryByText(/0\.9\.3 \(/)).toBeNull();
+  });
+
+  vaultIt('unlocks the debug switch after five taps on the version line and not four', async () => {
+    const screen = await render(<SettingsScreen />);
+
+    for (let i = 0; i < 4; i++) fireEvent.press(screen.getByTestId('settings-version-text'));
+    expect(screen.queryByTestId('settings-debug-switch')).toBeNull();
+
+    fireEvent.press(screen.getByTestId('settings-version-text'));
+    expect(screen.queryByTestId('settings-debug-switch')).toBeTruthy();
+  });
+
+  vaultIt('unlocks when each tap follows the last by a UI-driver gap of 4.4 seconds', async () => {
+    jest.useFakeTimers();
+    try {
+      const screen = await render(<SettingsScreen />);
+      for (let i = 0; i < 5; i++) {
+        fireEvent.press(screen.getByTestId('settings-version-text'));
+        await act(async () => {
+          jest.advanceTimersByTime(4400);
+        });
+      }
+      expect(screen.queryByTestId('settings-debug-switch')).toBeTruthy();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  vaultIt('reveals the developer dashboard once the debug switch is on', async () => {
+    useDebugStore.setState({ unlocked: true, enabled: false });
+    const screen = await render(<SettingsScreen />);
+    expect(screen.queryByTestId('settings-developer-dashboard-link')).toBeNull();
+
+    fireEvent.press(screen.getByTestId('settings-debug-switch'));
+    await waitFor(() =>
+      expect(screen.getByTestId('settings-developer-dashboard-link')).toBeTruthy()
+    );
+  });
+});
+
+describe('settings sub-screens', () => {
+  it.each([
+    ['backup-destinations', BackupDestinationsRoute],
+    ['backup-export', BackupExportRoute],
+    ['backup-restore', BackupRestoreRoute],
+    ['backup-history', BackupHistoryRoute],
+  ] as [string, React.ComponentType][])(
+    '%s sits in the settings scaffold',
+    async (_name, Route) => {
+      const view = await render(<Route />);
+      const content = StyleSheet.flatten(
+        view.UNSAFE_getByType(ScrollView).props.contentContainerStyle
+      );
+      expect(content.paddingTop).toBe(spacing.md);
+      expect(content.paddingBottom).toBeGreaterThanOrEqual(spacing.xl);
+    }
+  );
 });

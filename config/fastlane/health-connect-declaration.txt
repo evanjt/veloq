@@ -54,16 +54,6 @@ phone.
 Reads the elevation gained during a workout, so the ride's climb shows on this
 phone.
 
-## android.permission.health.READ_CYCLING_PEDALING_CADENCE
-
-Reads the pedalling cadence recorded during a workout, so the ride's cadence shows
-on this phone.
-
-## android.permission.health.READ_STEPS_CADENCE
-
-Reads the step cadence recorded during a workout, so the cadence of a run or walk
-shows on this phone.
-
 ## android.permission.health.READ_HEALTH_DATA_HISTORY
 
 Reads the workouts recorded before the athlete first allowed Veloq, so earlier

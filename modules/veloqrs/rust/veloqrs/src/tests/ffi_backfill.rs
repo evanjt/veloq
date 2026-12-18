@@ -52,6 +52,7 @@ fn test_stream_backfill_start_writer_held() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_status_read_prices_the_owed_queue_at_rest() {
+    use crate::net::original_backfill::WIRE_BYTES_PER_ORIGINAL;
     use crate::net::stream_backfill::{
         STREAM_PHASE_FETCHING, STREAM_PHASE_IDLE, estimate_bytes, set_phase,
     };
@@ -93,7 +94,7 @@ fn test_status_read_prices_the_owed_queue_at_rest() {
     assert_eq!(rest.stream_remaining, Some(2));
     assert_eq!(
         rest.stream_remaining_bytes,
-        Some(estimate_bytes(0, 2400) as f64)
+        Some((estimate_bytes(0, 2400) + 2 * WIRE_BYTES_PER_ORIGINAL) as f64)
     );
 
     set_phase(STREAM_PHASE_FETCHING);

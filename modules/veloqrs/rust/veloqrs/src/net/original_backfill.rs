@@ -19,16 +19,17 @@
 //!
 //! A library past [`ORIGINAL_CONSENT_THRESHOLD`] activities owed starts only
 //! after the athlete's recorded yes to the large download
-//! ([`STREAM_CONSENT_KEY`]), the same one the stream backfill asks.
+//! ([`STREAM_CONSENT_KEY`](crate::net::stream_backfill::STREAM_CONSENT_KEY)), the same one the stream backfill asks.
 
 use crate::net::LiveSource;
 use crate::net::governor::Lane;
 use crate::net::source::Source;
-use crate::net::stream_backfill::STREAM_CONSENT_KEY;
+use crate::net::stream_backfill::SeriesPermission;
 use crate::net::transport::NetError;
 use crate::persistence::attempts::now_ms;
 use crate::persistence::originals::{
     OwedOriginal, format_of, keep_served, mark_original_absent, originals_owed,
+    originals_owed_count,
 };
 use crate::persistence::recorded_climbs::{self, OwedClimb};
 use crate::persistence::{engine_install, with_persistent_engine_for};
@@ -52,6 +53,18 @@ pub const ORIGINAL_CONSENT_THRESHOLD: usize =
 /// The source recorded on a kept file.
 pub const ORIGINAL_SOURCE: crate::persistence::SourceKind =
     crate::persistence::SourceKind::Intervals;
+
+/// Bytes on the wire for one original file, at one flat rate for every format,
+/// because the engine does not know a file's format until it arrives. Measured
+/// against the live API on 2026-12-14 over a stratified sample of 180
+/// activities: a FIT original averaged 115.9 KB as served (median 65 KB), and
+/// a GPX original measured 1.40 MB and is priced at this same rate.
+pub const WIRE_BYTES_PER_ORIGINAL: u64 = 116_000;
+
+/// The wire bytes of `count` original files at the flat rate, saturating.
+pub fn owed_original_bytes(count: u64) -> u64 {
+    count.saturating_mul(WIRE_BYTES_PER_ORIGINAL)
+}
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 static REENCODING: AtomicBool = AtomicBool::new(false);
@@ -242,9 +255,23 @@ async fn drain(
     (total, None)
 }
 
-/// Whether the automatic start should run a pass.
-pub(crate) fn should_autostart(owed: usize, consented: bool, running: bool) -> bool {
-    owed > 0 && !running && (owed <= ORIGINAL_CONSENT_THRESHOLD || consented)
+/// Whether the automatic start should run a pass over the whole library. The
+/// download permission is the one the stream pass reads: the athlete's stop
+/// holds this pass too, and an ask outstanding holds it until a yes.
+pub(crate) fn should_autostart(owed: usize, permission: SeriesPermission, running: bool) -> bool {
+    owed > 0 && !running && permission == SeriesPermission::Granted
+}
+
+/// Whether the few files a corrected activity's climb waits on may be asked
+/// for. They go ahead of an outstanding ask while they are few enough, and
+/// never past the athlete's stop.
+fn climbs_may_start(waiting: usize, permission: SeriesPermission) -> bool {
+    waiting > 0
+        && match permission {
+            SeriesPermission::Held => false,
+            SeriesPermission::Granted => true,
+            SeriesPermission::AwaitingConsent => waiting <= ORIGINAL_CONSENT_THRESHOLD,
+        }
 }
 
 /// The files to ask for: those a corrected activity's climb waits on, then,
@@ -312,43 +339,45 @@ fn settle_local_climbs(install: u64) {
 /// finished with the connection. Called after a sync settles and after a stream
 /// pass ends. Past the consent threshold only the files the climbs wait on are
 /// asked for, while those are few enough.
-pub fn autostart_original_backfill() {
+///
+/// Answers whether a pass was started.
+pub fn autostart_original_backfill() -> bool {
     autostart_reencode();
     if RUNNING.load(Ordering::SeqCst) || crate::net::connectivity::is_offline() {
-        return;
+        return false;
     }
-    let Ok(Ok((originals, climbs, consented))) = crate::error::with_reader(|conn| {
-        let originals = originals_owed(conn)?.len();
+    let Ok(Ok((originals, climbs, permission))) = crate::error::with_reader(|conn| {
+        let originals = usize::try_from(originals_owed_count(conn)?).unwrap_or(usize::MAX);
         let climbs = recorded_climbs::owed(conn)?;
-        let consented = crate::persistence::settings::setting_from(conn, STREAM_CONSENT_KEY)?
-            .is_some_and(|v| v == "yes");
-        Ok::<_, rusqlite::Error>((originals, climbs, consented))
+        let permission = crate::net::stream_backfill::current_series_permission(conn)?;
+        Ok::<_, rusqlite::Error>((originals, climbs, permission))
     }) else {
-        return;
+        return false;
     };
-    let whole = should_autostart(originals, consented, false);
+    let whole = should_autostart(originals, permission, false);
     let waiting = queue_of(&climbs, Vec::new(), false).len();
     let settleable = climbs.iter().any(|climb| climb.local);
-    if !whole && !should_autostart(waiting, consented, false) && !settleable {
-        return;
+    if !whole && !climbs_may_start(waiting, permission) && !settleable {
+        return false;
     }
     let Some(Ok(session)) = crate::net::sync::current_session() else {
-        return;
+        return false;
     };
     if RUNNING
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
         .is_err()
     {
-        return;
+        return false;
     }
     let install = engine_install();
     crate::threads::spawn_background("veloq-originals", move || {
-        run_pass(install, &session, whole, consented);
+        run_pass(install, &session, whole, permission);
         RUNNING.store(false, Ordering::SeqCst);
     });
+    true
 }
 
-fn run_pass(install: u64, session: &LiveSource, whole: bool, consented: bool) {
+fn run_pass(install: u64, session: &LiveSource, whole: bool, permission: SeriesPermission) {
     settle_local_climbs(install);
     let Ok(Ok((originals, climbs))) = crate::error::with_reader(|conn| {
         Ok::<_, rusqlite::Error>((originals_owed(conn)?, recorded_climbs::owed(conn)?))
@@ -356,7 +385,7 @@ fn run_pass(install: u64, session: &LiveSource, whole: bool, consented: bool) {
         return;
     };
     let waiting = queue_of(&climbs, Vec::new(), false).len();
-    let climbs = if should_autostart(waiting, consented, false) {
+    let climbs = if climbs_may_start(waiting, permission) {
         climbs
     } else {
         Vec::new()

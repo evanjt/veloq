@@ -499,13 +499,13 @@ mod tests {
     #[test]
     fn a_change_never_moves_a_done_set_and_stops_there() {
         let mut session = three_sets([10, 10, 10]);
-        session.complete_set(0, 1, NOW).unwrap();
+        session.complete_set(0, 1, None, NOW).unwrap();
         session.set_reps(0, 0, Some(12)).unwrap();
         assert_eq!(reps_of(&session, 0), [Some(12), Some(10), Some(10)]);
         assert!(session.exercises[0].sets[1].done);
 
         let mut session = three_sets([10, 10, 10]);
-        session.complete_set(0, 2, NOW).unwrap();
+        session.complete_set(0, 2, None, NOW).unwrap();
         session.set_reps(0, 0, Some(12)).unwrap();
         assert_eq!(reps_of(&session, 0), [Some(12), Some(12), Some(10)]);
     }
@@ -513,7 +513,7 @@ mod tests {
     #[test]
     fn the_edited_set_itself_changes_even_when_done() {
         let mut session = three_sets([10, 10, 10]);
-        session.complete_set(0, 0, NOW).unwrap();
+        session.complete_set(0, 0, None, NOW).unwrap();
         session.set_reps(0, 0, Some(9)).unwrap();
         assert_eq!(reps_of(&session, 0), [Some(9), Some(9), Some(9)]);
         assert!(session.exercises[0].sets[0].done);
@@ -596,7 +596,7 @@ mod tests {
             BENCH,
             vec![set(12, 40.0), set(10, 45.0), set(8, 50.0)],
         )]);
-        session.complete_set(0, 0, NOW).unwrap();
+        session.complete_set(0, 0, None, NOW).unwrap();
         session.add_set(0, Some(0)).unwrap();
         assert_eq!(
             reps_of(&session, 0),
@@ -643,17 +643,17 @@ mod tests {
 
         session.select_set(1, 1).unwrap();
         assert_eq!(position(&session), Some((1, 1)));
-        session.complete_set(1, 1, NOW + 10).unwrap();
+        session.complete_set(1, 1, None, NOW + 10).unwrap();
         assert!(session.exercises[1].sets[1].done);
         assert_eq!(position(&session), Some((0, 0)));
 
-        session.complete_set(0, 0, NOW + 20).unwrap();
+        session.complete_set(0, 0, None, NOW + 20).unwrap();
         assert_eq!(position(&session), Some((0, 1)));
-        session.complete_set(0, 2, NOW + 30).unwrap();
+        session.complete_set(0, 2, None, NOW + 30).unwrap();
         assert_eq!(position(&session), Some((1, 0)));
-        session.complete_set(1, 0, NOW + 40).unwrap();
+        session.complete_set(1, 0, None, NOW + 40).unwrap();
         assert_eq!(position(&session), Some((0, 1)));
-        session.complete_set(0, 1, NOW + 50).unwrap();
+        session.complete_set(0, 1, None, NOW + 50).unwrap();
         assert_eq!(position(&session), None);
         assert_eq!(session.exercises[0].sets[2].done_at, Some(NOW + 30));
     }
@@ -668,7 +668,9 @@ mod tests {
         let order = [(0, 0), (1, 0), (0, 1), (1, 1)];
         for (index, &(e, s)) in order.iter().enumerate() {
             assert_eq!(position(&session), Some((e, s)), "step {index}");
-            session.complete_set(e, s, NOW + index as i64).unwrap();
+            session
+                .complete_set(e, s, None, NOW + index as i64)
+                .unwrap();
         }
         assert_eq!(position(&session), None);
     }
@@ -769,7 +771,7 @@ mod tests {
     #[test]
     fn reopening_a_done_set_makes_it_the_current_one() {
         let mut session = three_sets([8, 8, 8]);
-        session.complete_set(0, 0, NOW).unwrap();
+        session.complete_set(0, 0, None, NOW).unwrap();
         session.reopen_set(0, 0).unwrap();
         assert!(!session.exercises[0].sets[0].done);
         assert_eq!(session.exercises[0].sets[0].done_at, None);
@@ -785,7 +787,7 @@ mod tests {
             Err(LiveError::NoSuchExercise(1))
         );
         assert_eq!(
-            session.complete_set(0, 3, NOW),
+            session.complete_set(0, 3, None, NOW),
             Err(LiveError::NoSuchSet {
                 exercise: 0,
                 set: 3
@@ -807,7 +809,7 @@ mod tests {
         assert_eq!(session.set_reps(0, 1, Some(12)), Ok(vec![2]));
 
         let mut session = three_sets([10, 10, 10]);
-        session.complete_set(0, 1, NOW).unwrap();
+        session.complete_set(0, 1, None, NOW).unwrap();
         assert_eq!(session.set_reps(0, 0, Some(12)), Ok(vec![]));
     }
 
@@ -871,7 +873,7 @@ mod tests {
         )]);
         let before = session.clone();
         assert_eq!(
-            session.complete_set(0, 0, NOW + 60),
+            session.complete_set(0, 0, None, NOW + 60),
             Err(LiveError::NothingToRecord)
         );
         assert_eq!(session, before);
@@ -887,7 +889,7 @@ mod tests {
         session.started_at = None;
         let before = session.clone();
         assert_eq!(
-            session.complete_set(0, 0, NOW),
+            session.complete_set(0, 0, None, NOW),
             Err(LiveError::NothingToRecord)
         );
         assert_eq!(session.started_at, None);
@@ -904,7 +906,7 @@ mod tests {
                 ..SessionSet::default()
             }],
         )]);
-        session.complete_set(0, 0, NOW).unwrap();
+        session.complete_set(0, 0, None, NOW).unwrap();
         assert!(session.exercises[0].sets[0].done);
     }
 
@@ -983,10 +985,10 @@ mod tests {
         let mut session = live(vec![exercise(BENCH, vec![set(8, 40.0), set(8, 40.0)])]);
         session.set_exercise_rest(0, Some(90)).unwrap();
 
-        session.complete_set(0, 0, NOW).unwrap();
+        session.complete_set(0, 0, None, NOW).unwrap();
         assert_eq!(session.rest_started_at, Some(NOW));
 
-        session.complete_set(0, 1, NOW + 95).unwrap();
+        session.complete_set(0, 1, None, NOW + 95).unwrap();
         assert_eq!(session.rest_started_at, None);
         assert_eq!(
             session.rests,
@@ -999,15 +1001,55 @@ mod tests {
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_tick_in_a_workout_with_no_rest_planned_starts_none() {
+    fn a_tick_with_no_rest_planned_starts_a_rest_that_counts_up() {
         let mut session = live(vec![exercise(BENCH, vec![set(8, 40.0), set(8, 40.0)])]);
-        session.complete_set(0, 0, NOW).unwrap();
-        assert_eq!(session.rest_started_at, None);
+        session.complete_set(0, 0, None, NOW).unwrap();
+        assert_eq!(session.rest_started_at, Some(NOW));
+        assert_eq!(session.rest_target_secs, None);
+        let focus = session.focus_state(WeightUnit::Kilogram, &Default::default());
+        assert_eq!(focus.phase, crate::strength::focus::FocusPhase::Rest);
+        assert_eq!(focus.rest_secs, None);
+        assert_eq!(focus.rest_ends_at, None);
 
-        session.set_exercise_rest(0, Some(0)).unwrap();
-        session.complete_set(0, 1, NOW + 60).unwrap();
+        session.complete_set(0, 1, None, NOW + 75).unwrap();
         assert_eq!(session.rest_started_at, None);
-        assert!(session.rests.is_empty());
+        assert_eq!(
+            session.rests,
+            vec![SessionRest {
+                started_at: Some(NOW),
+                duration_secs: Some(75.0)
+            }]
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_tick_with_a_rest_set_to_off_starts_a_rest_that_counts_up() {
+        let mut session = live(vec![exercise(BENCH, vec![set(8, 40.0), set(8, 40.0)])]);
+        session.set_exercise_rest(0, Some(0)).unwrap();
+        session.complete_set(0, 0, None, NOW).unwrap();
+        assert_eq!(session.rest_started_at, Some(NOW));
+        assert_eq!(session.rest_target_secs, None);
+        assert_eq!(
+            session
+                .focus_state(WeightUnit::Kilogram, &Default::default())
+                .rest_ends_at,
+            None
+        );
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_tick_with_no_rest_planned_in_a_group_waits_for_the_round() {
+        let mut session = live(vec![
+            exercise(BENCH, vec![set(8, 40.0), set(8, 40.0)]),
+            exercise(ROW, vec![set(10, 30.0), set(10, 30.0)]),
+        ]);
+        session.group_exercises(1, 0).unwrap();
+
+        session.complete_set(0, 0, None, NOW).unwrap();
+        assert_eq!(session.rest_started_at, None);
+        assert_eq!(position(&session), Some((1, 0)));
     }
 
     #[test]
@@ -1021,15 +1063,15 @@ mod tests {
         let group = session.exercises[0].group_no.unwrap();
         session.set_group_rest(group, Some(60)).unwrap();
 
-        session.complete_set(0, 0, NOW).unwrap();
+        session.complete_set(0, 0, None, NOW).unwrap();
         assert_eq!(session.rest_started_at, None);
         assert_eq!(position(&session), Some((1, 0)));
 
-        session.complete_set(1, 0, NOW + 20).unwrap();
+        session.complete_set(1, 0, None, NOW + 20).unwrap();
         assert_eq!(session.rest_started_at, Some(NOW + 20));
         assert_eq!(position(&session), Some((0, 1)));
 
-        session.complete_set(0, 1, NOW + 80).unwrap();
+        session.complete_set(0, 1, None, NOW + 80).unwrap();
         assert_eq!(session.rest_started_at, None);
         assert_eq!(session.rests.len(), 1);
     }
@@ -1039,7 +1081,7 @@ mod tests {
     fn reopening_the_set_just_ticked_takes_back_its_rest() {
         let mut session = live(vec![exercise(BENCH, vec![set(8, 40.0), set(8, 40.0)])]);
         session.set_exercise_rest(0, Some(90)).unwrap();
-        session.complete_set(0, 0, NOW).unwrap();
+        session.complete_set(0, 0, None, NOW).unwrap();
         assert_eq!(session.rest_started_at, Some(NOW));
 
         session.reopen_set(0, 0).unwrap();
@@ -1056,8 +1098,8 @@ mod tests {
             vec![set(8, 40.0), set(8, 40.0), set(8, 40.0)],
         )]);
         session.set_exercise_rest(0, Some(90)).unwrap();
-        session.complete_set(0, 0, NOW).unwrap();
-        session.complete_set(0, 1, NOW + 60).unwrap();
+        session.complete_set(0, 0, None, NOW).unwrap();
+        session.complete_set(0, 1, None, NOW + 60).unwrap();
 
         session.reopen_set(0, 0).unwrap();
         assert_eq!(session.rest_started_at, Some(NOW + 60));
@@ -1078,11 +1120,11 @@ mod tests {
         assert_eq!(session.rest_secs_after(1), Some(150));
         assert_eq!(session.rest_secs_after(2), Some(150));
 
-        session.complete_set(0, 0, NOW).unwrap();
+        session.complete_set(0, 0, None, NOW).unwrap();
         assert_eq!(session.rest_started_at, Some(NOW));
         session.start_rest(NOW + 6);
         assert_eq!(session.rest_started_at, Some(NOW));
-        session.complete_set(0, 1, NOW + 90).unwrap();
+        session.complete_set(0, 1, None, NOW + 90).unwrap();
         assert_eq!(session.rest_started_at, Some(NOW + 90));
         assert_eq!(
             session.rests,
@@ -1145,6 +1187,7 @@ mod tests {
             LiveEdit::CompleteSet {
                 exercise: 0,
                 set: 0,
+                done: None,
             },
         ] {
             engine.edit_live_strength_session(&edit, now).unwrap();
@@ -1275,6 +1318,7 @@ mod tests {
                 &LiveEdit::CompleteSet {
                     exercise: 0,
                     set: 0,
+                    done: None,
                 },
                 NOW - 2 * DAY + 60,
             )
@@ -1340,6 +1384,7 @@ mod tests {
             LiveEdit::CompleteSet {
                 exercise: 1,
                 set: 0,
+                done: None,
             },
             LiveEdit::StartRest,
         ] {
@@ -1388,6 +1433,7 @@ mod tests {
             LiveEdit::CompleteSet {
                 exercise: 0,
                 set: 0,
+                done: None,
             },
             LiveEdit::AdjustRest { direction: 1 },
         ] {
@@ -1452,6 +1498,7 @@ mod tests {
             &LiveEdit::CompleteSet {
                 exercise: 4,
                 set: 0,
+                done: None,
             },
             NOW,
         );
@@ -1501,9 +1548,9 @@ mod tests {
         session.activity_key = Some("local-r9".to_string());
         session.set_exercise_rest(0, Some(90)).unwrap();
         session.group_exercises(1, 0).unwrap();
-        session.complete_set(0, 0, NOW - DAY).unwrap();
-        session.complete_set(1, 0, NOW - DAY + 30).unwrap();
-        session.complete_set(0, 1, NOW - DAY + 60).unwrap();
+        session.complete_set(0, 0, None, NOW - DAY).unwrap();
+        session.complete_set(1, 0, None, NOW - DAY + 30).unwrap();
+        session.complete_set(0, 1, None, NOW - DAY + 60).unwrap();
         session
     }
 
@@ -1522,7 +1569,11 @@ mod tests {
             Some(crate::strength::weight::WeightUnit::Kilogram)
         );
         let sets = crate::fit::parse::parse_fit_strength_sets(&metric).unwrap();
-        assert_eq!(sets.len(), 3);
+        assert_eq!(
+            sets.len(),
+            4,
+            "three sets and the rest the group's round ends with"
+        );
 
         engine
             .set_setting("veloq-unit-preference", "imperial")
@@ -1678,6 +1729,7 @@ mod tests {
             LiveEdit::CompleteSet {
                 exercise: 0,
                 set: 0,
+                done: None,
             },
         ] {
             engine.edit_live_strength_session(&edit, NOW).unwrap();
@@ -1703,7 +1755,7 @@ mod tests {
 
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn with_no_default_rest_an_added_exercise_has_none_and_a_tick_starts_none() {
+    fn with_no_default_rest_an_added_exercise_has_none_and_a_tick_starts_a_rest_with_no_end() {
         let (_dir, engine) = engine();
         engine
             .set_setting(settings_keys::STRENGTH_SET_REST, "0")
@@ -1715,7 +1767,8 @@ mod tests {
         let ticked = add_bench_and_tick(&engine);
 
         assert_eq!(ticked.exercises[0].rest_secs, None);
-        assert_eq!(ticked.rest_started_at, None);
+        assert_eq!(ticked.rest_started_at, Some(NOW));
+        assert_eq!(ticked.rest_target_secs, None);
     }
 
     #[test]
@@ -1841,6 +1894,7 @@ mod tests {
                 &LiveEdit::CompleteSet {
                     exercise: 0,
                     set: 0,
+                    done: None,
                 },
                 NOW + 30,
             )
@@ -1948,6 +2002,7 @@ mod tests {
                 &LiveEdit::CompleteSet {
                     exercise: 0,
                     set: 1,
+                    done: None,
                 },
                 NOW + 700,
             ),
@@ -2027,8 +2082,9 @@ mod tests {
     fn stale_after_follows_the_last_tick() {
         let mut session = three_sets([8, 8, 8]);
         assert_eq!(session.stale_after(), Some(NOW + 10_800));
-        session.complete_set(0, 0, NOW + 500).unwrap();
+        session.complete_set(0, 0, None, NOW + 500).unwrap();
         assert_eq!(session.stale_after(), Some(NOW + 500 + 10_800));
+        session.end_rest(NOW + 600);
         session.start_rest(NOW + 700);
         assert_eq!(session.stale_after(), Some(NOW + 700 + 10_800));
         session.started_at = None;
@@ -2161,7 +2217,7 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn selecting_a_done_set_is_refused_and_changes_nothing() {
         let mut session = three_sets([8, 8, 8]);
-        session.complete_set(0, 1, NOW).unwrap();
+        session.complete_set(0, 1, None, NOW).unwrap();
         let before = session.clone();
 
         assert_eq!(session.select_set(0, 1), Err(LiveError::SetDone));
@@ -2376,6 +2432,7 @@ mod tests {
             LiveEdit::CompleteSet {
                 exercise: 0,
                 set: 0,
+                done: None,
             },
         );
         engine.live_strength_session().unwrap().unwrap()

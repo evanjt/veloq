@@ -33,7 +33,7 @@ export function BatteryOptimisationNudge() {
       testID="battery-opt-nudge"
       tone="warning"
       icon="battery-alert-variant-outline"
-      title={t('recording.batteryOptNudge', 'Battery optimisation on')}
+      title={t('recording.batteryOptNudge', 'Battery optimisation')}
       onDismiss={dismiss}
       action={
         <Button

@@ -8,6 +8,8 @@ const log = debug.create('RestAlert');
 export interface RestAlertPort {
   schedule(id: string, fireAt: number, title: string): Promise<void>;
   cancel(id: string): Promise<void>;
+  /** Shows the alert now, with the sound and vibration of the scheduled one. */
+  present(id: string, title: string): Promise<void>;
 }
 
 interface RestAlert {
@@ -15,7 +17,9 @@ interface RestAlert {
    * Make the scheduled alert match the rest in progress: `restEndsAt` is when it
    * ends, or null when there is no timed rest. A suspended app cannot vibrate at a
    * time of its choosing, so the end of rest is a local notification the system
-   * delivers.
+   * delivers, which Android may hold back by most of the rest. While the process
+   * runs, a timer presents the alert at the rest end itself and cancels the
+   * scheduled one, which stays as the fallback for a process that is not running.
    */
   sync(restEndsAt: number | null, now: number, title: string): Promise<void>;
   clear(): Promise<void>;
@@ -24,14 +28,30 @@ interface RestAlert {
 /** Keeps at most one alert pending, and touches the port only when the rest end changes. */
 export function createRestAlert(port: RestAlertPort): RestAlert {
   let pendingFor: number | null = null;
+  let pulse: ReturnType<typeof setTimeout> | null = null;
+
+  function disarm(): void {
+    if (pulse !== null) clearTimeout(pulse);
+    pulse = null;
+  }
 
   async function cancelPending(): Promise<void> {
+    disarm();
     if (pendingFor === null) return;
     pendingFor = null;
     try {
       await port.cancel(REST_ALERT_ID);
     } catch (e) {
       log.warn('could not cancel the rest alert', e);
+    }
+  }
+
+  async function present(title: string): Promise<void> {
+    try {
+      await port.cancel(REST_ALERT_ID);
+      await port.present(REST_ALERT_ID, title);
+    } catch (e) {
+      log.warn('could not present the rest alert', e);
     }
   }
 
@@ -42,9 +62,20 @@ export function createRestAlert(port: RestAlertPort): RestAlert {
         return;
       }
       if (pendingFor === restEndsAt) return;
+      disarm();
       pendingFor = restEndsAt;
       try {
         await port.schedule(REST_ALERT_ID, restEndsAt, title);
+        if (pendingFor !== restEndsAt) return;
+        disarm();
+        pulse = setTimeout(
+          () => {
+            pulse = null;
+            pendingFor = null;
+            void present(title);
+          },
+          Math.max(0, restEndsAt - Date.now())
+        );
       } catch (e) {
         pendingFor = null;
         log.warn('could not schedule the rest alert', e);
@@ -68,5 +99,12 @@ export const notificationRestAlertPort: RestAlertPort = {
   },
   async cancel(id) {
     await Notifications.cancelScheduledNotificationAsync(id);
+  },
+  async present(id, title) {
+    await Notifications.scheduleNotificationAsync({
+      identifier: id,
+      content: { title, sound: 'default', data: { restAlert: true } },
+      trigger: null,
+    });
   },
 };

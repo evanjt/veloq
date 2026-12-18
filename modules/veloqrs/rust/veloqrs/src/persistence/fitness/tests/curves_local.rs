@@ -3,9 +3,10 @@
 //! Expected behaviour: a constant hour holds its watts at every duration to
 //! the hour and none beyond; a short hard effort shows at its own length and
 //! dilutes at a longer one; the library curve is the best of the rides in it;
-//! the fit recovers the critical power and W' of a ride built from them; and a
-//! library with anything from intervals.icu, or a window the server already
-//! filled, is left as the server has it.
+//! the fit recovers the critical power and W' of a ride built from them; a
+//! window the server filled is never rewritten here; and a stored server body
+//! read later gives each point whose ride left its window to a ride still in
+//! it.
 
 use super::*;
 use crate::persistence::PersistentEngine;
@@ -380,7 +381,7 @@ fn a_server_sync_of_a_window_takes_it_back_from_the_phone() {
 }
 
 #[test]
-fn a_library_holding_an_intervals_activity_never_writes_a_curve() {
+fn a_library_holding_an_intervals_activity_writes_a_curve_only_where_the_server_stored_none() {
     let (_dir, engine) = engine();
     add_activity(
         &engine,
@@ -396,15 +397,20 @@ fn a_library_holding_an_intervals_activity_never_writes_a_curve() {
         RIDE_AT + 100,
         &power_streams(vec![300.0; 600]),
     );
+    engine
+        .set_curve_body(CurveKind::Power, "Ride", 42, false, SERVER_POWER)
+        .unwrap();
 
     refresh(&engine.db, NOW).unwrap();
 
-    assert!(body_of(&engine, "power", "Ride", 0).is_none());
-    let bodies: i64 = engine
-        .db
-        .query_row("SELECT COUNT(*) FROM curve_bodies", [], |r| r.get(0))
-        .unwrap();
-    assert_eq!(bodies, 0);
+    let (raw, source) = body_of(&engine, "power", "Ride", 0).expect("no server body for it");
+    assert_eq!(source, SOURCE_LOCAL);
+    let curve = crate::persistence::curves::parse_power_curve(&raw, "Ride", NOW).unwrap();
+    assert_eq!(curve.watts[0], 300.0, "the best of every stored ride");
+    assert_eq!(
+        body_of(&engine, "power", "Ride", 42),
+        Some((SERVER_POWER.to_string(), "intervals".to_string()))
+    );
     let efforts: i64 = engine
         .db
         .query_row("SELECT COUNT(*) FROM wellness", [], |r| r.get(0))
@@ -884,7 +890,7 @@ fn a_later_write_of_power_replaces_the_figures_of_an_earlier_one() {
 }
 
 #[test]
-fn a_garmin_only_librarys_ride_is_left_for_refresh_to_summarise() {
+fn a_garmin_only_librarys_ride_is_summarised_as_its_streams_are_stored() {
     let (_dir, engine) = engine();
     add_activity(
         &engine,
@@ -894,10 +900,8 @@ fn a_garmin_only_librarys_ride_is_left_for_refresh_to_summarise() {
         &power_streams(vec![250.0; 1300]),
     );
 
-    assert!(
-        figures_of(&engine, "src-garmin-1").is_none(),
-        "a row written here would hide the ride from refresh and so from the library curves"
-    );
+    let points = figures_of(&engine, "src-garmin-1").expect("one writer in every library");
+    assert_eq!(at_duration(&points, 1200), 250.0);
     refresh(&engine.db, NOW).unwrap();
     assert!(body_of(&engine, "power", "Ride", 0).is_some());
 }
@@ -1373,6 +1377,7 @@ fn a_withdrawn_track_takes_the_rides_curves_with_it() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_fit_reads_efforts_from_three_minutes() {
     let best = |held: &[(u32, f64)]| {
         let mut values = vec![0.0; POWER_DURATIONS.len()];
@@ -1394,4 +1399,455 @@ fn the_fit_reads_efforts_from_three_minutes() {
     // answer is 95 % of the 20 minute best.
     let short = eftp_of(&best(&[on_line(120), on_line(600), on_line(1200)])).unwrap();
     assert!((short - 0.95 * on_line(1200).1).abs() < 1e-6, "{short}");
+}
+
+fn serve_load(engine: &PersistentEngine, at: i64, ctl: f64, atl: f64) {
+    crate::persistence::wellness_store::write_intervals_days(
+        &engine.db,
+        &[crate::persistence::wellness::WellnessRow {
+            date: local_stamp(at)[..10].to_string(),
+            ctl: Some(ctl),
+            atl: Some(atl),
+            ramp_rate: Some(0.0),
+            hrv: None,
+            resting_hr: None,
+            weight: None,
+            sleep_secs: None,
+            sleep_score: None,
+            soreness: None,
+            fatigue: None,
+            stress: None,
+            mood: None,
+            motivation: None,
+            raw: None,
+        }],
+    )
+    .unwrap();
+}
+
+fn shown_fitness(engine: &PersistentEngine, at: i64) -> Option<f64> {
+    engine
+        .db
+        .query_row(
+            "SELECT ctl FROM wellness WHERE date = ?1",
+            params![local_stamp(at)[..10].to_string()],
+            |row| row.get(0),
+        )
+        .optional()
+        .unwrap()
+        .flatten()
+}
+
+/// A library intervals.icu serves through the day of `RIDE_AT`, with one
+/// ride of its own the day before that the server never saw.
+fn served_through_ride_day() -> (TempDir, PersistentEngine) {
+    let (dir, engine) = engine();
+    connect_intervals(&engine);
+    add_activity(
+        &engine,
+        "src-watch-1",
+        "Ride",
+        RIDE_AT - DAY_S,
+        &power_streams(vec![200.0; 600]),
+    );
+    set_training_load(&engine, "src-watch-1", 80.0);
+    serve_load(&engine, RIDE_AT, 50.0, 40.0);
+    super::super::fitness_series::refresh(&engine.db, &local_stamp(RIDE_AT)[..10]).unwrap();
+    (dir, engine)
+}
+
+#[test]
+fn days_after_the_last_served_day_decay_in_a_library_intervals_serves() {
+    let (_dir, engine) = served_through_ride_day();
+    assert!(shown_fitness(&engine, RIDE_AT + DAY_S).is_none());
+
+    assert!(settle_day(&engine.db, RIDE_AT + 3 * DAY_S).unwrap());
+
+    let figures: Vec<f64> = (1..=3)
+        .map(|n| shown_fitness(&engine, RIDE_AT + n * DAY_S).expect("a day was rolled"))
+        .collect();
+    assert!(
+        figures[0] > figures[1] && figures[1] > figures[2],
+        "{figures:?}"
+    );
+    let changes = engine.db.total_changes();
+    assert!(!settle_day(&engine.db, RIDE_AT + 3 * DAY_S).unwrap());
+    assert_eq!(
+        engine.db.total_changes(),
+        changes,
+        "the second call writes nothing"
+    );
+}
+
+#[test]
+fn a_month_after_intervals_is_removed_the_roll_fills_thirty_days() {
+    let (_dir, engine) = served_through_ride_day();
+    crate::persistence::library_sources::remove_source(
+        &engine.db,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
+        20,
+    )
+    .unwrap();
+
+    assert!(settle_day(&engine.db, RIDE_AT + 30 * DAY_S).unwrap());
+
+    for n in 1..=30 {
+        assert!(
+            shown_fitness(&engine, RIDE_AT + n * DAY_S).is_some(),
+            "day {n}"
+        );
+    }
+    assert!(!settle_day(&engine.db, RIDE_AT + 30 * DAY_S).unwrap());
+}
+
+#[test]
+fn a_library_synced_today_is_not_rolled_and_costs_one_statement() {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let (_dir, mut engine) = served_through_ride_day();
+    let seen = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&seen);
+    engine
+        .db
+        .trace_v2(
+            TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(move |event: TraceEvent<'_>| {
+                if matches!(event, TraceEvent::Stmt(..)) {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                }
+            }),
+        )
+        .unwrap();
+
+    assert!(!settle_day(&engine.db, RIDE_AT).unwrap());
+
+    assert_eq!(seen.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn days_a_later_sync_serves_hold_no_computed_load() {
+    let (_dir, mut engine) = served_through_ride_day();
+    assert!(settle_day(&engine.db, RIDE_AT + 3 * DAY_S).unwrap());
+
+    let rows: Vec<_> = (1..=3)
+        .map(|n| crate::persistence::wellness::WellnessRow {
+            date: local_stamp(RIDE_AT + n * DAY_S)[..10].to_string(),
+            ctl: Some(60.0),
+            atl: Some(45.0),
+            ramp_rate: Some(0.0),
+            hrv: None,
+            resting_hr: None,
+            weight: None,
+            sleep_secs: None,
+            sleep_score: None,
+            soreness: None,
+            fatigue: None,
+            stress: None,
+            mood: None,
+            motivation: None,
+            raw: None,
+        })
+        .collect();
+    engine.upsert_wellness(&rows).unwrap();
+
+    let computed: i64 = engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM wellness_computed
+              WHERE date BETWEEN ?1 AND ?2 AND ctl IS NOT NULL",
+            params![
+                local_stamp(RIDE_AT + DAY_S)[..10].to_string(),
+                local_stamp(RIDE_AT + 3 * DAY_S)[..10].to_string()
+            ],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(computed, 0);
+}
+
+// ----------------------------------------------------------------------------
+// A stored server body read against the clock
+// ----------------------------------------------------------------------------
+
+/// The day the server body was synced on, and the read a week later.
+const SYNCED: i64 = NOW;
+const WEEK_LATER: Clock = Clock {
+    now_seconds: SYNCED + 7 * DAY_S,
+    now_wall_seconds: SYNCED + 7 * DAY_S,
+};
+const SYNC_DAY: Clock = Clock {
+    now_seconds: SYNCED,
+    now_wall_seconds: SYNCED,
+};
+
+/// A server power body over `days` whose every point is `owner`'s 300 W.
+fn served_power(days: i64, owner: &str) -> String {
+    json!({
+        "list": [{
+            "start_date_local": "2023-10-05T00:00:00",
+            "end_date_local": "2023-11-16T00:00:00",
+            "days": days,
+            "weight": 75.0,
+            "secs": [60, 300, 1200],
+            "values": [300.0, 300.0, 300.0],
+            "activity_id": [owner, owner, owner],
+            "watts_per_kg": [4.0, 4.0, 4.0],
+            "wkg_activity_id": [owner, owner, owner],
+            "powerModels": [{"type": "ECP", "criticalPower": 240.0, "wPrime": 20000.0, "ftp": 245.0}]
+        }],
+        "activities": {
+            owner: {"id": owner, "name": "Served", "start_date_local": "2023-10-07T08:00:00"}
+        }
+    })
+    .to_string()
+}
+
+/// Ride `i1` 40 days before the sync at 300 W, ride `i2` 3 days before it at
+/// 200 W for `i2_secs`, and the server's 42-day and all-time bodies naming
+/// `i1` at every point.
+fn aged_library(i2_secs: usize) -> (TempDir, PersistentEngine) {
+    let (dir, engine) = engine();
+    add_activity(
+        &engine,
+        "i1",
+        "Ride",
+        SYNCED - 40 * DAY_S,
+        &power_streams(vec![300.0; 1300]),
+    );
+    add_activity(
+        &engine,
+        "i2",
+        "Ride",
+        SYNCED - 3 * DAY_S,
+        &power_streams(vec![200.0; i2_secs]),
+    );
+    for days in [42, ALL_TIME_CURVE_DAYS] {
+        engine
+            .set_curve_body(
+                CurveKind::Power,
+                "Ride",
+                days,
+                false,
+                &served_power(days, "i1"),
+            )
+            .unwrap();
+    }
+    (dir, engine)
+}
+
+fn remove_intervals(engine: &PersistentEngine) {
+    crate::persistence::library_sources::remove(
+        &engine.db,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
+        SYNCED,
+    )
+    .unwrap();
+}
+
+fn power_read(
+    engine: &PersistentEngine,
+    days: i64,
+    clock: Clock,
+) -> crate::persistence::curves::FfiPowerCurve {
+    crate::persistence::curves::pooled::power_curve_with_unserved(&engine.db, "Ride", days, clock)
+        .unwrap()
+        .1
+        .expect("a stored body")
+}
+
+/// Scenario: intervals.icu was removed, so its 42-day body is never synced
+/// again, and a week later the ride that held its 300 s best has left the
+/// window.
+///
+/// Expected behaviour: the point reads the best stored ride still inside the
+/// window, and the model is fitted on the phone and marked as Veloq's.
+#[test]
+fn a_best_that_left_its_window_gives_way_to_a_ride_inside_it_and_the_phone_refits_the_model() {
+    let (_dir, engine) = aged_library(1300);
+    remove_intervals(&engine);
+
+    let curve = power_read(&engine, 42, WEEK_LATER);
+
+    assert_eq!(owner_at(&curve, 300.0), "i2");
+    assert_eq!(watts_at(&curve, 300.0), 200.0);
+    assert!(
+        curve
+            .activity_ids
+            .as_ref()
+            .unwrap()
+            .iter()
+            .all(|id| id == "i2"),
+        "no point keeps the ride that left"
+    );
+    assert_eq!(curve.models.len(), 1);
+    assert_eq!(curve.models[0].kind, MODEL_KIND);
+    assert!((curve.models[0].critical_power - 200.0).abs() < 1e-6);
+    assert!(!curve.activities.contains_key("i1"));
+}
+
+#[test]
+fn a_connected_library_moves_the_aged_point_and_keeps_the_served_model() {
+    let (_dir, engine) = aged_library(1300);
+
+    let curve = power_read(&engine, 42, WEEK_LATER);
+
+    assert_eq!(owner_at(&curve, 300.0), "i2");
+    assert_eq!(watts_at(&curve, 300.0), 200.0);
+    assert_eq!(curve.models.len(), 1);
+    assert_eq!(
+        curve.models[0].kind, "ECP",
+        "the next sync replaces the body"
+    );
+    assert_eq!(curve.models[0].critical_power, 240.0);
+}
+
+#[test]
+fn the_all_time_body_keeps_a_best_whose_ride_is_still_stored() {
+    let (_dir, engine) = aged_library(1300);
+    remove_intervals(&engine);
+
+    let curve = power_read(&engine, ALL_TIME_CURVE_DAYS, WEEK_LATER);
+
+    assert_eq!(owner_at(&curve, 300.0), "i1");
+    assert_eq!(watts_at(&curve, 300.0), 300.0);
+}
+
+/// Record that intervals.icu holds each of `rides`, begun at the local stamp.
+fn census(engine: &PersistentEngine, rides: &[(&str, &str)]) {
+    for (id, start) in rides {
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_census (athlete_id, intervals_id, start_date_local)
+                 VALUES ('a1', ?1, ?2)",
+                params![id, start],
+            )
+            .unwrap();
+    }
+}
+
+#[test]
+fn the_all_time_body_drops_a_best_whose_ride_is_no_longer_stored() {
+    let (_dir, engine) = aged_library(1300);
+    census(
+        &engine,
+        &[("i1", "2023-10-07T02:13:20"), ("i2", "2023-11-13T02:13:20")],
+    );
+    engine
+        .set_curve_body(
+            CurveKind::Power,
+            "Ride",
+            ALL_TIME_CURVE_DAYS,
+            false,
+            &served_power(ALL_TIME_CURVE_DAYS, "i-gone"),
+        )
+        .unwrap();
+
+    let curve = power_read(&engine, ALL_TIME_CURVE_DAYS, WEEK_LATER);
+
+    assert_eq!(owner_at(&curve, 300.0), "i1");
+    assert!(
+        !curve
+            .activity_ids
+            .as_ref()
+            .unwrap()
+            .iter()
+            .any(|id| id == "i-gone")
+    );
+}
+
+#[test]
+fn a_body_whose_every_ride_is_inside_its_window_comes_back_byte_for_byte() {
+    let (_dir, engine) = engine();
+    add_activity(
+        &engine,
+        "i1",
+        "Ride",
+        SYNCED - 3 * DAY_S,
+        &power_streams(vec![300.0; 1300]),
+    );
+    let raw = served_power(42, "i1");
+
+    let read = read_served_body(
+        &engine.db,
+        CurveKind::Power,
+        "Ride",
+        42,
+        false,
+        &raw,
+        WEEK_LATER,
+    )
+    .unwrap();
+
+    assert_eq!(read, raw);
+}
+
+/// Scenario: a library intervals.icu serves in full, read on the day it synced.
+///
+/// Expected behaviour: every curve body reads as it was stored.
+#[test]
+fn an_intervals_only_library_read_on_the_day_of_its_sync_reads_every_body_as_stored() {
+    let (_dir, engine) = aged_library(1300);
+    add_activity(&engine, "i-run", "Run", SYNCED - 5 * DAY_S, &[]);
+    for (kind, sport, days, gap, raw) in [
+        (CurveKind::Power, "Ride", 42, false, served_power(42, "i1")),
+        (
+            CurveKind::Power,
+            "Ride",
+            ALL_TIME_CURVE_DAYS,
+            false,
+            served_power(ALL_TIME_CURVE_DAYS, "i1"),
+        ),
+        (CurveKind::Pace, "Run", 42, false, SERVER_PACE.to_string()),
+        (CurveKind::Pace, "Run", 42, true, SERVER_PACE.to_string()),
+    ] {
+        let read = read_served_body(&engine.db, kind, sport, days, gap, &raw, SYNC_DAY).unwrap();
+        assert_eq!(read, raw, "{kind:?} {sport} {days} gap {gap}");
+    }
+}
+
+#[test]
+fn a_dropped_point_no_stored_ride_reaches_is_absent_not_nought() {
+    let (_dir, engine) = aged_library(600);
+    remove_intervals(&engine);
+
+    let curve = power_read(&engine, 42, WEEK_LATER);
+
+    assert!(
+        !curve.secs.contains(&1200.0),
+        "the 600 s ride reaches no 20 minutes"
+    );
+    assert!(curve.watts.iter().all(|w| *w > 0.0));
+    assert_eq!(curve.secs.len(), curve.watts.len());
+    assert_eq!(watts_at(&curve, 300.0), 200.0);
+}
+
+/// Scenario: the library holds only the rides it fetched, and the server's
+/// body names a ride intervals.icu holds that was never fetched.
+///
+/// Expected behaviour: the point stands on the body's figure until the ride's
+/// own date leaves the window.
+#[test]
+fn a_best_from_a_ride_never_fetched_stands_until_it_leaves_its_window() {
+    let (_dir, engine) = aged_library(1300);
+    census(
+        &engine,
+        &[
+            ("i1", "2023-10-07T02:13:20"),
+            ("i2", "2023-11-13T02:13:20"),
+            ("i-old", "2023-10-07T08:00:00"),
+        ],
+    );
+    let raw = served_power(42, "i-old");
+
+    let read = |clock| {
+        read_served_body(&engine.db, CurveKind::Power, "Ride", 42, false, &raw, clock).unwrap()
+    };
+
+    assert_eq!(read(SYNC_DAY), raw);
+    let aged = crate::persistence::curves::parse_power_curve(&read(WEEK_LATER), "Ride", 0).unwrap();
+    assert_eq!(owner_at(&aged, 300.0), "i2");
+    assert!(!aged.activities.contains_key("i-old"));
 }

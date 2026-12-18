@@ -264,24 +264,19 @@ fn library(path: &Path) -> PersistentEngine {
     handset(&mut engine, path);
     derive(&mut engine);
     keep_lap_means(&engine);
+    mark_temperature_checked(&engine);
+    // The library curves of keys no server body is stored for, as the day
+    // settle leaves them against the weight the athlete set.
+    super::fitness::curves_local::refresh(
+        &engine.db,
+        crate::persistence::streams::wall_now_seconds(),
+    )
+    .unwrap();
+    // The days its metrics pass and its day settle fold around the days
+    // intervals.icu served.
+    super::fitness::fitness_series::refresh(&engine.db, &super::wellness::today_iso()).unwrap();
     engine
 }
-
-/// What a library with no account restores differently, beyond [`ALLOWED`].
-const ALLOWED_WITHOUT_ACCOUNT: &[Allowed] = &[
-    (
-        "wellness",
-        "updated_at",
-        "a library with no account works its fitness series out again from its rides once a \
-         restore has placed them, so each day is stamped when the restore ran",
-    ),
-    (
-        "wellness_computed",
-        "updated_at",
-        "a library with no account works its fitness series out again from its rides once a \
-         restore has placed them, so each day is stamped when the restore ran",
-    ),
-];
 
 /// A library that never signed in: rides imported from files, a recording, and what the athlete set on them.
 fn library_without_account(path: &Path) -> PersistentEngine {
@@ -394,6 +389,19 @@ pub(super) fn keep_lap_means(engine: &PersistentEngine) {
         )
         .unwrap();
     assert_eq!(kept, 1, "the ride has no lap to keep the means of");
+}
+
+/// The first road ride, as a pass over its kept original has marked it read
+/// for the temperature it carries.
+fn mark_temperature_checked(engine: &PersistentEngine) {
+    let marked = engine
+        .db
+        .execute(
+            "INSERT INTO temperature_checked (activity_id) VALUES (?1)",
+            [ROAD_RIDES[0]],
+        )
+        .unwrap();
+    assert_eq!(marked, 1);
 }
 
 /// What reading the files of the swim and the strength activity stores: the
@@ -1436,6 +1444,60 @@ fn setting_left_out(key: &str) -> bool {
 
 const ALLOWED: &[Allowed] = &[
     (
+        "wellness",
+        "ctl",
+        "the series is not rewritten for a day within 1e-9 of its fold, so a source's tail of \
+         long-decayed days keeps the figures an earlier pass left and the restore folds from \
+         nothing",
+    ),
+    (
+        "wellness",
+        "atl",
+        "the series is not rewritten for a day within 1e-9 of its fold, so a source's tail of \
+         long-decayed days keeps the figures an earlier pass left and the restore folds from \
+         nothing",
+    ),
+    (
+        "wellness",
+        "ramp_rate",
+        "the series is not rewritten for a day within 1e-9 of its fold, so a source's tail of \
+         long-decayed days keeps the figures an earlier pass left and the restore folds from \
+         nothing",
+    ),
+    (
+        "wellness_computed",
+        "ctl",
+        "the series is not rewritten for a day within 1e-9 of its fold, so a source's tail of \
+         long-decayed days keeps the figures an earlier pass left and the restore folds from \
+         nothing",
+    ),
+    (
+        "wellness_computed",
+        "atl",
+        "the series is not rewritten for a day within 1e-9 of its fold, so a source's tail of \
+         long-decayed days keeps the figures an earlier pass left and the restore folds from \
+         nothing",
+    ),
+    (
+        "wellness_computed",
+        "ramp_rate",
+        "the series is not rewritten for a day within 1e-9 of its fold, so a source's tail of \
+         long-decayed days keeps the figures an earlier pass left and the restore folds from \
+         nothing",
+    ),
+    (
+        "wellness",
+        "updated_at",
+        "a restore works the fitness series out again from the rides it has placed, so each \
+         day is stamped when the restore ran",
+    ),
+    (
+        "wellness_computed",
+        "updated_at",
+        "a restore works the fitness series out again from the rides it has placed, so each \
+         day is stamped when the restore ran",
+    ),
+    (
         "ride_identity",
         "start_utc",
         "no backup carries the UTC start a file ride was stored with",
@@ -1447,6 +1509,12 @@ const ALLOWED: &[Allowed] = &[
         ROWS,
         "a bounded cache of the raw stream payload, which activity_streams holds decoded; \
          the pack leaves it out and the library refills it on use",
+    ),
+    (
+        "temperature_checked",
+        ROWS,
+        "the pack carries a ride's original but not that it was read for its temperature, so the \
+         read is owed again",
     ),
     (
         "fit_file_status",
@@ -1465,6 +1533,13 @@ const ALLOWED: &[Allowed] = &[
     ("interval_bodies", "updated_at", STORED_HERE),
     ("activity_census", "census_at", STORED_HERE),
     ("settings", "updated_at", STORED_HERE),
+    (
+        "settings",
+        "value",
+        "the best-efforts seen-state holds a tied climbing figure under the ride that was \
+         stored first, and a restore stores every ride before it judges, so it names another \
+         holder of the same figure",
+    ),
     (
         "settings",
         ROWS,
@@ -1782,7 +1857,6 @@ fn a_library_without_an_account_restored_on_a_fresh_engine_gives_back_every_row(
     );
     let allowed: BTreeSet<Difference> = ALLOWED
         .iter()
-        .chain(ALLOWED_WITHOUT_ACCOUNT)
         .map(|(table, column, _)| Difference {
             table: (*table).to_string(),
             column: (*column).to_string(),

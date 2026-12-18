@@ -2,7 +2,7 @@ import { useCallback } from 'react';
 import { useDebugStore } from '../stores/DebugStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor, type Source } from '@/shared/app/source';
-import type { ExperimentalFeatureKey } from './experimentalFeatures';
+import { EXPERIMENTAL_FEATURES, type ExperimentalFeatureKey } from './experimentalFeatures';
 
 interface ExperimentalSwitches {
   experimentalFeatures: Partial<Record<ExperimentalFeatureKey, boolean>>;
@@ -27,6 +27,14 @@ export function isExperimentalOn(
 /** A surface that names no experimental feature always shows; one that does, only while it is on. */
 export function surfaceShown(state: ExperimentalSwitches, surface: ExperimentalSurface): boolean {
   return surface.experimental === undefined || isExperimentalOn(state, surface.experimental);
+}
+
+/**
+ * How many experimental features are on. It counts through `isExperimentalOn` over the feature
+ * list, so a stored key that is no longer a feature never counts.
+ */
+export function experimentalOnCount(state: ExperimentalSwitches): number {
+  return EXPERIMENTAL_FEATURES.filter((feature) => isExperimentalOn(state, feature.key)).length;
 }
 
 /** Whether one experimental feature is on, for a render. */

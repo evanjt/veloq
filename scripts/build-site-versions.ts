@@ -96,7 +96,7 @@ function findPages(site: string): { path: string; newest: string; dir: string }[
 }
 
 function noticesIn(html: string): Set<string> {
-  return new Set([...html.matchAll(NOTICE)].map((match) => match[2]));
+  return new Set([...html.matchAll(NOTICE)].map((match) => match[2] ?? ''));
 }
 
 /** Every versioned page under `site`, and where each version goes with `released` the newest tag. */
@@ -117,7 +117,7 @@ export function planSiteVersions(site: string, released: string | null): Version
     ].sort((a, b) => compare(a.release, b.release));
 
     const reached = sources.filter(({ release }) => released && compare(release, released) <= 0);
-    const current = (reached.at(-1) ?? sources[0]).release;
+    const current = (reached.at(-1) ?? sources[0])?.release ?? newest;
     const versions = sources.map(({ release, source }): PageVersion => {
       const order = compare(release, current);
       const isReleased = released !== null && compare(release, released) <= 0;
@@ -132,13 +132,13 @@ export function planSiteVersions(site: string, released: string | null): Version
       if (named && compare(named, release) !== 0) {
         throw new Error(`${name}/${release} names its release as ${named}`);
       }
-      const relativeLinks = [...html.matchAll(RELATIVE_LINK)].map((match) => match[1]);
+      const relativeLinks = [...html.matchAll(RELATIVE_LINK)].map((match) => match[1] ?? '');
       if (relativeLinks.length > 0) {
         throw new Error(
           `${name}/${release} has links relative to its folder, which break when it moves: ${relativeLinks.join(', ')}`
         );
       }
-      for (const [, open, , named] of html.matchAll(RELEASE_ELEMENT)) {
+      for (const [, open = '', , named = ''] of html.matchAll(RELEASE_ELEMENT)) {
         parts(named);
         if (/\bdata-i18n=/.test(open)) {
           throw new Error(
@@ -218,7 +218,7 @@ if (require.main === module) {
   }
   const tags =
     at >= 0
-      ? readFileSync(args[at + 1], 'utf8').split('\n')
+      ? readFileSync(args[at + 1] ?? '', 'utf8').split('\n')
       : execFileSync('git', ['tag', '--list'], { encoding: 'utf8' }).split('\n');
   const released = releasedFrom(tags);
   try {

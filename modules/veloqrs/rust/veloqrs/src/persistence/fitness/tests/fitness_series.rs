@@ -203,12 +203,12 @@ fn a_second_refresh_with_nothing_new_writes_nothing() {
 }
 
 #[test]
-fn a_day_intervals_served_keeps_its_figures_and_the_library_is_not_folded() {
+fn a_day_intervals_served_keeps_its_figures_and_the_days_around_it_are_folded() {
     let (_dir, engine) = engine();
     ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
     served(&engine, &day(1), Some((61.0, 55.0, 2.0)), None);
 
-    assert_eq!(refresh(&engine.db, &day(2)).unwrap(), 0);
+    assert_eq!(refresh(&engine.db, &day(2)).unwrap(), 2);
 
     assert_eq!(
         row(&engine, &day(1)).unwrap(),
@@ -219,7 +219,8 @@ fn a_day_intervals_served_keeps_its_figures_and_the_library_is_not_folded() {
             source: None
         }
     );
-    assert!(row(&engine, &day(2)).is_none());
+    near(row(&engine, &day(0)).unwrap().ctl, 100.0 * weight(42.0));
+    near(row(&engine, &day(2)).unwrap().ctl, 61.0 * kept(42.0, 1));
 }
 
 #[test]
@@ -255,18 +256,18 @@ fn a_day_another_source_gave_is_filled_in_and_keeps_its_figures() {
 /// Scenario: intervals.icu served a day with a body and no load, beside a ride
 /// of the athlete's own.
 ///
-/// Expected behaviour: the library is the server's to fold, so no load is
-/// written, and the body stands.
+/// Expected behaviour: no source ahead of Veloq gives the day a load, so the
+/// day is folded, and the body stands.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_served_day_holding_only_a_body_keeps_the_body_and_is_not_folded() {
+fn a_served_day_holding_only_a_body_keeps_the_body_and_is_folded() {
     let (_dir, engine) = engine();
     ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
     served(&engine, &day(0), None, Some("{\"sportInfo\":[]}"));
 
-    assert_eq!(refresh(&engine.db, &day(0)).unwrap(), 0);
+    assert_eq!(refresh(&engine.db, &day(0)).unwrap(), 1);
 
-    assert_eq!(row(&engine, &day(0)).unwrap().ctl, None);
+    near(row(&engine, &day(0)).unwrap().ctl, 100.0 * weight(42.0));
     let raw: String = engine
         .db
         .query_row(
@@ -279,14 +280,14 @@ fn a_served_day_holding_only_a_body_keeps_the_body_and_is_not_folded() {
 }
 
 #[test]
-fn a_library_holding_anything_from_intervals_is_not_touched() {
+fn a_library_holding_rides_from_intervals_and_no_served_day_is_folded_in_one_run() {
     let (_dir, engine) = engine();
     ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
     ride(&engine, "i42", "Ride", FIRST_DAY_AT + DAY, 80.0);
     crate::persistence::ride_sources::hold_for_test(&engine.db, "i42", "i42");
 
-    assert_eq!(refresh(&engine.db, &day(3)).unwrap(), 0);
-    assert!(row(&engine, &day(0)).is_none());
+    assert_eq!(refresh(&engine.db, &day(3)).unwrap(), 4);
+    near(row(&engine, &day(0)).unwrap().ctl, 100.0 * weight(42.0));
 }
 
 #[test]
@@ -902,4 +903,362 @@ fn the_fold_is_withheld_only_in_a_no_account_library_with_the_figures_off() {
     );
     switch_figures(&engine, "0");
     assert!(!fold_withheld(&engine.db).unwrap());
+}
+
+// ============================================================================
+// Removing the intervals.icu source
+// ============================================================================
+
+/// A ride intervals.icu served: its connected holder, its streams, a body
+/// carrying the load it served and figures marked as its.
+fn served_ride(engine: &PersistentEngine, id: &str, at: i64, load: f64) {
+    scored(engine, id, Some(id), "intervals", at, load);
+    let time: Vec<Option<f64>> = (0..600).map(|s| Some(f64::from(s))).collect();
+    let watts = vec![Some(250.0); 600];
+    engine
+        .store_trackless_streams(
+            id,
+            &[
+                crate::net::types::StreamDto {
+                    kind: "time".into(),
+                    data: time,
+                    data2: None,
+                    lists: None,
+                },
+                crate::net::types::StreamDto {
+                    kind: "watts".into(),
+                    data: watts,
+                    data2: None,
+                    lists: None,
+                },
+            ],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, ?2, ?3)",
+            params![id, at, format!("{{\"icu_training_load\":{load}}}")],
+        )
+        .unwrap();
+}
+
+/// The figures and mark each day of the fortnight reads.
+fn read_days(
+    engine: &PersistentEngine,
+) -> Vec<(Option<f64>, Option<f64>, Option<f64>, Option<String>)> {
+    use crate::persistence::wellness::pooled::wellness_days;
+
+    wellness_days(&engine.db, &day(0), &day(13))
+        .unwrap()
+        .into_iter()
+        .map(|d| (d.ctl, d.atl, d.ramp_rate, d.source))
+        .collect()
+}
+
+/// The training load and the origin of the figures of each ride in `ids`.
+fn read_rides(engine: &PersistentEngine, ids: &[&str]) -> Vec<(Option<f64>, Option<Origin>)> {
+    ids.iter()
+        .map(|id| {
+            let load = engine
+                .db
+                .query_row(
+                    "SELECT training_load FROM activity_metrics WHERE activity_id = ?1",
+                    params![id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let origin = crate::persistence::ride_parts::origin_of(
+                &engine.db,
+                id,
+                crate::persistence::ride_parts::Part::Figures,
+            )
+            .unwrap();
+            (load, origin)
+        })
+        .collect()
+}
+
+/// Scenario: intervals.icu serves a fortnight at fitness 50 and fatigue 40 and
+/// holds two rides it scored, at a load of 100 on day 7 and 60 on day 10, each
+/// with its streams and a body carrying its load. A ride Veloq scored at 40 on
+/// day 5 is an import intervals.icu does not hold. The athlete removes the
+/// intervals.icu source, then the scorer's backfill page and the day roll run,
+/// then the source is connected again under the same account.
+///
+/// Expected behaviour: the removal deletes no ride or day, so the three rides
+/// keep their loads and their figures' origin; no ride is owed a score, so the
+/// backfill page finds nothing and the roll rolls nothing; the fourteen days
+/// read as they did before the removal, the days from the import marked as
+/// holding Veloq's share; reconnecting reads the same again.
+#[test]
+fn removing_intervals_leaves_every_served_ride_figure_and_fitness_day_as_it_was() {
+    use crate::persistence::fitness::curves_local::settle_day;
+    use crate::persistence::library_sources::FfiSourceKind;
+    use std::collections::HashSet;
+
+    let (_dir, mut engine) = engine();
+    crate::persistence::library_sources::add(
+        &engine.db,
+        FfiSourceKind::Intervals,
+        None,
+        Some("a1"),
+        10,
+    )
+    .unwrap();
+    served_days(&engine, 14);
+    scored(
+        &engine,
+        "src-watch",
+        None,
+        "veloq",
+        FIRST_DAY_AT + 5 * DAY,
+        40.0,
+    );
+    served_ride(&engine, "i7", FIRST_DAY_AT + 7 * DAY, 100.0);
+    served_ride(&engine, "i8", FIRST_DAY_AT + 10 * DAY, 60.0);
+    let rides = ["i7", "i8", "src-watch"];
+    let kept_rides = vec![
+        (Some(100.0), Some(Origin::INTERVALS)),
+        (Some(60.0), Some(Origin::INTERVALS)),
+        (Some(40.0), Some(Origin::Veloq)),
+    ];
+    let before = read_days(&engine);
+    assert_eq!(read_rides(&engine, &rides), kept_rides);
+    assert_eq!(before[5].3.as_deref(), Some("intervals+veloq"));
+    assert_eq!(
+        crate::persistence::fitness::ride_metrics::owed_count(&engine.db).unwrap(),
+        0
+    );
+
+    let removal = crate::persistence::library_sources::remove_source(
+        &engine.db,
+        FfiSourceKind::Intervals,
+        20,
+    )
+    .unwrap();
+    assert!(removal.removed);
+
+    assert_eq!(
+        crate::persistence::fitness::ride_metrics::owed_count(&engine.db).unwrap(),
+        0,
+        "no ride intervals.icu served is owed a score once the source is removed"
+    );
+    let mut attempted = HashSet::new();
+    assert_eq!(
+        engine
+            .backfill_ride_metrics_page(&mut attempted, 25)
+            .unwrap(),
+        0
+    );
+    refresh(&engine.db, &day(13)).unwrap();
+    assert!(!settle_day(&engine.db, FIRST_DAY_AT + 13 * DAY).unwrap());
+
+    assert_eq!(read_rides(&engine, &rides), kept_rides);
+    assert_eq!(read_days(&engine), before);
+    assert_eq!(before[5].3.as_deref(), Some("intervals+veloq"));
+    let held: i64 = engine
+        .db
+        .query_row("SELECT COUNT(*) FROM wellness_intervals", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(held, 14);
+
+    crate::persistence::library_sources::add(
+        &engine.db,
+        FfiSourceKind::Intervals,
+        None,
+        Some("a1"),
+        30,
+    )
+    .unwrap();
+
+    assert_eq!(
+        crate::persistence::fitness::ride_metrics::owed_count(&engine.db).unwrap(),
+        0
+    );
+    assert_eq!(read_rides(&engine, &rides), kept_rides);
+    assert_eq!(read_days(&engine), before);
+}
+
+// ============================================================================
+// Days no source serves, folded from the figure before them
+// ============================================================================
+
+/// Days `from` to `to` as intervals.icu serves them, at one fitness and fatigue.
+fn serve(engine: &PersistentEngine, from: i64, to: i64, ctl: f64, atl: f64) {
+    for n in from..=to {
+        served(engine, &day(n), Some((ctl, atl, 0.0)), None);
+    }
+}
+
+/// The library's intervals.icu source, connected: one ride it names.
+fn connect_intervals(engine: &PersistentEngine) {
+    crate::persistence::ride_sources::hold_for_test(&engine.db, "i-held", "i-held");
+}
+
+fn remove_intervals(engine: &PersistentEngine) {
+    connect_intervals(engine);
+    crate::persistence::library_sources::remove_source(
+        &engine.db,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
+        200,
+    )
+    .unwrap();
+}
+
+fn computed_has_load(engine: &PersistentEngine, date: &str) -> bool {
+    engine
+        .db
+        .query_row(
+            "SELECT ctl IS NOT NULL FROM wellness_computed WHERE date = ?1",
+            params![date],
+            |r| r.get(0),
+        )
+        .unwrap_or(false)
+}
+
+/// Scenario: intervals.icu was removed; it served days 0 to 3 at fitness 40
+/// and fatigue 30, and no ride follows.
+///
+/// Expected behaviour: day 4 decays the day-3 figures by one day, marked
+/// Veloq's, and the served days keep the server's values.
+#[test]
+fn days_after_the_last_served_day_fold_from_its_figures_when_intervals_is_removed() {
+    let (_dir, engine) = engine();
+    ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 0.0);
+    serve(&engine, 0, 3, 40.0, 30.0);
+    remove_intervals(&engine);
+
+    refresh(&engine.db, &day(5)).unwrap();
+
+    let held = row(&engine, &day(4)).expect("a folded day");
+    near(held.ctl, 40.0 * kept(42.0, 1));
+    near(held.atl, 30.0 * kept(7.0, 1));
+    assert_eq!(held.source.as_deref(), Some("veloq"));
+    near(row(&engine, &day(5)).unwrap().ctl, 40.0 * kept(42.0, 2));
+    near(row(&engine, &day(3)).unwrap().ctl, 40.0);
+    assert_eq!(row(&engine, &day(3)).unwrap().source, None);
+}
+
+/// Expected behaviour: a ride on day 5 enters the fold over the day-4 figures,
+/// and the second call writes no day.
+#[test]
+fn an_imported_ride_after_the_served_days_enters_the_fold_over_the_carried_figures() {
+    let (_dir, engine) = engine();
+    ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 0.0);
+    ride(&engine, "src-b", "Ride", FIRST_DAY_AT + 5 * DAY, 100.0);
+    serve(&engine, 0, 3, 40.0, 30.0);
+    remove_intervals(&engine);
+
+    refresh(&engine.db, &day(6)).unwrap();
+
+    let day4 = 40.0 * kept(42.0, 1);
+    near(
+        row(&engine, &day(5)).unwrap().ctl,
+        day4 + (100.0 - day4) * weight(42.0),
+    );
+    near(row(&engine, &day(3)).unwrap().ctl, 40.0);
+    assert_eq!(refresh(&engine.db, &day(6)).unwrap(), 0);
+}
+
+/// Scenario: intervals.icu is connected, an unserved ride was on day 1, and
+/// the server's last day is 3.
+///
+/// Expected behaviour: the seed on day 3 is the server's figure plus the
+/// ride's share, and day 4 continues from that sum.
+#[test]
+fn a_run_is_seeded_from_the_served_figure_plus_the_unserved_share() {
+    let (_dir, engine) = engine();
+    connect_intervals(&engine);
+    scored(&engine, "src-a", None, "veloq", FIRST_DAY_AT + DAY, 100.0);
+    serve(&engine, 0, 3, 40.0, 30.0);
+
+    refresh(&engine.db, &day(5)).unwrap();
+
+    let seed = 40.0 + 100.0 * weight(42.0) * kept(42.0, 2);
+    near(row(&engine, &day(4)).unwrap().ctl, seed * kept(42.0, 1));
+    let atl_seed = 30.0 + 100.0 * weight(7.0) * kept(7.0, 2);
+    near(row(&engine, &day(4)).unwrap().atl, atl_seed * kept(7.0, 1));
+}
+
+/// Scenario: day 4 was folded; a synced page then serves it at 45 and 35,
+/// beside a ride on day 5.
+///
+/// Expected behaviour: day 4 reads the server's figure and its computed row
+/// holds no load; day 5 is folded again from the new day 4.
+#[test]
+fn a_day_the_server_then_serves_loses_its_fold_and_the_next_day_is_refolded() {
+    let (_dir, engine) = engine();
+    connect_intervals(&engine);
+    ride(&engine, "src-a", "Ride", FIRST_DAY_AT + 5 * DAY, 100.0);
+    serve(&engine, 0, 3, 40.0, 30.0);
+    refresh(&engine.db, &day(6)).unwrap();
+    assert!(computed_has_load(&engine, &day(4)));
+
+    served(&engine, &day(4), Some((45.0, 35.0, 0.0)), None);
+    refresh(&engine.db, &day(6)).unwrap();
+
+    near(row(&engine, &day(4)).unwrap().ctl, 45.0);
+    assert_eq!(row(&engine, &day(4)).unwrap().source, None);
+    assert!(!computed_has_load(&engine, &day(4)));
+    near(
+        row(&engine, &day(5)).unwrap().ctl,
+        45.0 + (100.0 - 45.0) * weight(42.0),
+    );
+}
+
+/// Scenario: the first served day is 12 and a ride was on day 2.
+///
+/// Expected behaviour: days 2 to 11 read the fold from nothing, and day 12
+/// reads the server's figure plus the same ride's share.
+#[test]
+fn days_before_the_first_served_day_fold_from_nothing() {
+    use crate::persistence::wellness::pooled::wellness_days;
+    let (_dir, engine) = engine();
+    connect_intervals(&engine);
+    scored(
+        &engine,
+        "src-a",
+        None,
+        "veloq",
+        FIRST_DAY_AT + 2 * DAY,
+        100.0,
+    );
+    serve(&engine, 12, 13, 50.0, 40.0);
+
+    refresh(&engine.db, &day(13)).unwrap();
+
+    near(row(&engine, &day(2)).unwrap().ctl, 100.0 * weight(42.0));
+    near(
+        row(&engine, &day(11)).unwrap().ctl,
+        100.0 * weight(42.0) * kept(42.0, 9),
+    );
+    let days = wellness_days(&engine.db, &day(12), &day(12)).unwrap();
+    near(days[0].ctl, 50.0 + 100.0 * weight(42.0) * kept(42.0, 10));
+}
+
+/// Expected behaviour: the athlete's own time constants apply to an unserved
+/// day once intervals.icu is removed, from the day they are dated.
+#[test]
+fn the_athletes_time_constants_apply_to_the_folded_days_after_removal() {
+    use crate::persistence::fitness::sport_settings::{ThresholdField, set_threshold_override};
+    let (_dir, engine) = engine();
+    ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 0.0);
+    serve(&engine, 0, 3, 40.0, 30.0);
+    remove_intervals(&engine);
+    let from = chrono::NaiveDate::parse_from_str(&day(0), "%Y-%m-%d").unwrap();
+    set_threshold_override(
+        &engine.db,
+        "Ride",
+        ThresholdField::FitnessDays,
+        Some(20.0),
+        Some(from),
+    )
+    .unwrap();
+
+    refresh(&engine.db, &day(4)).unwrap();
+
+    near(row(&engine, &day(4)).unwrap().ctl, 40.0 * kept(20.0, 1));
 }

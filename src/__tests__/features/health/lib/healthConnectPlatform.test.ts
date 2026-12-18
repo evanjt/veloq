@@ -65,7 +65,6 @@ function fakeApi(overrides: Partial<HealthConnectApi> = {}) {
     CyclingPedalingCadence: [
       { startTime: START, endTime: END, samples: [{ time: at(0), revolutionsPerMinute: 88 }] },
     ],
-    StepsCadence: [],
     Distance: [
       { startTime: START, endTime: at(300), distance: { inMeters: 2500 } },
       { startTime: at(300), endTime: END, distance: { inMeters: 2400 } },
@@ -169,17 +168,6 @@ describe('readSessions', () => {
     expect(s?.route).toEqual([
       { timeMs: START_MS + 500, lat: 46.5, lon: 7.25, horizontalAccuracy: 3.5 },
     ]);
-  });
-
-  it('reads step cadence when there is no pedalling cadence', async () => {
-    const { api, series } = fakeApi();
-    series.CyclingPedalingCadence = [];
-    series.StepsCadence = [
-      { startTime: START, endTime: END, samples: [{ time: at(0), rate: 170 }] },
-    ];
-    const [s] = (await createHealthConnectPlatform(api).readSessions({ includeRoute: true }))
-      .sessions;
-    expect(s?.cadence).toEqual([{ startMs: START_MS, value: 170, recordType: 'StepsCadence' }]);
   });
 
   it('leaves the route out when it was not asked for or not consented to', async () => {

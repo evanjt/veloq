@@ -17,6 +17,7 @@
  * The sweep lists the pages whose cited files changed after the page was last committed.
  */
 
+import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import {
   cpSync,
@@ -53,6 +54,7 @@ import {
   type FactSpec,
 } from '../../../scripts/lib/docsFacts';
 import { factsIntegration, factsPlugin } from '../../../site/src/facts';
+import { labelsIntegration, labelsPlugin } from '../../../site/src/labels';
 
 const ROOT = resolve(__dirname, '../../..');
 const STATIC = join(ROOT, 'site/static');
@@ -511,6 +513,70 @@ describe('factsPlugin', () => {
   it('joins the processor the docs configure, and refuses one that takes no visitor plugins', () => {
     const mdastPlugins: unknown[] = [];
     const setup = factsIntegration(FACTS).hooks['astro:config:setup'];
+    setup({ config: { markdown: { processor: { name: 'visitors', options: { mdastPlugins } } } } });
+    expect(mdastPlugins).toHaveLength(1);
+    expect(() =>
+      setup({ config: { markdown: { processor: { name: 'other', options: {} } } } })
+    ).toThrow(/other/);
+  });
+});
+
+describe('labelsPlugin', () => {
+  const bundles = {
+    'en-GB': { common: { done: 'Done' }, onlyEnglish: 'Only English' },
+    'de-DE': { common: { done: 'Fertig' } },
+  };
+  const plugin = labelsPlugin(bundles, '/repo');
+  const page = (path: string) => ({
+    fileURL: pathToFileURL(`/repo/${path}`),
+    setProperty: jest.fn(),
+  });
+  const GERMAN = 'site/src/content/docs/de/start.md';
+  const ENGLISH = 'site/src/content/docs/start.md';
+
+  it('shows the label in the language of the page the text is on', () => {
+    const text = { type: 'text', value: 'Tap {{label common.done}}' };
+    expect(plugin.text(text, page(GERMAN))).toEqual({ type: 'text', value: 'Tap Fertig' });
+    expect(plugin.text(text, page(ENGLISH))).toEqual({ type: 'text', value: 'Tap Done' });
+  });
+
+  it('falls back to English on a German page for a key only English holds', () => {
+    const code = { type: 'code', lang: 'text', value: '{{label onlyEnglish}}' };
+    expect(plugin.code(code, page(GERMAN))).toEqual({
+      type: 'code',
+      lang: 'text',
+      value: 'Only English',
+    });
+    expect(plugin.inlineCode({ type: 'inlineCode', value: '{{label common.done}}' }, page(GERMAN)))
+      .toEqual({ type: 'inlineCode', value: 'Fertig' });
+  });
+
+  it('sets a link address in place and leaves a page without a label alone', () => {
+    const context = page(GERMAN);
+    const link = { type: 'link', url: '#{{label common.done}}', children: [] };
+    expect(plugin.link(link, context)).toBeUndefined();
+    expect(context.setProperty).toHaveBeenCalledWith(link, 'url', '#Fertig');
+    expect(plugin.text({ type: 'text', value: 'Nothing here' }, context)).toBeUndefined();
+  });
+
+  it('fails the build of a page naming a key no bundle in its chain holds, naming the page', () => {
+    expect(() =>
+      plugin.text({ type: 'text', value: '{{label common.gone}}' }, page(GERMAN))
+    ).toThrow(new RegExp(GERMAN));
+  });
+
+  it('fails when the processor gives no page file', () => {
+    expect(() =>
+      plugin.text(
+        { type: 'text', value: '{{label common.done}}' },
+        { fileURL: undefined, setProperty: jest.fn() }
+      )
+    ).toThrow(/file/);
+  });
+
+  it('joins the processor the docs configure, and refuses one that takes no visitor plugins', () => {
+    const mdastPlugins: unknown[] = [];
+    const setup = labelsIntegration(bundles, '/repo').hooks['astro:config:setup'];
     setup({ config: { markdown: { processor: { name: 'visitors', options: { mdastPlugins } } } } });
     expect(mdastPlugins).toHaveLength(1);
     expect(() =>

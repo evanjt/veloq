@@ -1,20 +1,20 @@
 # Unlock the developer screens for this app session, so a link to one opens in
 # the build that ships as it does in the development build. Five quick taps on
-# the version line on About, as an athlete would. The unlock is held in memory
-# only, so it ends with the app's process and leaves no setting to put back.
+# the version line at the foot of the settings hub, as an athlete would, sent
+# through unlock-debug-retry.yaml so a lost unlock is asked for again. The
+# unlock is held in memory only, so it ends with the app's process and leaves no
+# setting to put back.
 appId: ${APP_ID}
 ---
 - runFlow:
     file: open-link.yaml
     env:
-      LINK: "veloq://about"
-      TARGET: "about-screen"
+      LINK: "veloq:///settings"
+      TARGET: "settings-scrollview"
 - scrollUntilVisible:
     element:
       id: "settings-version-text"
     direction: DOWN
 - scroll
-- tapOn:
-    id: "settings-version-text"
-    repeat: 5
-    delay: 100
+- runFlow:
+    file: unlock-debug-retry.yaml

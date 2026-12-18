@@ -1,0 +1,110 @@
+{
+  "settings-backup": {
+    "picture": "site/src/assets/walks/settings-backup.png",
+    "sha": "6525ab746f",
+    "build": "6525ab746f",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "tab": "settings",
+          "label": "navigation.settings"
+        },
+        {
+          "group": "settings-group-keeps",
+          "label": "settings.groupKeeps"
+        },
+        {
+          "tap": "settings-nav-backup",
+          "label": "backup.title"
+        }
+      ],
+      "route": "backup-settings"
+    },
+    "sources": {
+      "src/app/backup-settings.tsx": "ee86e6e706b55d5c72473b89b9ad624fa70307c6",
+      "src/features/settings/screens/SettingsTabScreen.tsx": "f273dc5399393c18f1d0af6151ad8554c5817983",
+      "src/i18n/locales/en-GB.json": "d1d17f8f9729bd01d0dd88b756c6f3d2e3223b7d",
+      "src/shared/app/screenHeaders.ts": "dbf60e3795c72590fd06ea109ce201e5bb487859",
+      "src/shared/ui/BottomTabBar.tsx": "3760bc59495401e659793dcc9dd813c0632c1537"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 1080,
+      "bottom": 2400
+    }
+  },
+  "settings-linked-devices": {
+    "picture": "site/src/assets/walks/settings-linked-devices.png",
+    "sha": "6525ab746f",
+    "build": "6525ab746f",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "tab": "settings",
+          "label": "navigation.settings"
+        },
+        {
+          "group": "settings-group-keeps",
+          "label": "settings.groupKeeps"
+        },
+        {
+          "tap": "settings-nav-linked-devices",
+          "label": "remoteLink.title"
+        }
+      ],
+      "route": "linked-devices"
+    },
+    "sources": {
+      "src/app/linked-devices.tsx": "4bf198f21045f95e10a61bf60ad517b3476dcd0a",
+      "src/features/settings/screens/SettingsTabScreen.tsx": "f273dc5399393c18f1d0af6151ad8554c5817983",
+      "src/i18n/locales/en-GB.json": "d1d17f8f9729bd01d0dd88b756c6f3d2e3223b7d",
+      "src/shared/app/screenHeaders.ts": "dbf60e3795c72590fd06ea109ce201e5bb487859",
+      "src/shared/ui/BottomTabBar.tsx": "3760bc59495401e659793dcc9dd813c0632c1537"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 1080,
+      "bottom": 2400
+    }
+  },
+  "settings-routes-and-sections": {
+    "picture": "site/src/assets/walks/settings-routes-and-sections.png",
+    "sha": "6525ab746f",
+    "build": "6525ab746f",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "tab": "settings",
+          "label": "navigation.settings"
+        },
+        {
+          "group": "settings-group-keeps",
+          "label": "settings.groupKeeps"
+        },
+        {
+          "tap": "settings-nav-detection",
+          "label": "settings.routesAndSections"
+        }
+      ],
+      "route": "detection-settings"
+    },
+    "sources": {
+      "src/app/detection-settings.tsx": "2403ab6758521f9ac4d3c15abed7f1ed579f5bea",
+      "src/features/settings/screens/SettingsTabScreen.tsx": "f273dc5399393c18f1d0af6151ad8554c5817983",
+      "src/i18n/locales/en-GB.json": "d1d17f8f9729bd01d0dd88b756c6f3d2e3223b7d",
+      "src/shared/app/screenHeaders.ts": "dbf60e3795c72590fd06ea109ce201e5bb487859",
+      "src/shared/ui/BottomTabBar.tsx": "3760bc59495401e659793dcc9dd813c0632c1537"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 1080,
+      "bottom": 2400
+    }
+  }
+}

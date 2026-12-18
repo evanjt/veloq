@@ -204,9 +204,10 @@ describe('StrengthFocusView', () => {
 
   it('sends one advance when the set is done', () => {
     const onAdvance = jest.fn();
-    const { getByTestId } = render(
+    const { getByTestId, getByText } = render(
       <StrengthFocusView {...props} focus={focus()} onAdvance={onAdvance} />
     );
+    expect(getByText('strength.nowBar.endSet')).toBeTruthy();
     fireEvent.press(getByTestId('strength-focus-advance'));
     expect(onAdvance).toHaveBeenCalledTimes(1);
   });

@@ -27,4 +27,9 @@ export interface StrengthSetSheetInput {
   exercise: number;
   set: number;
   field: 'weight' | 'reps' | 'time';
+  /**
+   * Ends the set instead of editing it: the sheet holds the count done locally, sends nothing and
+   * settles with it when confirmed.
+   */
+  ending?: boolean;
 }

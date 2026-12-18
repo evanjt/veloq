@@ -2,7 +2,7 @@ import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react-native';
 import { MuscleGroupView } from '@/features/strength/components/MuscleGroupView';
 import { activityRecord } from '@/__tests__/__shared__/activityRecord';
-import { StyleSheet } from 'react-native';
+import { ScrollView, StyleSheet } from 'react-native';
 import { colourTokens } from '@/theme';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -244,7 +244,7 @@ describe('muscleGroupFills', () => {
         `${token['data-seq-3']},${token['data-seq-5']}`
       );
       const keyed = screen
-        .getByTestId('bodies')
+        .getByTestId('muscle-hero-key')
         .findAll((node) => typeof node.type === 'string')
         .map((node) => StyleSheet.flatten(node.props.style)?.backgroundColor)
         .filter(Boolean);
@@ -356,5 +356,38 @@ describe('muscleHeroClearsInfo', () => {
 
       expect(figurePaddingBottom()).toBe(resting);
     });
+  });
+});
+
+describe('muscleHeroSelectionStrip', () => {
+  beforeAll(() => {
+    useVariant('react-i18next', 0);
+    useVariant('@/features/strength/components/BodyPairWithLoupe', 2);
+    useVariant('@/features/strength/hooks/useExerciseSets', 0);
+    useVariant('@/features/strength/hooks/useMuscleDetail', 0);
+  });
+
+  /**
+   * Scenario: a muscle is selected on a strength activity. Its name, totals and
+   * exercises sat in a narrow column between the figures, with an inner scroll.
+   *
+   * Expected behaviour: the role key sits outside the figures' row, and the selected
+   * muscle shows in a full-width strip with every exercise listed and no inner scroll.
+   */
+  it('keys the roles outside the figures and lists every exercise without an inner scroll', async () => {
+    const view = await render(
+      <MuscleGroupView
+        activityId="demo-test-6"
+        activity={activityRecord({ id: 'demo-test-6' })}
+        hasExercises
+        isDark={false}
+      />
+    );
+
+    expect(screen.getByTestId('muscle-hero-key')).toBeTruthy();
+    expect(screen.getByTestId('muscle-hero-selection')).toBeTruthy();
+    expect(screen.getByText(counts(3, 15))).toBeTruthy();
+    expect(screen.getByText(counts(5, 25))).toBeTruthy();
+    expect(view.UNSAFE_queryAllByType(ScrollView)).toHaveLength(0);
   });
 });

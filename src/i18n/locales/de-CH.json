@@ -959,9 +959,9 @@
     },
     "noActivitiesFor": "Kei Aktivitäte für {{filters}}",
     "searchPlaceholder": "Sueche…",
-    "streamConsentTitle": "Fehlendi Aktivitätsdate lade?",
-    "streamConsentBody_one": "Bi {{count}} Aktivitäte fehled d Reihe für Herzfrequänz, Leischtig und Trittfrequänz. Dr Download bruucht öppe {{megabytes}} MB Date.",
-    "streamConsentBody_other": "Bi {{count}} Aktivitäte fehled d Reihe für Herzfrequänz, Leischtig und Trittfrequänz. Dr Download bruucht öppe {{megabytes}} MB Date.",
+    "streamConsentTitle": "Fehlendi Aktivitätsdate und Originaldateie lade?",
+    "streamConsentBody_one": "Bi {{count}} Aktivität fehled ufzeichneti Date oder d Originaldatei. Dr Download bruucht öppe {{megabytes}} MB Date.",
+    "streamConsentBody_other": "Bi {{count}} Aktivitäte fehled ufzeichneti Date oder d Originaldateie. Dr Download bruucht öppe {{megabytes}} MB Date.",
     "streamConsentDownload": "Lade",
     "streamConsentDecline": "Nöd jetzt",
     "sectionsChangedTitleOwed": "Dini Abschnitt wärde aktualisiert",
@@ -1851,7 +1851,7 @@
       "allRoutes": "Alle Routen"
     },
     "returnToRecording": "Zurück zur Aufzeichnung",
-    "batteryOptNudge": "Akku-Optimierung an",
+    "batteryOptNudge": "Akku-Optimierung",
     "batteryOptOpenSettings": "Beheben",
     "writeScopeNotGranted": "Schreibberechtigung wurde nicht erteilt",
     "signInRequired": "Zum Aufzeichnen anmelden",
@@ -2872,7 +2872,9 @@
     "tipLarge": "Gross",
     "tipNote": "Ein Trinkgeld ist eine Spende und schaltet nichts frei. Veloq ist für alle gratis.",
     "shareCrashLog": "Absturzprotokoll teilen",
-    "noCrashLog": "Keine Abstürze aufgezeichnet"
+    "viewCrashLog": "Absturzprotokoll anzeigen",
+    "noCrashLog": "Keine Abstürze aufgezeichnet",
+    "crashLogUnreadable": "Das Absturzprotokoll konnte nicht gelesen werden"
   },
   "sensors": {
     "title": "Sensoren",
@@ -3351,6 +3353,8 @@
     }
   },
   "experimental": {
+    "onCount_one": "{{count}} an",
+    "onCount_other": "{{count}} an",
     "previewNote": "Das sind frühe Vorschauen und noch nicht fertig. Wenn du eine davon einschaltest, akzeptierst du, dass ihre Daten bei einem künftigen Update gelöscht werden können."
   },
   "remoteLink": {
@@ -4595,7 +4599,13 @@
       "finished": "Alli Sätz sind gmacht",
       "rest": "Pause {{time}}",
       "startRest": "Pause starte",
-      "endRest": "Pause beände",
+      "endSet": "Satz beände",
+      "countReps": "Wiederholige gmacht",
+      "countSeconds": "Sekunde gmacht",
+      "confirmSet": "Bestätige",
+      "cancelSet": "Abbräche",
+      "countInvalid": "Ungültigi Aazahl",
+      "startSet": "Satz starte",
       "previous": "Devor: {{done}} vo {{of}} Sätz gmacht",
       "next": "Danach: {{done}} vo {{of}} Sätz gmacht",
       "all": "Iiheit",

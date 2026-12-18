@@ -646,9 +646,14 @@ pub fn get_routes_status_data() -> FfiRoutesStatusData {
         if stream.phase == crate::net::stream_backfill::STREAM_PHASE_FETCHING {
             (None, None)
         } else {
-            match crate::error::with_reader(crate::net::stream_backfill::queue_estimate) {
-                Ok(Ok((owed, bytes))) => (
-                    Some(owed.try_into().unwrap_or(u32::MAX)),
+            let read = crate::error::with_reader(|conn| {
+                let (_, bytes) = crate::net::stream_backfill::queue_estimate(conn)?;
+                let cover = crate::net::stream_backfill::owed_cover(conn)?;
+                Ok::<_, rusqlite::Error>((cover.covered, bytes))
+            });
+            match read {
+                Ok(Ok((covered, bytes))) => (
+                    Some(covered.try_into().unwrap_or(u32::MAX)),
                     Some(bytes as f64),
                 ),
                 _ => (None, None),

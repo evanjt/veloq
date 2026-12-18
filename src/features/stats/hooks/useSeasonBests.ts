@@ -49,6 +49,7 @@ export interface ClimbBest {
   wattsPerKg: number | null;
   activityId: string | undefined;
   activity: BestActivityLabel | undefined;
+  isNew: boolean;
 }
 
 /**
@@ -94,7 +95,8 @@ export function bestEffortsOf(
 /** One sport's climbing bests from the screen read: Ride and Run have them, Swim does not. */
 export function climbBestsOf(
   data: BestEffortsData | null | undefined,
-  sport: PrimarySport
+  sport: PrimarySport,
+  now: number
 ): ClimbBest[] {
   const row = data?.climbing.find((c) => c.sport === PRIMARY_SPORT_ENGINE_TYPE[sport]);
   return (row?.bests ?? []).map((b) => ({
@@ -103,7 +105,10 @@ export function climbBestsOf(
     vam: b.vam ?? null,
     wattsPerKg: b.wattsPerKg ?? null,
     activityId: b.activityId,
-    activity: bestActivityLabel(b.activity, epochDayKeyUtc),
+    activity: bestActivityLabel(b.activity, (seconds) =>
+      b.isNew ? formatTimeSince(seconds, now) : epochDayKeyUtc(seconds)
+    ),
+    isNew: b.isNew,
   }));
 }
 

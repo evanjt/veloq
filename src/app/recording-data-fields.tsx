@@ -1,7 +1,7 @@
 import React, { useCallback } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
-import { Card, PressTarget, ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
+import { Card, PressTarget, ScreenSafeAreaView } from '@/shared/ui';
 import { useTextScaleColumns } from '@/shared/ui/useLargeText';
 import { Icon } from '@/shared/ui/Icon';
 import { useTranslation } from 'react-i18next';
@@ -27,6 +27,7 @@ import {
 } from '@/features/recording';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import type { ActivityType, DataFieldType } from '@/types';
+import { SettingsScreen } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 const FIELD_MODES = ['gps', 'indoor'] as const;
@@ -94,7 +95,7 @@ function RecordingDataFieldsScreenContent() {
 
   return (
     <ScreenSafeAreaView testID="recording-data-fields-screen">
-      <ScreenScrollView contentContainerStyle={styles.scrollContent}>
+      <SettingsScreen>
         <View style={styles.section}>
           <View testID="data-fields-instruction" style={styles.instruction}>
             <Text style={[styles.tileOrderTitle, { color: textPrimary }]}>
@@ -213,13 +214,12 @@ function RecordingDataFieldsScreenContent() {
             );
           })}
         </View>
-      </ScreenScrollView>
+      </SettingsScreen>
     </ScreenSafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  scrollContent: { paddingTop: spacing.sm },
   section: { paddingHorizontal: spacing.md, marginBottom: spacing.lg },
   modeFrame: { marginBottom: spacing.sm },
   rowDescription: { ...typography.caption, marginTop: spacing.xxs },

@@ -92,18 +92,34 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
   // The answer is returned so a caller can tell a change the engine took from one it refused.
   const send = useCallback((change: Parameters<typeof edit>[0]) => edit(change), [edit]);
 
+  // Ending a set asks the count done in a sheet and completes the set once with it. Closing the
+  // sheet any other way ends nothing. The engine starts the rest the completion calls for.
+  const endSet = useCallback(
+    async (exercise: number, set: number) => {
+      const lift = session?.exercises[exercise];
+      if (!lift) return;
+      const result = await openSheet('sheets/strength-set', {
+        exercise,
+        set,
+        field: lift.timed ? 'time' : 'reps',
+        ending: true,
+      });
+      if (result?.kind === 'selected' && typeof result.value === 'number') {
+        edit({ kind: 'CompleteSet', exercise, set, value: result.value });
+      }
+    },
+    [session, openSheet, edit]
+  );
+
+  // A set not done is ended through the confirm; a done set is reopened with one tap.
   const toggleDone = useCallback(
     (exercise: number, set: number) => {
       const row = session?.exercises[exercise]?.sets[set];
       if (!row) return;
-      if (row.done) {
-        edit({ kind: 'ReopenSet', exercise, set });
-        return;
-      }
-      // The engine starts the rest the tick calls for.
-      edit({ kind: 'CompleteSet', exercise, set });
+      if (row.done) edit({ kind: 'ReopenSet', exercise, set });
+      else void endSet(exercise, set);
     },
-    [session, edit]
+    [session, edit, endSet]
   );
 
   // The sheet sends its own edits, so the list reads the session again once it settles.
@@ -120,8 +136,7 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
     [edit]
   );
 
-  // Moving on ends the rest if one runs, and otherwise finishes the set in hand. A set missing a
-  // value opens its editor instead.
+  // Moving on ends the rest if one runs, and otherwise ends the set in hand.
   const advance = useCallback(() => {
     if (focus?.restStartedAt != null) {
       edit({ kind: 'EndRest' });
@@ -130,10 +145,8 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
     const exercise = session?.currentExercise;
     const set = session?.currentSet;
     if (exercise == null || set == null) return;
-    const lift = session?.exercises[exercise];
-    if (lift?.sets[set]?.needsValue) editValue(exercise, set, lift.timed ? 'time' : 'reps');
-    else toggleDone(exercise, set);
-  }, [focus, session, edit, editValue, toggleDone]);
+    toggleDone(exercise, set);
+  }, [focus, session, edit, toggleDone]);
 
   const step = useCallback(
     (field: FocusStepField, direction: 1 | -1) => {
@@ -322,10 +335,10 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
         <StrengthNowBar
           session={session}
           focus={focus}
-          onDone={toggleDone}
+          onEndSet={toggleDone}
           onEdit={editValue}
           onOpenFocus={() => setFocusing(true)}
-          onSkipRest={() => send({ kind: 'EndRest' })}
+          onStartSet={() => send({ kind: 'EndRest' })}
           onAdjustRest={adjustRest}
           onFinish={finish}
           onAddExercise={addExercise}

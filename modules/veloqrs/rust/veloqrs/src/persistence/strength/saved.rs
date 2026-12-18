@@ -881,6 +881,7 @@ mod tests {
                 &LiveEdit::CompleteSet {
                     exercise: 0,
                     set: 1,
+                    done: None,
                 },
                 NOW + 14,
             )

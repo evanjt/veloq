@@ -4,8 +4,9 @@
 //! invented and the positions sit on an arbitrary meridian line.
 
 use crate::fit::write::{
-    BASE_ENUM, BASE_SINT32, BASE_UINT8, BASE_UINT16, BASE_UINT32, BASE_UINT32Z, FIT_EPOCH_UNIX,
-    INVALID_SINT32, INVALID_UINT8, INVALID_UINT16, INVALID_UINT32, definition, wrap,
+    BASE_ENUM, BASE_SINT8, BASE_SINT32, BASE_UINT8, BASE_UINT16, BASE_UINT32, BASE_UINT32Z,
+    FIT_EPOCH_UNIX, INVALID_SINT8, INVALID_SINT32, INVALID_UINT8, INVALID_UINT16, INVALID_UINT32,
+    definition, wrap,
 };
 
 /// One `record` message. A field left `None` is written as the FIT invalid
@@ -21,6 +22,8 @@ pub(crate) struct Sample {
     pub distance: Option<f64>,
     pub speed: Option<f64>,
     pub power: Option<u16>,
+    /// Degrees Celsius, which a sensor may read below zero.
+    pub temperature: Option<f64>,
 }
 
 /// The session message's totals. `None` is written as invalid.
@@ -39,6 +42,8 @@ pub(crate) struct SessionTotals {
     pub avg_power: Option<u16>,
     pub max_power: Option<u16>,
     pub calories: Option<u16>,
+    /// Degrees Celsius.
+    pub avg_temperature: Option<f64>,
 }
 
 /// The athlete figures a device writes in its `zones_target`, `user_profile`
@@ -225,6 +230,7 @@ impl Activity {
                 (5, 4, BASE_UINT32),
                 (6, 2, BASE_UINT16),
                 (7, 2, BASE_UINT16),
+                (13, 1, BASE_SINT8),
             ],
         );
         for s in &self.samples {
@@ -243,6 +249,7 @@ impl Activity {
             out.extend_from_slice(&scaled_u32(s.distance.map(|d| d * 100.0)).to_le_bytes());
             out.extend_from_slice(&scaled_u16(s.speed.map(|v| v * 1000.0)).to_le_bytes());
             out.extend_from_slice(&s.power.unwrap_or(INVALID_UINT16).to_le_bytes());
+            out.push(scaled_i8(s.temperature));
         }
     }
 
@@ -320,6 +327,7 @@ impl Activity {
                     (20, 2, BASE_UINT16),
                     (21, 2, BASE_UINT16),
                     (22, 2, BASE_UINT16),
+                    (57, 1, BASE_SINT8),
                 ],
             );
         }
@@ -341,6 +349,7 @@ impl Activity {
         out.extend_from_slice(&t.avg_power.unwrap_or(INVALID_UINT16).to_le_bytes());
         out.extend_from_slice(&t.max_power.unwrap_or(INVALID_UINT16).to_le_bytes());
         out.extend_from_slice(&t.ascent.unwrap_or(INVALID_UINT16).to_le_bytes());
+        out.push(scaled_i8(t.avg_temperature));
     }
 
     fn write_activity(&self, out: &mut Vec<u8>) {
@@ -368,6 +377,12 @@ fn semicircles(degrees: f64) -> i32 {
 
 fn scaled_u16(value: Option<f64>) -> u16 {
     value.map_or(INVALID_UINT16, |v| v.round().clamp(0.0, 65_534.0) as u16)
+}
+
+fn scaled_i8(value: Option<f64>) -> u8 {
+    value.map_or(INVALID_SINT8, |v| {
+        v.round().clamp(-127.0, 126.0) as i8 as u8
+    })
 }
 
 fn scaled_u32(value: Option<f64>) -> u32 {
@@ -415,6 +430,7 @@ pub(crate) fn outdoor_ride() -> Activity {
             distance: Some(f64::from(i) * 6.0),
             speed: Some(6.0),
             power: Some(200 + i as u16),
+            temperature: None,
         })
         .collect();
     Activity {
@@ -443,6 +459,7 @@ pub(crate) fn outdoor_ride() -> Activity {
             avg_power: Some(214),
             max_power: Some(229),
             calories: Some(11),
+            avg_temperature: None,
         },
     }
 }

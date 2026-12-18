@@ -212,6 +212,7 @@ pub(super) fn climb_bests(
                     watts_per_kg: best.as_ref().map(|(vam, _)| watts_per_kg_of_vam(*vam)),
                     activity_id: best.map(|(_, id)| id),
                     activity: None,
+                    is_new: false,
                 }
             })
             .collect(),

@@ -64,6 +64,7 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'sheets/smoothing': null,
   'sheets/stat-detail': null,
   'sheets/chart-data': null,
+  'sheets/crash-log': null,
   'sheets/strength-pairs-info': null,
   'sheets/field-picker': null,
   'sheets/route-overlay': null,
@@ -241,6 +242,7 @@ export const SCREEN_SHEETS: Record<string, SheetEntry> = {
   'sheets/smoothing': 'read',
   'sheets/stat-detail': 'read',
   'sheets/chart-data': 'choose',
+  'sheets/crash-log': 'read',
   'sheets/strength-pairs-info': 'read',
   'sheets/field-picker': 'choose',
   'sheets/route-overlay': 'choose',
@@ -282,6 +284,7 @@ export function sheetDetents(name: string): number[] | 'fitToContents' | undefin
 const SCROLL_ROOT_SHEETS: ReadonlySet<string> = new Set([
   'sheets/insight',
   'sheets/chart-data',
+  'sheets/crash-log',
   'sheets/merge-confirm',
   'sheets/language',
   'sheets/purpose',

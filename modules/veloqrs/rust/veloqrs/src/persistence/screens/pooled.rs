@@ -579,6 +579,11 @@ pub fn best_efforts_data(
             effort.is_new = seen.is_showing(&sport.sport, effort.checkpoint, days);
         }
     }
+    for family in &mut data.climbing {
+        for best in &mut family.bests {
+            best.is_new = seen.is_showing_climb(&family.sport, best.window_s, days);
+        }
+    }
     data.new_periods = seen
         .showing_periods()
         .into_iter()

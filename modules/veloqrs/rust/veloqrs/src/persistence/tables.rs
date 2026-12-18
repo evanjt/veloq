@@ -591,6 +591,11 @@ static TABLES: &[Table] = &[
         "the tracks and series of rides that failed their check, owed a repair from the kept original or the source, or marked as lost when neither holds them",
     ).feeds_none(),
     t(
+        "temperature_checked",
+        Derived,
+        "the rides whose kept original has been read for the temperature it carries, so a file with none is decoded once; rebuilt when the original is read again",
+    ).feeds_none(),
+    t(
         "pack_state",
         Derived,
         "what the last ride pack run sealed for each month, the digest of its bytes and the rides it listed; a month with no row is sealed again",

@@ -1349,6 +1349,58 @@ mod seen {
         assert!(has_new(&engine));
     }
 
+    fn fifteen_new(data: &FfiBestEffortsData, name: &str) -> bool {
+        climbing(data, name)
+            .bests
+            .iter()
+            .find(|b| b.window_s == 15)
+            .unwrap()
+            .is_new
+    }
+
+    #[test]
+    fn a_steeper_climb_stored_outside_a_sync_is_new_for_one_visit() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        climbed(&mut engine, "first", "Run", 10.0, 10);
+        judge(&engine);
+        engine.begin_best_efforts_visit(VISIT_1).unwrap();
+        assert!(!fifteen_new(&read(&engine, ALL_TIME), "Run"));
+
+        climbed(&mut engine, "steeper", "Run", 20.0, 5);
+        engine.begin_best_efforts_visit(VISIT_2).unwrap();
+        let data = read(&engine, ALL_TIME);
+        assert!(fifteen_new(&data, "Run"));
+        assert!(!fifteen_new(&data, "Ride"));
+        assert_eq!(data.new_periods, vec![0.0]);
+
+        engine.begin_best_efforts_visit(VISIT_2 + 100).unwrap();
+        let again = read(&engine, ALL_TIME);
+        assert!(!fifteen_new(&again, "Run"));
+        assert!(again.new_periods.is_empty());
+    }
+
+    #[test]
+    fn a_seen_row_without_climb_cells_keeps_its_curves_and_absorbs_the_climbs() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        store_power(&engine, &[ALL_TIME], 300, "p4");
+        judge(&engine);
+        let row = engine.get_setting(BEST_EFFORTS_SEEN).unwrap().unwrap();
+        assert!(!row.contains("climb"));
+        engine.begin_best_efforts_visit(VISIT_1).unwrap();
+
+        climbed(&mut engine, "first", "Run", 10.0, 10);
+        engine.begin_best_efforts_visit(VISIT_2).unwrap();
+        let data = read(&engine, ALL_TIME);
+        assert!(!fifteen_new(&data, "Run"));
+        assert!(marked(&data).is_empty());
+        assert!(data.new_periods.is_empty());
+
+        store_power(&engine, &[ALL_TIME], 310, "p9");
+        judge(&engine);
+        engine.begin_best_efforts_visit(VISIT_2 + 100).unwrap();
+        assert_eq!(marked(&read(&engine, ALL_TIME)), vec![300.0]);
+    }
+
     fn engine_with_seen_row() -> PersistentEngine {
         let engine = PersistentEngine::in_memory().unwrap();
         store_power(&engine, &[SEASON], 300, "p4");

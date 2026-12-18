@@ -27,6 +27,9 @@ import { colors, darkColors, iconSize, layout, spacing, typography } from '@/the
 
 type Field = KeypadMode;
 
+/** The engine's fixed step of a held time, in seconds, which the ending stepper repeats locally. */
+const END_TIME_STEP_SECS = 5;
+
 const KEY_ROWS: KeypadKey[][] = [
   ['1', '2', '3'],
   ['4', '5', '6'],
@@ -68,10 +71,13 @@ function StrengthSetSheetContent() {
   const [typed, setTyped] = useState<KeypadState | null>(null);
   const [addedWeight, setAddedWeight] = useState(input?.field === 'weight');
   const [refused, setRefused] = useState(false);
+  // Ending a set: the count stepped to so far, held here and sent by the caller on confirm.
+  const [stepped, setStepped] = useState<number | null>(null);
   // The digits typed and not yet sent, read when the sheet leaves by any route.
   const pending = useRef<{ field: Field; state: KeypadState } | null>(null);
   const exerciseIndex = input?.exercise;
   const setIndex = input?.set;
+  const ending = input?.ending === true;
 
   const send = useCallback(
     (kind: Field, value: number | undefined): boolean => {
@@ -90,6 +96,7 @@ function StrengthSetSheetContent() {
 
   /** Sends what is typed, once. False when the engine refused it. */
   const commit = useCallback((): boolean => {
+    if (ending) return true;
     const held = pending.current;
     pending.current = null;
     setTyped(null);
@@ -97,7 +104,7 @@ function StrengthSetSheetContent() {
     const value = entryValue(held.state, held.field);
     if (value === undefined) return true;
     return send(held.field, value);
-  }, [send]);
+  }, [send, ending]);
 
   // A Back or a swipe sends what is typed and drops a refusal: the list shows it.
   useEffect(() => () => void commit(), [commit]);
@@ -111,13 +118,14 @@ function StrengthSetSheetContent() {
     session.weightUnit === FfiWeightUnit.Pound
       ? 'strength.recorder.weightLb'
       : 'strength.recorder.weightKg';
-  const fields: Field[] =
-    exercise.weighted || addedWeight || set.weightKg != null
+  const fields: Field[] = ending
+    ? [field]
+    : exercise.weighted || addedWeight || set.weightKg != null
       ? exercise.timed
         ? ['weight', 'time']
         : ['weight', 'reps']
       : ['reps', 'time'];
-  const canAddWeight = !fields.includes('weight');
+  const canAddWeight = !ending && !fields.includes('weight');
   const fieldLabel = (f: Field) =>
     t(
       f === 'weight'
@@ -127,8 +135,10 @@ function StrengthSetSheetContent() {
           : 'strength.recorder.setFieldTime'
     );
 
-  const current =
+  const planned =
     field === 'weight' ? set.displayWeight : field === 'reps' ? set.reps : set.durationSecs;
+  const endCount = stepped ?? planned ?? 0;
+  const current = ending ? endCount : planned;
   const reading =
     typed !== null
       ? entryText(typed, field) || ABSENT
@@ -156,6 +166,15 @@ function StrengthSetSheetContent() {
   };
 
   const step = (direction: 1 | -1) => {
+    if (ending) {
+      const held = pending.current;
+      const base = (held ? entryValue(held.state, held.field) : undefined) ?? endCount;
+      const unit = field === 'time' ? END_TIME_STEP_SECS : 1;
+      pending.current = null;
+      setTyped(null);
+      setStepped(Math.max(0, base + direction * unit));
+      return;
+    }
     commit();
     edit({
       kind: field === 'weight' ? 'StepWeight' : field === 'reps' ? 'StepReps' : 'StepDuration',
@@ -166,6 +185,12 @@ function StrengthSetSheetContent() {
   };
 
   const done = () => {
+    if (ending) {
+      const held = pending.current;
+      const typedValue = held ? entryValue(held.state, held.field) : undefined;
+      resolve(typedValue ?? endCount);
+      return;
+    }
     if (!commit()) {
       setRefused(true);
       return;
@@ -182,23 +207,32 @@ function StrengthSetSheetContent() {
       ? t('strength.recorder.setLastTime', { value: lastParts.join(' × ') })
       : null;
 
+  const setTitle = t('strength.recorder.setTitle', {
+    exercise: exercise.displayName,
+    n: input.set + 1,
+  });
+
   return (
     <View testID="strength-set-sheet" style={styles.sheet}>
       <SheetHeader
-        title={t('strength.recorder.setTitle', {
-          exercise: exercise.displayName,
-          n: input.set + 1,
-        })}
-        confirm={{ label: t('common.done'), onPress: done, testID: 'strength-set-done' }}
+        title={ending ? t('strength.nowBar.endSet') : setTitle}
+        subtitle={ending ? setTitle : undefined}
+        confirm={{
+          label: t(ending ? 'strength.recorder.confirmSet' : 'common.done'),
+          onPress: done,
+          testID: 'strength-set-done',
+        }}
       />
       <View style={styles.body}>
         {session.restStartedAt != null ? <RestLine startedAt={session.restStartedAt} /> : null}
-        <SegmentedSwitch
-          testID="strength-set-field"
-          value={field}
-          options={fields.map((f) => ({ value: f, label: fieldLabel(f) }))}
-          onChange={pickField}
-        />
+        {ending ? null : (
+          <SegmentedSwitch
+            testID="strength-set-field"
+            value={field}
+            options={fields.map((f) => ({ value: f, label: fieldLabel(f) }))}
+            onChange={pickField}
+          />
+        )}
         {canAddWeight ? (
           <Button
             testID="strength-set-add-weight"

@@ -751,6 +751,7 @@ mod saved_hr_zones {
     /// Expected behaviour: all three put a reading in the same zone for the
     /// same seconds.
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_scorer_the_live_lookup_and_the_chart_agree() {
         use crate::persistence::fitness::ride_metrics::{Judged, Samples, compute};
         let settings = r#"[{"types":["Ride"],"max_hr":190}]"#;

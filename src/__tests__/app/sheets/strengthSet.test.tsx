@@ -70,10 +70,19 @@ function liveSession(
   } as unknown as FfiLiveStrengthSession;
 }
 
-async function open(session: FfiLiveStrengthSession, field: 'weight' | 'reps' | 'time' = 'reps') {
+async function open(
+  session: FfiLiveStrengthSession,
+  field: 'weight' | 'reps' | 'time' = 'reps',
+  ending = false
+) {
   strength.getLiveStrengthSession.mockReturnValue(session);
   strength.editLiveStrengthSession.mockReturnValue({ session, carriedTo: [] });
-  const result = openSheet('sheets/strength-set', { exercise: 0, set: 0, field });
+  const result = openSheet('sheets/strength-set', {
+    exercise: 0,
+    set: 0,
+    field,
+    ...(ending ? { ending } : {}),
+  });
   mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
   const view = await render(<StrengthSetSheet />);
   return { result, view };
@@ -159,5 +168,72 @@ describe('strength set sheet', () => {
     expect(edits()).toEqual([
       expect.objectContaining({ kind: 'SetDuration', exercise: 0, set: 0, value: 90 }),
     ]);
+  });
+
+  describe('ending a set', () => {
+    const confirm = () =>
+      act(async () => {
+        fireEvent.press(screen.getByTestId('strength-set-done'));
+      });
+
+    it('settles the planned reps untouched and sends no edit', async () => {
+      const { result } = await open(liveSession({ reps: 6, weightKg: 40 }), 'reps', true);
+      await confirm();
+      expect(edits()).toEqual([]);
+      await expect(result).resolves.toEqual({ kind: 'selected', value: 6 });
+    });
+
+    it('settles the reps stepped from 6 to 4 and sends no edit', async () => {
+      const { result } = await open(liveSession({ reps: 6, weightKg: 40 }), 'reps', true);
+      fireEvent.press(screen.getByTestId('strength-set-minus'));
+      fireEvent.press(screen.getByTestId('strength-set-minus'));
+      expect(screen.getByTestId('strength-set-value').props.children).toBe('4');
+      expect(edits()).toEqual([]);
+      await confirm();
+      expect(edits()).toEqual([]);
+      await expect(result).resolves.toEqual({ kind: 'selected', value: 4 });
+    });
+
+    it('does not step reps below zero', async () => {
+      const { result } = await open(liveSession({ reps: 1 }), 'reps', true);
+      for (let i = 0; i < 3; i += 1) fireEvent.press(screen.getByTestId('strength-set-minus'));
+      await confirm();
+      await expect(result).resolves.toEqual({ kind: 'selected', value: 0 });
+    });
+
+    it('settles typed digits as the count done', async () => {
+      const { result } = await open(liveSession({ reps: 6 }), 'reps', true);
+      type('1', '2');
+      await confirm();
+      expect(edits()).toEqual([]);
+      await expect(result).resolves.toEqual({ kind: 'selected', value: 12 });
+    });
+
+    it('steps a timed set in seconds from the planned time', async () => {
+      const { result } = await open(
+        liveSession({ durationSecs: 30 }, { weighted: false, timed: true }),
+        'time',
+        true
+      );
+      fireEvent.press(screen.getByTestId('strength-set-plus'));
+      await confirm();
+      expect(edits()).toEqual([]);
+      await expect(result).resolves.toEqual({ kind: 'selected', value: 35 });
+    });
+
+    it('sends nothing and settles cancelled when closed by Back after typing', async () => {
+      const { result, view } = await open(liveSession({ reps: 6 }), 'reps', true);
+      type('9');
+      await act(async () => {
+        view.unmount();
+      });
+      expect(edits()).toEqual([]);
+      await expect(result).resolves.toEqual({ kind: 'cancelled' });
+    });
+
+    it('offers no field switch', async () => {
+      await open(liveSession({ reps: 6, weightKg: 40, displayWeight: 40 }), 'reps', true);
+      expect(screen.queryByTestId('strength-set-field-weight')).toBeNull();
+    });
   });
 });

@@ -1004,9 +1004,9 @@
     },
     "noActivitiesFor": "Ingen aktiviteter for {{filters}}",
     "searchPlaceholder": "Søg i aktiviteter…",
-    "streamConsentTitle": "Hent manglende aktivitetsdata?",
-    "streamConsentBody_one": "{{count}} aktivitet mangler serierne for puls, effekt og kadence. Hentningen bruger omkring {{megabytes}} MB data.",
-    "streamConsentBody_other": "{{count}} aktiviteter mangler serierne for puls, effekt og kadence. Hentningen bruger omkring {{megabytes}} MB data.",
+    "streamConsentTitle": "Hent manglende aktivitetsdata og originalfiler?",
+    "streamConsentBody_one": "{{count}} aktivitet mangler registrerede data eller sin originalfil. Hentningen bruger omkring {{megabytes}} MB data.",
+    "streamConsentBody_other": "{{count}} aktiviteter mangler registrerede data eller deres originalfiler. Hentningen bruger omkring {{megabytes}} MB data.",
     "streamConsentDownload": "Hent",
     "streamConsentDecline": "Ikke nu",
     "sectionsChangedTitleOwed": "Dine sektioner bliver opdateret",
@@ -1954,7 +1954,7 @@
       "turnBack": "Vend om efter {{distance}}"
     },
     "returnToRecording": "Tilbage til optagelsen",
-    "batteryOptNudge": "Batterioptimering er slået til",
+    "batteryOptNudge": "Batterioptimering",
     "batteryOptOpenSettings": "Ret",
     "writeScopeNotGranted": "Skrivetilladelse blev ikke givet",
     "signInRequired": "Log ind for at optage",
@@ -2742,8 +2742,6 @@
     "debugMode": "Fejlfindingstilstand",
     "debugModeDescription": "Vis interne diagnosticeringsdata på detaljesider",
     "developerDashboardDescription": "Motorstatistik, FFI-ydeevne, hukommelse",
-    "experimentalFeatures": "Eksperimentelle funktioner",
-    "experimentalDashboardDescription": "Slå hver eksperimentel funktion til eller fra og åbn den",
     "editProfile": "Rediger profil",
     "computedFigures": "Veloqs egne fitnesstal",
     "computedFiguresDescription": "Veloq beregner fitness, træthed og form for ture, som intervals.icu ikke har, og for et bibliotek uden intervals.icu-konto. Slå dette fra for kun at vise det, som intervals.icu leverer."
@@ -3262,8 +3260,6 @@
       "next": "Næste",
       "rest": "Pause",
       "upNext": "Næste op",
-      "done": "Sæt udført",
-      "skipRest": "Spring pausen over",
       "progress": "{{done}} af {{total}} udført",
       "setOf": "Sæt {{n}} af {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3351,7 +3347,6 @@
       "ungroup": "Tag ud af gruppen",
       "dragHandle": "Træk for at ændre rækkefølgen, eller slip på en anden øvelse for at gruppere",
       "resting": "Hviler {{time}}",
-      "skipRest": "Spring pausen over",
       "refused": "Ændringen blev afvist.",
       "reviewName": "Styrkesession",
       "saveAsWorkout": "Gem som træning",
@@ -3390,7 +3385,8 @@
       "noneTickedMessage": "Registrer det manuelt, eller kassér træningen.",
       "logManually": "Registrer manuelt",
       "forgottenTitle": "Afslut træningen fra {{time}}?",
-      "import": "Importér"
+      "import": "Importér",
+      "confirmSet": "Bekræft"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Sæt {{n}} af {{total}}",
@@ -3401,9 +3397,10 @@
       "allDone": "Alle sæt udført",
       "totals": "{{sets}} · {{volume}}",
       "emptyHint": "Tilføj en øvelse for at begynde",
-      "done": "Udført",
       "sets_one": "{{count}} sæt",
-      "sets_other": "{{count}} sæt"
+      "sets_other": "{{count}} sæt",
+      "endSet": "Afslut sæt",
+      "startSet": "Start sæt"
     }
   },
   "support": {
@@ -3423,7 +3420,9 @@
     "tipLarge": "Stor",
     "tipNote": "Et drikkepenge er en donation og låser ikke noget op. Veloq er gratis for alle.",
     "shareCrashLog": "Del nedbrudslog",
-    "noCrashLog": "Ingen nedbrud registreret"
+    "viewCrashLog": "Vis nedbrudslog",
+    "noCrashLog": "Ingen nedbrud registreret",
+    "crashLogUnreadable": "Nedbrudslogten kunne ikke læses"
   },
   "sensors": {
     "title": "Sensorer",
@@ -3903,6 +3902,8 @@
     }
   },
   "experimental": {
+    "onCount_one": "{{count}} til",
+    "onCount_other": "{{count}} til",
     "title": "Eksperimentelle funktioner",
     "previewNote": "Dette er tidlige forhåndsvisninger, som ikke er færdige. Når du slår en af dem til, accepterer du, at dens data kan blive ryddet ved en fremtidig opdatering.",
     "open": "Åbn",
@@ -5519,7 +5520,13 @@
       "finished": "Alle sæt er udført",
       "rest": "Pause {{time}}",
       "startRest": "Start pause",
-      "endRest": "Afslut pause",
+      "endSet": "Afslut sæt",
+      "countReps": "Gentagelser udført",
+      "countSeconds": "Sekunder udført",
+      "confirmSet": "Bekræft",
+      "cancelSet": "Annuller",
+      "countInvalid": "Ugyldigt antal",
+      "startSet": "Start sæt",
       "previous": "Før: {{done}} af {{of}} sæt udført",
       "next": "Næste: {{done}} af {{of}} sæt udført",
       "all": "Session",

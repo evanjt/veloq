@@ -243,6 +243,7 @@ fn decoupling_is_the_fall_in_efficiency_from_the_first_half_to_the_second() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_pause_is_not_counted_as_riding_time() {
     let mut samples = ride(1800, |_| FTP, |_| 150.0);
     // Ten minutes the recorder was stopped.
@@ -326,6 +327,7 @@ fn heart_rate_and_power_loads_come_before_the_pace_load() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_reading_is_held_ten_seconds_and_counts_one_second_past_that() {
     let seconds_ridden = |gap: f64| {
         let samples = Samples {
@@ -342,6 +344,7 @@ fn a_reading_is_held_ten_seconds_and_counts_one_second_past_that() {
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_hour_of_heart_rate_below_threshold_is_weighted_by_the_reserve_exponential() {
     let samples = Samples {
         time: (0..3600).map(f64::from).collect(),
@@ -360,6 +363,7 @@ fn an_hour_of_heart_rate_below_threshold_is_weighted_by_the_reserve_exponential(
 }
 
 #[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_default_power_zones_close_at_their_shares_of_ftp() {
     let zone = |watts: f64| {
         let m = compute(&ride(1, |_| watts, |_| 140.0), &judged());

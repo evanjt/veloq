@@ -607,7 +607,7 @@ describe('connectPageThatCannotDraw', () => {
     (globalThis as { maplibregl?: unknown }).maplibregl = {
       Map: class {
         constructor() {
-          throw new Error('Failed to initialize WebGL');
+          throw new Error('Failed to initialise WebGL');
         }
       },
       addProtocol: () => {},

@@ -264,6 +264,8 @@ pub struct FitSample {
     /// Metres per second.
     pub speed: Option<f64>,
     pub power: Option<f64>,
+    /// Degrees Celsius, `None` where the sensor had no reading.
+    pub temperature: Option<f64>,
 }
 
 /// The session messages' totals combined. A figure the device did not write is
@@ -284,6 +286,9 @@ pub struct FitTotals {
     pub avg_power: Option<f64>,
     pub max_power: Option<f64>,
     pub calories: Option<f64>,
+    /// Degrees Celsius. Where the session wrote none, the mean of the records'
+    /// readings, and `None` when the records hold none either.
+    pub avg_temperature: Option<f64>,
 }
 
 /// The athlete figures a device writes into an activity file, from its
@@ -533,6 +538,10 @@ pub fn parse_fit_activity(data: &[u8]) -> Result<FitActivity, FitParseError> {
     activity.sport = common_sport(&sessions);
     activity.sub_sport = sessions.first().and_then(|session| session.sub_sport);
     activity.totals = combine_totals(&sessions);
+    if activity.totals.avg_temperature.is_none() {
+        activity.totals.avg_temperature =
+            mean(activity.samples.iter().filter_map(|s| s.temperature));
+    }
     activity.start_unix = session_start
         .or_else(|| activity.samples.first().map(|s| s.timestamp))
         .ok_or_else(|| FitParseError::Decode("the file holds no start time".to_string()))?;
@@ -582,6 +591,12 @@ fn device_of(record: &fitparser::FitDataRecord) -> Option<String> {
     text("product_name").or_else(|| text("manufacturer"))
 }
 
+/// The arithmetic mean of the values, `None` when there are none.
+pub(crate) fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
+    let (sum, n) = values.fold((0.0, 0_u32), |(s, n), v| (s + v, n + 1));
+    (n > 0).then(|| sum / f64::from(n))
+}
+
 /// One record message as a sample, `None` for a record with no timestamp.
 fn sample_of(record: &fitparser::FitDataRecord) -> Option<FitSample> {
     let mut sample = FitSample::default();
@@ -603,6 +618,7 @@ fn sample_of(record: &fitparser::FitDataRecord) -> Option<FitSample> {
             "speed" => speed = finite_number(value),
             "enhanced_speed" => enhanced_speed = finite_number(value),
             "power" => sample.power = finite_number(value),
+            "temperature" => sample.temperature = signed_number(value),
             _ => {}
         }
     }
@@ -649,6 +665,7 @@ fn read_session(record: &fitparser::FitDataRecord) -> SessionReading {
             "avg_power" => totals.avg_power = finite_number(value),
             "max_power" => totals.max_power = finite_number(value),
             "total_calories" => totals.calories = finite_number(value),
+            "avg_temperature" => totals.avg_temperature = signed_number(value),
             _ => {}
         }
     }
@@ -729,6 +746,7 @@ fn combine_totals(sessions: &[SessionReading]) -> FitTotals {
         avg_power: weighted_mean(sessions, |t| t.avg_power),
         max_power: max(|t| t.max_power),
         calories: sum(|t| t.calories),
+        avg_temperature: weighted_mean(sessions, |t| t.avg_temperature),
     }
 }
 

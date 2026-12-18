@@ -100,6 +100,88 @@ fn an_outdoor_original_becomes_a_complete_activity() {
     assert_eq!(metrics.date, 1_773_471_600 + 7_200);
 }
 
+/// Scenario: a Garmin ride's head unit has a temperature sensor, and the
+/// original is the only copy of the ride.
+///
+/// Expected behaviour: the readings are stored as a `temp` series at the
+/// length of the track, and the body's `average_temp` is the session's figure.
+#[test]
+fn a_garmin_original_keeps_its_temperature_as_a_series_and_an_average() {
+    let (_dir, mut engine) = engine();
+    let mut ride = outdoor_ride();
+    for (i, sample) in ride.samples.iter_mut().enumerate() {
+        sample.temperature = Some(18.0 + (i % 3) as f64);
+    }
+    ride.totals.avg_temperature = Some(19.0);
+    let key = garmin_source_key(GARMIN_ID);
+
+    ingest_into(&mut engine, true, &listed(GARMIN_ID), &ride.to_fit()).expect("stored");
+
+    let streams = engine.load_activity_streams(&key).unwrap();
+    let temp = stream(&streams, "temp").expect("temperature");
+    assert_eq!(temp.data.len(), 30);
+    assert_eq!(temp.data[..3], [Some(18.0), Some(19.0), Some(20.0)]);
+    let body = body_of_row(&engine, &key);
+    assert_eq!(body["average_temp"], 19.0);
+    assert!(
+        body["stream_types"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|kind| kind == "temp")
+    );
+}
+
+/// Scenario: a head unit writes readings for the first three seconds and no
+/// session average.
+///
+/// Expected behaviour: the body's `average_temp` is the mean of the readings
+/// the file holds.
+#[test]
+fn a_garmin_original_with_no_session_average_stores_the_mean_of_its_readings() {
+    let (_dir, mut engine) = engine();
+    let mut ride = outdoor_ride();
+    for (sample, celsius) in ride.samples.iter_mut().zip([18.0, 19.0, 21.0]) {
+        sample.temperature = Some(celsius);
+    }
+    let key = garmin_source_key(GARMIN_ID);
+
+    ingest_into(&mut engine, true, &listed(GARMIN_ID), &ride.to_fit()).expect("stored");
+
+    let average = body_of_row(&engine, &key)["average_temp"].as_f64().unwrap();
+    assert!((average - 58.0 / 3.0).abs() < 1e-9, "{average}");
+}
+
+/// Scenario: a head unit with no temperature sensor.
+///
+/// Expected behaviour: no `temp` series is stored, and the body carries no
+/// `average_temp`.
+#[test]
+fn a_garmin_original_with_no_temperature_stores_neither_series_nor_average() {
+    let (_dir, mut engine) = engine();
+    let key = garmin_source_key(GARMIN_ID);
+
+    ingest_into(
+        &mut engine,
+        true,
+        &listed(GARMIN_ID),
+        &outdoor_ride().to_fit(),
+    )
+    .expect("stored");
+
+    let streams = engine.load_activity_streams(&key).unwrap();
+    assert!(stream(&streams, "temp").is_none());
+    let body = body_of_row(&engine, &key);
+    assert!(body.get("average_temp").is_none());
+    assert!(
+        !body["stream_types"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|kind| kind == "temp")
+    );
+}
+
 /// Scenario: intervals.icu's Garmin import is left on, the default, so Garmin
 /// holds the original and nothing is uploaded from the phone.
 ///

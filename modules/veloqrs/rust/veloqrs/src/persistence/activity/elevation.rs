@@ -410,6 +410,9 @@ impl PersistentEngine {
                 self.db.execute(&sql, params_vec.as_slice())?;
             }
         }
+        // The source decides which climb rows count as bests, so a track that
+        // gains a counted source may hold a new one.
+        super::super::climb_bests::judge_seen(&self.db);
         Ok(())
     }
 

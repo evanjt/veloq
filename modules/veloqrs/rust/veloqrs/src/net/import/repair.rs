@@ -123,7 +123,7 @@ impl Pass {
 /// original: a ride a file, Garmin or the phone holds, with an original kept,
 /// was stored from it, and a synced row whose file's track stood in for the
 /// download holds the file's.
-fn parts_from_original(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
+pub(crate) fn parts_from_original(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     use crate::persistence::SourceKind;
     let held_with_original: bool = conn
         .prepare_cached(

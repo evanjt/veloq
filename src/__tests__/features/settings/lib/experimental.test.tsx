@@ -12,6 +12,7 @@ import {
   getTutorialSetupSlides,
 } from '@/features/settings/components/whatsNew/slides';
 import {
+  experimentalOnCount,
   garminAccountShown,
   surfaceShown,
   isExperimentalOn,
@@ -402,6 +403,33 @@ describe('garminAccountShown', () => {
     const demo = sourceFor({ authMethod: 'demo' });
     expect(garminAccountShown(off, demo)).toBe(false);
     expect(garminAccountShown(on, demo)).toBe(true);
+  });
+});
+
+describe('experimentalOnCount', () => {
+  it('is zero with no choice made', () => {
+    expect(experimentalOnCount({ experimentalFeatures: {} })).toBe(0);
+  });
+
+  it('is zero when every choice is off', () => {
+    expect(
+      experimentalOnCount({
+        experimentalFeatures: {
+          sectionCorrelations: false,
+          garminUpdate: false,
+          climbingBests: false,
+          gradeAdjusted: false,
+        },
+      })
+    ).toBe(0);
+  });
+
+  it('counts the features whose choice is on', () => {
+    expect(
+      experimentalOnCount({
+        experimentalFeatures: { sectionCorrelations: true, climbingBests: true },
+      })
+    ).toBe(2);
   });
 });
 

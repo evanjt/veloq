@@ -303,8 +303,6 @@
           "permission:health.READ_HEART_RATE_VARIABILITY",
           "permission:health.READ_SLEEP",
           "permission:health.READ_WEIGHT",
-          "permission:health.READ_CYCLING_PEDALING_CADENCE",
-          "permission:health.READ_STEPS_CADENCE",
           "plugin:react-native-health-connect"
         ],
         "reason": "athletesOwnAccount",
@@ -477,8 +475,6 @@
           "permission:health.READ_HEART_RATE_VARIABILITY",
           "permission:health.READ_SLEEP",
           "permission:health.READ_WEIGHT",
-          "permission:health.READ_CYCLING_PEDALING_CADENCE",
-          "permission:health.READ_STEPS_CADENCE",
           "plugin:react-native-health-connect"
         ],
         "reason": "athletesOwnAccount",

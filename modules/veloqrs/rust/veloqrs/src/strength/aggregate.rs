@@ -1312,6 +1312,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_pair_is_worth_watching_from_one_point_three_five_times_the_other_side() {
         let (_, left, right) = BALANCE_PAIRS[0];
         let status = |a: f64| {

@@ -9,10 +9,11 @@ appId: ${APP_ID}
     file: ../helpers/setup-demo-mode.yaml
 - runFlow:
     file: ../helpers/unlock-developer-links.yaml
+# The switch sits above the version line on the settings hub, so it is looked for upwards.
 - scrollUntilVisible:
     element:
       id: "settings-debug-switch"
-    direction: DOWN
+    direction: UP
     timeout: 8000
     optional: true
 # Five quick taps are timing sensitive, so a lost unlock is asked for again.
@@ -24,16 +25,14 @@ appId: ${APP_ID}
       - scrollUntilVisible:
           element:
             id: "settings-version-text"
-          direction: UP
+          direction: DOWN
           optional: true
-      - tapOn:
-          id: "settings-version-text"
-          repeat: 5
-          delay: 80
+      - runFlow:
+          file: ../helpers/unlock-debug-retry.yaml
 - scrollUntilVisible:
     element:
       id: "settings-debug-switch"
-    direction: DOWN
+    direction: UP
 - swipe:
     start: 50%, 75%
     end: 50%, 25%

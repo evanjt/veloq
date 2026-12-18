@@ -75,9 +75,7 @@
         "android.permission.health.READ_RESTING_HEART_RATE",
         "android.permission.health.READ_HEART_RATE_VARIABILITY",
         "android.permission.health.READ_SLEEP",
-        "android.permission.health.READ_WEIGHT",
-        "android.permission.health.READ_CYCLING_PEDALING_CADENCE",
-        "android.permission.health.READ_STEPS_CADENCE"
+        "android.permission.health.READ_WEIGHT"
       ],
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",

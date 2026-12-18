@@ -10,11 +10,13 @@
 //! shape with `source = 'veloq'`, and the daily eFTP written to the wellness
 //! body's `sportInfo` shape.
 //!
-//! A library that holds any intervals.icu activity never writes a library curve
-//! or an eFTP from them, and a body the server sent is never replaced by one
-//! written here. It does keep each such activity's figures as its streams are
-//! stored, which are what a window that closed before today is worked out
-//! from: the server's curves all end today.
+//! Every library keeps each activity's figures as its streams are stored. A
+//! library curve is written here for each key no server body is stored for,
+//! and a body the server sent is never replaced by one written here: a stored
+//! server body is read against the clock instead, its points whose rides left
+//! the window giving way to the rides still in it. A window that closed before
+//! today is worked out from the rides' figures alone. Only a library that
+//! holds nothing from intervals.icu writes an eFTP from them.
 //!
 //! The model is a linear critical-power fit: work (or distance) against time
 //! over the 3 to 20 minute points, whose slope is critical power (or speed)
@@ -707,41 +709,6 @@ fn store_ride_curve(conn: &Connection, id: &str, kind: &str, points: &[f32]) -> 
     Ok(())
 }
 
-/// Summarise every activity that has no curve row yet. Returns the dates of
-/// those summarised, which are the days a trailing window now reads differently.
-fn summarise_new_rides(conn: &Connection) -> SqlResult<Vec<i64>> {
-    let mut stmt = conn.prepare(concat!(
-        "SELECT m.activity_id, m.sport_type, m.date FROM activity_metrics m
-          WHERE ",
-        stored_ride_sql!("m.activity_id")
-    ))?;
-    let rides: Vec<(String, String, i64)> = stmt
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
-        .collect::<SqlResult<_>>()?;
-    let mut added = Vec::new();
-    for (id, sport, at) in rides {
-        for kind in curve_kinds_for(&sport) {
-            let held: bool = conn.query_row(
-                "SELECT EXISTS (SELECT 1 FROM activity_curves WHERE activity_id = ?1 AND kind = ?2)",
-                params![id, kind],
-                |row| row.get(0),
-            )?;
-            if held {
-                continue;
-            }
-            let curves = ride_curves(conn, &id, &[kind]);
-            let points = curves
-                .iter()
-                .find(|(k, _)| *k == kind)
-                .map(|(_, p)| p.as_slice())
-                .unwrap_or(&[]);
-            store_ride_curve(conn, &id, kind, points)?;
-            added.push(at);
-        }
-    }
-    Ok(added)
-}
-
 fn load_rides(conn: &Connection, kind: &str, sport: &str) -> SqlResult<Vec<RideCurve>> {
     let family = crate::sport::sql_list(&crate::sport::family_of(sport));
     let mut stmt = conn.prepare(&format!(
@@ -783,74 +750,239 @@ fn load_unserved_rides(conn: &Connection, kind: &str, sport: &str) -> SqlResult<
         .collect())
 }
 
-/// Lay the best of the unserved rides in the `days` days to `clock` over a
-/// server curve body `raw`. At each duration or distance a ride that beats the
-/// server's point replaces it and names itself as its activity; one the body
-/// lacks is added. The activities it adds are marked `veloq` and the body
-/// counts the points they own. The server's fitted models are untouched. With
-/// no such ride in the window `raw` comes back as it was.
-pub(crate) fn with_unserved_rides(
-    conn: &Connection,
-    kind: CurveKind,
-    sport: &str,
-    days: i64,
-    raw: &str,
-    clock: Clock,
-) -> SqlResult<String> {
-    let (kind_name, sense, axis_key, axis) = match kind {
-        CurveKind::Power => (
-            "power",
-            Sense::Highest,
-            "secs",
-            POWER_DURATIONS
-                .iter()
-                .map(|&d| f64::from(d))
-                .collect::<Vec<_>>(),
-        ),
-        CurveKind::Pace => (
-            "pace",
-            Sense::Lowest,
-            "distance",
-            PACE_DISTANCES
-                .iter()
-                .map(|&d| f64::from(d))
-                .collect::<Vec<_>>(),
-        ),
-    };
-    let from = (days != ALL_TIME_CURVE_DAYS).then(|| clock.now_wall_seconds - days * DAY_S);
-    let rides: Vec<RideCurve> = load_unserved_rides(conn, kind_name, sport)?
-        .into_iter()
-        .filter(|ride| from.is_none_or(|from| ride.at >= from))
-        .collect();
-    if rides.is_empty() {
-        return Ok(raw.to_string());
+/// The axis a body of `kind` is keyed by, and which way its values improve.
+struct Axis {
+    name: &'static str,
+    sense: Sense,
+    key: &'static str,
+    points: Vec<f64>,
+    models: &'static str,
+}
+
+fn axis_of(kind: CurveKind) -> Axis {
+    match kind {
+        CurveKind::Power => Axis {
+            name: "power",
+            sense: Sense::Highest,
+            key: "secs",
+            points: POWER_DURATIONS.iter().map(|&d| f64::from(d)).collect(),
+            models: "powerModels",
+        },
+        CurveKind::Pace => Axis {
+            name: "pace",
+            sense: Sense::Lowest,
+            key: "distance",
+            points: PACE_DISTANCES.iter().map(|&d| f64::from(d)).collect(),
+            models: "paceModels",
+        },
     }
-    let Ok(mut body) = serde_json::from_str::<Value>(raw) else {
-        return Ok(raw.to_string());
+}
+
+/// Where the ride a body names by `id` stands in the library: whether it is
+/// stored, through its intervals.icu holder or by its own key, and the
+/// wall-clock second its figures row says it began at.
+fn ride_named(conn: &Connection, id: &str) -> SqlResult<(bool, Option<i64>)> {
+    conn.prepare_cached(concat!(
+        "SELECT ",
+        stored_ride_sql!("k.key"),
+        ", (SELECT m.date FROM activity_metrics m WHERE m.activity_id = k.key)
+           FROM (SELECT COALESCE(",
+        crate::persistence::ride_sources::intervals_holder_sql!("?1"),
+        ", ?1) AS key) k"
+    ))?
+    .query_row(params![id], |row| Ok((row.get(0)?, row.get(1)?)))
+}
+
+/// The census row of `id` under any of `athletes`: whether intervals.icu holds
+/// the ride, and the day it began on when the census says.
+fn census_of(
+    conn: &Connection,
+    athletes: &[String],
+    id: &str,
+) -> SqlResult<Option<Option<String>>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT start_date_local FROM activity_census
+          WHERE athlete_id = ?1 AND intervals_id = ?2",
+    )?;
+    for athlete in athletes {
+        if let Some(start) = stmt
+            .query_row(params![athlete, id], |row| row.get::<_, Option<String>>(0))
+            .optional()?
+        {
+            return Ok(Some(start));
+        }
+    }
+    Ok(None)
+}
+
+/// The wall-clock epoch second of a local `YYYY-MM-DDTHH:MM:SS` stamp.
+fn wall_seconds_of(stamp: &str) -> Option<i64> {
+    chrono::NaiveDateTime::parse_from_str(stamp.get(..19)?, "%Y-%m-%dT%H:%M:%S")
+        .ok()
+        .map(|t| t.and_utc().timestamp())
+}
+
+/// What a body's points are judged against: the start of its window, the
+/// dates the body itself gives its activities, and the athletes the census of
+/// what intervals.icu holds is kept for. With no census, a ride the library
+/// does not store may simply not have been fetched.
+struct PointJudge {
+    from: Option<i64>,
+    dated: std::collections::HashMap<String, i64>,
+    athletes: Vec<String>,
+    seen: std::collections::HashMap<String, bool>,
+}
+
+impl PointJudge {
+    fn new(conn: &Connection, body: &Value, from: Option<i64>) -> SqlResult<Self> {
+        let dated = body
+            .get("activities")
+            .and_then(Value::as_object)
+            .map(|activities| {
+                activities
+                    .iter()
+                    .filter_map(|(id, activity)| {
+                        let stamp = activity.get("start_date_local")?.as_str()?;
+                        Some((id.clone(), wall_seconds_of(stamp)?))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
+        let athletes = conn
+            .prepare_cached("SELECT DISTINCT athlete_id FROM activity_census")?
+            .query_map([], |row| row.get(0))?
+            .collect::<SqlResult<_>>()?;
+        Ok(Self {
+            from,
+            dated,
+            athletes,
+            seen: std::collections::HashMap::new(),
+        })
+    }
+
+    /// Whether the point a body names `id` for still stands. It does not when
+    /// its ride began before the window's start, or when the library no longer
+    /// stores it: not stored here and gone from what intervals.icu holds. A
+    /// ride intervals.icu holds that was never fetched stands on the body's
+    /// own figure, and so does a point that names no ride.
+    fn stands(&mut self, conn: &Connection, id: &str) -> SqlResult<bool> {
+        if id.is_empty() {
+            return Ok(true);
+        }
+        if let Some(&stands) = self.seen.get(id) {
+            return Ok(stands);
+        }
+        let (stored, metrics_date) = ride_named(conn, id)?;
+        let census = if stored {
+            None
+        } else {
+            census_of(conn, &self.athletes, id)?
+        };
+        let gone = !stored && !self.athletes.is_empty() && census.is_none();
+        let began = metrics_date
+            .filter(|_| stored)
+            .or_else(|| self.dated.get(id).copied())
+            .or_else(|| census.flatten().as_deref().and_then(wall_seconds_of));
+        let left = matches!((self.from, began), (Some(from), Some(began)) if began < from);
+        let stands = !(gone || left);
+        self.seen.insert(id.to_string(), stands);
+        Ok(stands)
+    }
+}
+
+fn string_array(window: &serde_json::Map<String, Value>, key: &str) -> Option<Vec<String>> {
+    window.get(key).and_then(Value::as_array).map(|items| {
+        items
+            .iter()
+            .map(|v| v.as_str().unwrap_or_default().to_string())
+            .collect()
+    })
+}
+
+/// Take out each point of `window` whose ride no longer stands, from every
+/// array that runs alongside the axis. A per-kilogram best whose own ride no
+/// longer stands takes the point's watts over the body's weight. Answers the
+/// points taken out or rewritten and the ids they named.
+fn drop_points_that_left(
+    conn: &Connection,
+    window: &mut serde_json::Map<String, Value>,
+    axis_key: &str,
+    judge: &mut PointJudge,
+) -> SqlResult<(u32, Vec<String>)> {
+    let Some(ids) = string_array(window, "activity_id") else {
+        return Ok((0, Vec::new()));
     };
-    let refs: Vec<&RideCurve> = rides.iter().collect();
-    let best = best_of(&refs, axis.len(), sense);
-    let Some(window) = body
-        .get_mut("list")
-        .and_then(|list| list.get_mut(0))
-        .and_then(Value::as_object_mut)
-    else {
-        return Ok(raw.to_string());
-    };
+    let wkg_ids = string_array(window, "wkg_activity_id");
+    let weight = window
+        .get("weight")
+        .and_then(Value::as_f64)
+        .filter(|w| *w > 0.0);
+    let mut moved = 0u32;
+    let mut gone: Vec<String> = Vec::new();
+    for index in (0..ids.len()).rev() {
+        let id = &ids[index];
+        if !judge.stands(conn, id)? {
+            for key in [
+                axis_key,
+                "values",
+                "activity_id",
+                "watts_per_kg",
+                "wkg_activity_id",
+            ] {
+                if let Some(Value::Array(items)) = window.get_mut(key)
+                    && index < items.len()
+                {
+                    items.remove(index);
+                }
+            }
+            moved += 1;
+            gone.push(id.clone());
+            continue;
+        }
+        let Some(wkg_id) = wkg_ids.as_ref().and_then(|w| w.get(index)) else {
+            continue;
+        };
+        if wkg_id == id || judge.stands(conn, wkg_id)? {
+            continue;
+        }
+        let value = number_array(window, "values").get(index).copied();
+        if let (Some(value), Some(kg)) = (value, weight) {
+            set_point(window, "watts_per_kg", index, false, json!(value / kg));
+            set_point(window, "wkg_activity_id", index, false, json!(id));
+        } else {
+            set_point(window, "watts_per_kg", index, false, json!(0.0));
+            set_point(window, "wkg_activity_id", index, false, json!(""));
+        }
+        moved += 1;
+        gone.push(wkg_id.clone());
+    }
+    Ok((moved, gone))
+}
+
+/// Lay the best of `rides` over `window`: at each duration or distance a ride
+/// that beats the body's point replaces it and names itself as its activity,
+/// and one the body lacks is added. Answers the points laid and the rides that
+/// own them.
+fn lay_rides_over(
+    window: &mut serde_json::Map<String, Value>,
+    rides: &[&RideCurve],
+    axis: &Axis,
+) -> (u32, Vec<usize>) {
+    let best = best_of(rides, axis.points.len(), axis.sense);
     let weight = window
         .get("weight")
         .and_then(Value::as_f64)
         .filter(|w| *w > 0.0);
     let mut owned: Vec<usize> = Vec::new();
     let mut points = 0u32;
-    for (slot, &at) in axis.iter().enumerate() {
+    for (slot, &at) in axis.points.iter().enumerate() {
         let (value, Some(ride)) = (best.values[slot], best.owner[slot]) else {
             continue;
         };
-        let held: Vec<f64> = number_array(window, axis_key);
+        let held: Vec<f64> = number_array(window, axis.key);
         let position = held.iter().position(|x| (*x - at).abs() < 1e-9);
         let current = position.and_then(|p| number_array(window, "values").get(p).copied());
-        let better = match (sense, current) {
+        let better = match (axis.sense, current) {
             (_, None) => true,
             (Sense::Highest, Some(c)) => value > c,
             (Sense::Lowest, Some(c)) => c <= 0.0 || value < c,
@@ -858,13 +990,13 @@ pub(crate) fn with_unserved_rides(
         if !better {
             continue;
         }
-        let id = Value::String(refs[ride].id.clone());
+        let id = Value::String(rides[ride].id.clone());
         let index = position.unwrap_or_else(|| held.iter().take_while(|x| **x < at).count());
         let adding = position.is_none();
-        set_point(window, axis_key, index, adding, json!(at));
+        set_point(window, axis.key, index, adding, json!(at));
         set_point(window, "values", index, adding, json!(value));
         set_id(window, "activity_id", index, adding, held.len(), &id);
-        if let Some(kg) = weight.filter(|_| kind_name == "power") {
+        if let Some(kg) = weight.filter(|_| axis.name == "power") {
             let per_kg = value / kg;
             let old = position
                 .and_then(|p| number_array(window, "watts_per_kg").get(p).copied())
@@ -879,14 +1011,158 @@ pub(crate) fn with_unserved_rides(
         }
         points += 1;
     }
-    if points == 0 {
+    (points, owned)
+}
+
+/// The points of `window` at the standard durations or distances, for a fit.
+fn best_in(window: &serde_json::Map<String, Value>, axis: &Axis) -> Best {
+    let held = number_array(window, axis.key);
+    let values = number_array(window, "values");
+    let values = axis
+        .points
+        .iter()
+        .map(|at| {
+            held.iter()
+                .position(|x| (*x - at).abs() < 1e-9)
+                .and_then(|p| values.get(p).copied())
+                .filter(|v| *v > 0.0)
+                .unwrap_or(0.0)
+        })
+        .collect::<Vec<_>>();
+    Best {
+        owner: vec![None; values.len()],
+        values,
+    }
+}
+
+/// Replace the models of `window` with the fit of its own points, marked as
+/// Veloq's, or take them out when the points support none.
+fn refit_models(window: &mut serde_json::Map<String, Value>, axis: &Axis) {
+    let best = best_in(window, axis);
+    let model = match axis.name {
+        "power" => match (power_fit(&best), eftp_of(&best)) {
+            (Some(fit), Some(eftp)) => {
+                let mut model = json!({
+                    "type": MODEL_KIND,
+                    "criticalPower": fit.critical,
+                    "wPrime": fit.prime,
+                    "ftp": eftp,
+                    "source": SOURCE_LOCAL,
+                });
+                if let Some(five) = POWER_DURATIONS.iter().position(|&d| d == 5)
+                    && best.values[five] > 0.0
+                {
+                    model["pMax"] = json!(best.values[five]);
+                }
+                Some(model)
+            }
+            _ => None,
+        },
+        _ => pace_fit(&best).map(|fit| {
+            json!({
+                "type": "CS",
+                "criticalSpeed": fit.critical,
+                "dPrime": fit.prime,
+                "r2": fit.r2,
+                "source": SOURCE_LOCAL,
+            })
+        }),
+    };
+    match model {
+        Some(model) => {
+            window.insert(axis.models.into(), json!([model]));
+        }
+        None => {
+            window.remove(axis.models);
+        }
+    }
+}
+
+/// The one reader of a stored server curve body, read against `clock`.
+///
+/// - Each point whose ride began before the window's start, or that the
+///   library no longer stores, is taken out. The all-time curve has no start,
+///   so only the second takes a point out of it. A ride intervals.icu holds
+///   that the library never fetched is not gone: its point stands, dated by
+///   the census or the body.
+/// - The best of the stored rides in the window is laid over what is left:
+///   the rides intervals.icu does not serve always, and every ride with
+///   stored figures once a point was taken out or intervals.icu is not
+///   connected. The grade adjusted pace curve has no such figures, so nothing
+///   is laid over it.
+/// - When a point moved and intervals.icu is not connected, the model is
+///   fitted on the phone from the points that stand and marked as Veloq's.
+///   While it is connected the served model stays, since the next sync
+///   replaces the body.
+///
+/// The rides laid over are marked as Veloq's and the body counts the points
+/// they own. A body no point moved in comes back as it was, byte for byte, and
+/// so does a body worked out on the phone, which its own build keeps current.
+pub(crate) fn read_served_body(
+    conn: &Connection,
+    kind: CurveKind,
+    sport: &str,
+    days: i64,
+    gap: bool,
+    raw: &str,
+    clock: Clock,
+) -> SqlResult<String> {
+    let Ok(mut body) = serde_json::from_str::<Value>(raw) else {
+        return Ok(raw.to_string());
+    };
+    if body.get("source").and_then(Value::as_str) == Some(SOURCE_LOCAL) {
         return Ok(raw.to_string());
     }
-    let weight = weight.unwrap_or(0.0);
+    let axis = axis_of(kind);
+    let from = (days != ALL_TIME_CURVE_DAYS).then(|| clock.now_wall_seconds - days * DAY_S);
+    let connected = crate::persistence::library_sources::is_enabled(
+        conn,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
+    )?;
+    let mut judge = PointJudge::new(conn, &body, from)?;
+    let Some(window) = body
+        .get_mut("list")
+        .and_then(|list| list.get_mut(0))
+        .and_then(Value::as_object_mut)
+    else {
+        return Ok(raw.to_string());
+    };
+    let (dropped, gone) = drop_points_that_left(conn, window, axis.key, &mut judge)?;
+    let rides: Vec<RideCurve> = if gap {
+        Vec::new()
+    } else if dropped > 0 || !connected {
+        load_rides(conn, axis.name, sport)?
+    } else {
+        load_unserved_rides(conn, axis.name, sport)?
+    };
+    let refs: Vec<&RideCurve> = rides
+        .iter()
+        .filter(|ride| from.is_none_or(|from| ride.at >= from))
+        .collect();
+    let (laid, owned) = lay_rides_over(window, &refs, &axis);
+    if dropped == 0 && laid == 0 {
+        return Ok(raw.to_string());
+    }
+    if !connected {
+        refit_models(window, &axis);
+    }
+    let named: std::collections::HashSet<String> = ["activity_id", "wkg_activity_id"]
+        .iter()
+        .filter_map(|key| string_array(window, key))
+        .flatten()
+        .collect();
+    let weight = window
+        .get("weight")
+        .and_then(Value::as_f64)
+        .filter(|w| *w > 0.0)
+        .unwrap_or(0.0);
     let activities = body
         .as_object_mut()
         .map(|map| map.entry("activities").or_insert_with(|| json!({})));
     if let Some(Value::Object(activities)) = activities {
+        for id in gone.iter().filter(|id| !named.contains(*id)) {
+            activities.remove(id);
+        }
         for ride in owned {
             let ride = refs[ride];
             activities.insert(
@@ -905,7 +1181,9 @@ pub(crate) fn with_unserved_rides(
             );
         }
     }
-    body["localPoints"] = json!(points);
+    if laid > 0 {
+        body["localPoints"] = json!(laid);
+    }
     Ok(body.to_string())
 }
 
@@ -995,17 +1273,66 @@ fn weight_at(conn: &Connection, at: i64) -> Option<f64> {
         .map(|w| w.value)
 }
 
-fn rebuild_library_curves(conn: &Connection, now: i64) -> SqlResult<()> {
+/// The body stored for a key: its text, whether it was worked out here and
+/// the second it was written at.
+fn stored_body_of(
+    conn: &Connection,
+    kind: &str,
+    sport: &str,
+    days: i64,
+) -> SqlResult<Option<(String, bool, i64)>> {
+    conn.query_row(
+        "SELECT raw, source = ?4, updated_at FROM curve_bodies
+          WHERE kind = ?1 AND sport = ?2 AND days = ?3 AND gap = 0",
+        params![kind, sport, days, SOURCE_LOCAL],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )
+    .optional()
+}
+
+/// A body without the dates of its window, which move with every build.
+fn undated(raw: &str) -> Option<Value> {
+    let mut body: Value = serde_json::from_str(raw).ok()?;
+    if let Some(window) = body
+        .get_mut("list")
+        .and_then(|list| list.get_mut(0))
+        .and_then(Value::as_object_mut)
+    {
+        window.remove("start_date_local");
+        window.remove("end_date_local");
+    }
+    Some(body)
+}
+
+/// Work out the library curve of every key no server body is stored for,
+/// from the stored figures of every ride. A body written earlier the same day
+/// that holds the same points is left as it is unless `aged`, so a second
+/// build with nothing new writes nothing. Answers whether any body was
+/// written or taken out.
+fn rebuild_library_curves(conn: &Connection, now: i64, aged: bool) -> SqlResult<bool> {
+    let mut wrote = false;
     for key in CURVE_KEYS.iter().filter(|key| !key.gap) {
         let kind_name = match key.kind {
             CurveKind::Power => "power",
             CurveKind::Pace => "pace",
         };
+        let held = CURVE_DAYS
+            .iter()
+            .map(|&days| Ok((days, stored_body_of(conn, kind_name, key.sport, days)?)))
+            .collect::<SqlResult<Vec<_>>>()?;
+        let served =
+            |body: &Option<(String, bool, i64)>| body.as_ref().is_some_and(|(_, local, _)| !local);
+        if held.iter().all(|(_, body)| served(body)) {
+            continue;
+        }
         let rides = load_rides(conn, kind_name, key.sport)?;
         let weight = (key.kind == CurveKind::Power)
             .then(|| weight_at(conn, now))
             .flatten();
-        for &days in CURVE_DAYS {
+        for (days, stored) in held {
+            if served(&stored) {
+                continue;
+            }
             let inside: Vec<&RideCurve> = rides
                 .iter()
                 .filter(|r| days == ALL_TIME_CURVE_DAYS || r.at >= now - days * DAY_S)
@@ -1019,10 +1346,23 @@ fn rebuild_library_curves(conn: &Connection, now: i64) -> SqlResult<()> {
                 CurveKind::Power => power_body(&inside, window, weight),
                 CurveKind::Pace => pace_body(&inside, window),
             };
+            let unchanged = match (&stored, &body) {
+                (None, None) => true,
+                (Some((raw, _, at)), Some(built)) => {
+                    !aged
+                        && at.div_euclid(DAY_S) == now.div_euclid(DAY_S)
+                        && undated(raw) == undated(built)
+                }
+                _ => false,
+            };
+            if unchanged {
+                continue;
+            }
             write_local_body(conn, key.kind, key.sport, days, body.as_deref(), now)?;
+            wrote = true;
         }
     }
-    Ok(())
+    Ok(wrote)
 }
 
 /// Whether a window ending at `end` closed before today, both read as the
@@ -1087,17 +1427,15 @@ pub(crate) fn pace_curve_ending(
     Ok(body.and_then(|body| parse_pace_curve(&body, sport, computed_at)))
 }
 
-/// Keep the per-ride figures of an activity whose streams were just stored, in
-/// a library that holds intervals.icu activities. Its server curves cover
-/// only windows that end today, and these figures are what a window that
-/// closed earlier is worked out from.
+/// Keep the per-ride figures of an activity whose streams were just stored.
+/// This is the one writer of those rows, in every library: the library curves
+/// worked out on the phone, a window that closed before today and the points a
+/// stored server body reads in place of a ride that left its window all read
+/// them.
 ///
-/// A Garmin-only library's power and pace are left to [`refresh`], which needs
-/// the ride to have no row so that it knows the library curves have moved. Its
-/// heart rate is kept here like any library's, since no library body is
-/// written from it. A kind whose streams hold nothing to summarise gets no
-/// row, so a later write that brings the series is the one that makes it; an
-/// activity with no heart-rate stream gets none either.
+/// A kind whose streams hold nothing to summarise gets no row, so a later
+/// write that brings the series is the one that makes it; an activity with no
+/// heart-rate stream gets none either.
 ///
 /// Answers whether any figure was stored.
 pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<bool> {
@@ -1118,13 +1456,7 @@ pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<bool>
     let Some(sport) = sport else {
         return Ok(false);
     };
-    // Heart rate is read from the rows when asked, so it is kept in every
-    // library; the other kinds feed curves a Garmin-only library writes itself.
-    let mut kinds = if holds_no_server_figures(conn)? {
-        Vec::new()
-    } else {
-        curve_kinds_for(&sport)
-    };
+    let mut kinds = curve_kinds_for(&sport);
     kinds.push(hr_curve::KIND);
     let mut stored = false;
     for (kind, points) in ride_curves(conn, id, &kinds) {
@@ -1138,19 +1470,22 @@ pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<bool>
     Ok(stored)
 }
 
-/// The cycling eFTP for each day that holds a ride and whose trailing 90 days
-/// include one of `added`: the fit over the rides in the 90 days up to and
-/// including the day.
-fn rebuild_daily_eftp(conn: &Connection, added: &[i64]) -> SqlResult<()> {
+/// The cycling eFTP of each day that holds a ride: the fit over the rides in
+/// the 90 days up to and including the day. A day whose stored figure already
+/// equals the fit is not written again, so a build with nothing new writes
+/// nothing.
+fn rebuild_daily_eftp(conn: &Connection) -> SqlResult<()> {
     let rides = load_rides(conn, "power", "Ride")?;
+    let stored: std::collections::HashMap<String, f64> = conn
+        .prepare("SELECT date, eftp FROM wellness_computed WHERE eftp IS NOT NULL")?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<SqlResult<_>>()?;
     let mut days: Vec<i64> = rides.iter().map(|r| r.at.div_euclid(DAY_S)).collect();
     days.dedup();
+    let mut owed = Vec::new();
     for day in days {
         let end = (day + 1) * DAY_S;
         let start = end - EFTP_WINDOW_DAYS * DAY_S;
-        if !added.iter().any(|at| (start..end).contains(at)) {
-            continue;
-        }
         let inside: Vec<&RideCurve> = rides
             .iter()
             .filter(|r| (start..end).contains(&r.at))
@@ -1162,8 +1497,15 @@ fn rebuild_daily_eftp(conn: &Connection, added: &[i64]) -> SqlResult<()> {
         let date = chrono::DateTime::from_timestamp(day * DAY_S, 0)
             .map(|t| t.date_naive().to_string())
             .unwrap_or_default();
-        write_daily_eftp(conn, &date, eftp)?;
+        if stored.get(&date).is_some_and(|held| *held == eftp) {
+            continue;
+        }
+        owed.push((
+            date,
+            crate::persistence::wellness_store::Computed::Eftp(eftp),
+        ));
     }
+    crate::persistence::wellness_store::write_computed_days(conn, &owed)?;
     Ok(())
 }
 
@@ -1261,22 +1603,10 @@ pub(crate) fn body_with_local_eftp(stored: Option<&str>, eftp: f64) -> Option<St
     Some(body.to_string())
 }
 
-/// Store `eftp` as Veloq's eFTP of the day. The day's body carries it as its
-/// cycling `sportInfo` entry where no source ahead of Veloq gives one.
-fn write_daily_eftp(conn: &Connection, date: &str, eftp: f64) -> SqlResult<()> {
-    crate::persistence::wellness_store::write_computed_days(
-        conn,
-        &[(
-            date.to_string(),
-            crate::persistence::wellness_store::Computed::Eftp(eftp),
-        )],
-    )?;
-    Ok(())
-}
-
-/// Bring the curves up to date with the activities stored: summarise the ones
-/// not yet summarised, then rewrite the library curves and the daily eFTP they
-/// move. Does nothing in a library that holds anything from intervals.icu.
+/// Bring the curves up to date with the activities stored: the library curve
+/// of every key no server body is stored for, and in a library that holds
+/// nothing from intervals.icu the figures of the rides stored without them
+/// and the daily eFTP.
 pub(crate) fn refresh(conn: &Connection, now: i64) -> SqlResult<()> {
     refresh_with(conn, now, false)
 }
@@ -1286,25 +1616,35 @@ pub(crate) fn refresh(conn: &Connection, now: i64) -> SqlResult<()> {
 /// library curves and daily eFTP they move, and the fitness series. A restore
 /// carries the rides and their streams but none of these, and the fold that
 /// would make them runs only on a Garmin ingest or a new day, so the restored
-/// library shows none until one of those. Does nothing in a library that holds
-/// anything from intervals.icu.
+/// library shows none until one of those. A library that holds anything from
+/// intervals.icu gets the rides' figures and the library curves of keys with
+/// no server body: a curve the backup carried is worked out again from them,
+/// so they come first.
 pub(crate) fn fold_restored(conn: &Connection, now: i64) -> SqlResult<()> {
+    super::curve_backfill::summarise_owed(conn)?;
     refresh(conn, now)?;
     let today = local_stamp(now)[..10].to_string();
     super::fitness_series::refresh(conn, &today)?;
     Ok(())
 }
 
+/// The local build. Its library curves run per key, wherever no server body
+/// is stored for it. A library that holds anything from intervals.icu leaves
+/// the rides stored without figures to the backfill's own thread, and its
+/// daily eFTP to the server.
 fn refresh_with(conn: &Connection, now: i64, aged: bool) -> SqlResult<()> {
-    if !holds_no_server_figures(conn)? {
+    let local_library = holds_no_server_figures(conn)?;
+    if local_library {
+        super::curve_backfill::summarise_owed(conn)?;
+    }
+    let wrote = rebuild_library_curves(conn, now, aged)?;
+    if !local_library {
         return Ok(());
     }
-    let added = summarise_new_rides(conn)?;
-    if added.is_empty() && !aged {
+    rebuild_daily_eftp(conn)?;
+    if !(wrote || aged) {
         return Ok(());
     }
-    rebuild_library_curves(conn, now)?;
-    rebuild_daily_eftp(conn, &added)?;
     let local = Clock::now();
     super::bests_seen::refresh(
         conn,
@@ -1316,35 +1656,27 @@ fn refresh_with(conn: &Connection, now: i64, aged: bool) -> SqlResult<()> {
 }
 
 /// Whether a day has passed since the library was last folded: the newest day
-/// of the fitness series is before `today`, or a window curve was built on an
-/// earlier day and so may hold a best from a ride that has since left it. Two
-/// reads, no fold.
+/// the shown series holds a load for is before `today`, or a window curve was
+/// built on an earlier day and so may hold a best from a ride that has since
+/// left it. One read, no fold.
 fn day_is_owed(conn: &Connection, now: i64, today: &str) -> SqlResult<bool> {
-    let series_end: Option<String> = conn.query_row(
-        "SELECT MAX(date) FROM wellness_computed WHERE ctl IS NOT NULL OR atl IS NOT NULL",
-        [],
-        |row| row.get(0),
-    )?;
-    if series_end.is_some_and(|end| end.as_str() < today) {
-        return Ok(true);
-    }
     conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM curve_bodies
+        "SELECT COALESCE((SELECT MAX(date) FROM wellness
+                           WHERE ctl IS NOT NULL OR atl IS NOT NULL) < ?5, 0)
+             OR EXISTS(SELECT 1 FROM curve_bodies
                         WHERE source = ?1 AND gap = 0 AND days != ?2
                           AND updated_at / ?3 < ?4 / ?3)",
-        params![SOURCE_LOCAL, ALL_TIME_CURVE_DAYS, DAY_S, now],
+        params![SOURCE_LOCAL, ALL_TIME_CURVE_DAYS, DAY_S, now, today],
         |row| row.get(0),
     )
 }
 
-/// Roll a library with no account over to the day `now` (wall-clock epoch
-/// seconds) names: refold the fitness series from its last day through today
-/// and rebuild the window curves against today. `true` when it had a day to
+/// Roll a library over to the day `now` (wall-clock epoch seconds) names:
+/// refold the fitness series from its last day through today, whoever served
+/// the days before, and rebuild against today the window curves worked out
+/// here for keys no server body is stored for. `true` when it had a day to
 /// roll, so a second call on the same day does nothing.
 pub(crate) fn settle_day(conn: &Connection, now: i64) -> SqlResult<bool> {
-    if !holds_no_server_figures(conn)? {
-        return Ok(false);
-    }
     let today = local_stamp(now)[..10].to_string();
     if !day_is_owed(conn, now, &today)? {
         return Ok(false);

@@ -69,12 +69,13 @@ interface StrengthNowBarProps {
   session: FfiLiveStrengthSession;
   /** The engine's focus read; its phase says which of the four states the bar shows. */
   focus: FfiFocusState | null;
-  /** Complete the set in hand. */
-  onDone: (exercise: number, set: number) => void;
+  /** End the set in hand: ask the count done, then complete it. */
+  onEndSet: (exercise: number, set: number) => void;
   /** Open the set editor on the set in hand. */
   onEdit: (exercise: number, set: number, field: 'reps' | 'time') => void;
   onOpenFocus: () => void;
-  onSkipRest: () => void;
+  /** Start the next set: end the rest. */
+  onStartSet: () => void;
   /** Lengthen (1) or shorten (-1) the running timed rest. */
   onAdjustRest: (direction: 1 | -1) => void;
   onFinish: () => void;
@@ -82,8 +83,8 @@ interface StrengthNowBarProps {
 }
 
 /**
- * What to do now, fixed above the bottom inset: the set in hand with Done, the
- * rest with Skip rest, all sets done with Finish, or no sets with Add exercise.
+ * What to do now, fixed above the bottom inset: the set in hand with End set, the
+ * rest with Start set, all sets done with Finish, or no sets with Add exercise.
  * The caption takes the bar's full width, over a row of the figure and its controls.
  */
 export function StrengthNowBar(props: StrengthNowBarProps) {
@@ -102,10 +103,10 @@ export function StrengthNowBar(props: StrengthNowBarProps) {
 function Phase({
   session,
   focus,
-  onDone,
+  onEndSet,
   onEdit,
   onOpenFocus,
-  onSkipRest,
+  onStartSet,
   onAdjustRest,
   onFinish,
   onAddExercise,
@@ -189,15 +190,24 @@ function Phase({
             {focus.restEndsAt != null ? (
               <RestAdjust testID="strength-now-rest" onAdjust={onAdjustRest} />
             ) : null}
-            {/* An icon, since a worded button beside the pair leaves the countdown no room. */}
-            <IconButton
-              testID="strength-rest-skip"
-              variant="secondary"
-              accessibilityLabel={t('strength.recorder.skipRest')}
-              onPress={onSkipRest}
-            >
-              <IconButton.Glyph name="skip-next" />
-            </IconButton>
+            {focus.restEndsAt != null ? (
+              // An icon, since a worded button beside the pair leaves the countdown no room.
+              <IconButton
+                testID="strength-rest-start"
+                accessibilityLabel={t('strength.nowBar.startSet')}
+                onPress={onStartSet}
+              >
+                <IconButton.Glyph name="play" />
+              </IconButton>
+            ) : (
+              <Button
+                testID="strength-rest-start"
+                dense
+                icon="play"
+                label={t('strength.nowBar.startSet')}
+                onPress={onStartSet}
+              />
+            )}
           </Stack>
         </Row>
       </>
@@ -239,7 +249,6 @@ function Phase({
 
   const field = exercise.timed ? 'time' : 'reps';
   const edit = () => onEdit(exerciseIndex, setIndex, field);
-  const needsValue = exercise.sets[setIndex]?.needsValue === true;
 
   return (
     <>
@@ -266,8 +275,8 @@ function Phase({
           testID="strength-now-done"
           dense
           icon="check"
-          label={t('strength.nowBar.done')}
-          onPress={() => (needsValue ? edit() : onDone(exerciseIndex, setIndex))}
+          label={t('strength.nowBar.endSet')}
+          onPress={() => onEndSet(exerciseIndex, setIndex)}
         />
       </Row>
     </>

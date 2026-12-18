@@ -14,6 +14,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { contactSheet } from './lib/contactSheet';
+import { cropPng } from './lib/docsCapture';
 import { exportBuilderHref } from '../web/connect/exportBuilder';
 import { phoneScript } from '../src/__tests__/__shared__/connectPhoneScripts';
 import { BACKUP_CAPTURES } from '../src/__tests__/__shared__/connectBackupAnswers';
@@ -51,6 +52,9 @@ const BLOCKING_IMPACTS = new Set(['serious', 'critical']);
 
 /** Rules that fail the run whatever their impact: a repeated landmark name or a blank table header. */
 const BLOCKING_RULES = new Set(['landmark-unique', 'empty-table-header']);
+
+/** The size a docs picture is drawn at. */
+const DOCS_SIZE: Size = { width: 1440, height: 900 };
 
 export function blocksRun(violation: Pick<Violation, 'id' | 'impact'>): boolean {
   return BLOCKING_IMPACTS.has(violation.impact ?? '') || BLOCKING_RULES.has(violation.id);
@@ -746,6 +750,56 @@ async function shoot(
   );
   const verdict = await page.evaluate<unknown>(capture.check);
   return { png, problem: typeof verdict === 'string' ? verdict : null };
+}
+
+/**
+ * One Connect page drawn as a docs picture: the capture `name`, cut to the element carrying
+ * `data-testid` `crop`. A page without the element fails naming the page and the test id, which
+ * is how a removed test id reaches the run that takes the picture.
+ */
+export async function captureConnectElement(
+  name: string,
+  crop: string,
+  options: { size?: Size; scheme?: Scheme; chromium?: string; timeoutMs?: number } = {}
+): Promise<{ png: Buffer; bounds: { left: number; top: number; right: number; bottom: number } }> {
+  const capture = ROUTES[name];
+  if (!capture) throw new Error(`Connect page ${name} is no capture in connect-screenshots`);
+  const executable = options.chromium ?? findChromium();
+  if (!executable) throw new Error('no Chromium found; set CHROME_PATH');
+  const timeoutMs = options.timeoutMs ?? 30_000;
+  const built = buildPage();
+  const browser = await launchConnectBrowser(executable, built.dir);
+  let page: ConnectPage | null = null;
+  try {
+    page = await browser.open(await scriptFor(capture), 'en', {
+      ...(options.size ?? DOCS_SIZE),
+      scheme: options.scheme ?? 'light',
+    });
+    const { png } = await shoot(page, capture, timeoutMs);
+    const selector = JSON.stringify(`[data-testid="${crop}"]`);
+    const rect = await page.evaluate<{
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+    } | null>(
+      `(() => { const r = document.querySelector(${selector})?.getBoundingClientRect(); return r ? { x: r.x, y: r.y, width: r.width, height: r.height } : null; })()`
+    );
+    if (!rect || rect.width === 0 || rect.height === 0) {
+      throw new Error(`Connect page ${name}: no element with data-testid ${crop} is drawn`);
+    }
+    const bounds = {
+      left: Math.floor(rect.x),
+      top: Math.floor(rect.y),
+      right: Math.ceil(rect.x + rect.width),
+      bottom: Math.ceil(rect.y + rect.height),
+    };
+    return { png: cropPng(png, bounds), bounds };
+  } finally {
+    await page?.close();
+    await browser.close();
+    built.remove();
+  }
 }
 
 export interface Options {

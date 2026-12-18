@@ -1004,9 +1004,9 @@
     },
     "noActivitiesFor": "{{filters}} のアクティビティはありません",
     "searchPlaceholder": "アクティビティを検索…",
-    "streamConsentTitle": "未取得のアクティビティデータをダウンロードしますか？",
-    "streamConsentBody_one": "{{count}}件のアクティビティで、心拍・パワー・ケイデンスのデータ系列が未取得です。ダウンロードには約 {{megabytes}} MB のデータ通信が必要です。",
-    "streamConsentBody_other": "{{count}}件のアクティビティで、心拍・パワー・ケイデンスのデータ系列が未取得です。ダウンロードには約 {{megabytes}} MB のデータ通信が必要です。",
+    "streamConsentTitle": "未取得のアクティビティの記録データと元ファイルをダウンロードしますか？",
+    "streamConsentBody_one": "{{count}}件のアクティビティで、記録データまたは元ファイルが未取得です。ダウンロードには約 {{megabytes}} MB のデータ通信が必要です。",
+    "streamConsentBody_other": "{{count}}件のアクティビティで、記録データまたは元ファイルが未取得です。ダウンロードには約 {{megabytes}} MB のデータ通信が必要です。",
     "streamConsentDownload": "ダウンロード",
     "streamConsentDecline": "今はしない",
     "sectionsChangedTitleOwed": "セクションを更新しています",
@@ -1954,7 +1954,7 @@
       "turnBack": "{{distance}}先、Uターン"
     },
     "returnToRecording": "記録に戻る",
-    "batteryOptNudge": "バッテリー最適化: オン",
+    "batteryOptNudge": "バッテリー最適化",
     "batteryOptOpenSettings": "修正",
     "writeScopeNotGranted": "書き込み権限が付与されませんでした",
     "signInRequired": "記録するにはサインイン",
@@ -2742,8 +2742,6 @@
     "debugMode": "デバッグモード",
     "debugModeDescription": "詳細ページに内部診断情報を表示",
     "developerDashboardDescription": "エンジン統計、FFIパフォーマンス、メモリ",
-    "experimentalFeatures": "試験的な機能",
-    "experimentalDashboardDescription": "試験的な機能をそれぞれオンまたはオフにして開きます",
     "editProfile": "プロフィールを編集",
     "computedFigures": "Veloq独自のフィットネス指標",
     "computedFiguresDescription": "intervals.icuが保持していないライドや、intervals.icuアカウントのないライブラリについて、Veloqがフィットネス、疲労、フォームを算出します。オフにすると、intervals.icuが提供するデータだけを表示します。"
@@ -3262,8 +3260,6 @@
       "next": "次へ",
       "rest": "休憩",
       "upNext": "次の予定",
-      "done": "セット完了",
-      "skipRest": "休憩をスキップ",
       "progress": "{{total}}セット中{{done}}セット完了",
       "setOf": "{{total}}セット中{{n}}セット目",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3351,7 +3347,6 @@
       "ungroup": "グループから外す",
       "dragHandle": "ドラッグして並べ替え、または別の種目にドロップしてグループ化",
       "resting": "休憩中 {{time}}",
-      "skipRest": "休憩をスキップ",
       "refused": "その変更は受け付けられませんでした。",
       "reviewName": "筋トレセッション",
       "saveAsWorkout": "ワークアウトとして保存",
@@ -3390,7 +3385,8 @@
       "noneTickedMessage": "手動で記録するか、ワークアウトを破棄してください。",
       "logManually": "手動で記録",
       "forgottenTitle": "{{time}}の時点でワークアウトを終了しますか？",
-      "import": "読み込む"
+      "import": "読み込む",
+      "confirmSet": "確定"
     },
     "nowBar": {
       "setOf": "{{exercise}} · {{total}}セット中{{n}}セット目",
@@ -3401,9 +3397,10 @@
       "allDone": "全セット完了",
       "totals": "{{sets}} · {{volume}}",
       "emptyHint": "種目を追加して始めましょう",
-      "done": "完了",
       "sets_one": "{{count}} セット",
-      "sets_other": "{{count}} セット"
+      "sets_other": "{{count}} セット",
+      "endSet": "セット終了",
+      "startSet": "セット開始"
     }
   },
   "support": {
@@ -3423,7 +3420,9 @@
     "tipLarge": "高額",
     "tipNote": "チップは寄付です。機能は何も解除されず、Veloqは誰でも無料で使えます。",
     "shareCrashLog": "クラッシュログを共有",
-    "noCrashLog": "クラッシュは記録されていません"
+    "viewCrashLog": "クラッシュログを表示",
+    "noCrashLog": "クラッシュは記録されていません",
+    "crashLogUnreadable": "クラッシュログを読み取れませんでした"
   },
   "sensors": {
     "title": "センサー",
@@ -3903,6 +3902,8 @@
     }
   },
   "experimental": {
+    "onCount_one": "{{count}}件オン",
+    "onCount_other": "{{count}}件オン",
     "title": "試験的な機能",
     "previewNote": "これらは早期プレビューで、まだ完成していません。いずれかをオンにすることは、将来のアップデートでそのデータが消去される場合があることに同意することになります。",
     "open": "開く",
@@ -5519,7 +5520,13 @@
       "finished": "すべてのセットが完了しました",
       "rest": "休憩 {{time}}",
       "startRest": "休憩を開始",
-      "endRest": "休憩を終了",
+      "endSet": "セットを終了",
+      "countReps": "完了した回数",
+      "countSeconds": "完了した秒数",
+      "confirmSet": "確定",
+      "cancelSet": "キャンセル",
+      "countInvalid": "無効な数です",
+      "startSet": "セットを開始",
       "previous": "前: {{of}}セット中{{done}}セット完了",
       "next": "次: {{of}}セット中{{done}}セット完了",
       "all": "セッション",

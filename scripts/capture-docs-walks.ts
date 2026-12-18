@@ -1,0 +1,406 @@
+#!/usr/bin/env npx tsx
+/**
+ * Performs each docs walk (site/src/walks.json) on the attached phone and takes its picture, or
+ * lists the pictures whose sources changed since they were taken.
+ *
+ * Usage:
+ *   npx tsx scripts/capture-docs-walks.ts --stale
+ *       exit 1 naming each walk whose picture is missing, or whose walk or sources changed
+ *   scripts/capture-docs-walks.sh [--only ID] [--walks FILE] [--check]
+ *       the device run, which calls this with --capture once the app is in demo mode
+ *
+ * At each step the run reads the screen, checks the element the step names is there and shows
+ * the step's label, and for a tap under a group that the nearest group heading above the row is
+ * that group. A step that fails stops the walk and names it. At the end it checks the reached
+ * screen shows its header title, measures the element the walk crops to, cuts the screenshot to
+ * it and records the commit, the build and the source files the picture came from in
+ * site/src/captures.json. `--check` performs and judges the walks and writes nothing.
+ */
+
+import { execFileSync, spawnSync } from 'node:child_process';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+
+import { readBundles, resolveLabel } from './lib/docsLabels';
+import {
+  CAPTURES_FILE,
+  PICTURES_DIR,
+  cropBox,
+  cropPng,
+  findNode,
+  headingAbove,
+  judgeStep,
+  parseUiDump,
+  showsLabel,
+  staleCaptures,
+  stepTarget,
+  type Bounds,
+  type Captures,
+  type ScreenNode,
+  type StepContext,
+} from './lib/docsCapture';
+import { ROUTES, captureConnectElement } from './connect-screenshots';
+import {
+  buildSourceIndex,
+  connectWalkSources,
+  readConnectSource,
+  readSources,
+  readWalks,
+  walkSources,
+} from './lib/docsWalks';
+import { isConnectWalk, type AppWalk, type Walks, type WalkStep } from '../site/src/walks';
+
+const ROOT = join(__dirname, '..');
+
+/** The English locales the app may run in, each falling back to the reference bundle. */
+const ENGLISH = ['en-GB', 'en-US', 'en-AU'] as const;
+
+/** Swipes a scroll takes before a step gives up on its element. */
+const SCROLLS = 12;
+/** How long a screen may take to settle after a tap, in milliseconds. */
+const SETTLE_MS = 5000;
+
+const DUMP_PATH = '/sdcard/docs-walk.xml';
+
+function git(args: string[]): string {
+  return execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
+}
+
+function readCaptures(): Captures {
+  const path = join(ROOT, CAPTURES_FILE);
+  return existsSync(path) ? (JSON.parse(readFileSync(path, 'utf8')) as Captures) : {};
+}
+
+/** A file's git blob hash as it stands in the working tree, undefined when it is gone. */
+function hashOf(path: string): string | undefined {
+  return existsSync(join(ROOT, path)) ? git(['hash-object', '--', path]) : undefined;
+}
+
+function stale(): number {
+  const found = staleCaptures(readWalks(ROOT), readCaptures(), hashOf);
+  for (const { id, reasons } of found) console.log(`${id}: ${reasons.join('; ')}`);
+  if (found.length === 0) console.log('docs pictures: every picture is current');
+  return found.length === 0 ? 0 : 1;
+}
+
+function adb(args: string[]): Buffer {
+  return execFileSync('adb', args, { maxBuffer: 64 * 1024 * 1024 });
+}
+
+function sleep(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** The screen as UI Automator reads it, tried again while the app is still animating. */
+function readScreen(): ScreenNode[] {
+  let last: unknown;
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      adb(['shell', 'uiautomator', 'dump', DUMP_PATH]);
+      return parseUiDump(adb(['exec-out', 'cat', DUMP_PATH]).toString('utf8'));
+    } catch (error) {
+      last = error;
+      sleep(1000);
+    }
+  }
+  throw new Error(`the screen could not be read: ${String(last)}`);
+}
+
+function tap(bounds: Bounds): void {
+  const x = Math.round((bounds.left + bounds.right) / 2);
+  const y = Math.round((bounds.top + bounds.bottom) / 2);
+  adb(['shell', 'input', 'tap', String(x), String(y)]);
+}
+
+/** A slow drag, so the list moves by the distance and does not fling. */
+function drag(width: number, fromY: number, toY: number): void {
+  const x = String(Math.round(width / 2));
+  adb(['shell', 'input', 'swipe', x, String(fromY), x, String(toY), '900']);
+  sleep(700);
+}
+
+function screenSize(nodes: ScreenNode[]): { width: number; height: number } {
+  const root = nodes[0]?.bounds;
+  if (!root) throw new Error('the screen read came back empty');
+  return { width: root.right, height: root.bottom };
+}
+
+/** Back to the tab bar, from whatever screen the last walk left open. */
+function backToTabs(): void {
+  for (let press = 0; press < 6; press++) {
+    if (findNode(readScreen(), 'bottom-tab-bar')) return;
+    adb(['shell', 'input', 'keyevent', 'KEYCODE_BACK']);
+    sleep(800);
+  }
+  throw new Error('the tab bar never came back');
+}
+
+/** Waits for a screen that satisfies `done`, returning it. */
+function waitFor(done: (nodes: ScreenNode[]) => boolean): ScreenNode[] | undefined {
+  const until = Date.now() + SETTLE_MS;
+  for (;;) {
+    const nodes = readScreen();
+    if (done(nodes)) return nodes;
+    if (Date.now() > until) return undefined;
+    sleep(400);
+  }
+}
+
+interface Performed {
+  screen: ScreenNode[];
+}
+
+/** What a screen holds, to tell when a drag has stopped moving it. */
+function signature(nodes: ScreenNode[]): string {
+  return nodes.map((node) => `${node.id}:${node.text}:${node.bounds.top}`).join('|');
+}
+
+/** Drags the list down until it stops moving, which is its top. */
+function scrollToTop(): void {
+  let previous = '';
+  for (let scroll = 0; scroll < SCROLLS; scroll++) {
+    const nodes = readScreen();
+    const shape = signature(nodes);
+    if (shape === previous) return;
+    previous = shape;
+    const { width, height } = screenSize(nodes);
+    drag(width, Math.round(height * 0.35), Math.round(height * 0.7));
+  }
+}
+
+/**
+ * Scrolls down until the step's element is on screen and returns it, throwing what is wrong. The
+ * lowest heading of each screen scrolled past is carried, since it is the one above everything a
+ * drag brings up. A tap under a group not found below the group is looked for again from the top
+ * of the list, so a row moved above it is found and named under the group it now sits in.
+ */
+function reach(step: WalkStep, where: string, context: StepContext): ScreenNode {
+  const passes = 'tap' in step && context.group !== undefined ? 2 : 1;
+  for (let pass = 0; pass < passes; pass++) {
+    if (pass > 0) scrollToTop();
+    let headingOffScreen: string | undefined;
+    let previous = '';
+    for (let scroll = 0; scroll <= SCROLLS; scroll++) {
+      const nodes = readScreen();
+      const judged = judgeStep(step, nodes, { ...context, headingOffScreen });
+      if (judged.problem) throw new Error(`${where}: ${judged.problem}`);
+      if (judged.node) return judged.node;
+      const shape = signature(nodes);
+      if ('tab' in step || shape === previous) break;
+      previous = shape;
+      const { width, height } = screenSize(nodes);
+      headingOffScreen = headingAbove(nodes, height, context.groups) ?? headingOffScreen;
+      drag(width, Math.round(height * 0.7), Math.round(height * 0.35));
+    }
+  }
+  throw new Error(`${where}: ${stepTarget(step, context) ?? ''} never came on screen`);
+}
+
+/** Performs one walk, throwing a sentence naming the step that failed. */
+function perform(
+  id: string,
+  walk: AppWalk,
+  context: StepContext,
+  headerLabels: string[]
+): Performed {
+  backToTabs();
+  let group: string | undefined;
+  for (const [at, step] of walk.steps.entries()) {
+    const where = `walk ${id} step ${at + 1}`;
+    const node = reach(step, where, { ...context, group });
+
+    if ('tab' in step) {
+      // The first press opens the tab, a second on the tab in front scrolls it to its top.
+      tap(node.bounds);
+      sleep(1200);
+      tap(node.bounds);
+      sleep(1200);
+      continue;
+    }
+    if ('group' in step) {
+      group = step.group;
+      // The heading goes near the top, so the rows under it share the screen with it.
+      const { width, height } = screenSize(readScreen());
+      if (node.bounds.top > height * 0.4) {
+        drag(width, node.bounds.top, Math.round(height * 0.2));
+      }
+      continue;
+    }
+    tap(node.bounds);
+    group = undefined;
+    const left = waitFor((nodes) => !findNode(nodes, step.tap));
+    if (!left) throw new Error(`${where}: tapping ${step.tap} left the screen where it was`);
+  }
+
+  const screen =
+    headerLabels.length === 0
+      ? readScreen()
+      : waitFor((nodes) => nodes.some((node) => showsLabel(node, headerLabels)));
+  if (!screen) {
+    throw new Error(
+      `walk ${id}: ${walk.route} does not show its title (${headerLabels.join(' or ')})`
+    );
+  }
+  return { screen };
+}
+
+function argument(args: string[], name: string): string | undefined {
+  const at = args.indexOf(name);
+  return at === -1 ? undefined : args[at + 1];
+}
+
+function capture(args: string[]): number {
+  const check = args.includes('--check');
+  const only = argument(args, '--only');
+  const build = argument(args, '--build') ?? '';
+  const theme = argument(args, '--theme') ?? 'light';
+  const walksFile = argument(args, '--walks');
+  const walks: Walks = walksFile
+    ? (JSON.parse(
+        readFileSync(resolve(process.env['DOCS_WALKS_FROM'] ?? process.cwd(), walksFile), 'utf8')
+      ) as Walks)
+    : readWalks(ROOT);
+  const bundles = readBundles(ROOT);
+  const index = buildSourceIndex(readSources(ROOT));
+  const labels = (key: string) => [
+    ...new Set(
+      ENGLISH.map((locale) => resolveLabel(key, locale, bundles)).filter(
+        (label): label is string => label !== undefined
+      )
+    ),
+  ];
+  const context: StepContext = {
+    labels,
+    groups: index.groups,
+    tabButton: (tab) => {
+      const key = index.tabKeys.get(tab);
+      // The glyph inside each tab bar item carries `bottom-tab-<key>-glyph`.
+      return key === undefined ? undefined : `bottom-tab-${key}-glyph`;
+    },
+  };
+
+  const sha = git(['rev-parse', '--short', 'HEAD']);
+  if (!check && !build.startsWith(sha)) {
+    console.error(`docs pictures: the installed build ${build || '(unstamped)'} is not ${sha}`);
+    return 1;
+  }
+  const captures = readCaptures();
+  let failed = 0;
+  for (const [id, walk] of Object.entries(walks)) {
+    if (only !== undefined && id !== only) continue;
+    if (isConnectWalk(walk)) continue;
+    const files = walkSources(walk, index);
+    if (!check) {
+      const dirty = git(['status', '--porcelain', '--', ...files]);
+      if (dirty !== '') {
+        console.error(`docs pictures: ${id} is drawn from uncommitted changes:\n${dirty}`);
+        failed++;
+        continue;
+      }
+    }
+    const titleKey = index.headers.get(walk.route)?.titleKey;
+    try {
+      const { screen } = perform(id, walk, context, titleKey ? labels(titleKey) : []);
+      const { width, height } = screenSize(screen);
+      let bounds: Bounds = { left: 0, top: 0, right: width, bottom: height };
+      if (walk.crop !== undefined) {
+        const target = findNode(screen, walk.crop);
+        if (!target) throw new Error(`walk ${id}: ${walk.crop} is not on ${walk.route}`);
+        bounds = cropBox(target.bounds, width, height);
+      }
+      console.log(`${id}: passed, ${walk.crop ?? 'the screen'} at [${Object.values(bounds)}]`);
+      if (check) continue;
+      // The screen settles before the picture, so a transition is not caught half way.
+      sleep(1500);
+      const picture = `${PICTURES_DIR}/${id}.png`;
+      mkdirSync(join(ROOT, PICTURES_DIR), { recursive: true });
+      writeFileSync(join(ROOT, picture), cropPng(adb(['exec-out', 'screencap', '-p']), bounds));
+      const sources = Object.fromEntries(files.map((path) => [path, hashOf(path) ?? '']));
+      captures[id] = { picture, sha, build, theme, walk, sources, bounds };
+    } catch (error) {
+      console.error(`docs pictures: ${error instanceof Error ? error.message : String(error)}`);
+      failed++;
+    }
+  }
+  if (!check) {
+    const sorted = Object.fromEntries(
+      Object.entries(captures).sort(([a], [b]) => a.localeCompare(b))
+    );
+    writeFileSync(join(ROOT, CAPTURES_FILE), `${JSON.stringify(sorted, null, 2)}\n`);
+  }
+  return failed === 0 ? 0 : 1;
+}
+
+/**
+ * Draws each Connect walk headless, from the scripted demo phone, and records it as a device walk
+ * is. A page without the element the walk crops to fails the run and names the page.
+ */
+async function captureConnect(args: string[]): Promise<number> {
+  const only = argument(args, '--only');
+  const check = args.includes('--check');
+  const theme = argument(args, '--theme') ?? 'light';
+  const sha = git(['rev-parse', '--short', 'HEAD']);
+  const captures = readCaptures();
+  const connect = readConnectSource(ROOT, Object.keys(ROUTES));
+  let failed = 0;
+  for (const [id, walk] of Object.entries(readWalks(ROOT))) {
+    if (!isConnectWalk(walk) || (only !== undefined && id !== only)) continue;
+    try {
+      const { png, bounds } = await captureConnectElement(walk.connect, walk.crop, {
+        scheme: theme === 'dark' ? 'dark' : 'light',
+      });
+      console.log(`${id}: passed, ${walk.crop} at [${Object.values(bounds)}]`);
+      if (check) continue;
+      const picture = `${PICTURES_DIR}/${id}.png`;
+      mkdirSync(join(ROOT, PICTURES_DIR), { recursive: true });
+      writeFileSync(join(ROOT, picture), png);
+      const files = connectWalkSources(walk, connect);
+      const sources = Object.fromEntries(files.map((path) => [path, hashOf(path) ?? '']));
+      captures[id] = { picture, sha, build: 'headless', theme, walk, sources, bounds };
+    } catch (error) {
+      console.error(`docs pictures: ${error instanceof Error ? error.message : String(error)}`);
+      failed++;
+    }
+  }
+  if (!check) {
+    const sorted = Object.fromEntries(
+      Object.entries(captures).sort(([a], [b]) => a.localeCompare(b))
+    );
+    writeFileSync(join(ROOT, CAPTURES_FILE), `${JSON.stringify(sorted, null, 2)}\n`);
+  }
+  return failed === 0 ? 0 : 1;
+}
+
+/**
+ * A capture run started on its own re-execs through the device lock, unless the shell wrapper
+ * already holds it: a walk taps and backs through the app, which another session's install or
+ * measurement on the same phone would land in the middle of.
+ */
+function holdingTheDevice(args: string[]): number {
+  if (process.env['VELOQ_DEVICE_LOCK_HELD']) return capture(args);
+  const run = spawnSync(
+    join(ROOT, 'scripts/with-device-lock.sh'),
+    ['npx', 'tsx', __filename, ...args],
+    { stdio: 'inherit' }
+  );
+  return run.status ?? 1;
+}
+
+const args = process.argv.slice(2);
+if (args.includes('--stale')) process.exit(stale());
+if (args.includes('--connect')) {
+  captureConnect(args).then(
+    (status) => process.exit(status),
+    (error) => {
+      console.error(String(error instanceof Error ? error.message : error));
+      process.exit(1);
+    }
+  );
+} else if (args.includes('--capture')) {
+  process.exit(holdingTheDevice(args));
+} else {
+  console.error(
+    'usage: capture-docs-walks.ts --stale | --connect [--check] [--only ID] | --capture [--build STAMP] [--theme T] [--only ID] [--walks FILE] [--check]'
+  );
+  process.exit(2);
+}

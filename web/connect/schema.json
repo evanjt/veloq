@@ -7010,6 +7010,10 @@
             }
           ],
           "description": "The name and start of the activity holding the best, when the device\nholds that activity."
+        },
+        "isNew": {
+          "type": "boolean",
+          "description": "Whether the athlete has not seen this best in the period read."
         }
       },
       "required": [
@@ -7018,7 +7022,8 @@
         "vam",
         "wattsPerKg",
         "activityId",
-        "activity"
+        "activity",
+        "isNew"
       ],
       "additionalProperties": false
     },
@@ -11397,7 +11402,7 @@
       "properties": {
         "job": {
           "$ref": "#/$defs/BackgroundJob",
-          "description": "detection, elevationBackfill, streamBackfill, cutover, passRecount,\nlibraryCheck or partRepair."
+          "description": "detection, elevationBackfill, streamBackfill, cutover, passRecount,\nlibraryCheck, partRepair or temperatureBackfill."
         },
         "finishedAt": {
           "$ref": "#/$defs/WholeNumber",
@@ -20400,7 +20405,7 @@
         "flag"
       ],
       "additionalProperties": false,
-      "description": "One change to the live session: its kind and the fields that kind reads.\n\n`exercise` and `set` index the exercise and its set. `to` is the place a\nmoved exercise goes to or the exercise a grouped one joins. `group_no`\nnames a group for its rest. `category` and `name` pick the exercise to add.\n`value` is the new reps, weight or duration, the rest in seconds, or the\ndirection of a stepper tap (1 up, -1 down); empty clears a value that may\nbe empty. `text` is a side and `flag` a warm-up, or for a stop, that the workout\nends at its last tick."
+      "description": "One change to the live session: its kind and the fields that kind reads.\n\n`exercise` and `set` index the exercise and its set. `to` is the place a\nmoved exercise goes to or the exercise a grouped one joins. `group_no`\nnames a group for its rest. `category` and `name` pick the exercise to add.\n`value` is the new reps, weight or duration, the rest in seconds, or the\ndirection of a stepper tap (1 up, -1 down), or the count done on a set a tick\nends; empty clears a value that may be empty. `text` is a side and `flag` a\nwarm-up, or for a stop, that the workout ends at its last tick."
     },
     "FfiLiveEditKind": {
       "type": "string",

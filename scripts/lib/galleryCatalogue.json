@@ -1,0 +1,479 @@
+{
+  "button": [
+    "primary-sm",
+    "primary-sm-disabled",
+    "primary-md",
+    "primary-md-disabled",
+    "secondary-sm",
+    "secondary-sm-disabled",
+    "secondary-md",
+    "secondary-md-disabled",
+    "ghost-sm",
+    "ghost-sm-disabled",
+    "ghost-md",
+    "ghost-md-disabled",
+    "destructive-sm",
+    "destructive-sm-disabled",
+    "destructive-md",
+    "destructive-md-disabled"
+  ],
+  "stat-tile": [
+    "stacked-md",
+    "inline-sm",
+    "row",
+    "hero"
+  ],
+  "empty-state": [
+    "screen",
+    "screen-action",
+    "compact",
+    "inline",
+    "chart"
+  ],
+  "button-row": [
+    "pair",
+    "long-labels-stack"
+  ],
+  "row": [
+    "short",
+    "value",
+    "long-wrapping",
+    "disabled"
+  ],
+  "nav-row": [
+    "short",
+    "subtitle",
+    "long-wrapping",
+    "warning",
+    "disabled"
+  ],
+  "switch-row": [
+    "on",
+    "off-description",
+    "long-wrapping",
+    "disabled"
+  ],
+  "switch": [
+    "on",
+    "off",
+    "disabled"
+  ],
+  "card": [
+    "flat",
+    "raised",
+    "tinted",
+    "floating",
+    "highlighted"
+  ],
+  "card-header": [
+    "title",
+    "subtitle",
+    "value-up",
+    "value-down",
+    "value-flat",
+    "long-title"
+  ],
+  "chart-card": [
+    "flat",
+    "tinted",
+    "headline",
+    "value-up"
+  ],
+  "inline-notice": [
+    "error",
+    "warning",
+    "info",
+    "neutral",
+    "dismissible",
+    "long-wrapping"
+  ],
+  "error-state": [
+    "screen",
+    "inline"
+  ],
+  "segmented-switch": [
+    "first",
+    "last",
+    "counts",
+    "disabled"
+  ],
+  "period-picker": [
+    "first",
+    "second"
+  ],
+  "select-button": [
+    "selected",
+    "unmatched",
+    "disabled"
+  ],
+  "stepper": [
+    "middle",
+    "at-min",
+    "at-max"
+  ],
+  "text-field": [
+    "empty",
+    "filled",
+    "unit-hint",
+    "error",
+    "required"
+  ],
+  "search-bar": [
+    "empty",
+    "filled"
+  ],
+  "badge": [
+    "neutral",
+    "count",
+    "record",
+    "positive",
+    "warning",
+    "negative",
+    "small",
+    "icon"
+  ],
+  "change-chip": [
+    "up-improved",
+    "down-declined",
+    "flat",
+    "moved",
+    "unjudged"
+  ],
+  "shimmer": [
+    "line",
+    "block",
+    "narrow"
+  ],
+  "sheet-header": [
+    "title-close",
+    "subtitle",
+    "cancel-confirm",
+    "confirm-disabled",
+    "long-title"
+  ],
+  "txt": [
+    "body",
+    "secondary",
+    "tertiary",
+    "accent",
+    "danger",
+    "caption"
+  ],
+  "section-title": [
+    "screen",
+    "section",
+    "group"
+  ],
+  "status-line": [
+    "neutral",
+    "success",
+    "warning",
+    "error"
+  ],
+  "progress-bar": [
+    "start",
+    "half",
+    "complete"
+  ],
+  "info-button": [
+    "default"
+  ],
+  "gold-shine": [
+    "trophy",
+    "star"
+  ],
+  "workout-step-bar": [
+    "intervals",
+    "current-step"
+  ],
+  "spinner": [
+    "small",
+    "large"
+  ],
+  "text-link": [
+    "body-small",
+    "bold",
+    "caption",
+    "icon-trailing"
+  ],
+  "icon-button": [
+    "ghost",
+    "selected",
+    "disabled"
+  ],
+  "dot": [
+    "sm",
+    "unset"
+  ],
+  "divider": [
+    "none",
+    "icon",
+    "edge"
+  ],
+  "toggle-button": [
+    "unselected",
+    "selected",
+    "disabled"
+  ],
+  "toggle-button-row": [
+    "first",
+    "last"
+  ],
+  "retry-button": [
+    "default"
+  ],
+  "row-group": [
+    "two",
+    "four"
+  ],
+  "meta-line": [
+    "short",
+    "long-wrapping"
+  ],
+  "text-separator": [
+    "dot"
+  ],
+  "static-compass-arrow": [
+    "north",
+    "east",
+    "large"
+  ],
+  "skeleton-line": [
+    "wide",
+    "narrow"
+  ],
+  "skeleton-group": [
+    "two-lines"
+  ],
+  "activity-card-skeleton": [
+    "default"
+  ],
+  "chart-skeleton": [
+    "with-header",
+    "plot-only"
+  ],
+  "icon": [
+    "md",
+    "labelled"
+  ],
+  "expand-mark": [
+    "corner"
+  ],
+  "disclosure-chevron": [
+    "collapsed",
+    "expanded"
+  ],
+  "row-divider": [
+    "icon",
+    "none"
+  ],
+  "data-table": [
+    "three-columns",
+    "long-header"
+  ],
+  "signal-status": [
+    "micro-good",
+    "chip-warning",
+    "line-error"
+  ],
+  "expandable-text": [
+    "short",
+    "long"
+  ],
+  "name-text": [
+    "short",
+    "long-truncated",
+    "empty"
+  ],
+  "floating-pill": [
+    "status",
+    "status-long",
+    "action",
+    "notice"
+  ],
+  "floating-pill-stack": [
+    "idle"
+  ],
+  "map-sheet-toggle-handle": [
+    "collapsed",
+    "expanded"
+  ],
+  "track-preview": [
+    "track",
+    "single-point",
+    "empty"
+  ],
+  "body-not-downloaded": [
+    "waiting",
+    "timed-out",
+    "offline",
+    "not-configured"
+  ],
+  "permission-notice": [
+    "askable",
+    "blocked"
+  ],
+  "open-settings-button": [
+    "default"
+  ],
+  "device-attribution": [
+    "garmin",
+    "other",
+    "unnamed"
+  ],
+  "language-list": [
+    "system",
+    "german",
+    "unset"
+  ],
+  "tip-buttons": [
+    "three-tips",
+    "purchasing-small"
+  ],
+  "hero-date-line": [
+    "short",
+    "long-fit",
+    "long-unfit"
+  ],
+  "hero-name-row": [
+    "plain",
+    "icon",
+    "editable",
+    "long"
+  ],
+  "hero-peek": [
+    "short",
+    "long"
+  ],
+  "hero-stats-row": [
+    "three-stats",
+    "skips-missing",
+    "empty"
+  ],
+  "chart-readout": [
+    "end",
+    "spread-toggles",
+    "empty"
+  ],
+  "block-list-editor": [
+    "reorderable",
+    "toggles-only"
+  ],
+  "circle-option-row": [
+    "first-selected",
+    "last-selected"
+  ],
+  "collapsible-section": [
+    "collapsed",
+    "expanded",
+    "icon-value"
+  ],
+  "chrome-icon": [
+    "share",
+    "delete"
+  ],
+  "external-link-row": [
+    "label",
+    "icon",
+    "long"
+  ],
+  "fit-text": [
+    "fits",
+    "shrinks",
+    "ellipsis"
+  ],
+  "inline-link": [
+    "short",
+    "wrapping"
+  ],
+  "progress-row": [
+    "partial",
+    "with-action",
+    "indeterminate",
+    "total-unknown",
+    "complete"
+  ],
+  "sheet-actions": [
+    "cancel-and-confirm",
+    "confirm-disabled",
+    "cancel-only"
+  ],
+  "stepper-control": [
+    "mid-range",
+    "at-minimum",
+    "compact-at-maximum"
+  ],
+  "summary-card": [
+    "typical",
+    "sparse",
+    "dense"
+  ],
+  "activity-card": [
+    "typical",
+    "sparse",
+    "dense",
+    "run",
+    "swim"
+  ],
+  "activity-detail-card": [
+    "typical",
+    "sparse"
+  ],
+  "section-row": [
+    "typical",
+    "sparse",
+    "dense",
+    "disabled"
+  ],
+  "route-row": [
+    "typical",
+    "sparse",
+    "dense"
+  ],
+  "fitness-chart": [
+    "typical",
+    "sparse",
+    "dense",
+    "empty",
+    "held"
+  ],
+  "form-zone-chart": [
+    "typical",
+    "sparse",
+    "dense",
+    "empty"
+  ],
+  "insight-list-card": [
+    "typical",
+    "sparse",
+    "dense"
+  ],
+  "detail-hero": [
+    "typical",
+    "sparse",
+    "dense"
+  ],
+  "zone-time-card": [
+    "typical",
+    "sparse",
+    "dense"
+  ],
+  "hr-zones-chart": [
+    "typical",
+    "sparse"
+  ],
+  "power-zones-chart": [
+    "typical",
+    "sparse"
+  ],
+  "background-jobs-list": [
+    "running",
+    "waiting",
+    "held",
+    "paused",
+    "partial",
+    "failed",
+    "idle",
+    "past-runs"
+  ]
+}

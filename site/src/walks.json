@@ -1,0 +1,26 @@
+{
+  "settings-backup": {
+    "steps": [
+      { "tab": "settings", "label": "navigation.settings" },
+      { "group": "settings-group-keeps", "label": "settings.groupKeeps" },
+      { "tap": "settings-nav-backup", "label": "backup.title" }
+    ],
+    "route": "backup-settings"
+  },
+  "settings-linked-devices": {
+    "steps": [
+      { "tab": "settings", "label": "navigation.settings" },
+      { "group": "settings-group-keeps", "label": "settings.groupKeeps" },
+      { "tap": "settings-nav-linked-devices", "label": "remoteLink.title" }
+    ],
+    "route": "linked-devices"
+  },
+  "settings-routes-and-sections": {
+    "steps": [
+      { "tab": "settings", "label": "navigation.settings" },
+      { "group": "settings-group-keeps", "label": "settings.groupKeeps" },
+      { "tap": "settings-nav-detection", "label": "settings.routesAndSections" }
+    ],
+    "route": "detection-settings"
+  }
+}

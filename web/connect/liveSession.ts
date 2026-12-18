@@ -25,9 +25,9 @@ export function liveEdit(kind: Kind, fields: Partial<Omit<LiveEdit, 'kind'>> = {
   };
 }
 
-/** The write that ticks a set. */
-export const completeSet = (exercise: number, set: number): LiveEdit =>
-  liveEdit('completeSet', { exercise, set });
+/** The write that ends a set with the count done: reps, or seconds for a timed set. */
+export const completeSet = (exercise: number, set: number, value: number | null = null): LiveEdit =>
+  liveEdit('completeSet', { exercise, set, value });
 
 /** The write that takes a tick back. */
 export const reopenSet = (exercise: number, set: number): LiveEdit =>
@@ -64,6 +64,17 @@ export function liveNow(answer: LiveAnswer | undefined): LiveNow | null {
 export function restRemaining(focus: LiveAnswer['focus'], nowSeconds: number): number | null {
   if (!focus || focus.phase !== 'rest' || focus.restEndsAt === null) return null;
   return Math.max(0, Math.ceil(focus.restEndsAt - nowSeconds));
+}
+
+/**
+ * Whole seconds of the running rest: left when it has an end, never below zero, and elapsed
+ * since it began when it has none. Null outside a rest.
+ */
+export function restSeconds(focus: LiveAnswer['focus'], nowSeconds: number): number | null {
+  if (!focus || focus.phase !== 'rest') return null;
+  if (focus.restEndsAt !== null) return Math.max(0, Math.ceil(focus.restEndsAt - nowSeconds));
+  if (focus.restStartedAt === null) return 0;
+  return Math.max(0, Math.floor(nowSeconds - focus.restStartedAt));
 }
 
 /** What a typed field holds: empty clears, a number is kept, anything else is refused (undefined). */

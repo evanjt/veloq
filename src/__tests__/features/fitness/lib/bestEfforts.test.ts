@@ -104,6 +104,7 @@ describe('bestEfforts', () => {
       wattsPerKg,
       activityId: undefined,
       activity: undefined,
+      isNew: false,
     });
 
     it('writes a short window as W/kg and a long one as m/h', () => {

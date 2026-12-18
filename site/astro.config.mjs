@@ -9,7 +9,9 @@ import starlight from '@astrojs/starlight';
 import { defineConfig } from 'astro/config';
 
 import { ttfToWoff2 } from '../scripts/lib/woff2.mjs';
+import { readBundles } from '../scripts/lib/docsLabels.ts';
 import { factsIntegration } from './src/facts.ts';
+import { labelsIntegration } from './src/labels.ts';
 import { docsVersions } from './versions.mjs';
 
 const SITE = dirname(fileURLToPath(import.meta.url));
@@ -62,6 +64,7 @@ export default defineConfig({
   trailingSlash: 'always',
   integrations: [
     factsIntegration(FACTS),
+    labelsIntegration(readBundles(join(SITE, '..')), join(SITE, '..')),
     starlight({
       title: 'Veloq docs',
       favicon: '/icon.png',

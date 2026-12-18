@@ -467,6 +467,7 @@ pub fn activity_of(session: &HealthSession) -> FitActivity {
                 },
                 speed: s.speed,
                 power: s.power,
+                temperature: None,
             }
         })
         .collect();

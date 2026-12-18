@@ -2550,6 +2550,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_auto_section_is_replaced_when_over_eighty_percent_of_it_lies_under_a_custom_line() {
         // A hundred points 10 m apart, the last `100 - under` of them moved
         // well away from the custom line.

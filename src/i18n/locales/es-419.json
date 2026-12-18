@@ -78,9 +78,9 @@
     }
   },
   "feed": {
-    "streamConsentBody_one": "A {{count}} actividad le faltan las series de frecuencia cardíaca, potencia y cadencia. La descarga usa unos {{megabytes}} MB de datos.",
-    "streamConsentBody_many": "A {{count}} de actividades les faltan las series de frecuencia cardíaca, potencia y cadencia. La descarga usa unos {{megabytes}} MB de datos.",
-    "streamConsentBody_other": "A {{count}} actividades les faltan las series de frecuencia cardíaca, potencia y cadencia. La descarga usa unos {{megabytes}} MB de datos."
+    "streamConsentBody_one": "A {{count}} actividad le faltan los datos registrados o su archivo original. Bajarla consume unos {{megabytes}} MB de datos.",
+    "streamConsentBody_many": "A {{count}} de actividades les faltan los datos registrados o sus archivos originales. Bajarlas consume unos {{megabytes}} MB de datos.",
+    "streamConsentBody_other": "A {{count}} actividades les faltan los datos registrados o sus archivos originales. Bajarlas consume unos {{megabytes}} MB de datos."
   },
   "fitness": {
     "fitnessCTL": "Condición física (CTL)",

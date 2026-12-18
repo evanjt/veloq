@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { Button, Card, Row, Spinner, Txt } from '@/shared/ui';
+import { Button, Row, Spinner, Txt } from '@/shared/ui';
+import { SettingsCard } from './SettingsCard';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { Icon } from '@/shared/ui/Icon';
 import { useTheme } from '@/shared/app';
@@ -126,7 +127,7 @@ export function BackupHistoryScreen() {
   const iconColor = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
-    <Card variant="flat" padding="none">
+    <SettingsCard>
       {packCard ? <Row>{packCard}</Row> : null}
       {groups === null ? (
         <Row>
@@ -191,7 +192,7 @@ export function BackupHistoryScreen() {
           </Row>
         </>
       ) : null}
-    </Card>
+    </SettingsCard>
   );
 }
 

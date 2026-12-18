@@ -53,6 +53,7 @@ fn ride(power: bool) -> Activity {
                 distance: Some(f64::from(at) * 5.0),
                 speed: Some(5.0),
                 power: power.then_some(if second_half { 300 } else { 100 }),
+                temperature: None,
             }
         })
         .collect();

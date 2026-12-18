@@ -163,7 +163,7 @@ export function StrengthFocusView({
       : { testID: 'strength-focus-finish', label: t('strength.recorder.finish'), onPress: onFinish }
     : {
         testID: 'strength-focus-advance',
-        label: resting ? t('strength.focus.skipRest') : t('strength.focus.done'),
+        label: resting ? t('strength.nowBar.startSet') : t('strength.nowBar.endSet'),
         onPress: onAdvance,
       };
 

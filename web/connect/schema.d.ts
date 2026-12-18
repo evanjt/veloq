@@ -1939,6 +1939,10 @@ export type FfiClimbBest = {
    * holds that activity.
    */
   activity: FfiActivityName | null;
+  /**
+   * Whether the athlete has not seen this best in the period read.
+   */
+  isNew: boolean;
 };
 
 /**
@@ -4463,7 +4467,7 @@ export type FfiIntervalKind =
 export type FfiJobRun = {
   /**
    * detection, elevationBackfill, streamBackfill, cutover, passRecount,
-   * libraryCheck or partRepair.
+   * libraryCheck, partRepair or temperatureBackfill.
    */
   job: BackgroundJob;
   /**
@@ -8843,9 +8847,9 @@ export type FfiLinkedDevice = {
  * moved exercise goes to or the exercise a grouped one joins. `group_no`
  * names a group for its rest. `category` and `name` pick the exercise to add.
  * `value` is the new reps, weight or duration, the rest in seconds, or the
- * direction of a stepper tap (1 up, -1 down); empty clears a value that may
- * be empty. `text` is a side and `flag` a warm-up, or for a stop, that the workout
- * ends at its last tick.
+ * direction of a stepper tap (1 up, -1 down), or the count done on a set a tick
+ * ends; empty clears a value that may be empty. `text` is a side and `flag` a
+ * warm-up, or for a stop, that the workout ends at its last tick.
  */
 export type FfiLiveEdit = {
   kind: FfiLiveEditKind;

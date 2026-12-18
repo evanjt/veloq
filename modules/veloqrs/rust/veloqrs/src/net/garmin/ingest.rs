@@ -182,6 +182,7 @@ fn body_of(
     put("icu_average_watts", totals.avg_power);
     put("average_cadence", totals.avg_cadence);
     put("calories", totals.calories);
+    put("average_temp", totals.avg_temperature);
     raw.insert("stream_types".into(), stream_types.into());
     FfiActivityBody {
         activity_id: key.to_string(),

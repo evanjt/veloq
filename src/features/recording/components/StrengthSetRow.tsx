@@ -116,7 +116,7 @@ export function StrengthSetRow({
     state: t(set.done ? 'strength.recorder.stateDone' : 'strength.recorder.stateNotDone'),
   });
 
-  const tick = () => (set.needsValue ? editValue(valueField) : toggleDone());
+  const tick = toggleDone;
 
   const entries: MenuPopupAction[] = [
     {

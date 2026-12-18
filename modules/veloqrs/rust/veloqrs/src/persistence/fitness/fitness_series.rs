@@ -195,51 +195,137 @@ fn same(stored: Option<f64>, computed: f64) -> bool {
     stored.is_some_and(|s| (s - computed).abs() < SAME)
 }
 
-/// Fold the daily loads into Veloq's computed wellness figures from the first
-/// day with a load through `today`, and answer how many days were written.
+/// The series of every stored ride's load from the first day with one
+/// through `last`, where a day a source ahead of Veloq serves is not folded
+/// but shown as served and starts the days after it. Answers the days Veloq
+/// owns and the served days, each with its fitness and fatigue as the screens
+/// read them.
 ///
-/// Does nothing in a library that holds anything from intervals.icu. A day
+/// A served day shows the server's figure plus the share of the rides the
+/// server does not serve. A run of unserved days starts from the figure on
+/// the day before it, or from nothing when there is none, and folds every
+/// stored load on its days, whoever scored it. The ramp rate reads the shown
+/// fitness a week before, served or folded.
+fn fold_around_served(
+    loads: &HashMap<NaiveDate, Load>,
+    served: &HashMap<NaiveDate, wellness_store::ServedLoad>,
+    share: Option<&UnservedShare>,
+    first: NaiveDate,
+    last: NaiveDate,
+    days: &crate::persistence::screens::FitnessDaysModel,
+) -> Vec<(NaiveDate, Day, bool)> {
+    let shared = |date: NaiveDate| {
+        share
+            .and_then(|share| share.on(&date.to_string()))
+            .map_or((0.0, 0.0), |day| (day.fitness, day.fatigue))
+    };
+    let mut shown_fitness: HashMap<NaiveDate, f64> = served
+        .iter()
+        .filter_map(|(date, (ctl, _))| ctl.map(|ctl| (*date, ctl + shared(*date).0)))
+        .collect();
+    let seed = |date: NaiveDate| {
+        served.get(&date).map_or((0.0, 0.0), |(ctl, atl)| {
+            let (fitness, fatigue) = shared(date);
+            (ctl.unwrap_or(0.0) + fitness, atl.unwrap_or(0.0) + fatigue)
+        })
+    };
+    let (mut fitness, mut fatigue) = seed(first - Duration::days(1));
+    let mut out = Vec::new();
+    let mut date = first;
+    while date <= last {
+        let (fitness_days, fatigue_days) = days.on(date);
+        let load = loads.get(&date);
+        fitness += (load.map_or(0.0, |l| l.fitness) - fitness) * smoothing_weight(fitness_days);
+        fatigue += (load.map_or(0.0, |l| l.all) - fatigue) * smoothing_weight(fatigue_days);
+        let served_today = served.contains_key(&date);
+        if served_today {
+            let (ctl, atl) = served[&date];
+            let (extra_fitness, extra_fatigue) = shared(date);
+            fitness = ctl.map_or(fitness, |ctl| ctl + extra_fitness);
+            fatigue = atl.map_or(fatigue, |atl| atl + extra_fatigue);
+        }
+        let week_ago = shown_fitness
+            .get(&(date - Duration::days(RAMP_DAYS)))
+            .copied()
+            .unwrap_or(0.0);
+        shown_fitness.insert(date, fitness);
+        out.push((
+            date,
+            Day {
+                fitness,
+                fatigue,
+                ramp_rate: fitness - week_ago,
+            },
+            served_today,
+        ));
+        date += Duration::days(1);
+    }
+    out
+}
+
+/// Fold the daily loads into Veloq's computed wellness figures from the first
+/// day with a load or a served figure through `today`, in a library with a
+/// load, and answer how many days were written or
+/// cleared.
+///
+/// Owns the computed load figures. A day a source ahead of Veloq serves holds
+/// none: a figure written for it before the server gave it is removed. Every
+/// other day is folded, so a library intervals.icu serves or served reads a
+/// figure on the days after its last served day and before its first. A day
 /// whose figures are already what the series gives is not written again. The
 /// day shows the series only where no source ahead of Veloq gives a load.
 pub(crate) fn refresh(conn: &Connection, today: &str) -> SqlResult<usize> {
-    if !super::curves_local::holds_no_server_figures(conn)? {
+    let loads = daily_loads(conn, ALL_FROM_WHERE)?;
+    if loads.is_empty() {
         return Ok(0);
     }
-    let loads = daily_loads(conn, ALL_FROM_WHERE)?;
-    let Some(first) = loads.keys().min().copied() else {
+    let served = wellness_store::served_load(conn)?;
+    let Some(first) = loads.keys().chain(served.keys()).min().copied() else {
         return Ok(0);
     };
-    let newest = loads.keys().max().copied().unwrap_or(first);
+    let newest = loads
+        .keys()
+        .chain(served.keys())
+        .max()
+        .copied()
+        .unwrap_or(first);
     let last =
         NaiveDate::parse_from_str(today, "%Y-%m-%d").map_or(newest, |today| today.max(newest));
-    let days = series(
+    let share = UnservedShare::read(conn, &last.to_string())?;
+    let days = fold_around_served(
         &loads,
+        &served,
+        share.as_ref(),
         first,
         last,
         &crate::persistence::screens::FitnessDaysModel::read(conn),
     );
     let held = wellness_store::computed_load(conn, &first.to_string(), &last.to_string())?;
-    let owed: Vec<(String, Computed)> = days
-        .iter()
-        .map(|(date, day)| (date.to_string(), day))
-        .filter(|(key, day)| {
-            !held.get(key).is_some_and(|(ctl, atl, ramp)| {
-                same(*ctl, day.fitness) && same(*atl, day.fatigue) && same(*ramp, day.ramp_rate)
-            })
-        })
-        .map(|(key, day)| {
-            (
+    let mut owed: Vec<(String, Computed)> = Vec::new();
+    let mut now_served: Vec<String> = Vec::new();
+    for (date, day, served) in &days {
+        let key = date.to_string();
+        let stored = held.get(&key);
+        if *served {
+            if stored.is_some_and(|(ctl, atl, ramp)| ctl.or(*atl).or(*ramp).is_some()) {
+                now_served.push(key);
+            }
+        } else if !stored.is_some_and(|(ctl, atl, ramp)| {
+            same(*ctl, day.fitness) && same(*atl, day.fatigue) && same(*ramp, day.ramp_rate)
+        }) {
+            owed.push((
                 key,
                 Computed::Load {
                     ctl: day.fitness,
                     atl: day.fatigue,
                     ramp_rate: day.ramp_rate,
                 },
-            )
-        })
-        .collect();
+            ));
+        }
+    }
     wellness_store::write_computed_days(conn, &owed)?;
-    Ok(owed.len())
+    wellness_store::clear_computed_load(conn, &now_served)?;
+    Ok(owed.len() + now_served.len())
 }
 
 /// The fitness, fatigue and ramp rate of the imported rides intervals.icu does

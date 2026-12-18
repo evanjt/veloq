@@ -1153,8 +1153,9 @@ mod tests {
         );
     }
 
-    /// The bytes the ask quotes for a queue of one owed activity: a 3,000 s
-    /// track recorded at `points` samples, whose stored body is `raw`.
+    /// The series bytes the ask quotes for a queue of one owed activity: a 3,000
+    /// s track recorded at `points` samples, whose stored body is `raw`. The
+    /// original file owed beside it is priced separately and left out here.
     fn priced_alone(points: usize, raw: Option<&str>) -> u64 {
         let (_dir, engine) = engine();
         activity_aged(&engine, "owed", 10);
@@ -1178,9 +1179,13 @@ mod tests {
                 )
                 .unwrap();
         }
-        let (owed, bytes) = crate::net::stream_backfill::queue_estimate(&engine.db).unwrap();
-        assert_eq!(owed, 1);
-        bytes
+        let queue = pooled::backfill_estimate(
+            &engine.db,
+            crate::net::stream_backfill::STREAM_ATTEMPT_LIMIT,
+        )
+        .unwrap();
+        assert_eq!(queue.owed, 1);
+        crate::net::stream_backfill::estimate_bytes(queue.series_samples, queue.unlisted_seconds)
     }
 
     /// Scenario: the ask before a large download prices a library of runs

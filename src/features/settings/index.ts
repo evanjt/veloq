@@ -100,7 +100,7 @@ export {
   StreamBackfillRow,
   EditScreensRow,
   DebugScreen,
-  DeveloperRows,
+  DeveloperSection,
   FooterSection,
   MapsSection,
   MapOverridesSection,

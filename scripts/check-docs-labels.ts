@@ -1,18 +1,28 @@
 #!/usr/bin/env npx tsx
 /**
  * Checks that every app label a docs page names by key, `{{label KEY}}`, resolves in the bundles
- * of the page's language or the locales it falls back to. The check is in scripts/lib/docsLabels.ts.
+ * of the page's language or the locales it falls back to, and that every walk a page names,
+ * `{{walk ID}}`, still reaches its screen through testIDs and labels the app's source carries, and
+ * that every `{{gallery ENTRY VARIANT}}` names an entry and variant the gallery catalogue holds.
+ * The checks are in scripts/lib/docsLabels.ts and scripts/lib/docsWalks.ts.
  *
  * Usage:
- *   npx tsx scripts/check-docs-labels.ts    exit 1 naming each page and key that resolves nowhere
+ *   npx tsx scripts/check-docs-labels.ts    exit 1 naming each page and the key or walk that broke
  */
 
 import { join } from 'node:path';
 
+import { checkDocGallery } from './lib/docsGallery';
 import { checkDocLabels } from './lib/docsLabels';
+import { ROUTES } from './connect-screenshots';
+import { checkDocWalks } from './lib/docsWalks';
 
 const ROOT = join(__dirname, '..');
 
-const problems = checkDocLabels(ROOT);
+const problems = [
+  ...checkDocLabels(ROOT),
+  ...checkDocGallery(ROOT),
+  ...checkDocWalks(ROOT, Object.keys(ROUTES)),
+];
 for (const problem of problems) console.error(`docs-labels: ${problem}`);
 process.exit(problems.length === 0 ? 0 : 1);

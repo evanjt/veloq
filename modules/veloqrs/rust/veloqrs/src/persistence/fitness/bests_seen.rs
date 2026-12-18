@@ -59,6 +59,12 @@ impl State {
         self.showing.contains(&cell_key(sport, checkpoint, days))
     }
 
+    /// Whether the climbing cell is highlighted by the visit under way.
+    pub(crate) fn is_showing_climb(&self, sport: &str, window_s: u32, days: i64) -> bool {
+        self.showing
+            .contains(&cell_key(&climb_family(sport), f64::from(window_s), days))
+    }
+
     /// The days of every period holding a highlighted cell, in the page's order.
     pub(crate) fn showing_periods(&self) -> Vec<i64> {
         PERIOD_DAYS
@@ -79,6 +85,11 @@ pub(crate) struct Cell {
     holder: Option<String>,
     /// Watts rise, a time falls.
     higher_is_better: bool,
+}
+
+/// The sport part of a climbing cell's key, which no power or pace sport shares.
+fn climb_family(sport: &str) -> String {
+    format!("climb:{sport}")
 }
 
 pub(crate) fn cell_key(sport: &str, checkpoint: f64, days: i64) -> String {
@@ -144,7 +155,8 @@ fn write(conn: &Connection, state: &State) -> SqlResult<()> {
     Ok(())
 }
 
-/// Every cell the stored curves hold a figure for, across the six periods.
+/// Every cell the stored curves and climb rows hold a figure for, across the
+/// six periods.
 fn current_cells(conn: &Connection, clock: Clock) -> SqlResult<Vec<Cell>> {
     let mut cells = Vec::new();
     for days in PERIOD_DAYS {
@@ -168,12 +180,24 @@ fn current_cells(conn: &Connection, clock: Clock) -> SqlResult<Vec<Cell>> {
                 }
             }
         }
+        for family in &data.climbing {
+            for best in &family.bests {
+                if let Some(vam) = best.vam {
+                    cells.push(Cell {
+                        key: cell_key(&climb_family(&family.sport), f64::from(best.window_s), days),
+                        figure: vam,
+                        holder: best.activity_id.clone(),
+                        higher_is_better: true,
+                    });
+                }
+            }
+        }
     }
     Ok(cells)
 }
 
-/// Judge the stored curves against the row and write it. Run by the sync job
-/// after it has stored curves, never on a read.
+/// Judge the stored curves and climb rows against the row and write it. Run
+/// after curves are stored and wherever climb rows land, never on a read.
 pub(crate) fn refresh(conn: &Connection, clock: Clock) -> SqlResult<()> {
     let current = current_cells(conn, clock)?;
     let mut arrivals = BTreeMap::new();
@@ -185,10 +209,16 @@ pub(crate) fn refresh(conn: &Connection, clock: Clock) -> SqlResult<()> {
             arrivals.insert(holder.to_string(), arrived);
         }
     }
-    let mut state = read(conn);
+    let stored = read(conn);
+    let mut state = stored.clone();
     judge(&mut state, &current, &|id| {
         arrivals.get(id).copied().flatten()
     });
+    // An unchanged state writes nothing, so a store that moves no best does
+    // not mark the settings domain.
+    if state == stored {
+        return Ok(());
+    }
     write(conn, &state)
 }
 

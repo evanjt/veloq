@@ -5,6 +5,8 @@
 pub(crate) use veloq_import::fit::FIT_EPOCH_UNIX;
 
 pub(crate) const BASE_ENUM: u8 = 0x00;
+#[cfg(test)]
+pub(crate) const BASE_SINT8: u8 = 0x01;
 pub(crate) const BASE_UINT8: u8 = 0x02;
 pub(crate) const BASE_STRING: u8 = 0x07;
 pub(crate) const BASE_SINT32: u8 = 0x85;
@@ -13,6 +15,8 @@ pub(crate) const BASE_UINT32: u8 = 0x86;
 #[cfg(test)]
 pub(crate) const BASE_UINT32Z: u8 = 0x8C;
 
+#[cfg(test)]
+pub(crate) const INVALID_SINT8: u8 = 0x7F;
 pub(crate) const INVALID_UINT8: u8 = 0xFF;
 pub(crate) const INVALID_UINT16: u16 = 0xFFFF;
 pub(crate) const INVALID_UINT32: u32 = 0xFFFF_FFFF;

@@ -671,12 +671,21 @@ fn the_owed_work_at_open_scores_stored_rides_without_a_credential() {
     assert_eq!(start_backfill(), FfiStartOutcome::NotOwed);
 }
 
+/// Scenario: a run with a speed stream and no heart rate, too short for its
+/// own pace curve to fit a critical speed, in a library that holds no
+/// threshold pace.
+///
+/// Expected behaviour: it is not scored until the athlete sets one.
 #[test]
 fn a_run_with_speed_only_is_scored_once_the_athlete_sets_a_threshold_pace() {
+    const SECS: usize = 400;
     let (_dir, mut engine) = engine();
     let mut run = hour(true, None, None);
     run.sport = 1;
     run.sub_sport = 0;
+    run.samples.truncate(SECS);
+    run.totals.elapsed_secs = Some(SECS as f64);
+    run.totals.timer_secs = Some(SECS as f64);
     for s in &mut run.samples {
         s.speed = Some(3.5);
     }
@@ -703,7 +712,7 @@ fn a_run_with_speed_only_is_scored_once_the_athlete_sets_a_threshold_pace() {
     );
 
     let (load, _, source, _, _) = row(&engine, &key);
-    near(load, 100.0);
+    near(load, 100.0 * SECS as f64 / 3600.0);
     assert_eq!(source.as_deref(), Some("veloq"));
     assert_eq!(body(&engine, &key).get("icu_intensity"), None);
 }
@@ -712,7 +721,8 @@ fn a_run_with_speed_only_is_scored_once_the_athlete_sets_a_threshold_pace() {
 /// that holds no threshold pace anywhere, and its own stored pace curve fits a
 /// critical speed of 3.5 m/s.
 ///
-/// Expected behaviour: the backfill scores it by pace against that estimate.
+/// Expected behaviour: it is scored by pace against that estimate as it is
+/// stored, since its figures are kept as its streams are written.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_run_with_speed_only_is_scored_against_the_critical_speed_when_no_pace_is_set() {
@@ -727,25 +737,6 @@ fn a_run_with_speed_only_is_scored_against_the_critical_speed_when_no_pace_is_se
     listing.activity_type = serde_json::from_value(json!({"typeKey": "running"})).unwrap();
     ingest_into(&mut engine, false, &listing, &run.to_fit()).expect("stored");
     let key = garmin_source_key(GARMIN_ID);
-    let points: Vec<f32> = crate::persistence::fitness::curves_local::PACE_DISTANCES
-        .iter()
-        .map(|d| (f64::from(*d) / 3.5) as f32)
-        .collect();
-    engine
-        .db
-        .execute(
-            "INSERT OR REPLACE INTO activity_curves (activity_id, kind, points) VALUES (?1, 'pace', ?2)",
-            rusqlite::params![key, crate::persistence::codec::serialize(&points).unwrap()],
-        )
-        .unwrap();
-
-    let mut attempted = std::collections::HashSet::new();
-    assert_eq!(
-        engine
-            .backfill_ride_metrics_page(&mut attempted, 10)
-            .unwrap(),
-        1
-    );
 
     let (load, _, source, _, _) = row(&engine, &key);
     near(load, 100.0);

@@ -1004,9 +1004,9 @@
     },
     "noActivitiesFor": "Keine Aktivitäten für {{filters}}",
     "searchPlaceholder": "Aktivitäten suchen…",
-    "streamConsentTitle": "Fehlende Aktivitätsdaten laden?",
-    "streamConsentBody_one": "Bei {{count}} Aktivitäten fehlen die Reihen für Herzfrequenz, Leistung und Trittfrequenz. Der Download braucht etwa {{megabytes}} MB Daten.",
-    "streamConsentBody_other": "Bei {{count}} Aktivitäten fehlen die Reihen für Herzfrequenz, Leistung und Trittfrequenz. Der Download braucht etwa {{megabytes}} MB Daten.",
+    "streamConsentTitle": "Fehlende Aktivitätsdaten und Originaldateien laden?",
+    "streamConsentBody_one": "Bei {{count}} Aktivität fehlen aufgezeichnete Daten oder die Originaldatei. Der Download braucht etwa {{megabytes}} MB Daten.",
+    "streamConsentBody_other": "Bei {{count}} Aktivitäten fehlen aufgezeichnete Daten oder die Originaldateien. Der Download braucht etwa {{megabytes}} MB Daten.",
     "streamConsentDownload": "Laden",
     "streamConsentDecline": "Nicht jetzt",
     "sectionsChangedTitleOwed": "Deine Abschnitte werden aktualisiert",
@@ -1954,7 +1954,7 @@
       "turnBack": "Wenden in {{distance}}"
     },
     "returnToRecording": "Zurück zur Aufzeichnung",
-    "batteryOptNudge": "Akku-Optimierung an",
+    "batteryOptNudge": "Akku-Optimierung",
     "batteryOptOpenSettings": "Beheben",
     "writeScopeNotGranted": "Schreibberechtigung wurde nicht erteilt",
     "signInRequired": "Zum Aufzeichnen anmelden",
@@ -2742,8 +2742,6 @@
     "debugMode": "Debug-Modus",
     "debugModeDescription": "Interne Diagnosedaten auf Detailseiten anzeigen",
     "developerDashboardDescription": "Engine-Statistik, FFI-Leistung, Speicher",
-    "experimentalFeatures": "Experimentelle Funktionen",
-    "experimentalDashboardDescription": "Jede experimentelle Funktion ein- oder ausschalten und öffnen",
     "editProfile": "Profil bearbeiten",
     "computedFigures": "Veloqs eigene Fitnesswerte",
     "computedFiguresDescription": "Veloq berechnet Fitness, Ermüdung und Form für Fahrten, die intervals.icu nicht hat, und für eine Bibliothek ohne intervals.icu-Konto. Schalte dies aus, um nur das anzuzeigen, was intervals.icu liefert."
@@ -3262,8 +3260,6 @@
       "next": "Weiter",
       "rest": "Pause",
       "upNext": "Als Nächstes",
-      "done": "Satz erledigt",
-      "skipRest": "Pause überspringen",
       "progress": "{{done}} von {{total}} erledigt",
       "setOf": "Satz {{n}} von {{total}}",
       "repsAt": "{{reps}} × {{weight}}",
@@ -3351,7 +3347,6 @@
       "ungroup": "Aus der Gruppe nehmen",
       "dragHandle": "Zum Umordnen ziehen oder auf eine andere Übung ziehen, um zu gruppieren",
       "resting": "Pause {{time}}",
-      "skipRest": "Pause überspringen",
       "refused": "Diese Änderung wurde abgelehnt.",
       "reviewName": "Krafttraining",
       "saveAsWorkout": "Als Training speichern",
@@ -3390,7 +3385,8 @@
       "noneTickedMessage": "Manuell erfassen oder das Training verwerfen.",
       "logManually": "Manuell erfassen",
       "forgottenTitle": "Training mit Stand {{time}} beenden?",
-      "import": "Importieren"
+      "import": "Importieren",
+      "confirmSet": "Bestätigen"
     },
     "nowBar": {
       "setOf": "{{exercise}} · Satz {{n}} von {{total}}",
@@ -3401,9 +3397,10 @@
       "allDone": "Alle Sätze erledigt",
       "totals": "{{sets}} · {{volume}}",
       "emptyHint": "Füge zum Start eine Übung hinzu",
-      "done": "Fertig",
       "sets_one": "{{count}} Satz",
-      "sets_other": "{{count}} Sätze"
+      "sets_other": "{{count}} Sätze",
+      "endSet": "Satz beenden",
+      "startSet": "Satz starten"
     }
   },
   "support": {
@@ -3423,7 +3420,9 @@
     "tipLarge": "Groß",
     "tipNote": "Ein Trinkgeld ist eine Spende und schaltet nichts frei. Veloq ist für alle kostenlos.",
     "shareCrashLog": "Absturzprotokoll teilen",
-    "noCrashLog": "Keine Abstürze aufgezeichnet"
+    "viewCrashLog": "Absturzprotokoll anzeigen",
+    "noCrashLog": "Keine Abstürze aufgezeichnet",
+    "crashLogUnreadable": "Das Absturzprotokoll konnte nicht gelesen werden"
   },
   "sensors": {
     "title": "Sensoren",
@@ -3903,6 +3902,8 @@
     }
   },
   "experimental": {
+    "onCount_one": "{{count}} an",
+    "onCount_other": "{{count}} an",
     "title": "Experimentelle Funktionen",
     "previewNote": "Das sind frühe Vorschauen und noch nicht fertig. Wenn du eine davon einschaltest, akzeptierst du, dass ihre Daten bei einem künftigen Update gelöscht werden können.",
     "open": "Öffnen",
@@ -5519,7 +5520,13 @@
       "finished": "Alle Sätze sind erledigt",
       "rest": "Pause {{time}}",
       "startRest": "Pause starten",
-      "endRest": "Pause beenden",
+      "endSet": "Satz beenden",
+      "countReps": "Wiederholungen geschafft",
+      "countSeconds": "Sekunden geschafft",
+      "confirmSet": "Bestätigen",
+      "cancelSet": "Abbrechen",
+      "countInvalid": "Ungültige Anzahl",
+      "startSet": "Satz starten",
       "previous": "Davor: {{done}} von {{of}} Sätzen erledigt",
       "next": "Danach: {{done}} von {{of}} Sätzen erledigt",
       "all": "Einheit",
