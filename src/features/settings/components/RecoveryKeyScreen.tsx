@@ -4,6 +4,7 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import * as Clipboard from 'expo-clipboard';
 
+import { useLargeText } from '@/shared/ui/useLargeText';
 import { Button, Row, RowGroup, SectionTitle, Spinner, TextField, Txt } from '@/shared/ui';
 import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
@@ -26,15 +27,29 @@ type Phase =
   | { kind: 'showing'; groups: string[] }
   | { kind: 'confirming'; groups: string[]; asked: number[] };
 
+/** The groups a line of the key holds past the dense text cap, where four no longer fit. */
+const LARGE_TEXT_GROUPS_PER_LINE = 3;
+
 /**
  * The key's groups on two lines, the first holding the rounded-up half: seven
  * groups read as four then three, eight as four then four, and none gives no
- * line.
+ * line. A line holds at most `maxPerLine` groups, so a larger text size adds
+ * lines, shared out evenly with the longer ones first, and a key of two or more
+ * groups never leaves one alone on a line.
  */
-export function keyLines(groups: string[]): string[][] {
+export function keyLines(groups: string[], maxPerLine = Infinity): string[][] {
   if (groups.length === 0) return [];
-  const first = Math.ceil(groups.length / 2);
-  return [groups.slice(0, first), groups.slice(first)].filter((line) => line.length > 0);
+  const count = Math.max(Math.min(2, groups.length), Math.ceil(groups.length / maxPerLine));
+  const base = Math.floor(groups.length / count);
+  const longer = groups.length % count;
+  const lines: string[][] = [];
+  let at = 0;
+  for (let line = 0; line < count; line += 1) {
+    const size = base + (line < longer ? 1 : 0);
+    lines.push(groups.slice(at, at + size));
+    at += size;
+  }
+  return lines;
 }
 
 /**
@@ -77,6 +92,7 @@ export function RecoveryKeyScreen() {
     setAttempt((n) => n + 1);
   };
 
+  const largeText = useLargeText();
   const secondary = isDark ? darkColors.textSecondary : colors.textSecondary;
   const primary = isDark ? darkColors.textPrimary : colors.textPrimary;
 
@@ -227,7 +243,7 @@ export function RecoveryKeyScreen() {
           accessibilityLabel={phase.groups.join(', ')}
           style={[styles.key, { color: primary }]}
         >
-          {keyLines(phase.groups)
+          {keyLines(phase.groups, largeText ? LARGE_TEXT_GROUPS_PER_LINE : undefined)
             .map((line) => line.join(' '))
             .join('\n')}
         </Text>

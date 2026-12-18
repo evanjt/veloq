@@ -7,7 +7,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { darkColors, mapPalette, spacing } from '@/theme';
 import { getActivityCategory, sportMarkColour, type SportFamily } from '../lib/activityCategories';
-import { MAP_CONTROL_SIZE, MapControlButton } from './MapControlButton';
+import { MAP_CONTROL_SIZE } from './MapControlButton';
 import {
   TERRAIN_3D_CONFIG,
   type MapStyleChoice,
@@ -713,15 +713,7 @@ export function RegionalMapView({
 
       {terrainNotice}
 
-      {/* Style toggle */}
-      <MapControlButton
-        style={[styles.button, styles.styleButton, { top: insets.top + spacing.smPlus }]}
-        onPress={toggleStyle}
-        accessibilityLabel={t('maps.toggleStyle')}
-      >
-        <MapControlButton.Glyph name={getStyleIcon(nextStyle)} />
-      </MapControlButton>
-      {/* The control column, one rung below the style toggle. */}
+      {/* The control column, locate and layers; the style is a row of the layers menu. */}
       <MapControlStack
         top={mapTopControlsBottom(insets.top)}
         isDark={isDark}
@@ -738,6 +730,8 @@ export function RegionalMapView({
         activityCount={activities.length}
         bearingAnim={bearingAnim}
         compassShown={compassShown}
+        styleIcon={getStyleIcon(nextStyle)}
+        onToggleStyle={toggleStyle}
         onToggle3D={toggle3D}
         onResetOrientation={resetOrientation}
         onGetLocation={handleGetLocation}
@@ -796,12 +790,6 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: darkColors.surfacePage,
-  },
-  button: {
-    position: 'absolute',
-  },
-  styleButton: {
-    right: spacing.md,
   },
   layerMarker: {
     position: 'absolute',

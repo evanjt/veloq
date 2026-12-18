@@ -153,7 +153,7 @@ vaultDescribe('filterSheet', () => {
 
     it('counts the four controls of the column and the gaps between them', () => {
       expect(mapControlColumnBottom(47)).toBe(
-        mapTopControlsBottom(47) + 4 * controlHeight.button + 3 * spacing.sm
+        mapTopControlsBottom(47) + 3 * controlHeight.button + 2 * spacing.sm
       );
     });
 

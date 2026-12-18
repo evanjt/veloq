@@ -9,7 +9,6 @@ import { useDonation } from '@/shared/app/useDonation';
 import { TipButtons } from '@/shared/ui/TipButtons';
 import { RowGroup } from '@/shared/ui/RowGroup';
 import {
-  GITHUB_ISSUES_URL,
   openForum,
   openStorePage,
   outsideTipUrl,
@@ -59,7 +58,6 @@ export function SupportSection() {
   const offersTip = isAvailable || purchaseSuccess || sponsorUrl !== null;
 
   const textColor = isDark ? darkColors.textPrimary : colors.textPrimary;
-  const mutedColor = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
     <>
@@ -75,14 +73,6 @@ export function SupportSection() {
             label={t('support.review')}
             onPress={() => {
               void openStorePage({ review: true });
-            }}
-          />
-          <ActionLinkRow
-            testID="support-idea"
-            icon="lightbulb-outline"
-            label={t('support.idea')}
-            onPress={() => {
-              void openExternal(`${GITHUB_ISSUES_URL}?labels=enhancement`);
             }}
           />
           <ActionLinkRow
@@ -129,12 +119,9 @@ export function SupportSection() {
           {links ? (
             <ExternalLinkRow url={links.subscription} label={t('settings.subscribe')}>
               <Icon name="heart" size={iconSize.md} color={colors.chartPink} />
-              <View style={styles.rowTextGroup}>
-                <Text style={[styles.rowText, { color: textColor }]}>intervals.icu</Text>
-                <Text style={[styles.rowSubtext, { color: mutedColor }]}>
-                  {t('settings.subscribe')}
-                </Text>
-              </View>
+              <Text style={[styles.rowText, { color: textColor }]}>
+                intervals.icu · {t('settings.subscribe')}
+              </Text>
             </ExternalLinkRow>
           ) : null}
         </RowGroup>
@@ -147,12 +134,6 @@ const styles = StyleSheet.create({
   rowText: {
     ...typography.body,
     flex: 1,
-  },
-  rowTextGroup: {
-    flex: 1,
-  },
-  rowSubtext: {
-    ...typography.caption,
   },
   tipBlock: {
     gap: spacing.xs,

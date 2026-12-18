@@ -66,6 +66,7 @@ async function renderStack(props: Partial<React.ComponentProps<typeof MapControl
     onToggleSections: jest.fn(),
     onToggleRoutes: jest.fn(),
     onFitAll: jest.fn(),
+    onToggleStyle: jest.fn(),
   };
   await render(
     <MapControlStack
@@ -80,6 +81,7 @@ async function renderStack(props: Partial<React.ComponentProps<typeof MapControl
       showRoutes={false}
       userLocationActive={false}
       locationLoading={false}
+      styleIcon="weather-night"
       sectionCount={3}
       routeCount={2}
       activityCount={10}
@@ -223,6 +225,21 @@ describe('mapControlStack', () => {
         expect(menu.top).toBe(100 + (MAP_CONTROL_SIZE + spacing.sm));
       }
     );
+
+    it('leads the menu with the map style and closes the menu on a press of it', async () => {
+      const handlers = await renderStack();
+
+      await fireEvent.press(screen.getByTestId('map-layers'));
+      const menu = screen.getByTestId('map-layers-menu');
+      const rowIds = within(menu)
+        .getAllByTestId(/^map-(toggle|fit)/)
+        .map((row) => row.props.testID);
+      expect(rowIds[0]).toBe('map-toggle-style');
+
+      await fireEvent.press(screen.getByTestId('map-toggle-style'));
+      expect(handlers.onToggleStyle).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('map-layers-menu')).toBeNull();
+    });
 
     it('opens a menu with every available layer, its state, and fit-all', async () => {
       const handlers = await renderStack();
@@ -634,6 +651,8 @@ vaultDescribe('mapControlButton', () => {
             isDark={false}
             is3DMode
             can3D
+            styleIcon="weather-night"
+            onToggleStyle={jest.fn()}
             compassShown={false}
             showActivities
             showHeatmap={false}

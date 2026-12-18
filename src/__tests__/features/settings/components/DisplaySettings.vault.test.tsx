@@ -393,6 +393,31 @@ function renderDisplay() {
 
 afterAll(settleVariants);
 
+describe('computed figures row', () => {
+  beforeAll(() => {
+    useVariant('react-i18next', 0);
+    useVariant('@/shared/storage', 0);
+    useVariant('@/shared/native/engine', 0);
+    useVariant('@/shared/app/useAthlete', 0);
+    useVariant('@/features/stats', 0);
+    useVariant('@/shared/app/navigation', 0);
+    useVariant('expo-router', 0);
+    useVariant('react-native-iap', 0);
+    useVariant('@/features/settings/stores/MapPreferencesContext', 0);
+    useVariant('@/shared/storage/librarySize', 0);
+    useVariant('@/features/settings/lib/autobackup', 0);
+    useVariant('@/features/settings/components/EditScreensRow', 0);
+    useVariant('@/features/settings', 0);
+    useVariant('@/shared/app', 0);
+  });
+
+  it('keeps the padding of its sibling rows so the label and switch stay off the card edge', () => {
+    const { getByTestId } = renderDisplay();
+    const target = StyleSheet.flatten(getByTestId('settings-computed-figures').props.style);
+    expect(target.paddingLeft).toBe(spacing.md);
+  });
+});
+
 describe('spokeTitleNotRepeated', () => {
   beforeAll(() => {
     useVariant('react-i18next', 0);

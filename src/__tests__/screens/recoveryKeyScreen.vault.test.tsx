@@ -16,6 +16,12 @@ import { shareText } from '@/shared/native/shareFile';
 import { savePasswordCredential } from '@/shared/native/passwordManager';
 import { confirmAction } from '@/shared/ui/dialog';
 
+const mockDimensions = jest.fn();
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  ...jest.requireActual('react-native/Libraries/Utilities/useWindowDimensions'),
+  __esModule: true,
+  default: () => mockDimensions(),
+}));
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('@/shared/ui/dialog', () => ({
@@ -55,6 +61,7 @@ jest.mock('@/features/settings/lib/backup/backupKey', () => ({
 }));
 
 beforeEach(() => {
+  mockDimensions.mockReturnValue({ width: 360, height: 800, scale: 3, fontScale: 1 });
   mockShow.mockReset().mockResolvedValue('ABCD EFGH IJKL');
   mockConfirm.mockReset();
   mockChange.mockReset().mockResolvedValue(null);
@@ -182,6 +189,35 @@ describe('keyLines', () => {
   it('gives no line for no groups', () => {
     expect(keyLines([])).toEqual([]);
   });
+
+  it('spreads seven groups over three lines of at most three, never leaving one alone', () => {
+    expect(keyLines(groups(7), 3)).toEqual([
+      ['G1', 'G2', 'G3'],
+      ['G4', 'G5'],
+      ['G6', 'G7'],
+    ]);
+  });
+
+  it('spreads eight groups over three lines of at most three', () => {
+    expect(keyLines(groups(8), 3)).toEqual([
+      ['G1', 'G2', 'G3'],
+      ['G4', 'G5', 'G6'],
+      ['G7', 'G8'],
+    ]);
+  });
+
+  it('keeps two lines when the cap already fits them', () => {
+    expect(keyLines(groups(8), 4)).toEqual(keyLines(groups(8)));
+  });
+});
+
+it('draws the key on balanced lines at large text', async () => {
+  mockShow.mockResolvedValueOnce('AAAA BBBB CCCC DDDD EEEE FFFF GGGG');
+  mockDimensions.mockReturnValue({ width: 360, height: 800, scale: 3, fontScale: 2 });
+  await open();
+  expect(screen.getByTestId('recovery-key-groups').props.children).toBe(
+    'AAAA BBBB CCCC\nDDDD EEEE\nFFFF GGGG'
+  );
 });
 
 it('changes the key from the showing phase behind the same confirm as the row', async () => {

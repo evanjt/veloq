@@ -1,0 +1,15 @@
+# Scroll the sheet's card back to its top, so the capture shows it from the same row whatever the
+# drag that raised the sheet left behind. The drag scrolls the card by the part of it the sheet's
+# rise did not use, which changes from run to run. A wheel scroll stops at the top, so it does not.
+# Without the capture script's wheel server (SCROLL_URL) the card is left as the drag left it.
+appId: ${APP_ID}
+---
+- evalScript: "${output.cardTopServed = typeof SCROLL_URL !== 'undefined' && SCROLL_URL !== ''}"
+- runFlow:
+    when:
+      true: ${output.cardTopServed}
+    commands:
+      - evalScript: "${output.cardTopStatus = http.post(SCROLL_URL + '/top', { body: 'top' }).status}"
+      - assertTrue: ${output.cardTopStatus == 200}
+      - waitForAnimationToEnd:
+          timeout: 3000

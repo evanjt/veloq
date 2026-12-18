@@ -309,9 +309,9 @@ export function StorageStatsPanel({
   });
   // The size the clear row frees, read as a floor while a store has not answered.
   const mapCacheText = formatFileSize(mapCache.bytes);
-  const mapCacheSize = mapCache.complete
-    ? mapCacheText
-    : t('settings.sizeAtLeast', { size: mapCacheText });
+  const mapCacheSize = (
+    mapCache.complete ? mapCacheText : t('settings.sizeAtLeast', { size: mapCacheText })
+  ).replace(/(\d) (?=[A-Za-z]+$)/, '$1\u00a0');
   const budgetMb = useTileCacheSettings((state) => state.budgetMb);
   const setBudgetMb = useTileCacheSettings((state) => state.setBudgetMb);
 

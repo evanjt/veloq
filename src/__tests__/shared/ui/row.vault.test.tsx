@@ -7,7 +7,7 @@ import { Row } from '@/shared/ui/Row';
 import { NavRow } from '@/shared/ui/NavRow';
 import { ExternalLinkRow } from '@/shared/ui/ExternalLinkRow';
 import { Icon } from '@/shared/ui/Icon';
-import { colors, iconSize, layout } from '@/theme';
+import { colors, iconSize, layout, slopToMinTapTarget } from '@/theme';
 
 jest.mock('@/shared/app', () => ({
   useTheme: () => ({ isDark: false }),
@@ -43,6 +43,18 @@ describe('Row', () => {
     expect(getByTestId('row-chevron', { includeHiddenElements: true })).toBeTruthy();
     await fireEvent.press(row);
     expect(onPress).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws a row at the height its content gives it and lifts the target by slop', async () => {
+    const { getByRole } = await render(
+      <Row behaviour="navigate" onPress={jest.fn()} accessibilityLabel="Open" drawnHeight={22}>
+        <Text>Details</Text>
+      </Row>
+    );
+
+    const row = getByRole('button', { name: 'Open' });
+    expect(StyleSheet.flatten(row.props.style) as object).toMatchObject({ minHeight: 22 });
+    expect(row.props.hitSlop).toEqual(slopToMinTapTarget(22));
   });
 
   it('keeps a trailing accessory a separate control beside a pressable row', async () => {
@@ -288,5 +300,64 @@ describe('row glyphs', () => {
     expect(row.props.accessibilityActions).toEqual([{ name: 'exclude', label: 'Exclude' }]);
     row.props.onAccessibilityAction({ nativeEvent: { actionName: 'exclude' } });
     expect(run).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Row action at large text', () => {
+  const mockFontScale = { value: 1 };
+
+  beforeEach(() => {
+    jest
+      .spyOn(require('react-native'), 'useWindowDimensions')
+      .mockImplementation(() => ({
+        width: 360,
+        height: 800,
+        scale: 3,
+        fontScale: mockFontScale.value,
+      }));
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  function direction(node: { props: { style?: unknown } } | null): string {
+    return (
+      (StyleSheet.flatten(node?.props.style as object) as { flexDirection?: string })
+        ?.flexDirection ?? 'column'
+    );
+  }
+
+  function hostParent(node: { parent: unknown }) {
+    let parent = node.parent as {
+      type: unknown;
+      parent: unknown;
+      props: { style?: unknown };
+    } | null;
+    while (parent && typeof parent.type !== 'string') {
+      parent = parent.parent as typeof parent;
+    }
+    return parent;
+  }
+
+  it('sits beside the text at the default size', async () => {
+    mockFontScale.value = 1;
+    const { getByTestId, getByText } = await render(
+      <Row action={<Text testID="act">Save</Text>}>
+        <Text>Status</Text>
+      </Row>
+    );
+    expect(hostParent(getByTestId('act'))).toBe(hostParent(getByText('Status')));
+  });
+
+  it('stacks below the text past the dense cap, so the text keeps the row width', async () => {
+    mockFontScale.value = 2;
+    const { getByTestId, getByText } = await render(
+      <Row testID="row" action={<Text testID="act">Save</Text>}>
+        <Text>Status</Text>
+      </Row>
+    );
+    const action = hostParent(getByTestId('act'));
+    const text = hostParent(getByText('Status'));
+    expect(action).not.toBe(text);
+    expect(hostParent(action as never)).toBe(hostParent(text as never));
+    expect(direction(hostParent(action as never))).toBe('column');
   });
 });

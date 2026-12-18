@@ -18,6 +18,7 @@ import {
   Divider,
   Stack,
   Txt,
+  useLargeText,
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { openExternal } from '@/shared/app/openExternal';
@@ -51,6 +52,7 @@ import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 function LoginScreenContent() {
   const { t } = useTranslation();
   const { isDark, colors: themeColors } = useTheme();
+  const largeText = useLargeText();
   const enterDemoMode = useAuthStore((state) => state.enterDemoMode);
   const enterFilesMode = useAuthStore((state) => state.enterFilesMode);
   const queryClient = useQueryClient();
@@ -365,7 +367,9 @@ function LoginScreenContent() {
               onPress={handleOpenVeloqPrivacy}
               size="caption"
             />
-            <View style={styles.intervalsLinks} testID="login-intervals-links">
+            <View
+              style={[styles.intervalsLinks, largeText && styles.intervalsLinksWrap]}
+              testID="login-intervals-links">
               <Txt role="caption" tone="secondary">
                 intervals.icu:
               </Txt>
@@ -482,6 +486,9 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: spacing.sm,
+  },
+  intervalsLinksWrap: {
+    flexWrap: 'wrap',
   },
   linkSeparator: {
     color: colors.textSecondary,

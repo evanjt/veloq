@@ -47,19 +47,19 @@ export function filterSheetDefaultLoweredHeight(bottomClearance: number): number
 }
 
 /**
- * Distance from the screen's top edge to the foot of the map's top controls, the
- * style toggle that leads the control column.
+ * Distance from the screen's top edge to the head of the map's control column, which
+ * nothing sits above.
  */
 export function mapTopControlsBottom(insetTop: number): number {
-  return insetTop + spacing.smPlus + controlHeight.button + spacing.sm;
+  return insetTop + spacing.smPlus;
 }
 
 /**
- * The map's control column: 3D, compass, locate and the layers control, stacked with this gap
- * between them. The layers control shows only when the map has a layer, so the column is three
- * controls without it; the sheet's cap is set for all four.
+ * The map's control column: compass, locate and the layers control, stacked with this gap
+ * between them. The compass shows only while the map is turned, so the column is two
+ * controls at rest; the sheet's cap is set for all three.
  */
-const MAP_CONTROL_COLUMN_CONTROLS = 4;
+const MAP_CONTROL_COLUMN_CONTROLS = 3;
 export const MAP_CONTROL_COLUMN_GAP = spacing.sm;
 
 /**

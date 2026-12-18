@@ -14,6 +14,7 @@ import { RegionalMapView } from '@/features/maps/components/RegionalMapView';
 import { TERRAIN_UNAVAILABLE_TEST_ID } from '@/features/maps/components/TerrainUnavailableNotice';
 import { decodeCoords } from 'veloqrs';
 import { mapTabFitInset } from '@/features/maps/lib/cameraPadding';
+import { popupMaxHeight } from '@/features/maps/lib/filterSheet';
 import type { ActivityBoundsItem } from '@/types';
 import { stubHardwareBack } from '@/__tests__/__shared__/hardwareBack';
 import { useBottomPills } from '@/shared/ui/bottomPills';
@@ -298,7 +299,7 @@ describe('RegionalMapView', () => {
         width: 390,
         height: 844,
         sheetHeight: 140,
-        popupHeight: 844 - 148 - 107,
+        popupHeight: popupMaxHeight(844, 148, METRICS.insets.top) ?? 0,
         insetTop: METRICS.insets.top,
         insetBottom: METRICS.insets.bottom,
         coveredRight: spacing.md + MAP_CONTROL_SIZE,
@@ -756,12 +757,19 @@ describe('RegionalMapView', () => {
     const view = await renderRegional();
     expect(mockStatusBarStyles.at(-1)).toBe('dark');
 
-    const toggleStyle = screen.getByLabelText('maps.toggleStyle');
-    await act(async () => fireEvent.press(toggleStyle));
+    expect(screen.queryByTestId('map-style-toggle')).toBeNull();
+    // A press of the row closes the menu, so each step opens it again.
+    const stepStyle = async () => {
+      if (!screen.queryByTestId('map-layers-menu')) {
+        await act(async () => fireEvent.press(screen.getByTestId('map-layers')));
+      }
+      await act(async () => fireEvent.press(screen.getByTestId('map-toggle-style')));
+    };
+    await stepStyle();
     expect(mockStatusBarStyles.at(-1)).toBe('light');
-    await act(async () => fireEvent.press(toggleStyle));
+    await stepStyle();
     expect(mockStatusBarStyles.at(-1)).toBe('light');
-    await act(async () => fireEvent.press(toggleStyle));
+    await stepStyle();
     expect(mockStatusBarStyles.at(-1)).toBe('dark');
 
     mockPathname = '/activity/a1';

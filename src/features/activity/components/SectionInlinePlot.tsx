@@ -57,7 +57,6 @@ import { rowIsUnchanged } from '@/shared/ui/rowMemo';
 import { NameText } from '@/shared/ui/NameText';
 import { FitText } from '@/shared/ui/FitText';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
-import { labelWords } from '@/shared/ui/buttonRowLayout';
 import {
   DIRECTION_BADGE_WIDTH,
   DIRECTION_LABEL_WIDTH,
@@ -67,7 +66,6 @@ import {
   SECTION_KEY_SIZE,
   SECTION_PLOT_HEIGHT,
   SECTION_PLOT_WIDTH,
-  sectionMetaStacks,
   sectionRowHeight,
   sectionRowShowsRange,
   SECTION_ROW_PADDING,
@@ -396,13 +394,6 @@ export const SectionInlinePlot = memo(
     const { fontScale } = useWindowDimensions();
     const showRange = sectionRowShowsRange(rowWidth, fontScale);
 
-    // The drawn width of a leading badge and of each word on a direction's line, keyed by what
-    // it measures. The words are drawn at the text size the line uses, so they decide the wrap.
-    const [measures, setMeasures] = useState<Readonly<Record<string, number>>>({});
-    const measure = useCallback((key: string, width: number) => {
-      setMeasures((prev) => (prev[key] === width ? prev : { ...prev, [key]: width }));
-    }, []);
-
     // Only row 0's ref is forwarded to the parent - it's the anchor point the
     // scrub hit-test measures at gesture start. Other rows don't need refs.
     const ownRef = useRef<ViewInstance | null>(null);
@@ -456,6 +447,7 @@ export const SectionInlinePlot = memo(
                 onPress={handleOpen}
                 behaviour="navigate"
                 inset="none"
+                drawnHeight={typography.bodyBold.lineHeight}
                 accessibilityLabel={t('insights.graphic.openSection', {
                   name: group.sectionName,
                 })}
@@ -491,25 +483,13 @@ export const SectionInlinePlot = memo(
               ]
                 .filter(Boolean)
                 .join(' · ');
-              const metaWords = labelWords(metaLine);
-              const widestWord = Math.max(
-                0,
-                ...metaWords.map((_, j) => measures[`word:${dirIndex}:${j}`] ?? 0)
-              );
-              const hasLead = isPartialDirection || showDirection;
-              const metaStacked = sectionMetaStacks({
-                rowWidth,
-                showRange,
-                leadWidth: hasLead ? (measures[`lead:${dirIndex}`] ?? 0) : 0,
-                widestWord,
-              });
               const meta = (
                 <Txt
                   testID={`section-inline-meta-${suffix}`}
                   role="caption"
                   tone="secondary"
                   dense
-                  style={metaStacked ? styles.metaOwnLine : undefined}
+                  numberOfLines={1}
                 >
                   {metaLine}
                 </Txt>
@@ -529,7 +509,6 @@ export const SectionInlinePlot = memo(
                     <Txt
                       testID={`section-inline-partial-${suffix}`}
                       accessibilityLabel={t('sections.partial')}
-                      onLayout={(e) => measure(`lead:${dirIndex}`, e.nativeEvent.layout.width)}
                       role="caption"
                       tone="secondary"
                     >
@@ -539,8 +518,7 @@ export const SectionInlinePlot = memo(
                     showDirection && (
                       <Txt
                         accessibilityLabel={t(isReverse ? 'sections.reverse' : 'sections.forward')}
-                        onLayout={(e) => measure(`lead:${dirIndex}`, e.nativeEvent.layout.width)}
-                        role="caption"
+                          role="caption"
                         tone="secondary"
                         style={styles.directionBadge}
                       >
@@ -557,7 +535,7 @@ export const SectionInlinePlot = memo(
                         {formatLap(encounter, sportType, isMetric)}
                       </FitText>
                     )}
-                    {!metaStacked && meta}
+                    {meta}
                   </View>
                   <View testID={`section-inline-markers-${suffix}`} style={styles.markerSlot}>
                     {!encounter.isComplete && !isPartialDirection && (
@@ -613,28 +591,6 @@ export const SectionInlinePlot = memo(
                       </View>
                     </ScrubHandle>
                   ) : null}
-                  {metaStacked ? meta : null}
-                  <View
-                    style={styles.measureProbe}
-                    pointerEvents="none"
-                    accessibilityElementsHidden
-                    importantForAccessibility="no-hide-descendants"
-                  >
-                    {metaWords.map((word, j) => (
-                      <Txt
-                        key={j}
-                        testID={`section-inline-measure-${suffix}-${j}`}
-                        role="caption"
-                        tone="secondary"
-                        dense
-                        onLayout={(e) =>
-                          measure(`word:${dirIndex}:${j}`, e.nativeEvent.layout.width)
-                        }
-                      >
-                        {word}
-                      </Txt>
-                    ))}
-                  </View>
                 </View>
               );
             })}
@@ -700,12 +656,10 @@ const styles = StyleSheet.create({
     flex: 1,
     color: colors.textPrimary,
   },
-  // The wrap exists for the distance and traversals line, which drops to a line of its own when
-  // the text column cannot hold its widest word. The text column's basis is zero, so the pace,
-  // the markers and the plot still share one line.
+  // The text column's basis is zero, so the pace, the distance and traversals line, the markers
+  // and the plot share one line and the row keeps the height sectionRowHeight gives it.
   directionRow: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
     alignItems: 'center',
     gap: DIRECTION_ROW_GAP,
     paddingLeft: DIRECTION_LABEL_WIDTH,
@@ -745,16 +699,5 @@ const styles = StyleSheet.create({
   pace: {
     ...PACE_TYPE,
     color: colors.textPrimary,
-  },
-  metaOwnLine: {
-    flexBasis: '100%',
-  },
-  // Out of the flow and invisible, each word on a line of its own so it reports its drawn width.
-  measureProbe: {
-    position: 'absolute',
-    left: 0,
-    top: 0,
-    opacity: 0,
-    alignItems: 'flex-start',
   },
 });

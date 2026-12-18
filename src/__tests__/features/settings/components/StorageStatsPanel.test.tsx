@@ -473,7 +473,8 @@ describe('StorageStatsPanel', () => {
         const row = getByTestId('storage-clear-map-cache');
         expect(row).toBeTruthy();
         expect(getByText('settings.clearMapCaches')).toBeTruthy();
-        expect(getByText(formatFileSize(12_000_000))).toBeTruthy();
+        const size = getByText(formatFileSize(12_000_000)).props.children;
+        expect(size).toBe(formatFileSize(12_000_000).replace(' ', '\u00a0'));
       });
 
       it('marks the size on the clear row as at least while a store has not answered', () => {

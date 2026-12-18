@@ -345,6 +345,8 @@ describe('filledAccentInk', () => {
             isDark={isDark}
             is3DMode
             can3D
+            styleIcon="weather-night"
+            onToggleStyle={jest.fn()}
             compassShown={false}
             showActivities
             showHeatmap={false}

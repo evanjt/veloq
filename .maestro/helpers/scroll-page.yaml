@@ -1,0 +1,23 @@
+# Scroll the screen one page, by the same distance every time. The capture script serves a mouse
+# wheel scroll at SCROLL_URL, and a wheel notch is a fixed distance, so light and dark pages stop at
+# the same offset. A swipe lands up to 40 px apart from run to run, so one is used only when the
+# flow runs outside the capture script, where nothing is served.
+appId: ${APP_ID}
+---
+- evalScript: "${output.pageScrollServed = typeof SCROLL_URL !== 'undefined' && SCROLL_URL !== ''}"
+- runFlow:
+    when:
+      true: ${output.pageScrollServed}
+    commands:
+      - evalScript: "${output.pageScrollStatus = http.post(SCROLL_URL + '/page', { body: 'page' }).status}"
+      - assertTrue: ${output.pageScrollStatus == 200}
+- runFlow:
+    when:
+      true: ${!output.pageScrollServed}
+    commands:
+      - swipe:
+          start: 50%, 82%
+          end: 50%, 30%
+          duration: 10000
+- waitForAnimationToEnd:
+    timeout: 3000

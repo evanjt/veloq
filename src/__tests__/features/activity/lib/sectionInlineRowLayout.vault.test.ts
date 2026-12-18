@@ -1,5 +1,4 @@
 import {
-  sectionMetaStacks,
   sectionRowHeight,
   sectionRowShowsRange,
 } from '@/features/activity/lib/sectionInlineRowLayout';
@@ -60,52 +59,5 @@ describe('sectionRowShowsRange', () => {
 
   it('drops the range on a row with no width at all', () => {
     expect(sectionRowShowsRange(0, 1)).toBe(false);
-  });
-});
-
-describe('sectionMetaStacks', () => {
-  const beside = { leadWidth: 16, widestWord: 60 };
-
-  it('keeps the line beside the pace while the column holds its widest word', () => {
-    expect(sectionMetaStacks({ rowWidth: 375, showRange: false, ...beside })).toBe(false);
-  });
-
-  it('stacks the line when the column is narrower than its widest word', () => {
-    expect(
-      sectionMetaStacks({ rowWidth: 260, showRange: false, leadWidth: 16, widestWord: 120 })
-    ).toBe(true);
-  });
-
-  it('gives a row with no leading badge the room of that badge', () => {
-    const rowWidth = 260;
-    const widestWord = 80;
-
-    expect(sectionMetaStacks({ rowWidth, showRange: false, leadWidth: 16, widestWord })).toBe(true);
-    expect(sectionMetaStacks({ rowWidth, showRange: false, leadWidth: 0, widestWord })).toBe(false);
-  });
-
-  it('stacks the line sooner while the range still prints beside the plot', () => {
-    const withRange = sectionMetaStacks({
-      rowWidth: 260,
-      showRange: true,
-      leadWidth: 16,
-      widestWord: 60,
-    });
-    const withoutRange = sectionMetaStacks({
-      rowWidth: 260,
-      showRange: false,
-      leadWidth: 16,
-      widestWord: 60,
-    });
-
-    expect(withRange).toBe(true);
-    expect(withoutRange).toBe(false);
-  });
-
-  it('keeps the line beside the pace until the row has been measured', () => {
-    expect(sectionMetaStacks({ rowWidth: undefined, showRange: false, ...beside })).toBe(false);
-    expect(
-      sectionMetaStacks({ rowWidth: 260, showRange: false, leadWidth: 16, widestWord: 0 })
-    ).toBe(false);
   });
 });

@@ -151,7 +151,6 @@ function RouteOverlaySheetContent() {
         testID="route-overlay-none"
         onPress={() => resolve(null)}
       >
-        <Icon name="close-circle-outline" size={iconSize.md} color={textSecondary} />
         <Text style={[styles.rowTitle, { color: textPrimary }]}>
           {t('recording.routeOverlay.none', 'No route')}
         </Text>

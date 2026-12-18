@@ -75,7 +75,27 @@ export function BackupSummaryView({
       </SectionTitle>
       <SettingsCard>
         <RowGroup>
-          <Row>
+          <Row
+            action={
+              lead === 'saveKey' ? (
+                <Button
+                  testID="backup-save-key-button"
+                  label={t('backup.pausedForKeyAction')}
+                  variant="primary"
+                  size="sm"
+                  onPress={() => void openRecoverySetupStep()}
+                />
+              ) : (
+                <Button
+                  testID="backup-now-button"
+                  label={lead === 'cancel' ? t('common.cancel') : t('backup.backupNow')}
+                  variant="secondary"
+                  size="sm"
+                  onPress={run.handleBackupNow}
+                />
+              )
+            }
+          >
             <Icon name="history" size={iconSize.lg} color={iconColor} />
             <View style={styles.fill}>
               <BackupStatusLine
@@ -135,23 +155,6 @@ export function BackupSummaryView({
                 </StatusLine>
               ) : null}
             </View>
-            {lead === 'saveKey' ? (
-              <Button
-                testID="backup-save-key-button"
-                label={t('backup.pausedForKeyAction')}
-                variant="primary"
-                size="sm"
-                onPress={() => void openRecoverySetupStep()}
-              />
-            ) : (
-              <Button
-                testID="backup-now-button"
-                label={lead === 'cancel' ? t('common.cancel') : t('backup.backupNow')}
-                variant="secondary"
-                size="sm"
-                onPress={run.handleBackupNow}
-              />
-            )}
           </Row>
           <SwitchRow
             icon="cloud-sync-outline"

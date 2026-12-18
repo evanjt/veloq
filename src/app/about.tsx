@@ -52,9 +52,6 @@ function AboutScreenContent() {
                 </Txt>
               </View>
             </View>
-            <Txt testID="about-disclaimer" tone="secondary" style={styles.disclaimer}>
-              {t('about.disclaimer')}
-            </Txt>
           </View>
         </SettingsCard>
 
@@ -142,6 +139,10 @@ function AboutScreenContent() {
             </SettingsCard>
           </>
         ) : null}
+
+        <Txt testID="about-disclaimer" tone="secondary" style={styles.disclaimer}>
+          {t('about.disclaimer')}
+        </Txt>
       </ScreenScrollView>
     </ScreenSafeAreaView>
   );
@@ -166,7 +167,8 @@ const styles = {
   },
   disclaimer: {
     ...typography.caption,
-    marginTop: spacing.sm,
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.md,
   },
   linkText: {
     flex: 1,

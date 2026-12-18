@@ -8,6 +8,7 @@
  */
 
 import React from 'react';
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 
 import RouteOverlaySheet from '@/app/sheets/route-overlay';
@@ -247,4 +248,14 @@ it('marks only the chosen route with the shared row check', async () => {
   expect(check('route-overlay-option-long')).not.toBeNull();
   expect(check('route-overlay-option-short')).toBeNull();
   expect(check('route-overlay-none')).toBeNull();
+});
+
+it('leads the "No route" row with the radio alone, no glyph of its own', async () => {
+  const { screen } = await renderPicker();
+  const glyphs = (id: string) =>
+    within(screen.getByTestId(id)).UNSAFE_queryAllByType(MaterialCommunityIcons);
+
+  expect(glyphs('route-overlay-none').map((g) => g.props.name)).not.toContain(
+    'close-circle-outline'
+  );
 });

@@ -8,6 +8,7 @@ import {
   iconSize,
   layout,
   opacity,
+  slopToMinTapTarget,
   spacing,
   stroke,
   typography,
@@ -15,6 +16,7 @@ import {
 import { Icon, type IconName } from './Icon';
 import { accessibleActions, type AccessibleAction } from './accessibleActions';
 import { PressTarget } from './PressTarget';
+import { useLargeText } from './useLargeText';
 
 /** One size for every glyph a row draws at its edges, so rows in a list match. */
 const glyphSize = iconSize.md;
@@ -47,6 +49,11 @@ interface RowBaseProps {
   value?: string | undefined;
   valueTestID?: string | undefined;
   /**
+   * A button the row carries beside its text. Past the dense cap it drops under the
+   * text instead, so a button that keeps its width cannot squeeze the text to a word a line.
+   */
+  action?: React.ReactNode;
+  /**
    * `row` pads the row's own edges, for a row that is the full width of its
    * screen or card. `none` leaves them to a container that already pads, such as
    * a list inside a card.
@@ -54,6 +61,12 @@ interface RowBaseProps {
   inset?: 'row' | 'none' | undefined;
   /** Drops the row's vertical padding, so a row of one line is held at the tap-target height alone. */
   dense?: boolean | undefined;
+  /**
+   * The height the row's content draws at, when that is under the tap target. The row is drawn at
+   * that height and its hit slop lifts the target to the platform minimum, for a row that sits
+   * inside a card whose own height is budgeted.
+   */
+  drawnHeight?: number | undefined;
   /** The row's target, for a sheet that anchors to the control that opened it. */
   ref?: React.Ref<ViewInstance>;
 }
@@ -108,6 +121,7 @@ export function Row({
   accessory,
   value,
   valueTestID,
+  action,
   behaviour,
   busy,
   selected,
@@ -116,9 +130,11 @@ export function Row({
   iconTone,
   inset = 'row',
   dense,
+  drawnHeight,
   ref,
 }: RowProps) {
   const { isDark } = useTheme();
+  const largeText = useLargeText();
   const palette = isDark ? darkColors : colors;
   const glyphColour = palette.textSecondary;
   const accent = palette.actionPrimary;
@@ -145,12 +161,31 @@ export function Row({
     );
 
   if (!onPress) {
-    return (
-      <View ref={ref} testID={testID} style={[styles.row, inset === 'none' && styles.flush]}>
+    const stacked = action != null && largeText;
+    const content = (
+      <>
         {leadingGlyph}
         {children}
         {valueText}
         {accessory}
+        {stacked ? null : action}
+      </>
+    );
+    if (stacked) {
+      return (
+        <View
+          ref={ref}
+          testID={testID}
+          style={[styles.stack, inset === 'none' ? styles.flush : styles.stackInset]}
+        >
+          <View style={[styles.row, styles.flush, styles.dense]}>{content}</View>
+          <View style={styles.stackedAction}>{action}</View>
+        </View>
+      );
+    }
+    return (
+      <View ref={ref} testID={testID} style={[styles.row, inset === 'none' && styles.flush]}>
+        {content}
       </View>
     );
   }
@@ -176,10 +211,12 @@ export function Row({
       {...accessibleActions(actions)}
       onPress={onPress}
       disabled={disabled}
+      hitSlop={drawnHeight === undefined ? undefined : slopToMinTapTarget(drawnHeight)}
       style={[
         styles.row,
         inset === 'none' && styles.flush,
-        dense && styles.dense,
+        (dense || drawnHeight !== undefined) && styles.dense,
+        drawnHeight !== undefined && { minHeight: drawnHeight },
         accessory != null && styles.besideAccessory,
         disabled && styles.disabled,
       ]}
@@ -235,6 +272,17 @@ const styles = StyleSheet.create({
   },
   flush: {
     paddingHorizontal: 0,
+  },
+  stack: {
+    flexDirection: 'column',
+    gap: spacing.sm,
+  },
+  stackInset: {
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  stackedAction: {
+    alignSelf: 'flex-start',
   },
   dense: {
     paddingVertical: 0,

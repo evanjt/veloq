@@ -171,7 +171,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   crashLogText: {
-    ...typography.bodySmallBold,
+    ...typography.body,
     flex: 1,
   },
 });

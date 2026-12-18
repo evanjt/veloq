@@ -164,7 +164,6 @@ function DisplaySettingsComponent({
       ) : null}
 
       <SwitchRow
-        inset="none"
         title={t('settings.computedFigures')}
         description={t('settings.computedFiguresDescription')}
         value={computedFigures}

@@ -23,6 +23,13 @@ import { accountScreen, provider } from '../__shared__/accountScreen';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 import { ProfileAccountSection } from '@/features/settings/components/ProfileAccountSection';
 
+let mockFontScale = 1;
+jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
+  ...jest.requireActual('react-native/Libraries/Utilities/useWindowDimensions'),
+  __esModule: true,
+  default: () => ({ width: 390, height: 844, scale: 3, fontScale: mockFontScale }),
+}));
+
 jest.mock('@/shared/app/NetworkContext', () => ({
   useNetwork: () => ({ isOnline: true }),
   useIsOnline: () => true,
@@ -429,6 +436,17 @@ describe('login', () => {
           render(<LoginScreen />);
 
           expect(screen.getByTestId('login-intervals-links')).toHaveStyle({ flexWrap: 'nowrap' });
+        });
+
+        it('lets the intervals.icu links wrap at large text, so the terms link is not cut off', () => {
+          mockFontScale = 2;
+          try {
+            render(<LoginScreen />);
+
+            expect(screen.getByTestId('login-intervals-links')).toHaveStyle({ flexWrap: 'wrap' });
+          } finally {
+            mockFontScale = 1;
+          }
         });
       });
     });

@@ -123,10 +123,10 @@ export function SummaryCardSection() {
 
 const makeStyles = () =>
   StyleSheet.create({
-    // No horizontal inset: the card's own padding is the only space between the settings card's
-    // edge and the plot, so the plot takes the settings card's width less that padding.
+    // The preview is inset from the settings card's edges so its side shadow is not clipped there.
     summaryCardPreview: {
       paddingTop: spacing.sm,
+      paddingHorizontal: spacing.md,
     },
     chipSet: {
       flexDirection: 'row',

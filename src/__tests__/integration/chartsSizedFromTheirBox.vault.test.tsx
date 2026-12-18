@@ -309,13 +309,13 @@ describe('charts sized from their box, not the window', () => {
     expect(sparkline.props.width).toBeLessThanOrEqual(BOX);
   });
 
-  it("insets the settings preview's sparkline only by the summary card's own padding", async () => {
+  it("insets the settings preview by its shadow's room plus the summary card's own padding", async () => {
     const idle = stubIdleScheduler('immediate');
     const tree = await render(inBox(<SummaryCardSection />));
     await layoutViews(tree, BOX, HEIGHT);
     idle.restore();
 
     const sparklineRow = tree.getByTestId('summary-card-sparkline');
-    expect(horizontalInset(sparklineRow, 'settings-summary-card')).toBe(2 * spacing.md);
+    expect(horizontalInset(sparklineRow, 'settings-summary-card')).toBe(4 * spacing.md);
   });
 });

@@ -1,5 +1,7 @@
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { fireEvent, render, waitFor } from '@testing-library/react-native';
+import { typography } from '@/theme';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DeveloperSection } from '@/features/settings/components/DeveloperSection';
 import { ExperimentalFeatures } from '@/features/settings/components/ExperimentalFeatures';
@@ -61,6 +63,18 @@ describe('footerExperimentalSwitch', () => {
       await fireEvent.press(row);
       expect(navigateTo).toHaveBeenCalledWith('/experimental');
     });
+  });
+
+  describe('the crash log rows', () => {
+    it.each(['support.shareCrashLog', 'support.viewCrashLog'])(
+      'draw %s in the one hub row text style',
+      async (key) => {
+        const screen = await render(<DeveloperSection />);
+        const style = StyleSheet.flatten(screen.getByText(`t(${key})`).props.style);
+        expect(style.fontWeight).toBe(typography.body.fontWeight);
+        expect(style.fontSize).toBe(typography.body.fontSize);
+      }
+    );
   });
 
   describe('the experimental page', () => {

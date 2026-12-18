@@ -86,34 +86,3 @@ export function sectionRowShowsRange(rowWidth: number | undefined, fontScale: nu
   const pace = Math.ceil(PACE_TYPE.fontSize * PACE_EMS * scale);
   return rowWidth - FIXED_WIDTH - RANGE_WIDTH >= pace;
 }
-
-/** What the row measures about its line and its leading badge, at the current text size. */
-interface SectionMetaMeasures {
-  /** The row's width. Undefined until it has been laid out. */
-  rowWidth: number | undefined;
-  /** Whether the range prints beside the plot, which takes its room from the column. */
-  showRange: boolean;
-  /** The drawn width of the leading badge, zero when the row has none. */
-  leadWidth: number;
-  /** The drawn width of the widest word on the line, zero until it is measured. */
-  widestWord: number;
-}
-
-/**
- * Whether the distance and traversals line sits on a line of its own, under the pace.
- *
- * A line breaks only at spaces, so the text column must hold its widest word or that word breaks
- * in the middle. The column is worked out from the row width and the measured badge rather than
- * read back from the layout, because the column itself changes when the line moves.
- */
-export function sectionMetaStacks({
-  rowWidth,
-  showRange,
-  leadWidth,
-  widestWord,
-}: SectionMetaMeasures): boolean {
-  if (rowWidth === undefined || widestWord <= 0) return false;
-  const lead = leadWidth > 0 ? leadWidth + DIRECTION_ROW_GAP : 0;
-  const column = rowWidth - WIDTH_WITHOUT_LEAD - lead - (showRange ? RANGE_WIDTH : 0);
-  return widestWord > column;
-}

@@ -72,6 +72,8 @@ appId: ${APP_ID}
     end: 50%, 8%
     duration: 900
 - runFlow:
+    file: ../../helpers/scroll-card-top.yaml
+- runFlow:
     file: shot.yaml
     env: { NAME: "section-id-sheet", ID: "section-detail-screen" }
 
@@ -91,6 +93,8 @@ appId: ${APP_ID}
     start: 50%, 54%
     end: 50%, 8%
     duration: 900
+- runFlow:
+    file: ../../helpers/scroll-card-top.yaml
 - runFlow:
     file: shot.yaml
     env: { NAME: "route-id-sheet", ID: "route-detail-screen" }

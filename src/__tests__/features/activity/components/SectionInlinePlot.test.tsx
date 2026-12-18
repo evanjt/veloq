@@ -9,7 +9,15 @@ import {
   type SectionEncounterGroup,
 } from '@/features/activity/lib/groupSectionEncounters';
 import { DELIBERATE_HOLD_MS } from '@/shared/ui/holdDurations';
-import { colors, darkColors, sectionPalette, sectionPaletteIndex, stroke } from '@/theme';
+import {
+  colors,
+  darkColors,
+  sectionPalette,
+  sectionPaletteIndex,
+  slopToMinTapTarget,
+  stroke,
+  typography,
+} from '@/theme';
 import type { SectionEncounter } from 'veloqrs';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -107,8 +115,6 @@ function hostParent(node: ReactTestInstance): ReactTestInstance | null {
   return null;
 }
 
-const TRAVERSALS_WORD = 'sections.traversalsCount';
-
 function historied(): SectionEncounter {
   return encounter({
     sectionId: 'sec-63',
@@ -123,19 +129,6 @@ async function layOutRow(screen: RenderAPI, width: number) {
     screen.getByTestId('section-inline-row-0').props.onLayout({
       nativeEvent: { layout: { width, height: 40 } },
     });
-  });
-}
-
-async function layOutMetaWords(screen: RenderAPI, wordWidth: (word: string) => number) {
-  const probes = screen.getAllByTestId(/^section-inline-measure-0-\d+$/, {
-    includeHiddenElements: true,
-  });
-  await act(() => {
-    for (const probe of probes) {
-      probe.props.onLayout({
-        nativeEvent: { layout: { width: wordWidth(probe.props.children), height: 16 } },
-      });
-    }
   });
 }
 
@@ -313,30 +306,27 @@ describe('sectionInlinePlot', () => {
     });
 
     vaultIt(
-      'keeps the distance and traversals line beside the pace while its widest word fits',
-      async () => {
-        const screen = await renderGroup([historied()], 0, 'Ride');
-
-        await layOutRow(screen, 375);
-        await layOutMetaWords(screen, (word) => (word === TRAVERSALS_WORD ? 60 : 20));
-
-        const text = screen.getByTestId('section-inline-text-0');
-        expect(hostParent(screen.getByTestId('section-inline-meta-0')) === text).toBe(true);
-      }
-    );
-
-    vaultIt(
-      'moves the distance and traversals line onto its own line at narrow width and text size 1.3',
+      'holds the distance and traversals line to one line beside the pace at a narrow width',
       async () => {
         const screen = await renderGroup([historied()], 0, 'Ride');
 
         await layOutRow(screen, 260);
-        await layOutMetaWords(screen, (word) => (word === TRAVERSALS_WORD ? 120 : 20));
 
-        const row = screen.getByTestId('section-inline-row-0');
-        expect(hostParent(screen.getByTestId('section-inline-meta-0')) === row).toBe(true);
+        const text = screen.getByTestId('section-inline-text-0');
+        const meta = screen.getByTestId('section-inline-meta-0');
+        expect(hostParent(meta) === text).toBe(true);
+        expect(meta.props.numberOfLines).toBe(1);
       }
     );
+
+    vaultIt('draws the name line at its own height, lifted to a tap target by slop', async () => {
+      const { getByTestId } = await renderGroup([historied()], 0, 'Ride');
+
+      const open = getByTestId('section-open-0', { includeHiddenElements: true });
+
+      expect(StyleSheet.flatten(open.props.style)?.minHeight).toBe(typography.bodyBold.lineHeight);
+      expect(open.props.hitSlop).toEqual(slopToMinTapTarget(typography.bodyBold.lineHeight));
+    });
   });
 
   describe('SectionInlinePlot', () => {

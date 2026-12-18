@@ -36,7 +36,13 @@ export function AccountInitials({ name, iconSize }: AccountInitialsProps) {
         { backgroundColor: isDark ? darkColors.actionPrimary : colors.actionPrimary },
       ]}
     >
-      <Txt role="bodyBold" style={{ color: colors.textOnFill }} testID="settings-profile-initials">
+      <Txt
+        role="bodyBold"
+        dense
+        numberOfLines={1}
+        style={{ color: colors.textOnFill }}
+        testID="settings-profile-initials"
+      >
         {initials}
       </Txt>
     </View>

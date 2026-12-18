@@ -1,9 +1,9 @@
 /**
- * Control column for RegionalMapView: 3D, compass, locate and one layers
- * control. The 3D button is drawn only when there are activities to tilt, and
- * the compass only while the map is turned or tilted. The layer toggles and
- * fit-all sit in the menu the layers control opens, so the column never holds
- * more than four controls however much the map holds.
+ * Control column for RegionalMapView: compass, locate and one layers control.
+ * The compass is drawn only while the map is turned or tilted. The map style,
+ * 3D, the layer toggles and fit-all sit in the menu the layers control opens,
+ * so the column never holds more than three controls however much the map
+ * holds.
  *
  * Each control is a `MapControlButton`, drawn at the map button's size and
  * lifted to the platform tap minimum through hit slop.
@@ -111,6 +111,10 @@ interface MapControlStackProps {
   compassShown: boolean;
   /** Animated bearing value for compass */
   bearingAnim: Animated.Value;
+  /** Glyph of the map style a press of the style row draws next */
+  styleIcon: MapLayerRow['icon'];
+  /** Callback to step to the next map style */
+  onToggleStyle: () => void;
   /** Callback to toggle 3D mode */
   onToggle3D: () => void;
   /** Callback to reset orientation */
@@ -151,6 +155,8 @@ export function MapControlStack({
   activityCount,
   compassShown,
   bearingAnim,
+  styleIcon,
+  onToggleStyle,
   onToggle3D,
   onResetOrientation,
   onGetLocation,
@@ -170,8 +176,8 @@ export function MapControlStack({
   const hasActivities = activityCount > 0;
   const sectionsToggle = sectionCount > 0 ? onToggleSections : undefined;
   const routesToggle = routeCount > 0 ? onToggleRoutes : undefined;
-  const hasLayers =
-    can3D || hasActivities || !!sectionsToggle || !!onToggleHeatmap || !!routesToggle;
+  // The map style is always a row, so the menu is always there to open.
+  const hasLayers = true;
   const layers = useLayersMenu(hasLayers);
   // Locate is the one button above the layers control, so the menu lines up below it. The compass
   // comes last and never moves either.
@@ -188,7 +194,14 @@ export function MapControlStack({
     action();
   };
 
-  const rows: MapLayerRow[] = [];
+  const rows: MapLayerRow[] = [
+    {
+      testID: 'map-toggle-style',
+      icon: styleIcon,
+      label: t('maps.toggleStyle'),
+      onPress: closing(onToggleStyle),
+    },
+  ];
   if (can3D) {
     rows.push({
       testID: 'map-toggle-3d',

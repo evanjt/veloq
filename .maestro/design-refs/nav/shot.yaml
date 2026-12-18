@@ -1,7 +1,6 @@
 # Screenshots NAME into screenshots/design-refs/THEME once the element ID (or the text TEXT) shows,
-# and fails the unit when it does not, so no screen is missed unnoticed. PAGES above 1 swipes up
-# and takes NAME-2, NAME-3. The swipe is slow so the list does not fling, and each theme's
-# pages stop at the same place.
+# and fails the unit when it does not, so no screen is missed unnoticed. PAGES above 1 scrolls a
+# page (scroll-page.yaml) and takes NAME-2, NAME-3, and each theme's pages stop at the same place.
 appId: ${APP_ID}
 ---
 - waitForAnimationToEnd:
@@ -28,21 +27,13 @@ appId: ${APP_ID}
     when:
       true: ${output.shotPages >= 2}
     commands:
-      - swipe:
-          start: 50%, 82%
-          end: 50%, 30%
-          duration: 10000
-      - waitForAnimationToEnd:
-          timeout: 3000
+      - runFlow:
+          file: ../../helpers/scroll-page.yaml
       - takeScreenshot: screenshots/design-refs/${THEME}/${NAME}-2
 - runFlow:
     when:
       true: ${output.shotPages >= 3}
     commands:
-      - swipe:
-          start: 50%, 82%
-          end: 50%, 30%
-          duration: 10000
-      - waitForAnimationToEnd:
-          timeout: 3000
+      - runFlow:
+          file: ../../helpers/scroll-page.yaml
       - takeScreenshot: screenshots/design-refs/${THEME}/${NAME}-3

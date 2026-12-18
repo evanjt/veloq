@@ -9,6 +9,7 @@ import { exportRecordBackup } from '@/features/settings/lib/backup/backup';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { ChromeIcon } from '@/shared/ui/ChromeIcon';
 import { colors } from '@/theme';
+import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { initialiseI18n } from '@/i18n';
 import { FfiSourceKind, FfiSourceScheme, settings, type FfiProvider } from 'veloqrs';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -604,6 +605,13 @@ vaultDescribe('ProfileAccountSection', () => {
       expect(screen.getByText('AL')).toBeTruthy();
       expect(screen.getAllByText('Ada Lovelace').length).toBeGreaterThan(0);
       expect(screen.queryByText('Athlete')).toBeNull();
+    });
+
+    it('caps the initials to the dense text scale on one line so the avatar holds them', async () => {
+      await render(<ProfileAccountSection athlete={{ name: 'Ada Lovelace' }} />);
+      const initials = screen.getByTestId('settings-profile-initials');
+      expect(initials.props.maxFontSizeMultiplier).toBe(DENSE_TEXT_SCALE);
+      expect(initials.props.numberOfLines).toBe(1);
     });
 
     it('names the athlete only when there is no name either', async () => {

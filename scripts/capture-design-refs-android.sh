@@ -22,6 +22,9 @@
 # Demo mode is entered by setup.yaml, which refuses an app signed into a real
 # account, so run this on an emulator or a device holding no session.
 #
+# A page scroll is a mouse wheel scroll that scripts/design-ref-scroll.js serves, and the flows ask
+# for it at SCROLL_URL: a swipe lands up to 40 px apart from run to run, and a wheel notch does not.
+#
 # DESIGN_REFS_TIMEOUT is the seconds one unit may take (default 600). DESIGN_REFS_MAESTRO names
 # the command that runs a flow, for tests.
 
@@ -104,12 +107,26 @@ if [ -z "${DESIGN_REFS_MAESTRO:-}" ]; then
   "$bar" pin || { [ $? -eq 3 ] && masked=1 || exit 1; }
 fi
 
+# Only the server this run started is stopped, by its own process id.
+scroll_out=$(mktemp)
+node "$here/design-ref-scroll.js" >"$scroll_out" &
+scroll_pid=$!
+trap 'kill "$scroll_pid" 2>/dev/null || true; rm -f "$scroll_out"; [ -n "${DESIGN_REFS_MAESTRO:-}" ] || "$bar" release' EXIT
+scroll_port=""
+for _ in $(seq 1 50); do
+  scroll_port=$(head -n 1 "$scroll_out")
+  [ -z "$scroll_port" ] || break
+  sleep 0.1
+done
+[ -n "$scroll_port" ] || { echo "design refs: the page scroll server did not start" >&2; exit 1; }
+scroll_url="http://127.0.0.1:$scroll_port"
+
 mkdir -p screenshots/design-refs
 for theme in $themes; do
   rm -rf "screenshots/design-refs/$theme"
   mkdir -p "screenshots/design-refs/$theme"
   echo "$theme: setup"
-  timeout "$limit" "$maestro" test "$flows/setup.yaml" -e "THEME=$theme" || {
+  timeout "$limit" "$maestro" test "$flows/setup.yaml" -e "THEME=$theme" -e "SCROLL_URL=$scroll_url" || {
     echo "design refs: setup hung or failed in $theme" >&2
     exit 1
   }
@@ -119,7 +136,7 @@ for theme in $themes; do
     name=$(basename "$flow" .yaml)
     [ -z "$only" ] || [ "$name" = "$only" ] || continue
     echo "$theme: $name"
-    timeout "$limit" "$maestro" test "$flow" -e "THEME=$theme" || {
+    timeout "$limit" "$maestro" test "$flow" -e "THEME=$theme" -e "SCROLL_URL=$scroll_url" || {
       echo "design refs: $name failed or hung in $theme, stopping" >&2
       exit 1
     }
