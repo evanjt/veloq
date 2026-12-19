@@ -1,6 +1,7 @@
 //! What the account page reads: the library's providers and the kinds to add.
 
 use crate::net::sync::FfiSyncErrorReason;
+use crate::persistence::library::capabilities::{FfiDataKind, FfiSourceSet};
 use crate::persistence::library_sources::{FfiSourceKind, FfiSourceScheme};
 
 /// The account page's providers, read in one go.
@@ -13,6 +14,28 @@ pub struct FfiAccountScreenData {
     pub removed: Vec<FfiRemovedProvider>,
     /// The kinds this build offers that are not connected, in kind order.
     pub addable: Vec<FfiAddableProvider>,
+    /// What the connected sources bring now and what each addable one would add.
+    pub compare: FfiSourceComparison,
+}
+
+/// What the library's sources bring, beside what adding each addable kind brings.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSourceComparison {
+    pub now: FfiSourceSet,
+    /// One per addable provider, in the same order.
+    pub adding: Vec<FfiAddingProvider>,
+}
+
+/// What the library would bring with one more provider connected.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiAddingProvider {
+    pub kind: FfiSourceKind,
+    /// The library with the provider added.
+    pub set: FfiSourceSet,
+    /// The data kinds the provider newly supplies.
+    pub adds: Vec<FfiDataKind>,
 }
 
 /// One connected provider of the library.

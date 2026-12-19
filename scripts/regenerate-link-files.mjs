@@ -7,7 +7,8 @@
 //      client in another language checks itself against;
 //   3. the generated bindings, from the engine's exported signatures;
 //   4. web/connect/schema.d.ts and web/connect/schema.json, from the others;
-//   5. site/static/api/index.html, the published API reference, from the schema.
+//   5. site/static/api/index.html, the published API reference, from the schema;
+//   6. site/src/facts.json, the docs facts, which read the method table.
 //
 // Two branches that each add a method change all three, and git merges them
 // by taking one side (the `regenerated` driver in `.gitattributes`), so this
@@ -52,3 +53,5 @@ writeFileSync(join(ROOT, VECTORS), vectors);
 run('npm', ['run', '--silent', 'ffi:generate'], { stdio: 'inherit' });
 run('node', ['scripts/generate-link-schema.mjs'], { stdio: 'inherit' });
 run('node', ['scripts/build-api-reference.mjs'], { stdio: 'inherit' });
+// The docs facts read the method table (and the other generated files), so they follow it.
+run('npx', ['tsx', 'scripts/docs-facts.ts'], { stdio: 'inherit' });

@@ -1,0 +1,50 @@
+---
+title: Planned workouts and routes
+description: Starting a workout from your intervals.icu calendar, how the steps run, and following a saved route while you record.
+sidebar:
+  order: 4
+claims:
+  - says: Planned workouts come from the intervals.icu calendar, and the record screen lists today's.
+    proof: src/features/recording/components/RecordScreen.tsx
+  - says: The plan is copied when the recording starts, and later changes to the calendar do not alter it.
+    proof: src/features/recording/hooks/useInitRecordingEffect.ts
+  - says: A timed step runs on the moving clock, a distance step on distance, and a step with neither waits for the athlete.
+    proof: src/features/recording/lib/planFollow.ts
+  - says: A target is shown in the plan's own units, with the figure worked out from the athlete's threshold beside it for power and heart rate.
+    proof: src/features/recording/lib/planFollow.ts
+  - says: A planned strength line such as a lift with sets, reps and weight is read into an exercise, and a line that cannot be read becomes a note.
+    proof: modules/veloqrs/rust/veloqrs/src/strength/plan_line.rs
+  - says: Routes offered to follow are the athlete's own saved routes for the sport that start near the phone.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/nearby_routes.rs
+  - says: A section cannot be followed, only a route.
+    proof: src/features/recording/hooks/useNearbyRouteOverlay.ts
+---
+
+If you plan your training in intervals.icu, Veloq can start the plan for you. A library with no calendar (files only, Garmin, or a health library) has no planned workouts to offer.
+
+## Starting from a plan
+
+Open **{{label recording.startActivity}}**. Today's planned workouts are listed there. Tap **{{label recording.startWithPlan}}** beside one and the sport is set and the plan is attached.
+
+{{walk feed-record}}
+
+Veloq copies the plan when you start. If you change the workout in intervals.icu halfway through, the recording keeps the copy it began with. The finished activity is paired with the calendar event when it uploads.
+
+## How the steps run
+
+- A timed step counts down on the moving clock, so a pause does not eat into it.
+- A step set by distance ends when you have covered it.
+- A step with neither waits until you tap **Next step**.
+- A target shows as the plan wrote it, and for power and heart rate the real figure from your threshold sits beside it, such as `75% FTP (180 W)`. A pace target stays as written.
+
+A step change is shown on the recording screen. It is not spoken, buzzed or shown on the lock screen, and it does not close a lap.
+
+## A planned strength session
+
+A planned strength workout is read line by line. A line like `Squat 3x10 40 kg rest 90s` becomes an exercise with three sets of ten, forty kilograms and a ninety second rest. A range such as `3x8-12` plans the lower number. A line Veloq cannot read is kept as a note, so nothing is lost. [Strength workouts](../strength-workouts/) says how the session is recorded.
+
+## Following a saved route
+
+On the record screen, tap a route line on the map, or choose **{{label recording.routeOverlay.title}}**. Veloq offers your own saved routes for that sport that start near you, then **{{label recording.routeOverlay.allRoutes}}**. Nothing is followed until you choose one, and a section cannot be followed.
+
+While you follow, the screen shows the distance left. The next turn is shown ahead of time, and going off the route is shown as it happens, with one vibration on Android. The turn cues stay on the screen. [Following a route](../../routes-and-sections/following-a-route/) has the rules for on, off and back.

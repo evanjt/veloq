@@ -1041,6 +1041,7 @@ fn sample_params(method: &str) -> &'static str {
         | "settings.thresholds"
         | "settings.thresholdHistory"
         | "status.backgroundJobs"
+        | "status.jobsList"
         | "status.cache"
         | "status.library"
         | "status.backup"
@@ -1096,8 +1097,8 @@ fn sample_params(method: &str) -> &'static str {
         }
         "geo.routeLines" | "geo.sections" | "heatmap.progress" => "{}",
         "import.status" | "import.summary" | "import.result" => r#"{"importId":1}"#,
-        "import.preview" => r#"{"importId":1,"kind":"new","offset":0,"limit":10}"#,
         "import.resultPage" => r#"{"importId":1,"filter":"stored","offset":0,"limit":10}"#,
+        "import.entries" => r#"{"importId":1,"filter":{"kind":"new"},"offset":0,"limit":10}"#,
         "import.check" => r#"{"sha256s":[]}"#,
         "geo.track"
         | "geo.activityOverlay"
@@ -8387,6 +8388,7 @@ const NEVER_KEPT: &[&str] = &[
     "heatmap.progress",
     "heatmap.underPoint",
     "status.backgroundJobs",
+    "status.jobsList",
     "status.cache",
     "status.library",
     "status.backup",
@@ -8402,7 +8404,7 @@ const NEVER_KEPT: &[&str] = &[
     "garmin.state",
     "export.estimate",
     "import.status",
-    "import.preview",
+    "import.entries",
     "import.summary",
     "import.result",
     "import.resultPage",

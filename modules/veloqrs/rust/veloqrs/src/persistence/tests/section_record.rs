@@ -382,3 +382,11 @@ fn two_efforts_carry_no_improvement_rather_than_zero() {
     assert_eq!(progress.record_falls, 1);
     assert_eq!(progress.latest_record_fall, Some(date_of(&data, "later")));
 }
+
+#[test]
+fn a_first_record_falls_from_nothing() {
+    let data = forward_efforts(&[("first", 20, 100.0), ("slower", 10, 110.0)]);
+    let progress = data.progress.forward.as_ref().expect("forward efforts");
+    assert_eq!(progress.record_falls, 0);
+    assert_eq!(progress.latest_record_fall, None);
+}

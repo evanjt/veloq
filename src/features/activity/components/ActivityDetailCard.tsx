@@ -638,6 +638,7 @@ export function ActivityDetailCard({
               isDark={isDark}
               athleteSex={athlete?.sex}
               exerciseGroups={detail?.exerciseGroups}
+              strengthRecord={detail?.strengthRecord}
             />
           ) : null}
 

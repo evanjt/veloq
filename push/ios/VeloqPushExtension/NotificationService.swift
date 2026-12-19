@@ -75,10 +75,14 @@ final class NotificationService: UNNotificationServiceExtension {
     // that blocked it would never hear the warning it exists to act on.
     DispatchQueue.global(qos: .userInitiated).async { [weak self] in
       switch Self.enrich(request.content, with: push) {
-      case .enriched(let enriched):
+      case .enriched(let enriched, let replacing):
         self?.hold(enriched)
         Self.refreshWidgets()
-        self?.post(enriched)
+        if replacing {
+          Self.clearTray(ofActivity: push.activityId) { self?.post(enriched) }
+        } else {
+          self?.post(enriched)
+        }
       case .declined:
         self?.post(request.content)
       case .unanswered:
@@ -120,6 +124,23 @@ final class NotificationService: UNNotificationServiceExtension {
     deliver = nil
     once.unlock()
     handler?(content)
+  }
+
+  /// Remove the tray's entries for this ride, then call `done`, which posts the
+  /// plain entry that replaces them. The entry being enriched is not delivered
+  /// yet, so it is never among the entries read here.
+  private static func clearTray(ofActivity activityId: String, then done: @escaping () -> Void) {
+    let center = UNUserNotificationCenter.current()
+    center.getDeliveredNotifications { notifications in
+      let delivered = notifications.map {
+        DeliveredEntry(identifier: $0.request.identifier, userInfo: $0.request.content.userInfo)
+      }
+      let identifiers = TrayReplacement.identifiers(naming: activityId, among: delivered)
+      if !identifiers.isEmpty {
+        center.removeDeliveredNotifications(withIdentifiers: identifiers)
+      }
+      done()
+    }
   }
 
   /// Rewrite the widget snapshot for the ride just stored, and have WidgetKit
@@ -187,8 +208,9 @@ final class NotificationService: UNNotificationServiceExtension {
 
   private enum Outcome {
     /// The sentence, or the stored title over the ride's name for a ride with
-    /// nothing in it worth a sentence.
-    case enriched(UNNotificationContent)
+    /// nothing in it worth a sentence. `replacing` is the engine's `replace`:
+    /// the tray's entries for the ride are cleared before this one is posted.
+    case enriched(UNNotificationContent, replacing: Bool)
     /// The engine's own refusal: notifications switched off or an athlete who
     /// differs. The server's line stands.
     case declined
@@ -232,6 +254,6 @@ final class NotificationService: UNNotificationServiceExtension {
 
     enriched.title = sentence.title
     enriched.body = sentence.body
-    return .enriched(enriched)
+    return .enriched(enriched, replacing: TrayReplacement.requested(by: answer))
   }
 }

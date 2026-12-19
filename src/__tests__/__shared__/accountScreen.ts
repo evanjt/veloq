@@ -4,6 +4,7 @@ import {
   FfiProviderState,
   FfiSourceKind,
   type FfiAccountScreenData,
+  FfiNotifyTiming,
   type FfiProvider,
   type FfiProviderRemoval,
   type FfiRemovedProvider,
@@ -55,5 +56,6 @@ export function accountScreen(
     addable: offers
       .filter((kind) => !providers.some((held) => held.kind === kind))
       .map((kind) => ({ kind, labelKey: SOURCE_NAME_KEY[kind] })),
+    compare: { now: { rows: [], notify: FfiNotifyTiming.None }, adding: [] },
   };
 }

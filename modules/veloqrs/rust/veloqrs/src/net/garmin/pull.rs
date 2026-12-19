@@ -9,10 +9,11 @@
 //! and a month that was part way is listed again with its stored rides
 //! skipped.
 //!
-//! After the rides, the pass takes its wellness vitals from Garmin whatever
-//! other source serves the library: the trailing week every pass, then a year
-//! further back each pass from a cursor of its own, until two years in a row
-//! answer empty or the oldest ride's day is reached. They are stored under
+//! The pass takes its wellness vitals from Garmin whatever other source serves
+//! the library: the trailing week every pass, straight after the recent window
+//! and before the backfill, then a year further back each pass from a cursor of
+//! its own, after the backfill, until two years in a row answer empty or the
+//! oldest ride's day is reached. They are stored under
 //! Garmin's own source, and the resolver alone decides which source a day shows.
 //!
 //! All of the pass's state is in settings rows that never travel in a backup:
@@ -89,7 +90,7 @@ const FAILURES_TO_STOP: u32 = 5;
 
 /// Passes that find a ride's original unobtainable before it is given up. A
 /// file that never decodes would otherwise hold the checkpoints for good.
-const SKIPS_TO_GIVE_UP: u32 = 3;
+pub(crate) const SKIPS_TO_GIVE_UP: u32 = 3;
 
 /// Days of wellness every pass asks for again, today included: Garmin fills a
 /// night's HRV and sleep in the morning after it.
@@ -167,10 +168,10 @@ pub(crate) trait PullStore: Send + Sync {
     /// Where a pull ended: the Garmin row's last success on a full walk, its
     /// last error on a halt. A pull that was cancelled says nothing.
     fn settled(&self, end: &Result<(), Halt>);
-    /// Which of `ids` the device holds complete: stored from Garmin's
-    /// original, or served in full by intervals.icu. Read in one query per
+    /// Which of the `listed` rides the device holds complete: stored from
+    /// Garmin's original, or served in full by intervals.icu. Read once per
     /// window, off the engine's write lock.
-    fn completed(&self, ids: &[i64]) -> HashSet<i64>;
+    fn completed(&self, listed: &[ListedActivity]) -> HashSet<i64>;
     /// Store one original. Its scores, the curves and the fitness series are
     /// owed to the window it belongs to, which settles them with
     /// [`PullStore::finish`] once it has walked.
@@ -239,10 +240,11 @@ impl PullStore for InstallStore {
         crate::observer::notify(crate::observer::Announcement::SyncSettled);
     }
 
-    fn completed(&self, ids: &[i64]) -> HashSet<i64> {
-        let held = crate::error::with_reader(held_garmin_ids).ok();
-        let held = held.and_then(Result::ok).unwrap_or_default();
-        ids.iter().copied().filter(|id| held.contains(id)).collect()
+    fn completed(&self, listed: &[ListedActivity]) -> HashSet<i64> {
+        crate::error::with_reader(|conn| completed_among(conn, listed))
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default()
     }
 
     fn ingest(&self, listed: &ListedActivity, fit: &[u8]) -> Result<Ingested, IngestError> {
@@ -316,6 +318,25 @@ pub(crate) fn held_garmin_ids(conn: &rusqlite::Connection) -> rusqlite::Result<H
         }
     }
     Ok(held)
+}
+
+/// The `listed` rides the library holds complete: those [`held_garmin_ids`]
+/// names, and those matching an activity intervals.icu serves in full from
+/// Garmin under a file name instead of the Garmin id, by start and sport.
+pub(crate) fn completed_among(
+    conn: &rusqlite::Connection,
+    listed: &[ListedActivity],
+) -> rusqlite::Result<HashSet<i64>> {
+    let held = held_garmin_ids(conn)?;
+    let mut complete = HashSet::new();
+    for ride in listed {
+        if held.contains(&ride.activity_id)
+            || crate::persistence::garmin_link::served_import_of_listed(conn, ride)?
+        {
+            complete.insert(ride.activity_id);
+        }
+    }
+    Ok(complete)
 }
 
 /// A checkpoint of the Garmin source as `conn` holds it, the one reader the
@@ -443,7 +464,7 @@ fn halt_of(e: &GarminError) -> Option<Halt> {
     }
 }
 
-fn parse_skipped(text: &str) -> HashMap<i64, u32> {
+pub(crate) fn parse_skipped(text: &str) -> HashMap<i64, u32> {
     text.split(',')
         .filter_map(|pair| {
             let (id, passes) = pair.split_once('=')?;
@@ -513,8 +534,7 @@ async fn pull_window(
         Ok(listed) => listed,
         Err(e) => return Err(halt_of(&e).unwrap_or(Halt::Unreachable)),
     };
-    let ids: Vec<i64> = listed.iter().map(|l| l.activity_id).collect();
-    let held = store.completed(&ids);
+    let held = store.completed(&listed);
     let mut stored = 0u32;
     let mut stored_keys: Vec<String> = Vec::new();
     let mut stored_rides: Vec<&ListedActivity> = Vec::new();
@@ -620,12 +640,12 @@ async fn pull_window(
     outcome.map(|()| Window { settled })
 }
 
-/// One pass: the days since the watermark, then the backfill as far as it
-/// goes, then the wellness step. `Ok` is everything walked, or stopped short
-/// at a window that still owes a ride; a `Halt` leaves the checkpoints where
-/// they are, and the next pass goes on from them. The wellness step runs only
-/// once the rides are checkpointed, and a failure of its own ends it alone;
-/// only a pause or a stop ends the pass.
+/// One pass: the days since the watermark, then the trailing week of wellness,
+/// then the backfill as far as it goes, then the year-by-year wellness
+/// backfill. `Ok` is everything walked, or stopped short at a window that
+/// still owes a ride; a `Halt` leaves the checkpoints where they are, and the
+/// next pass goes on from them. A failure of the wellness steps ends them
+/// alone, and only a pause or a stop ends the pass.
 pub(crate) async fn run_pass(
     client: &GarminClient,
     store: &dyn PullStore,
@@ -643,12 +663,23 @@ pub(crate) async fn run_pass(
     if recent.settled {
         set_date(store, WATERMARK, today);
     }
+    let trailing = pull_trailing_wellness(client, store, today).await;
+    let trailing_done = trailing.is_ok();
+    wellness_step_ends_pass(trailing)?;
     backfill(client, store, today, cancel).await?;
-    match pull_wellness(client, store, today, cancel).await {
+    if !trailing_done {
+        return Ok(());
+    }
+    wellness_step_ends_pass(pull_wellness_backfill(client, store, today, cancel).await)
+}
+
+/// The wellness step ends alone on a failure of its own, and a pause or a stop
+/// ends the pass. A step that fails leaves its cursor where it was, and the
+/// next pass goes on from there.
+fn wellness_step_ends_pass(step: Result<(), Halt>) -> Result<(), Halt> {
+    match step {
         Err(halt @ (Halt::Paused { .. } | Halt::Cancelled)) => Err(halt),
         Err(halt) => {
-            // The rides are walked and checkpointed; wellness goes on from its
-            // own cursor next pass.
             log::warn!("veloqrs: [garmin] the wellness step stopped: {halt:?}");
             Ok(())
         }
@@ -691,24 +722,34 @@ fn holds_a_figure(day: &GarminDay) -> bool {
     .any(Option::is_some)
 }
 
-/// The wellness step: the trailing week, then one year of the backfill before
-/// the cursor, ending after two empty years in a row or at the oldest ride's
-/// day. A halt leaves the cursor where it was, and the next pass asks for the
-/// same year again.
-async fn pull_wellness(
+/// The trailing week of wellness, asked for on every pass before the backfill.
+async fn pull_trailing_wellness(
+    client: &GarminClient,
+    store: &dyn PullStore,
+    today: NaiveDate,
+) -> Result<(), Halt> {
+    let week_from = today - Duration::days(WELLNESS_TRAILING_DAYS - 1);
+    pull_wellness_days(client, store, week_from, today)
+        .await
+        .map(|_| ())
+}
+
+/// The wellness backfill: one year of it before the cursor, ending after two
+/// empty years in a row or at the oldest ride's day. A halt leaves the cursor
+/// where it was, and the next pass asks for the same year again.
+async fn pull_wellness_backfill(
     client: &GarminClient,
     store: &dyn PullStore,
     today: NaiveDate,
     cancel: &AtomicBool,
 ) -> Result<(), Halt> {
-    let week_from = today - Duration::days(WELLNESS_TRAILING_DAYS - 1);
-    pull_wellness_days(client, store, week_from, today).await?;
     if store.setting(WELLNESS_DONE).is_some() {
         return Ok(());
     }
     if cancel.load(Ordering::SeqCst) {
         return Err(Halt::Cancelled);
     }
+    let week_from = today - Duration::days(WELLNESS_TRAILING_DAYS - 1);
     let reached = date_setting(store, WELLNESS_CURSOR).unwrap_or(week_from);
     let floor = date_setting(store, FLOOR);
     let end = reached - Duration::days(1);

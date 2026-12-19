@@ -24,6 +24,8 @@ claims:
 
 3D terrain tilts a map and draws the ground's height. It is set under {{label navigation.settings}}, {{label settings.maps}}, as **{{label settings.terrain3D}}**: **{{label settings.terrain3DOff}}**, **{{label settings.terrain3DSmart}}** or **{{label settings.terrain3DAlways}}**, and an activity type can have its own under **{{label settings.customiseByActivity}}**.
 
+{{walk settings-maps}}
+
 {{diagram map-opens-in-3d}}
 
 ## Smart

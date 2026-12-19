@@ -1212,6 +1212,44 @@ pub(crate) mod pooled {
         Ok(results)
     }
 
+    /// Every active set of every strength session starting at or before
+    /// `end_ts`, with its session's start, oldest session first and each
+    /// session's sets in recorded order.
+    pub(crate) fn exercise_sets_through(
+        conn: &Connection,
+        end_ts: i64,
+    ) -> SqlResult<Vec<(String, i64, FitExerciseSet)>> {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT es.activity_id, am.date, es.set_order, es.exercise_category,
+                    es.exercise_name, es.set_type, es.repetitions, es.weight_kg,
+                    es.duration_secs, es.start_time
+             FROM exercise_sets es
+             INNER JOIN activity_metrics am ON es.activity_id = am.activity_id
+             WHERE am.sport_type = 'WeightTraining'
+               AND am.date <= ?
+               AND es.set_type = {STORED_ACTIVE}
+             ORDER BY am.date, es.activity_id, es.set_order",
+        ))?;
+        stmt.query_map(params![end_ts], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, i64>(1)?,
+                FitExerciseSet {
+                    set_order: row.get::<_, i32>(2)? as u32,
+                    exercise_category: row.get::<_, i32>(3)? as u16,
+                    exercise_name: row.get::<_, Option<i32>>(4)?.map(|v| v as u16),
+                    set_type: row.get::<_, i32>(5)? as u8,
+                    repetitions: row.get::<_, Option<i32>>(6)?.map(|v| v as u16),
+                    weight_kg: row.get(7)?,
+                    duration_secs: row.get(8)?,
+                    start_time: row.get(9)?,
+                    corrected_from: None,
+                },
+            ))
+        })?
+        .collect()
+    }
+
     /// How many WeightTraining activities have at least one working set.
     pub(crate) fn strength_activity_count(conn: &Connection) -> SqlResult<u32> {
         let count: i32 = conn.query_row(

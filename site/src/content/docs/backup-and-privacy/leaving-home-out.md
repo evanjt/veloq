@@ -1,0 +1,43 @@
+---
+title: Leaving home out
+description: How to keep the start and end of your rides, where you live, out of a shared track.
+sidebar:
+  order: 6
+claims:
+  - says: With a home set and a radius, GPX and FIT files leave out the start and end of each track within the radius of home, and only the exported copy is shortened.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#PrivacyTrim
+  - says: A library export of GPX or FIT files is trimmed the same way as a single share.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/tests/library_export.rs#a_fit_export_is_trimmed_by_the_privacy_radius_as_a_single_share_is
+  - says: The decrypted and encrypted library exports are complete copies that keep the home location.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/tests/library_export.rs#a_decrypted_export_keeps_every_record_and_the_original_whole_under_a_privacy_radius
+  - says: No backup carries the home coordinates; a backup carries a marker that a home was chosen, and the restore asks for it again.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/record_backup.rs#home_as_marker
+  - says: A home that was chosen and is not held trims around where each track starts and stops.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#PrivacyTrim
+---
+
+A ride that starts at your door shows your door. If you share the track, or post the file, that is where you live.
+
+## Setting it
+
+Under **{{label backup.sectionExport}}**, open **{{label settings.exportPrivacyRowTitle}}**.
+
+{{walk backup-export}}
+
+Veloq looks at where most of your rides start. If one place stands out, it offers it, and **{{label settings.exportPrivacyConfirm}}** takes it as home. Or tap the map to put home where it belongs. Then pick a radius. Veloq says how many of your rides that shortens before you rely on it.
+
+With **{{label settings.exportPrivacyTitle}}** on, GPX and FIT files leave out the part of each track inside the radius, at the start and the end. Only the exported copy is shortened. Nothing in your library changes, and your sections and times are measured on the full tracks.
+
+## What it covers
+
+- GPX and FIT files, whether you share one ride or export many.
+- The same files made from the Connect page, which says on its Export page whether a trim is set.
+
+## What it does not cover
+
+- The encrypted export and the decrypted export are whole copies. They keep your home location and your full tracks, because they are for moving or keeping your library, not for sharing.
+- A backup. It never holds your home coordinates at all. It holds only a note that you chose one, and after a restore Veloq asks you to set it again.
+
+## When a ride is too short to share
+
+If trimming leaves too little of a track, Veloq says nothing is left to export instead of writing a file.

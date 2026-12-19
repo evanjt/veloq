@@ -22,19 +22,25 @@ Detection gets most sections right and a few wrong. Every fix below is yours to 
 
 Tap **{{label sections.renameTitle}}** and type a name you will recognise.
 
+{{walk section-rename}}
+
 ## Trim
 
 Drag the start and end handles to cut the section where you want it. A trim has to keep at least {{fact sections.minTrimPoints}} points of the line, or it is refused. A trimmed section is a different stretch of road, so its times are measured over the new line.
 
+{{walk section-trim}}
+
 ## Merge
 
-Two sections that are really one road can be joined. Choose **{{label sections.mergeSections}}** and pick the other section. Veloq rebuilds the kept section over the activities of both.
+Two sections that are really one road can be joined. When a section has a similar one nearby, its page shows a notice saying so. Tap the notice and pick the other section. Veloq rebuilds the kept section over the activities of both.
 
 Before it writes anything, the preview lists the activities a merge would leave out. Those are activities with no pass over the kept line. The activity stays in your library. It is just not counted on that section.
 
 ## Switch off
 
-A section you do not want can be switched off, and switched back on later.
+A section you do not want can be switched off, and switched back on later. Open the section's menu and choose **{{label sections.removeSection}}**.
+
+{{walk section-switch-off}}
 
 ## When a fix does not stick
 

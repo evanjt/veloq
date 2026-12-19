@@ -100,6 +100,8 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   account: { titleKey: 'settings.account', largeTitle: true },
   'athlete-thresholds': { titleKey: 'thresholds.title', largeTitle: true },
   'background-jobs': { titleKey: 'backgroundJobs.title', largeTitle: true },
+  // The page replaces this with the job's own title once it knows the token.
+  'background-jobs/[job]': { titleKey: 'backgroundJobs.jobTitle.unknown' },
   'backup-destinations': { titleKey: 'backup.sectionDestinations', largeTitle: true },
   'backup-export': { titleKey: 'backup.sectionExport', largeTitle: true },
   'backup-history': { titleKey: 'backup.history', largeTitle: true },
@@ -118,6 +120,7 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'source/[kind]': { titleKey: 'sources.title', dynamic: true },
   'garmin-connector': { titleKey: 'garmin.title', largeTitle: true },
   'import-collection': { titleKey: 'importCollection.title', largeTitle: true },
+  'import-entries': { titleKey: 'importEntries.title' },
   licenses: { titleKey: 'licenses.title', largeTitle: true },
   'linked-devices': { titleKey: 'remoteLink.title', largeTitle: true },
   'linked-devices/[id]': { titleKey: 'remoteLink.title' },

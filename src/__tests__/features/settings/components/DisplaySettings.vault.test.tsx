@@ -103,6 +103,7 @@ jest.mock('expo-router', () =>
         useSegments: () => ['settings'],
         // The hub reads the storage total on focus, and no navigator is mounted to focus it.
         useFocusEffect: () => undefined,
+        useIsFocused: () => true,
         Stack: require('@/__tests__/__shared__/nativeHeaderStandIn').Stack,
       }),
     ],

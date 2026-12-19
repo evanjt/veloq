@@ -143,9 +143,10 @@ fn test_ready_many_refuses_an_empty_list() {
 
 #[test]
 fn test_ready_many_starts_again_once_the_job_ended() {
+    let _guard = serial_global_state();
     let job = ReadyMany::default();
     job.begin(1).expect("starts");
-    job.end();
+    job.end(crate::persistence::engine_install());
     assert!(job.begin(1).is_ok());
 }
 
@@ -181,4 +182,63 @@ fn test_ready_many_stop_with_nothing_running_does_not_poison_the_next_job() {
     job.stop();
     job.begin(1).expect("starts");
     assert!(!job.stop_requested());
+}
+
+/// The run the pass last recorded for the fetch-again job.
+fn recorded_run() -> Option<crate::persistence::job_runs::JobRun> {
+    use crate::persistence::job_runs::{BackgroundJob, job_runs};
+    with_persistent_engine(|engine| {
+        job_runs(&engine.db)
+            .expect("read runs")
+            .into_iter()
+            .find(|run| run.job == BackgroundJob::ActivityRefetch)
+    })
+    .expect("engine")
+}
+
+#[test]
+fn test_ready_many_records_a_run_with_its_failures_when_stopped_with_some_left() {
+    use crate::persistence::job_runs::RunOutcome;
+    let _guard = serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("ready-many.db");
+    faulted_library();
+    let server = MockServer::start();
+    serve_with_one_bad_streams_body(&server);
+    let job = ReadyMany::default();
+    job.begin(3).expect("starts");
+    let order = vec!["r1".to_string(), "r0".to_string(), "r2".to_string()];
+
+    run(&job, &server, &order, &|| job.stop());
+
+    assert_eq!(
+        job.progress(),
+        FfiReadyManyProgress {
+            running: false,
+            done: 0,
+            failed: 1,
+            left: 2
+        }
+    );
+    let recorded = recorded_run().expect("the run is recorded");
+    assert_eq!(recorded.outcome, RunOutcome::Stopped);
+    assert_eq!((recorded.handled, recorded.failed), (1, 1));
+}
+
+#[test]
+fn test_ready_many_records_a_complete_run_when_every_activity_is_readied() {
+    use crate::persistence::job_runs::RunOutcome;
+    let _guard = serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("ready-many.db");
+    faulted_library();
+    let server = MockServer::start();
+    serve_with_one_bad_streams_body(&server);
+    let job = ReadyMany::default();
+    job.begin(2).expect("starts");
+    let order = vec!["r0".to_string(), "r2".to_string()];
+
+    run(&job, &server, &order, &|| {});
+
+    let recorded = recorded_run().expect("the run is recorded");
+    assert_eq!(recorded.outcome, RunOutcome::Complete);
+    assert_eq!((recorded.handled, recorded.failed), (2, 0));
 }

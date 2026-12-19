@@ -189,8 +189,8 @@ export function browserEnvironment(): Environment {
   };
 }
 
-/** What the phone's scan of a sent archive found, as `import.preview` answers it. */
-export type ImportPreview = NonNullable<Methods['import.preview']['result']['preview']>;
+/** What the phone's scan of a sent archive found, as `import.summary` answers it. */
+export type ImportSummary = NonNullable<Methods['import.summary']['result']['summary']>;
 
 /** What is drawn. A new object on every change. */
 /**
@@ -217,7 +217,7 @@ export type Upload = {
   /** Set while `waiting` because the phone refused a write as away from the front. */
   away?: boolean;
   /** What the phone's scan found, once it has scanned the archive. */
-  preview?: ImportPreview | null;
+  summary?: ImportSummary | null;
   /** The import the phone holds this upload as, once it has begun one. */
   importId?: number;
   /** What the phone's import job reports, once the athlete confirmed the preview. */

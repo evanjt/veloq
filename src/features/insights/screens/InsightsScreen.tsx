@@ -1,5 +1,8 @@
 import { useTabFirstFrame } from '@/shared/debug/tabSwitchTiming';
 import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
+import { settings, type FfiLayoutBlock } from 'veloqrs';
+import { layoutBlockLabels, layoutReorders } from '@/shared/app/layoutBlockLabels';
+import { openLayoutSheet } from '@/shared/app/layoutSheet';
 import { Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -87,6 +90,23 @@ function InsightsScreenContent() {
     hrvWithheldSince,
     scoredRides,
   } = useInsights();
+  const [layoutBlocks, setLayoutBlocks] = useState<FfiLayoutBlock[]>(() =>
+    settings.screenLayout('insights')
+  );
+  const editLayout = useCallback(() => {
+    void openLayoutSheet({
+      screen: 'insights',
+      title: t('layout.editTitle'),
+      blocks: layoutBlocks,
+      labels: layoutBlockLabels('insights', t),
+      reorder: layoutReorders('insights'),
+    }).then((changed) => {
+      if (changed) {
+        setLayoutBlocks(settings.screenLayout('insights'));
+        retry();
+      }
+    });
+  }, [layoutBlocks, t, retry]);
   const strengthTab = useStrengthTabState();
   const hasStrength = strengthTab !== 'hidden';
   const { location: userLocation, requestPermission } = useUserLocation();
@@ -226,6 +246,19 @@ function InsightsScreenContent() {
     useCallback(() => {
       markAsSeen();
     }, [markAsSeen])
+  );
+
+  // A category hidden from a card's sheet changes the layout while this screen is behind it.
+  useFocusEffect(
+    useCallback(() => {
+      const next = settings.screenLayout('insights');
+      setLayoutBlocks((prev) => {
+        const same =
+          prev.length === next.length && prev.every((b, i) => b.shown === next[i]?.shown);
+        if (!same) retry();
+        return same ? prev : next;
+      });
+    }, [retry])
   );
 
   // The param is cleared once applied, so a later push of the same tab changes
@@ -381,6 +414,8 @@ function InsightsScreenContent() {
         onRefresh={requestRefresh}
         refreshing={isDataSyncing}
         routesNotice={routesNotice}
+        layoutBlocks={layoutBlocks}
+        onEditLayout={editLayout}
       />
     ),
     [
@@ -395,6 +430,8 @@ function InsightsScreenContent() {
       requestRefresh,
       isDataSyncing,
       routesNotice,
+      layoutBlocks,
+      editLayout,
     ]
   );
 

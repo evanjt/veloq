@@ -532,7 +532,9 @@ mod temperature {
 /// asked anything.
 mod rederive {
     use super::*;
-    use crate::net::import::rebuild::rederive::{Batch, RUNNING, rederive_all, rederive_batch};
+    use crate::net::import::rebuild::rederive::{
+        Batch, RUNNING, pause_pass, rederive_all, rederive_batch, resume_pass,
+    };
     use crate::net::types::StreamDto;
     use crate::persistence::codec;
     use crate::persistence::derivation;
@@ -1576,6 +1578,51 @@ mod rederive {
         })
         .unwrap();
         assert_eq!(owed, vec!["i-busy".to_string()]);
+    }
+
+    /// Scenario: the athlete pauses the pass, and a start comes while it is paused.
+    ///
+    /// Expected behaviour: the start answers held and writes nothing, and a
+    /// resume lists the ride, writes it and records the run as complete.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_paused_pass_starts_nothing_until_it_is_resumed() {
+        use crate::persistence::job_runs::{BackgroundJob, RunOutcome, job_runs};
+        use crate::persistence::start::FfiStartOutcome;
+
+        let _serial = crate::test_globals::serial_global_state();
+        let _dir = crate::test_globals::init_global_engine("rederive_paused.db");
+        let key = crate::persistence::with_persistent_engine(|engine| {
+            served(engine, "i-paused");
+            at_version_zero(engine, "i-paused");
+            "i-paused".to_string()
+        })
+        .unwrap();
+
+        pause_pass();
+        assert_eq!(super::super::start_rederive_pass(), FfiStartOutcome::Held);
+        let owed = crate::persistence::with_persistent_engine(|engine| {
+            below_current(&engine.db, "", 10).unwrap()
+        })
+        .unwrap();
+        assert_eq!(owed, vec![key.clone()]);
+
+        assert_eq!(resume_pass(), FfiStartOutcome::Started);
+        wait_until_idle();
+        let owed = crate::persistence::with_persistent_engine(|engine| {
+            below_current(&engine.db, "", 10).unwrap()
+        })
+        .unwrap();
+        assert!(owed.is_empty());
+        let run = crate::persistence::with_persistent_engine(|engine| {
+            job_runs(&engine.db)
+                .unwrap()
+                .into_iter()
+                .find(|run| run.job == BackgroundJob::PartRederive)
+        })
+        .unwrap()
+        .expect("a run row");
+        assert_eq!(run.outcome, RunOutcome::Complete);
     }
 
     /// Scenario: a ride of the sample library holds series.

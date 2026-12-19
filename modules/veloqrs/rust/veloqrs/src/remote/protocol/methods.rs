@@ -1194,6 +1194,15 @@ const READS: &[Method] = &[
         run: Run::Read(status_background_jobs),
     },
     Method {
+        name: "status.jobsList",
+        doc: "Every background job the phone runs as one row: its state, counts, what it owes, what it waits on, its last run and the controls it offers, with the day's request share and the newest past runs.",
+        params: "FfiLinkNoAsk",
+        result: "FfiJobsListData",
+        read: Some(Reading::LIVE),
+        scope: Scope::Read,
+        run: Run::Read(status_jobs_list),
+    },
+    Method {
         name: "status.cache",
         doc: "The cache screen's data.",
         params: "FfiLinkNoAsk",

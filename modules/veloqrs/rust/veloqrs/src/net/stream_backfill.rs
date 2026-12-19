@@ -866,6 +866,7 @@ fn run_pass(install: u64, session: &LiveSource) -> StreamBackfillRun {
     BACKFILL.stored.store(0, Ordering::Relaxed);
     BACKFILL.failed.store(0, Ordering::Relaxed);
     set_phase(STREAM_PHASE_FETCHING);
+    let _mark = crate::persistence::job_now::begin(BackgroundJob::StreamBackfill);
     log::info!(
         "[Streams] backfill starting over {} activities",
         queue.len()
@@ -988,6 +989,12 @@ fn drain_queue_with_auth(
             return (outcome, Some(Stopped::Offline));
         }
 
+        if let Some(gap) = batch.first() {
+            crate::persistence::job_now::set_current(
+                BackgroundJob::StreamBackfill,
+                &gap.activity_id,
+            );
+        }
         let results = fetch(batch);
 
         // A rejected credential rejects every remaining request too.

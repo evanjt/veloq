@@ -940,6 +940,18 @@ pub(crate) mod pooled {
         )
     }
 
+    /// Recordings waiting for an upload, which is what the upload queue owes.
+    pub(crate) fn pending_count(conn: &Connection) -> SqlResult<u32> {
+        conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM {} WHERE u.state = 'pending'",
+                super::from_recordings()
+            ),
+            [],
+            |row| row.get::<_, i64>(0).map(|n| n as u32),
+        )
+    }
+
     pub(crate) fn recording(conn: &Connection, id: &str) -> SqlResult<Option<FfiRecordingEntry>> {
         let mut stmt = conn.prepare(&format!("{} WHERE r.id = ?1", select_entries()))?;
         let mut rows = stmt.query_map(params![id], row_to_entry)?;

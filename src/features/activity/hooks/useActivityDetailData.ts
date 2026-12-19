@@ -38,6 +38,8 @@ import type { LatLng } from '@/shared/geo/polyline';
  */
 export interface ActivityDetailBundle {
   exerciseGroups: FfiExerciseGroup[];
+  /** The volume record a strength session set, in the words of its push; null when it set none */
+  strengthRecord: string | null;
   /** Activities held by the engine, for the cached-days calculation */
   activityCount: number;
   /** Whether the engine holds this activity's track, which the map then draws by URL */
@@ -164,6 +166,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
   return {
     data: {
       exerciseGroups: result.exerciseGroups,
+      strengthRecord: result.strengthRecord ?? null,
       activityCount: result.activityCount,
       hasGpsTrack: result.hasGpsTrack,
       imagerySharp: result.imagerySharp,

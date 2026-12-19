@@ -411,6 +411,9 @@ pub fn section_record_lap(
 /// equal to the level standing adds no step. The progression ends at the lap
 /// that judgement names, so a direction with no record, a lone outing or a
 /// tie at the top, has none.
+///
+/// The last step carries the record's gain as [`section_record_gain`] states
+/// it, over the best other outing, rather than over the step before it.
 pub fn section_record_progression(
     result: &crate::SectionPerformanceResult,
     reverse: bool,
@@ -445,7 +448,36 @@ pub fn section_record_progression(
             break;
         }
     }
+    if let (Some(step), Some((gain_secs, gain_speed))) =
+        (steps.last_mut(), record_gain(result, reverse))
+    {
+        step.improvement_secs = Some(gain_secs);
+        step.improvement_speed = Some(gain_speed);
+    }
     steps
+}
+
+/// How far the direction's record lap beats the best other outing, in seconds,
+/// or `None` when no lap holds the record.
+///
+/// This is the figure a record notification states and the record's step on
+/// the section chart carries, so both read it here. It is measured from the
+/// best lap of another activity, never from the step before the record: that
+/// step can be an earlier lap of the same outing, which is not a rival.
+pub fn section_record_gain(result: &crate::SectionPerformanceResult, reverse: bool) -> Option<f64> {
+    record_gain(result, reverse).map(|(secs, _)| secs)
+}
+
+/// The record lap's gain over the best other outing as `(seconds, speed)`,
+/// where a speed is metres per second and positive means faster.
+fn record_gain(result: &crate::SectionPerformanceResult, reverse: bool) -> Option<(f64, f64)> {
+    let (holder, record_lap) = section_record_lap(result, reverse)?;
+    let (_, rival) = record_eligible_laps(result, reverse)
+        .filter(|(record, lap)| {
+            record.activity_id != holder.activity_id && lap.time.is_finite() && lap.time > 0.0
+        })
+        .min_by(|(_, a), (_, b)| a.time.total_cmp(&b.time))?;
+    Some((rival.time - record_lap.time, record_lap.pace - rival.pace))
 }
 
 /// The best other outing in a section result's selected sport and direction.

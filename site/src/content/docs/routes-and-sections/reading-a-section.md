@@ -30,6 +30,8 @@ An activity that never got close enough to a gate has no time. It still counts a
 
 The page lists the quickest {{fact sections.bestEfforts}} efforts for each direction. Riding a section the other way is a separate list, because up and down are not the same hill.
 
+{{walk section-best-efforts}}
+
 ## The trend
 
 The trend says how the latest efforts compare with the ones before. With six or more efforts it sets the median of the latest three against the median of the three before. With three to five it sets the latest against the first. With fewer than three it says nothing, since two points are not a trend. <!-- figure: the sentence counts efforts, not a constant -->

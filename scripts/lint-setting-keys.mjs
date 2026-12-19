@@ -22,6 +22,10 @@ const ENGINE_ONLY_KEYS = new Map([
     '__import_folder',
     'Device-local folder grant for the next import: a grant on one phone means nothing on another, so it is kept out of the record zip',
   ],
+  [
+    'veloq-section-row-style',
+    'Developer-only list style choice, never carried by a backup or an upgrade',
+  ],
   ['veloq-garmin-feed', 'Device-only Garmin connector choice, never carried by a backup'],
   ['veloq-garmin-auto-swap', 'Device-only Garmin connector choice, never carried by a backup'],
   ['veloq-garmin-upload', 'Device-only Garmin connector choice, never carried by a backup'],

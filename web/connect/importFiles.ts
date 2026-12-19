@@ -14,9 +14,9 @@ const TRACK_SUFFIXES = ['.gpx', '.tcx'];
 
 /**
  * The method a phone lists once its import reads a lone GPX or TCX file: the scan that answers
- * `import.preview` came after it, so every phone that lists the preview reads one.
+ * `import.summary` came after it, so every phone that lists the summary reads one.
  */
-export const LONE_TRACKS_METHOD = 'import.preview';
+export const LONE_TRACKS_METHOD = 'import.summary';
 
 /** The method a phone lists once it imports a strength session document. */
 export const STRENGTH_METHOD = 'strength.importSession';

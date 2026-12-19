@@ -25,7 +25,8 @@ import { SupportCard } from './SupportCard';
 
 export function FeedOffers() {
   const garmin = useGarminOffer();
-  const ask = useFeedAsk(garmin.offer !== null);
+  const heldBack = garmin.offer?.kind === 'heldBack' ? garmin.offer : null;
+  const ask = useFeedAsk(heldBack !== null);
 
   return (
     <>
@@ -34,7 +35,7 @@ export function FeedOffers() {
       {ask === 'sectionsChanged' ? <SectionsChangedCard /> : null}
       {ask === 'tourOffer' ? <TourOfferCard /> : null}
       {ask === 'notifications' ? <NotificationsCard /> : null}
-      {ask === 'garmin' ? <GarminOfferCard offer={garmin.offer} decline={garmin.decline} /> : null}
+      {ask === 'garmin' ? <GarminOfferCard offer={heldBack} decline={garmin.decline} /> : null}
       <SupportCard holdsAsk={ask === 'support'} />
       <WhatsNewCard />
       <PendingUploadsCard />

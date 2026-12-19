@@ -322,6 +322,19 @@ impl GpsPassService {
         self.start_owed();
     }
 
+    fn waiting(&self) -> Option<PassWait> {
+        let inner = self.inner.lock_recover();
+        if inner.owed_to_budget.is_some() {
+            return Some(PassWait::Budget {
+                until_ms: inner.held_until.map(|at| at.timestamp_millis()),
+            });
+        }
+        inner
+            .owed_to_reconnect
+            .as_ref()
+            .map(|_| PassWait::Connection)
+    }
+
     /// When the pass the budget is holding may go again, or `None` when none is held.
     pub(crate) fn held_until(&self) -> Option<DateTime<Utc>> {
         let inner = self.inner.lock_recover();
@@ -441,6 +454,29 @@ pub(crate) fn running_download() -> Option<(u32, u32)> {
     let run = GPS_PASSES.running_run()?;
     let (completed, total, active) = crate::net::tracks::queue::run_download_progress(run);
     active.then_some((completed, total))
+}
+
+/// What keeps an owed pass from starting.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PassWait {
+    /// The connection cost the pass; it starts on the online edge.
+    Connection,
+    /// The request budget holds it until this epoch millisecond.
+    Budget { until_ms: Option<i64> },
+}
+
+/// What an owed pass waits on, or `None` when no pass is owed to the
+/// connection or the budget.
+pub(crate) fn waiting() -> Option<PassWait> {
+    GPS_PASSES.waiting()
+}
+
+/// Ask the pass downloading now to stop at its next track. Answers whether one
+/// was going.
+pub(crate) fn cancel_running() -> bool {
+    GPS_PASSES
+        .running_run()
+        .is_some_and(crate::net::tracks::queue::cancel_download)
 }
 
 /// The connection came back. Pushed from `net::sync::reconnected`.

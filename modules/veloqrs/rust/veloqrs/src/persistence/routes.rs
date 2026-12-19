@@ -654,6 +654,10 @@ pub(super) fn load_groups_from_db(conn: &Connection) -> Vec<RouteGroup> {
 mod match_percentage_regressions;
 
 #[cfg(test)]
+#[path = "tests/sport_rungs_measure.rs"]
+mod sport_rungs_measure;
+
+#[cfg(test)]
 #[path = "tests/route_measurement_scope.rs"]
 mod measurement_scope_tests;
 

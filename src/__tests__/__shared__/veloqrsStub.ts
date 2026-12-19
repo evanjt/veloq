@@ -180,6 +180,15 @@ export enum FfiDataKind {
   WriteBack = 15,
   RemotePush = 16,
   LocalNotify = 17,
+  SelfReport = 18,
+  ActivityExtras = 19,
+}
+
+/** `FfiNotifyTiming` as generated. */
+export enum FfiNotifyTiming {
+  Push = 0,
+  OnOpen = 1,
+  None = 2,
 }
 
 /** `FfiAvailability` as generated. */
@@ -312,6 +321,131 @@ export enum FfiHoldCause {
   Pool,
   Budget,
 }
+
+/** `FfiJobState` as generated, where a job stands now. */
+export enum FfiJobState {
+  Running,
+  Waiting,
+  Paused,
+  Done,
+  Failed,
+  Held,
+  Idle,
+}
+
+/** `FfiJobWait_Tags` as generated, what a resting job waits on. */
+export enum FfiJobWait_Tags {
+  None = 'None',
+  Network = 'Network',
+  DailyShare = 'DailyShare',
+  Upstream = 'Upstream',
+  SharedPool = 'SharedPool',
+  AnotherJob = 'AnotherJob',
+  Athlete = 'Athlete',
+}
+
+/** `FfiJobWait` as generated: one class a tag, the job a wait names in `inner`. */
+export const FfiJobWait = {
+  None: class {
+    readonly tag = FfiJobWait_Tags.None;
+  },
+  Network: class {
+    readonly tag = FfiJobWait_Tags.Network;
+  },
+  DailyShare: class {
+    readonly tag = FfiJobWait_Tags.DailyShare;
+  },
+  Upstream: class {
+    readonly tag = FfiJobWait_Tags.Upstream;
+  },
+  SharedPool: class {
+    readonly tag = FfiJobWait_Tags.SharedPool;
+  },
+  AnotherJob: class {
+    readonly tag = FfiJobWait_Tags.AnotherJob;
+    constructor(readonly inner: { job: string }) {}
+  },
+  Athlete: class {
+    readonly tag = FfiJobWait_Tags.Athlete;
+  },
+};
+
+/** `FfiJobControl` as generated, one thing the athlete can ask of a job. */
+export enum FfiJobControl {
+  Pause,
+  Resume,
+  RunNow,
+  CancelRun,
+  CatchUpFaster,
+  RetryFailed,
+}
+
+/** `FfiJobFailureReason` as generated, why a job failed on an activity. */
+export enum FfiJobFailureReason {
+  Offline,
+  ServerRefused,
+  SignInExpired,
+  NotFound,
+  NoTrack,
+  TooShort,
+  UnreadableFile,
+  StorageFull,
+  Other,
+}
+
+/** `FfiControlReason_Tags` as generated, why a control cannot be taken. */
+export enum FfiControlReason_Tags {
+  HeldUntil = 'HeldUntil',
+  NothingOwed = 'NothingOwed',
+  AlreadyRunning = 'AlreadyRunning',
+  Offline = 'Offline',
+  NotStoppable = 'NotStoppable',
+  NotOffered = 'NotOffered',
+}
+
+/** `FfiControlReason` as generated: one class a tag, a hold's end in `inner`. */
+export const FfiControlReason = {
+  HeldUntil: class {
+    readonly tag = FfiControlReason_Tags.HeldUntil;
+    constructor(readonly inner: { untilMs: number }) {}
+  },
+  NothingOwed: class {
+    readonly tag = FfiControlReason_Tags.NothingOwed;
+  },
+  AlreadyRunning: class {
+    readonly tag = FfiControlReason_Tags.AlreadyRunning;
+  },
+  Offline: class {
+    readonly tag = FfiControlReason_Tags.Offline;
+  },
+  NotStoppable: class {
+    readonly tag = FfiControlReason_Tags.NotStoppable;
+  },
+  NotOffered: class {
+    readonly tag = FfiControlReason_Tags.NotOffered;
+  },
+};
+
+/** `FfiJobCommandOutcome_Tags` as generated, what a command did. */
+export enum FfiJobCommandOutcome_Tags {
+  Done = 'Done',
+  Refused = 'Refused',
+}
+
+/** `FfiJobCommandOutcome` as generated: done, or refused with the control's reason. */
+export const FfiJobCommandOutcome = {
+  Done: class {
+    readonly tag = FfiJobCommandOutcome_Tags.Done;
+  },
+  Refused: class {
+    readonly tag = FfiJobCommandOutcome_Tags.Refused;
+    constructor(
+      readonly inner: {
+        reason: InstanceType<(typeof FfiControlReason)[keyof typeof FfiControlReason]>;
+      }
+    ) {}
+  },
+};
 
 /** `FfiOffScale` as generated, where a scatter point lies against its focus range. */
 export enum FfiOffScale {
@@ -610,6 +744,24 @@ export enum FfiImportClass {
   Unreadable,
 }
 
+/** `FfiImportAddition` as generated, held to the source by the same test. */
+export enum FfiImportAddition {
+  Original,
+  Track,
+  Series,
+}
+
+/** `FfiImportFilterKind` as generated, held to the source by the same test. */
+export enum FfiImportFilterKind {
+  New,
+  Enhances,
+  Held,
+  NotActivity,
+  Unsupported,
+  Unreadable,
+  PossibleDuplicates,
+}
+
 /** `FfiImportOrigin` as generated, held to the source by the same test. */
 export enum FfiImportOrigin {
   Picker,
@@ -831,6 +983,9 @@ export const settings = {
   getCacheScreenData: jest.fn(),
   getBackgroundJobsData: jest.fn(),
   getJobsListData: jest.fn(),
+  jobCommand: jest.fn(),
+  getJobDetailData: jest.fn(),
+  getJobFailureActivities: jest.fn(() => []),
   exportPrivacyPreview: jest.fn(),
   engineInstall: jest.fn(),
   getSetting: jest.fn(() => undefined),
@@ -1007,6 +1162,7 @@ export const sync = {
   importSummary: jest.fn(() => undefined),
   importResult: jest.fn(() => undefined),
   importResultPage: jest.fn(() => []),
+  importEntriesPage: jest.fn(() => undefined),
   dropImportScan: jest.fn(() => false),
 };
 
@@ -1283,6 +1439,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiSourceState,
     FfiDataKind,
     FfiAvailability,
+    FfiNotifyTiming,
     FfiSourceRun,
     FfiProviderState,
     FfiProviderState_Tags,
@@ -1307,6 +1464,15 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiRemoteSearchStatus,
     FfiUnderPointKind,
     FfiHoldCause,
+    FfiJobState,
+    FfiJobWait,
+    FfiJobControl,
+    FfiJobFailureReason,
+    FfiControlReason,
+    FfiJobCommandOutcome,
+    FfiJobWait_Tags,
+    FfiControlReason_Tags,
+    FfiJobCommandOutcome_Tags,
     FfiFollowDirection,
     FfiNearbyKind,
     FfiSectionSort,
@@ -1335,6 +1501,8 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiGarminHalt,
     FfiImportPhase,
     FfiImportClass,
+    FfiImportAddition,
+    FfiImportFilterKind,
     FfiImportOrigin,
     FfiImportRunState,
     FfiImportHalt_Tags,

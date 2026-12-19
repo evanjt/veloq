@@ -1,33 +1,37 @@
-import { FfiHoldCause, FfiSourceKind, SyncState } from 'veloqrs';
+import {
+  FfiJobState,
+  FfiJobWait,
+  FfiSourceKind,
+  SyncState,
+  type FfiJobRow,
+  type FfiJobRun,
+} from 'veloqrs';
 import {
   jobsMarkRing,
   markProgress,
   summariseBackgroundJobs,
   type BackgroundJobsContext,
 } from '@/features/settings/lib/backgroundJobsSummary';
-import type { BackgroundJob } from '@/features/settings/hooks/useBackgroundJobs';
 
-function job(id: BackgroundJob['id'], over: Partial<BackgroundJob> = {}): BackgroundJob {
+function job(token: string, over: Partial<FfiJobRow> = {}): FfiJobRow {
   return {
-    id,
-    state: 'idle',
-    completed: 0,
+    job: token,
+    state: FfiJobState.Idle,
+    done: 0,
     total: 0,
-    percent: null,
-    remaining: 0,
-    phase: null,
-    resumesAt: null,
-    held: null,
-    pacedDays: null,
-    stagedHistory: null,
-    lastRun: null,
+    owed: 0,
+    waitsOn: new FfiJobWait.None(),
+    controls: [],
+    notStoppable: false,
+    failedActivities: 0,
     ...over,
   };
 }
 
 const QUIET: BackgroundJobsContext = { offline: false, paused: null, refreshing: false };
 
-const failedRun = {
+const failedRun: FfiJobRun = {
+  job: 'detection',
   finishedAt: 1,
   outcome: 'failed',
   handled: 3,
@@ -41,15 +45,18 @@ describe('summariseBackgroundJobs', () => {
   vaultIt('is idle with no jobs and with only resting ones', () => {
     expect(summariseBackgroundJobs([])).toEqual({ kind: 'idle', count: 0 });
     expect(
-      summariseBackgroundJobs([job('detection'), job('streamBackfill', { state: 'complete' })])
+      summariseBackgroundJobs([
+        job('detection'),
+        job('streamBackfill', { state: FfiJobState.Done }),
+      ])
     ).toEqual({ kind: 'idle', count: 0 });
   });
 
   vaultIt('counts the running jobs', () => {
     expect(
       summariseBackgroundJobs([
-        job('detection', { state: 'running' }),
-        job('cutover', { state: 'running' }),
+        job('detection', { state: FfiJobState.Running }),
+        job('cutover', { state: FfiJobState.Running }),
         job('streamBackfill'),
       ])
     ).toEqual({ kind: 'running', count: 2 });
@@ -62,7 +69,7 @@ describe('summariseBackgroundJobs', () => {
     expect(
       summariseBackgroundJobs([job('detection', { lastRun: { ...failedRun, outcome: 'stopped' } })])
     ).toEqual({ kind: 'failed', count: 1 });
-    expect(summariseBackgroundJobs([job('detection', { state: 'failed' })])).toEqual({
+    expect(summariseBackgroundJobs([job('detection', { state: FfiJobState.Failed })])).toEqual({
       kind: 'failed',
       count: 1,
     });
@@ -79,14 +86,16 @@ describe('summariseBackgroundJobs', () => {
   vaultIt('reports the earliest resume time of the waiting jobs', () => {
     expect(
       summariseBackgroundJobs([
-        job('elevationBackfill', { state: 'waiting', resumesAt: 9000 }),
+        job('elevationBackfill', { state: FfiJobState.Waiting, untilMs: 9000 }),
         job('streamBackfill', {
-          state: 'waiting',
-          held: { until: 5000, cause: FfiHoldCause.Budget },
+          state: FfiJobState.Waiting,
+          untilMs: 5000,
         }),
       ])
     ).toEqual({ kind: 'waiting', count: 2, until: 5000 });
-    expect(summariseBackgroundJobs([job('streamBackfill', { state: 'waiting' })])).toEqual({
+    expect(
+      summariseBackgroundJobs([job('streamBackfill', { state: FfiJobState.Waiting })])
+    ).toEqual({
       kind: 'waiting',
       count: 1,
       until: null,
@@ -95,8 +104,8 @@ describe('summariseBackgroundJobs', () => {
 
   vaultIt('ranks running above failed above waiting above idle', () => {
     const failed = job('detection', { lastRun: failedRun });
-    const waiting = job('streamBackfill', { state: 'waiting' });
-    const running = job('cutover', { state: 'running' });
+    const waiting = job('streamBackfill', { state: FfiJobState.Waiting });
+    const running = job('cutover', { state: FfiJobState.Running });
     expect(summariseBackgroundJobs([waiting, failed, running]).kind).toBe('running');
     expect(summariseBackgroundJobs([waiting, failed]).kind).toBe('failed');
     expect(summariseBackgroundJobs([waiting]).kind).toBe('waiting');
@@ -104,7 +113,10 @@ describe('summariseBackgroundJobs', () => {
 
   it('shows offline ahead of a running job, since the network is down whatever runs', () => {
     expect(
-      summariseBackgroundJobs([job('detection', { state: 'running' })], { ...QUIET, offline: true })
+      summariseBackgroundJobs([job('detection', { state: FfiJobState.Running })], {
+        ...QUIET,
+        offline: true,
+      })
     ).toEqual({ kind: 'offline' });
   });
 
@@ -130,11 +142,11 @@ describe('summariseBackgroundJobs', () => {
   });
 
   vaultIt('ranks offline, running, failed, paused, waiting, refreshing, idle in that order', () => {
-    const running = job('cutover', { state: 'running' });
+    const running = job('cutover', { state: FfiJobState.Running });
     const failed = job('detection', { lastRun: failedRun });
-    const waiting = job('streamBackfill', { state: 'waiting' });
+    const waiting = job('streamBackfill', { state: FfiJobState.Waiting });
     const paused = { until: 7000, source: FfiSourceKind.Intervals };
-    const kindOf = (jobs: BackgroundJob[], context: Partial<BackgroundJobsContext>) =>
+    const kindOf = (jobs: FfiJobRow[], context: Partial<BackgroundJobsContext>) =>
       summariseBackgroundJobs(jobs, { ...QUIET, ...context }).kind;
 
     expect(kindOf([running, failed, waiting], { offline: true, paused, refreshing: true })).toBe(
@@ -224,26 +236,31 @@ describe('jobsMarkRing', () => {
 describe('markProgress', () => {
   const SYNCING = { state: SyncState.Syncing, completed: 3, total: 12 };
 
-  it('reads the running job by its percent, or its counts when it has no percent', () => {
-    expect(markProgress([job('detection', { state: 'running', percent: 40 })], null)).toBe(0.4);
-    expect(markProgress([job('cutover', { state: 'running', completed: 3, total: 4 })], null)).toBe(
-      0.75
-    );
+  it('reads the running job by what it has done of what it set out to do', () => {
+    expect(
+      markProgress([job('detection', { state: FfiJobState.Running, done: 40, total: 200 })], null)
+    ).toBe(0.2);
+    expect(
+      markProgress([job('cutover', { state: FfiJobState.Running, done: 3, total: 4 })], null)
+    ).toBe(0.75);
   });
 
   it('averages the running jobs, and knows no length when one of them has none', () => {
     expect(
       markProgress(
         [
-          job('detection', { state: 'running', percent: 20 }),
-          job('cutover', { state: 'running', completed: 3, total: 5 }),
+          job('detection', { state: FfiJobState.Running, done: 20, total: 100 }),
+          job('cutover', { state: FfiJobState.Running, done: 3, total: 5 }),
         ],
         null
       )
     ).toBeCloseTo(0.4);
     expect(
       markProgress(
-        [job('detection', { state: 'running', percent: 20 }), job('cutover', { state: 'running' })],
+        [
+          job('detection', { state: FfiJobState.Running, done: 20, total: 100 }),
+          job('cutover', { state: FfiJobState.Running }),
+        ],
         null
       )
     ).toBeNull();
@@ -257,7 +274,9 @@ describe('markProgress', () => {
   });
 
   vaultIt('keeps the share between none and all', () => {
-    expect(markProgress([job('detection', { state: 'running', percent: 140 })], null)).toBe(1);
+    expect(
+      markProgress([job('detection', { state: FfiJobState.Running, done: 140, total: 100 })], null)
+    ).toBe(1);
     expect(markProgress([], { ...SYNCING, completed: 14 })).toBe(1);
   });
 });

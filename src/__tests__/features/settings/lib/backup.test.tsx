@@ -1583,7 +1583,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where:
-      'device preferences: units, language, theme, sport, wellness smoothing, form display, computed fitness figures, dashboard, map, routes, heatmap, tiles, debug, experimental, support, what is new, the tour offer and the sections-changed answer, days of use',
+      'device preferences: units, language, theme, sport, wellness smoothing, form display, computed fitness figures, dashboard, map, routes, heatmap, tiles, debug, the developer section row style, experimental, support, what is new, the tour offer and the sections-changed answer, days of use',
     writers: [
       'src/shared/app/UnitPreferenceStore.ts',
       'src/shared/app/LanguageStore.ts',

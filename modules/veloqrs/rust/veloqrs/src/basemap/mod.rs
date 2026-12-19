@@ -53,6 +53,7 @@ pub(crate) use geo::{
     route_feature, route_latest_feature, section_feature, section_passes_collection,
     section_version_feature, track_collection, tracks_collection,
 };
+pub(crate) use preseed::ground_pass_running;
 pub use preseed::{
     GROUND_BUDGET_BYTES, GROUND_ZOOMS, PlannedTile, PreseedSource, SeedOutcome, TERRAIN_ZOOMS,
     plan_area_preseed, plan_preseed, seed_preseed, seed_ranked_preseed, seed_terrain_background,

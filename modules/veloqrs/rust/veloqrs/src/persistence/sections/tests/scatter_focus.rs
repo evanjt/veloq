@@ -466,9 +466,11 @@ fn a_run_carries_its_gap_and_its_gain_as_pace_seconds() {
     assert_eq!((holder.metric, holder.imperial), (0.0, 0.0));
     let steps = &data.record_progression.forward;
     assert_eq!(steps[0].improvement_pace, None);
+    // The record's gain is over the best other outing, the 590 s one, and not
+    // over the 600 s step it replaced: the same figure its notification states.
     let gain = steps[1].improvement_pace.expect("a gain");
-    assert!((gain.imperial - 20.0).abs() < 0.01, "{gain:?}");
-    assert!((gain.metric - 20.0 * 0.621371).abs() < 0.01, "{gain:?}");
+    assert!((gain.imperial - 10.0).abs() < 0.01, "{gain:?}");
+    assert!((gain.metric - 10.0 * 0.621371).abs() < 0.01, "{gain:?}");
 }
 
 #[test]

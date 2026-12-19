@@ -854,7 +854,8 @@ static TABLES: &[Table] = &[
     t(
         "wellness_upstream",
         Mirror,
-        "the wellness days a Garmin key, a health platform or a file holds, a row per day and source",
+        "the wellness days a Garmin key, a health platform or a file holds, a row per day and source, \
+         with what the source answered of the day kept whole",
     ).feeds_none(),
 ];
 

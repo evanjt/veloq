@@ -553,6 +553,11 @@ impl FfiDailyLimit {
     }
 }
 
+/// Whether the process governor holds an upgrade's catch-up at the slower pace.
+pub fn catch_up_pace_holds() -> bool {
+    GOVERNOR.catch_up_pace_holds(GOVERNOR.now())
+}
+
 /// The backfill's daily figure from the process governor, or `None` where it
 /// only paces.
 pub fn daily_limit() -> Option<FfiDailyLimit> {
@@ -673,6 +678,13 @@ impl Budget {
     /// Whether the day cap is lifted and in force.
     pub fn backfill_cap_is_lifted(&self) -> bool {
         self.backfill_cap_lifted && self.key_session
+    }
+
+    /// Whether an upgrade's catch-up draws at [`UPGRADE_CATCH_UP_PER_DAY`]: the
+    /// pace the athlete can ask to lift. A lifted cap or the faster pace
+    /// already asked for ends it.
+    pub fn catch_up_pace_holds(&self) -> bool {
+        !self.backfill_cap_is_lifted() && self.upgrade_day.is_some() && !self.catch_up_faster
     }
 
     /// The backfill's allowance as it stands: the shipped one, or while the day
@@ -1611,6 +1623,12 @@ impl Governor {
     /// install's own daily share, at `now`. `None` on a pacing-only governor.
     pub fn set_catch_up_faster(&self, now: DateTime<Utc>, faster: bool) -> Option<()> {
         self.with_budget_state(now, |budget| budget.set_catch_up_faster(faster))
+    }
+
+    /// Whether the slower catch-up pace holds now, as every process sees it.
+    pub fn catch_up_pace_holds(&self, now: DateTime<Utc>) -> bool {
+        self.with_budget_state(now, |budget| budget.catch_up_pace_holds())
+            .unwrap_or(false)
     }
 
     /// Whether the catch-up is asked faster, as every process sees it.

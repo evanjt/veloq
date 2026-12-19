@@ -37,10 +37,26 @@ pub enum BackgroundJob {
     CollectionImport,
     /// A backup of the record, its packs or its wellness.
     Backup,
+    /// The bulk download of every track a date range still owes.
+    TrackDownload,
+    /// The fetch again of a list of activities.
+    ActivityRefetch,
+    /// The drain of the recording upload queue.
+    RecordingUpload,
+    /// The pass that draws the heatmap tiles.
+    HeatmapTiles,
+    /// The pass that measures each activity's new ground.
+    NewGround,
+    /// The download of the offline base map around the athlete's rides.
+    OfflineMap,
+    /// The regroup of routes off the engine lock.
+    RouteGrouping,
+    /// The bulk export of the library's tracks to an archive.
+    GpxExport,
 }
 
 impl BackgroundJob {
-    pub(crate) const ALL: [Self; 14] = [
+    pub(crate) const ALL: [Self; 22] = [
         Self::Detection,
         Self::ElevationBackfill,
         Self::StreamBackfill,
@@ -55,6 +71,14 @@ impl BackgroundJob {
         Self::GarminPull,
         Self::CollectionImport,
         Self::Backup,
+        Self::TrackDownload,
+        Self::ActivityRefetch,
+        Self::RecordingUpload,
+        Self::HeatmapTiles,
+        Self::NewGround,
+        Self::OfflineMap,
+        Self::RouteGrouping,
+        Self::GpxExport,
     ];
 
     /// The stored token, which is also the id the app names the job by.
@@ -68,12 +92,20 @@ impl BackgroundJob {
             Self::LibraryCheck => "libraryCheck",
             Self::PartRepair => "partRepair",
             Self::TemperatureBackfill => "temperatureBackfill",
-            Self::PartRederive => "partRederive",
+            Self::PartRederive => "rederive",
             Self::Sync => "sync",
             Self::OriginalFiles => "originalFiles",
             Self::GarminPull => "garminPull",
             Self::CollectionImport => "collectionImport",
             Self::Backup => "backup",
+            Self::TrackDownload => "trackDownload",
+            Self::ActivityRefetch => "activityRefetch",
+            Self::RecordingUpload => "recordingUpload",
+            Self::HeatmapTiles => "heatmapTiles",
+            Self::NewGround => "newGround",
+            Self::OfflineMap => "offlineMap",
+            Self::RouteGrouping => "routeGrouping",
+            Self::GpxExport => "gpxExport",
         }
     }
 
@@ -225,14 +257,19 @@ pub const HISTORY_DAYS: i64 = 90;
 /// The runs the screen read lists, newest first.
 pub const HISTORY_SHOWN: u32 = 50;
 
+/// The runs one job's page lists, newest first.
+pub const DETAIL_RUNS: u32 = 20;
+
 /// One job's last run. A job leaves at zero the counts it has no measure of.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 #[uniffi(name = "FfiJobRun")]
 pub struct JobRun {
     /// detection, elevationBackfill, streamBackfill, cutover, passRecount,
-    /// libraryCheck, partRepair, temperatureBackfill, partRederive, sync,
-    /// originalFiles, garminPull, collectionImport or backup.
+    /// libraryCheck, partRepair, temperatureBackfill, rederive, sync,
+    /// originalFiles, garminPull, collectionImport, backup, trackDownload,
+    /// activityRefetch, recordingUpload, heatmapTiles, newGround, offlineMap,
+    /// routeGrouping or gpxExport.
     pub job: BackgroundJob,
     /// When the run finished, in epoch milliseconds, from
     /// [`super::attempts::now_ms`].
@@ -380,12 +417,31 @@ fn write_run(
 /// outcome or cause this build does not know, written by a newer one, is
 /// logged and left out.
 pub fn job_run_history(conn: &Connection, limit: u32) -> SqlResult<Vec<JobRunEntry>> {
+    history_of(conn, None, limit)
+}
+
+/// The newest `limit` runs of one job, newest first, with the same
+/// treatment of rows this build does not know.
+pub fn job_run_history_of(
+    conn: &Connection,
+    job: BackgroundJob,
+    limit: u32,
+) -> SqlResult<Vec<JobRunEntry>> {
+    history_of(conn, Some(job), limit)
+}
+
+fn history_of(
+    conn: &Connection,
+    job: Option<BackgroundJob>,
+    limit: u32,
+) -> SqlResult<Vec<JobRunEntry>> {
     let mut stmt = conn.prepare_cached(
         "SELECT id, job, started_at, finished_at, outcome, handled, added, changed, retired,
                 failed, cause
-         FROM job_run_log ORDER BY finished_at DESC, id DESC LIMIT ?",
+         FROM job_run_log WHERE ?1 IS NULL OR job = ?1
+         ORDER BY finished_at DESC, id DESC LIMIT ?2",
     )?;
-    let rows = stmt.query_map([limit], |row| {
+    let rows = stmt.query_map(params![job.map(BackgroundJob::token), limit], |row| {
         let job: String = row.get(1)?;
         let outcome: String = row.get(4)?;
         let cause: Option<String> = row.get(10)?;

@@ -13,6 +13,7 @@
 use crate::net::source::Source;
 use crate::net::sync::{park_auth_expired, ready_owed_activity};
 use crate::net::transport::NetError;
+use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
 use crate::poison::Recover;
 use serde::Serialize;
 use std::sync::{LazyLock, Mutex};
@@ -57,6 +58,8 @@ impl std::fmt::Display for Refused {
 struct Inner {
     progress: FfiReadyManyProgress,
     stop: bool,
+    /// When the running job began, in epoch milliseconds.
+    started_ms: i64,
 }
 
 /// The job's figures and its stop switch.
@@ -85,6 +88,7 @@ impl ReadyMany {
                 left: u32::try_from(count).unwrap_or(u32::MAX),
             },
             stop: false,
+            started_ms: crate::persistence::attempts::now_ms(),
         };
         Ok(())
     }
@@ -116,8 +120,37 @@ impl ReadyMany {
         }
     }
 
-    fn end(&self) {
-        self.inner.lock_recover().progress.running = false;
+    /// Release the slot and record the run: stopped when activities were
+    /// left, partial when any still owe something, complete otherwise.
+    fn end(&self, install: u64) {
+        let (progress, started_ms) = {
+            let mut inner = self.inner.lock_recover();
+            inner.progress.running = false;
+            (inner.progress, inner.started_ms)
+        };
+        let outcome = if progress.left > 0 {
+            RunOutcome::Stopped
+        } else if progress.failed > 0 {
+            RunOutcome::Partial
+        } else {
+            RunOutcome::Complete
+        };
+        crate::persistence::with_persistent_engine_for(install, |engine| {
+            record_job_run(
+                &engine.db,
+                &JobRun {
+                    job: BackgroundJob::ActivityRefetch,
+                    finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
+                    outcome,
+                    handled: progress.done + progress.failed,
+                    added: 0,
+                    changed: progress.done,
+                    retired: 0,
+                    failed: progress.failed,
+                },
+                Some(started_ms),
+            );
+        });
     }
 
     /// Ready each of `ids` in turn on the slot [`Self::begin`] claimed, and
@@ -149,7 +182,7 @@ impl ReadyMany {
             }
             settled();
         }
-        self.end();
+        self.end(install);
         settled();
     }
 }

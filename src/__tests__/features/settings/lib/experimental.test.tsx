@@ -261,11 +261,11 @@ vaultDescribe('experimentalGarminHidden', () => {
       expect(screen.getByTestId('garmin-offer-card')).toBeTruthy();
     });
 
-    it('sends its Connect to the add-a-source sheet', async () => {
+    it('sends its Connect to the Garmin connector, where the key is entered', async () => {
       setGarmin(true);
       await render(<GarminOfferCard offer={{ count: 3 }} decline={() => {}} />);
       fireEvent.press(screen.getByTestId('garmin-offer-connect'));
-      expect(navigateTo).toHaveBeenCalledWith('/sheets/add-source');
+      expect(navigateTo).toHaveBeenCalledWith('/garmin-connector');
     });
   });
 

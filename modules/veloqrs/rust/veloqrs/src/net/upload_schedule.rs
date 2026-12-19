@@ -73,6 +73,15 @@ pub fn schedule_loop(
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
+/// Whether a drain of the queue is in flight now, apart from the worker's
+/// sleep between drains.
+static DRAINING: AtomicBool = AtomicBool::new(false);
+
+/// Whether the worker is draining the queue now.
+pub(crate) fn draining() -> bool {
+    DRAINING.load(Ordering::SeqCst)
+}
+
 /// Holds the single-worker slot. Release is structural, so a worker that
 /// panics frees the slot as it unwinds and the next `start_or_wake` starts a
 /// fresh one.
@@ -114,7 +123,11 @@ pub fn start_or_wake() {
                     true
                 },
                 connectivity::is_offline,
-                || drain(&Live, &|| chrono::Utc::now().timestamp_millis()),
+                || {
+                    DRAINING.store(true, Ordering::SeqCst);
+                    drain(&Live, &|| chrono::Utc::now().timestamp_millis());
+                    DRAINING.store(false, Ordering::SeqCst);
+                },
                 || sweep(&Live, &|| chrono::Utc::now().timestamp_millis()),
             );
         });

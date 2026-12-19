@@ -11,6 +11,7 @@
 export { useMapPreferences } from './stores/MapPreferencesContext';
 export { useDebugStore } from './stores/DebugStore';
 export { useExperimental, useGarminAccountShown } from './lib/experimental';
+export { openGarminConnector } from './lib/openGarminConnector';
 export {
   useDashboardPreferences,
   type SummaryCardPreferences,

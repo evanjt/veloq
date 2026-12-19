@@ -1676,6 +1676,18 @@
     },
     {
       "clock": [],
+      "doc": "Every background job the phone runs as one row: its state, counts, what it owes, what it waits on, its last run and the controls it offers, with the day's request share and the newest past runs.",
+      "hold": "live",
+      "item": null,
+      "name": "status.jobsList",
+      "params": "FfiLinkNoAsk",
+      "reads": [],
+      "result": "FfiJobsListData",
+      "scope": "read",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "The cache screen's data.",
       "hold": "live",
       "item": null,
@@ -2544,7 +2556,7 @@
     },
     {
       "clock": [],
-      "doc": "Checks a sent archive against its digest and scans it, storing nothing. Its status reads scanning, then scanned once import.preview can read what it found.",
+      "doc": "Checks a sent archive against its digest and scans it, storing nothing. Its status reads scanning, then scanned once import.summary can read what it found.",
       "hold": null,
       "item": null,
       "name": "import.commit",
@@ -2556,13 +2568,13 @@
     },
     {
       "clock": [],
-      "doc": "What the scan of a committed import found: its entries counted by class (new, enhances, held, not an activity, unsupported, unreadable) and one page of one class with the span of its starts and its sports. Null until the import has been scanned.",
+      "doc": "One page of the entries a scanned archive holds under a filter, newest start first and undated last: a class, the new entries that could also be rides the phone holds, or one refusal reason. Each entry carries its file name, local start, sport, length, what it adds, the reason it was refused, the ride it matches and its rivals, those still held. The answer carries the filter's count and, on the first page, its months newest first. Null until the import has been scanned.",
       "hold": "live",
       "item": null,
-      "name": "import.preview",
-      "params": "FfiLinkImportPreviewAsk",
+      "name": "import.entries",
+      "params": "FfiLinkImportEntriesAsk",
       "reads": [],
-      "result": "FfiLinkImportPreview",
+      "result": "FfiLinkImportEntries",
       "scope": "read",
       "write": false
     },

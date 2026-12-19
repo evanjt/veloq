@@ -145,23 +145,27 @@ const METHODS = [
   'import.begin',
   'import.commit',
   'import.status',
-  'import.preview',
+  'import.summary',
   'import.confirm',
   'import.cancel',
   'import.stop',
 ];
 
-const previewOf = (fresh: number) => ({
+const summaryOf = (fresh: number) => ({
   result: {
-    preview: {
+    summary: {
       runId: 1,
       confirmed: false,
       totals: { new: fresh, enhances: 0, held: 0, notActivity: 0, unsupported: 0, unreadable: 0 },
-      kind: 'new',
+      possibleDuplicates: 0,
       firstStart: null,
       lastStart: null,
+      distance: 0,
+      elapsed: 0,
       sports: [],
-      entries: [],
+      years: [],
+      undated: { new: 0, enhances: 0, held: 0 },
+      refusals: [],
     },
   },
 });
@@ -707,7 +711,7 @@ describe('connectPageTransferWaits', () => {
    * from the offset the phone holds, without sending any byte twice.
    */
 
-  /** What `import.preview` answers for a scan that found `fresh` new rides and nothing else. */
+  /** What `import.summary` answers for a scan that found `fresh` new rides and nothing else. */
 
   /** What `import.status` answers in `state`, having stored `stored`. */
 
@@ -808,8 +812,8 @@ describe('connectPageTransferWaits', () => {
             case 'import.commit':
               commits += 1;
               return commits === 1 ? { error: PHONE_LOCKED } : { result: { jobId: 7 } };
-            case 'import.preview':
-              return previewOf(1);
+            case 'import.summary':
+              return summaryOf(1);
             case 'import.confirm':
               confirmed = true;
               return { result: { ok: true } };
@@ -857,8 +861,8 @@ describe('connectPageTransferWaits', () => {
               return { result: { importId: 3, offset: received.length ? 2048 : 0 } };
             case 'import.commit':
               return { result: { jobId: 3 } };
-            case 'import.preview':
-              return previewOf(4);
+            case 'import.summary':
+              return summaryOf(4);
             case 'import.confirm':
               confirmed = true;
               return { result: { ok: true } };
@@ -914,8 +918,8 @@ describe('connectPageTransferWaits', () => {
               return { result: { importId: 11, offset: 0 } };
             case 'import.commit':
               return { result: { jobId: 11 } };
-            case 'import.preview':
-              return previewOf(3);
+            case 'import.summary':
+              return summaryOf(3);
             case 'import.confirm':
               confirmed = true;
               return { result: { ok: true } };
@@ -931,7 +935,7 @@ describe('connectPageTransferWaits', () => {
         await new Promise((resolve) => setTimeout(resolve, 50));
 
         expect(session.get().upload?.phase).toBe('previewed');
-        expect(session.get().upload?.preview?.totals.new).toBe(3);
+        expect(session.get().upload?.summary?.totals.new).toBe(3);
         expect(asked.some((ask) => ask.method === 'import.confirm')).toBe(false);
 
         session.confirmImport();
@@ -959,8 +963,8 @@ describe('connectPageTransferWaits', () => {
               return { result: { importId: 13, offset: 0 } };
             case 'import.commit':
               return { result: { jobId: 13 } };
-            case 'import.preview':
-              return previewOf(2);
+            case 'import.summary':
+              return summaryOf(2);
             case 'import.confirm':
               confirmed = true;
               return { result: { ok: true } };
@@ -995,8 +999,8 @@ describe('connectPageTransferWaits', () => {
               return { result: { importId: 12, offset: 0 } };
             case 'import.commit':
               return { result: { jobId: 12 } };
-            case 'import.preview':
-              return previewOf(2);
+            case 'import.summary':
+              return summaryOf(2);
             case 'import.confirm':
               confirmed = true;
               return { result: { ok: true } };
@@ -1031,8 +1035,8 @@ describe('connectPageTransferWaits', () => {
               return { result: { importId: 12, offset: 0 } };
             case 'import.commit':
               return { result: { jobId: 12 } };
-            case 'import.preview':
-              return previewOf(2);
+            case 'import.summary':
+              return summaryOf(2);
             case 'import.cancel':
               cancelled.push(params);
               return { result: { ok: true } };

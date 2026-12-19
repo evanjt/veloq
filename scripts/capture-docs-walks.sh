@@ -53,6 +53,9 @@ build=$(adb exec-out unzip -p "$path" assets/app.config </dev/null | node -e '
 adb shell am force-stop "$app" </dev/null
 adb shell run-as "$app" rm -f files/ReactNativeDevBundle.js files/BridgelessReactNativeDevBundle.js \
   </dev/null >/dev/null 2>&1 || true
+# A dev server host set in the app's developer settings outlives an install, and points the app at
+# whichever tree that Metro serves, so the setting goes and the app asks the default port.
+adb shell run-as "$app" rm -f "shared_prefs/${app}_preferences.xml" </dev/null >/dev/null 2>&1 || true
 
 bar="$here/design-refs-status-bar.sh"
 trap '"$bar" release' EXIT
@@ -60,6 +63,13 @@ trap '"$bar" release' EXIT
 
 # A shade left open over the app hides every element the setup looks for.
 adb shell cmd statusbar collapse >/dev/null 2>&1 || true
+
+# Demo mode does not survive a relaunch, so the app just stopped opens on the sign-in screen, which
+# the walks that start on a screen are drawn from before the setup enters demo mode.
+adb shell monkey -p "$app" -c android.intent.category.LAUNCHER 1 </dev/null >/dev/null 2>&1
+sleep 5
+DOCS_WALKS_FROM=$start npx tsx scripts/capture-docs-walks.ts --capture --starts --build "$build" "$@"
+adb shell am force-stop "$app" </dev/null
 "$here/with-maestro.sh" test .maestro/design-refs/setup.yaml -e "THEME=$theme" || {
   echo "docs pictures: demo setup failed" >&2
   exit 1
@@ -67,4 +77,4 @@ adb shell cmd statusbar collapse >/dev/null 2>&1 || true
 # Maestro's driver holds the accessibility service the screen reads go through.
 adb shell am force-stop dev.mobile.maestro >/dev/null 2>&1 || true
 
-DOCS_WALKS_FROM=$start npx tsx scripts/capture-docs-walks.ts --capture --build "$build" "$@"
+VELOQ_APP_ID=$app DOCS_WALKS_FROM=$start npx tsx scripts/capture-docs-walks.ts --capture --build "$build" "$@"

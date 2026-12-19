@@ -344,4 +344,17 @@ fn the_owed_work_at_open_measures_a_library_on_a_thread_of_its_own() {
     while RUNNING.load(Ordering::SeqCst) {
         std::thread::sleep(std::time::Duration::from_millis(5));
     }
+    with_persistent_engine(|engine| {
+        let runs = crate::persistence::job_runs::job_runs(&engine.db).unwrap();
+        let run = runs
+            .iter()
+            .find(|run| run.job == crate::persistence::job_runs::BackgroundJob::NewGround)
+            .expect("the pass records its run");
+        assert_eq!(run.handled, 2);
+        assert_eq!(
+            run.outcome,
+            crate::persistence::job_runs::RunOutcome::Complete
+        );
+    })
+    .unwrap();
 }

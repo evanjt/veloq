@@ -3,9 +3,9 @@
 import {
   FfiImportOrigin,
   sync,
-  type FfiImportClass,
   type FfiImportHistoryRun,
-  type FfiImportPreview,
+  type FfiImportEntriesPage,
+  type FfiImportFilter,
   type FfiImportProgress,
   type FfiImportOutcomeFilter,
   type FfiImportResult,
@@ -37,13 +37,16 @@ export const scanCollectionImport = (
   origin: FfiImportOrigin
 ): Promise<FfiImportScan> => sync.scanImport(enginePath(uri), origin);
 
-/** A scanned run's totals by class and one page of one class. Absent when there is no such run. */
-export const readImportPreview = (
+/**
+ * One page of the entries a scanned run holds under a filter, newest start first, with the
+ * filter's count and, on the first page, its months. Absent when there is no such run.
+ */
+export const readImportEntriesPage = (
   runId: number,
-  kind: FfiImportClass,
+  filter: FfiImportFilter,
   offset: number,
   limit: number
-): FfiImportPreview | undefined => sync.importPreview(runId, kind, offset, limit);
+): FfiImportEntriesPage | undefined => sync.importEntriesPage(runId, filter, offset, limit);
 
 /**
  * What importing a scanned run would do: its totals by class, the new rides' span, distance, time

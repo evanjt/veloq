@@ -38,7 +38,6 @@ impl From<&crate::ActivityMetrics> for Effort {
 /// One attempt in a route bucket.
 pub(crate) struct BucketMember<'a> {
     pub id: &'a str,
-    pub speed: f64,
     pub moving_time: u32,
     pub date: i64,
     pub counted: bool,
@@ -90,7 +89,6 @@ where
             Some((
                 BucketMember {
                     id: id.as_str(),
-                    speed: m.distance / m.moving_time as f64,
                     moving_time: m.moving_time,
                     date: m.date,
                     counted: false,
@@ -127,6 +125,19 @@ pub(crate) struct RouteInsightWindow {
 
 /// The trend's deadband, the one the section trend uses.
 const ROUTE_TREND_DEADBAND: f64 = 0.02;
+
+/// A route's trend over counted moving times, oldest to newest: the sign and
+/// the size (recent median minus previous median, in seconds) from the same
+/// two medians. Every reader of a route's trend, the insights read and the
+/// highlight a notification is judged by, takes it from here.
+fn route_trend(times: &[f64]) -> (i8, Option<f64>) {
+    let Some((previous, recent)) = crate::stats::trend::median_window_medians(times) else {
+        return (0, None);
+    };
+    let trend =
+        crate::stats::trend::classify_time(previous, recent, ROUTE_TREND_DEADBAND).unwrap_or(0);
+    (trend, (trend != 0).then_some(recent - previous))
+}
 
 /// Every route bucket (route, sport, direction) holding a recent record or
 /// an eligible trend, recent records first and then newest attempt.
@@ -190,21 +201,14 @@ where
                 );
             let days_since_last = crate::calendar_days_between(newest.date, window.now);
             let times: Vec<f64> = counted.iter().map(|m| f64::from(m.moving_time)).collect();
-            let medians = crate::stats::trend::median_window_medians(&times);
-            // The sign and the size read the same two medians.
+            let (verdict, size) = route_trend(&times);
             let trend = crate::persistence::sections::ranking::eligible_trend(
-                medians
-                    .and_then(|(previous, recent)| {
-                        crate::stats::trend::classify_time(previous, recent, ROUTE_TREND_DEADBAND)
-                    })
-                    .unwrap_or(0),
+                verdict,
                 days_since_last,
                 window.active_window_days,
             )
             .unwrap_or(0);
-            let trend_seconds = medians
-                .filter(|_| trend != 0)
-                .map(|(previous, recent)| recent - previous);
+            let trend_seconds = size.filter(|_| trend != 0);
             if !is_recent_record && trend == 0 {
                 continue;
             }
@@ -312,8 +316,10 @@ where
 
     // Cache keyed by group, direction and sport.
     // (best_moving_time, second_best_moving_time, per-activity data)
-    type GroupCache<'a> =
-        HashMap<(&'a str, bool, String), (u32, u32, HashMap<&'a str, (i8, f64, u32, bool)>)>;
+    type GroupCache<'a> = HashMap<
+        (&'a str, bool, String),
+        (u32, u32, HashMap<&'a str, (i8, Option<f64>, u32, bool)>),
+    >;
     let mut group_cache: GroupCache<'_> = HashMap::new();
     let mut results = Vec::new();
     let mut members_ranked = 0usize;
@@ -347,37 +353,31 @@ where
             } else {
                 let mut best_moving_time: u32 = u32::MAX;
                 let mut second_best_moving_time: u32 = u32::MAX;
-                let mut trends: HashMap<&str, (i8, f64, u32, bool)> = HashMap::new();
-                let mut sum = 0.0f64;
-                let mut counted_so_far = 0u32;
+                let mut trends: HashMap<&str, (i8, Option<f64>, u32, bool)> = HashMap::new();
+                let mut counted_times: Vec<f64> = Vec::new();
                 for (
                     n,
                     BucketMember {
                         id: mid,
-                        speed,
                         moving_time,
                         ..
                     },
                 ) in members.iter().enumerate()
                 {
-                    let trend = if !counts[n] || counted_so_far == 0 {
-                        0i8
+                    if counts[n] {
+                        counted_times.push(f64::from(*moving_time));
+                    }
+                    // The verdict the route insights give, over the counted
+                    // attempts up to and including this one.
+                    let (trend, trend_seconds) = if counts[n] {
+                        route_trend(&counted_times)
                     } else {
-                        let avg = sum / f64::from(counted_so_far);
-                        if *speed > avg * 1.01 {
-                            1
-                        } else if *speed < avg * 0.99 {
-                            -1
-                        } else {
-                            0
-                        }
+                        (0, None)
                     };
-                    trends.insert(mid, (trend, *speed, *moving_time, counts[n]));
+                    trends.insert(mid, (trend, trend_seconds, *moving_time, counts[n]));
                     if !counts[n] {
                         continue;
                     }
-                    sum += speed;
-                    counted_so_far += 1;
                     if *moving_time < best_moving_time {
                         second_best_moving_time = best_moving_time;
                         best_moving_time = *moving_time;
@@ -396,8 +396,8 @@ where
         if let Some((best_moving_time, second_best_moving_time, trends)) =
             group_cache.get(&cache_key)
         {
-            let (trend, _speed, moving_time, counted) =
-                trends.get(aid).copied().unwrap_or((0, 0.0, 0, false));
+            let (trend, trend_seconds, moving_time, counted) =
+                trends.get(aid).copied().unwrap_or((0, None, 0, false));
             // The record is beaten, not matched, so this effort is judged
             // against the best of the others: the second best when it holds
             // the best itself, and nothing at all when it is alone.
@@ -431,6 +431,7 @@ where
                 route_name,
                 is_pr,
                 trend,
+                trend_seconds,
                 time_delta_seconds,
                 pr_improvement_seconds,
             });

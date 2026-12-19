@@ -43,6 +43,14 @@ jest.mock('@/features/health/lib/healthConnectRead', () => ({
 
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysWithValues());
 
+const mockGarminLink = { value: false };
+jest.mock('@/features/settings/hooks/useGarminOffer', () => ({
+  useGarminOffer: () => ({
+    offer: mockGarminLink.value ? { kind: 'linkInIntervals' } : null,
+    decline: jest.fn(),
+  }),
+}));
+
 const mockStartOAuth = jest.fn(async () => undefined);
 jest.mock('@/features/auth', () => ({
   useOAuthLogin: () => ({ handleOAuthLogin: mockStartOAuth, isLoading: false }),
@@ -348,6 +356,25 @@ it('opens the add-a-source sheet from its one add row', () => {
   expect(screen.queryByTestId('source-add-intervals')).toBeNull();
   fireEvent.press(screen.getByTestId('sources-add'));
   expect(mockNavigate).toHaveBeenCalledWith('/sheets/add-source');
+});
+
+describe('the Garmin line on the Sources list', () => {
+  afterEach(() => {
+    mockGarminLink.value = false;
+  });
+
+  it('names the intervals.icu setting when a key is held and intervals.icu does not sync Garmin', () => {
+    mockGarminLink.value = true;
+    render(<SourcesList />);
+
+    expect(screen.getByTestId('sources-link-intervals')).toBeTruthy();
+  });
+
+  it('draws no line when the offer is not the link', () => {
+    render(<SourcesList />);
+
+    expect(screen.queryByTestId('sources-link-intervals')).toBeNull();
+  });
 });
 
 describe('the add-a-source sheet', () => {

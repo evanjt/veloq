@@ -1,6 +1,33 @@
 //! The bodies Garmin's Personal API answers with, reduced to the fields read.
+//! A wellness entry is also kept whole, since a day stores what Garmin said
+//! of it and not only the figures read out of it.
 
 use serde::Deserialize;
+use serde::de::{DeserializeOwned, Deserializer, Error as _};
+
+/// One entry of an answer: the fields read out of it, and the entry whole as
+/// Garmin sent it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Kept<T> {
+    pub read: T,
+    pub whole: serde_json::Value,
+}
+
+impl<'de, T: DeserializeOwned> Deserialize<'de> for Kept<T> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let whole = serde_json::Value::deserialize(deserializer)?;
+        let read = T::deserialize(&whole).map_err(D::Error::custom)?;
+        Ok(Self { read, whole })
+    }
+}
+
+impl<T> std::ops::Deref for Kept<T> {
+    type Target = T;
+
+    fn deref(&self) -> &T {
+        &self.read
+    }
+}
 
 /// One entry of the activity list.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -45,12 +72,12 @@ pub struct ActivityType {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(untagged)]
 pub enum DailySummaries {
-    Wrapped { data: Vec<DailySummary> },
-    Bare(Vec<DailySummary>),
+    Wrapped { data: Vec<Kept<DailySummary>> },
+    Bare(Vec<Kept<DailySummary>>),
 }
 
 impl DailySummaries {
-    pub fn into_days(self) -> Vec<DailySummary> {
+    pub fn into_days(self) -> Vec<Kept<DailySummary>> {
         match self {
             DailySummaries::Wrapped { data } | DailySummaries::Bare(data) => data,
         }
@@ -92,7 +119,7 @@ pub struct ValueBlock {
 #[serde(rename_all = "camelCase")]
 pub struct HrvAnswer {
     #[serde(default)]
-    pub hrv_summaries: Vec<HrvSummary>,
+    pub hrv_summaries: Vec<Kept<HrvSummary>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -126,7 +153,7 @@ pub struct SleepScores {
 #[serde(rename_all = "camelCase")]
 pub struct WeightAnswer {
     #[serde(default)]
-    pub daily_weight_summaries: Vec<WeightSummary>,
+    pub daily_weight_summaries: Vec<Kept<WeightSummary>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]

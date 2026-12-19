@@ -592,7 +592,7 @@ pub(super) const CHANGES: &[Method] = &[
     },
     Method {
         name: "import.commit",
-        doc: "Checks a sent archive against its digest and scans it, storing nothing. Its status reads scanning, then scanned once import.preview can read what it found.",
+        doc: "Checks a sent archive against its digest and scans it, storing nothing. Its status reads scanning, then scanned once import.summary can read what it found.",
         params: "FfiLinkImportRef",
         result: "FfiLinkImportCommitted",
         read: None,
@@ -600,13 +600,13 @@ pub(super) const CHANGES: &[Method] = &[
         run: Run::Spool(import_commit),
     },
     Method {
-        name: "import.preview",
-        doc: "What the scan of a committed import found: its entries counted by class (new, enhances, held, not an activity, unsupported, unreadable) and one page of one class with the span of its starts and its sports. Null until the import has been scanned.",
-        params: "FfiLinkImportPreviewAsk",
-        result: "FfiLinkImportPreview",
+        name: "import.entries",
+        doc: "One page of the entries a scanned archive holds under a filter, newest start first and undated last: a class, the new entries that could also be rides the phone holds, or one refusal reason. Each entry carries its file name, local start, sport, length, what it adds, the reason it was refused, the ride it matches and its rivals, those still held. The answer carries the filter's count and, on the first page, its months newest first. Null until the import has been scanned.",
+        params: "FfiLinkImportEntriesAsk",
+        result: "FfiLinkImportEntries",
         read: Some(Reading::LIVE),
         scope: Scope::Read,
-        run: Run::Read(import_preview),
+        run: Run::Read(import_entries),
     },
     Method {
         name: "import.summary",

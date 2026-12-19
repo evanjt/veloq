@@ -1979,6 +1979,12 @@ pub(super) fn status_background_jobs(conn: &Connection, _ask: Value) -> Result<V
     to_result(&data)
 }
 
+pub(super) fn status_jobs_list(conn: &Connection, _ask: Value) -> Result<Value, String> {
+    let data =
+        crate::persistence::screens::jobs_list_data(conn).map_err(|error| error.to_string())?;
+    to_result(&data)
+}
+
 pub(super) fn status_cache(conn: &Connection, _ask: Value) -> Result<Value, String> {
     let data =
         crate::persistence::screens::cache_screen_data(conn).map_err(|error| error.to_string())?;
@@ -2151,15 +2157,21 @@ pub(super) fn import_confirm(browser: &str, ask: Value) -> Result<Value, String>
     to_result(&FfiLinkWriteDone { ok: true })
 }
 
-pub(super) fn import_preview(conn: &Connection, ask: Value) -> Result<Value, String> {
-    let ask: FfiLinkImportPreviewAsk = params(ask)?;
-    let preview = match crate::remote::import::stage(ask.import_id) {
+pub(super) fn import_entries(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkImportEntriesAsk = params(ask)?;
+    let page = match crate::remote::import::stage(ask.import_id) {
         Some(crate::remote::import::Stage::Scanned { run_id, .. }) => {
-            crate::ffi_types::FfiImportPreview::read(conn, run_id, ask.kind, ask.offset, ask.limit)
+            crate::ffi_types::FfiImportEntriesPage::read(
+                conn,
+                run_id,
+                &ask.filter,
+                ask.offset,
+                ask.limit,
+            )
         }
         _ => None,
     };
-    to_result(&FfiLinkImportPreview { preview })
+    to_result(&FfiLinkImportEntries { page })
 }
 
 pub(super) fn import_summary(conn: &Connection, ask: Value) -> Result<Value, String> {

@@ -85,6 +85,36 @@ const DATA_ENUMS = new Map([
     },
   ],
   [
+    'FfiControlReason',
+    {
+      text: [
+        '  | { heldUntil: {\n/** Unit: epoch_millisecond. */ untilMs: WholeNumber } }',
+        "  | 'nothingOwed'",
+        "  | 'alreadyRunning'",
+        "  | 'offline'",
+        "  | 'notStoppable'",
+        "  | 'notOffered'",
+      ].join('\n'),
+      refs: ['WholeNumber'],
+    },
+  ],
+  [
+    'FfiJobWait',
+    {
+      text: [
+        "  | 'none'",
+        "  | 'network'",
+        "  | 'dailyShare'",
+        "  | 'upstream'",
+        "  | 'sharedPool'",
+        '  | { anotherJob: { job: BackgroundJob } }',
+        "  | 'athlete'",
+        "  | 'nextLaunch'",
+      ].join('\n'),
+      refs: ['BackgroundJob'],
+    },
+  ],
+  [
     'FfiDetectionHold',
     {
       text: [

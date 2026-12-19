@@ -67,16 +67,16 @@ pub struct PreviewCentre {
 }
 
 /// One section's centre, or an activity's when there are no sections.
-struct CentreMember {
-    lat: f64,
-    lng: f64,
-    visits: u32,
+pub(crate) struct CentreMember {
+    pub(crate) lat: f64,
+    pub(crate) lng: f64,
+    pub(crate) visits: u32,
     /// The athlete's name for the section, absent for a handle or an activity.
-    name: Option<String>,
+    pub(crate) name: Option<String>,
 }
 
 /// One route group's centre, assigned to the area it rides in.
-struct RouteCentre {
+pub(crate) struct RouteCentre {
     lat: f64,
     lng: f64,
 }
@@ -117,7 +117,7 @@ fn shared_locality<'a>(names: impl Iterator<Item = &'a str>) -> Option<String> {
 /// Each region reports the mean of its members' centres, summed in the order
 /// given so the result does not depend on hash order. Ranked by visit total,
 /// then by key.
-fn riding_regions(
+pub(crate) fn riding_regions(
     members: &[CentreMember],
     routes: &[RouteCentre],
     gap_m: f64,

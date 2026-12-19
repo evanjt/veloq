@@ -205,7 +205,8 @@ impl PersistentEngine {
 
     /// Store the vitals a Garmin key served, each day replacing what Garmin
     /// gave of it before: resting heart rate, HRV, weight, sleep, steps,
-    /// VO2max and body fat. Garmin names no HRV method. Every other source's
+    /// VO2max and body fat, and each of Garmin's answers for the day whole.
+    /// Garmin names no HRV method. Every other source's
     /// values for the day stay as they are, and the day shows each group from
     /// the first source in the order that holds it. Returns the days written.
     pub fn store_garmin_vitals(
@@ -229,6 +230,7 @@ impl PersistentEngine {
                 steps: day.steps,
                 vo2max: day.vo2max,
                 body_fat: day.body_fat,
+                raw: day.answer_text(),
             })
             .collect();
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;

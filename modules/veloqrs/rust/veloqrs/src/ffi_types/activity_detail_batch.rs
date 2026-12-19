@@ -36,6 +36,10 @@ pub struct FfiActivityMembership {
 pub struct FfiActivityDetailData {
     /// Exercise groups for this activity, with best sets and rest intervals.
     pub exercise_groups: Vec<FfiExerciseGroup>,
+    /// The volume record a strength session set, in the words of the push
+    /// it sends. None for any other sport, for a session that set none, and
+    /// before the app has stored its notification templates.
+    pub strength_record: Option<String>,
     /// This activity's addition to the daily fitness, fatigue and form loads.
     pub fitness_impact: Option<FfiActivityFitnessImpact>,
     /// Total activities held by the engine

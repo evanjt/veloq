@@ -12,9 +12,23 @@ import { normaliseTrackPoints } from '@/shared/ui/TrackPreview';
 import { TrackMetaTag, TrackMetaText, TrackRow } from '@/shared/ui/TrackRow';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import type { AccessibleAction } from '@/shared/ui/accessibleActions';
-import { formatDistance, formatElevation } from '@/shared/format/format';
+import {
+  formatDistance,
+  formatElevation,
+  formatRelativeDate,
+  epochDayKeyUtc,
+} from '@/shared/format/format';
 import { sectionElevation } from '@/features/routes/lib/sectionElevation';
+import {
+  addsContext,
+  areaLabel,
+  leadsWithCues,
+  ROW_STYLE_TEXT,
+  sectionKind,
+} from '@/features/routes/lib/sectionRowStyle';
+import type { SectionRowStyle } from '@/features/settings';
 import type { Section } from '@/types';
+import type { SectionArea } from 'veloqrs';
 import { Icon } from '@/shared/ui/Icon';
 import { Badge } from '@/shared/ui/Badge';
 
@@ -27,6 +41,10 @@ interface SectionRowProps {
   onPress?: ((id: string) => void) | undefined;
   /** What a swipe over the row does, offered to a screen reader on the row itself. */
   actions?: readonly AccessibleAction[] | undefined;
+  /** Developer-only row style for a section with no typed name; absent reads as today's row. */
+  rowStyle?: SectionRowStyle | undefined;
+  /** The engine's area read for this section; the styles other than today's read it. */
+  area?: SectionArea | undefined;
 }
 
 export const SectionRow = memo(function SectionRow({
@@ -35,6 +53,8 @@ export const SectionRow = memo(function SectionRow({
   distanceFromUser,
   onPress,
   actions,
+  rowStyle = 'today',
+  area,
 }: SectionRowProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -89,6 +109,23 @@ export const SectionRow = memo(function SectionRow({
     countLabel
   );
 
+  // A typed name keeps the title in every style, and a row the engine has not read stays as it was.
+  const restyled = area !== undefined && !area.hasTypedName && rowStyle !== 'today';
+  const cuesLead = restyled && leadsWithCues(rowStyle);
+  const kind = sectionKind(section.klass);
+  const title = cuesLead ? ROW_STYLE_TEXT.title(kind, distanceText) : section.name;
+  const contextLine =
+    restyled && addsContext(rowStyle)
+      ? [
+          areaLabel(area),
+          section.lastAttempt != null
+            ? ROW_STYLE_TEXT.lastRidden(formatRelativeDate(epochDayKeyUtc(section.lastAttempt)))
+            : null,
+        ]
+          .filter(Boolean)
+          .join(' · ')
+      : undefined;
+
   return (
     <TrackRow
       pressTestID={`section-row-${section.id}`}
@@ -98,7 +135,9 @@ export const SectionRow = memo(function SectionRow({
       points={previewPoints}
       // The section's own mark: the sports that took it are drawn beside the name.
       placeholderIcon="road-variant"
-      name={section.name}
+      name={title}
+      contextLine={contextLine}
+      tag={cuesLead ? section.name : undefined}
       nameMarks={
         <>
           {section.isUserDefined && section.sectionType === 'auto' ? (
@@ -152,7 +191,7 @@ export const SectionRow = memo(function SectionRow({
       }
       meta={
         <>
-          <TrackMetaText>{distanceText}</TrackMetaText>
+          {cuesLead ? null : <TrackMetaText>{distanceText}</TrackMetaText>}
           {elevation ? (
             <TrackMetaTag
               icon={elevation.direction === 'loss' ? 'arrow-bottom-right' : 'arrow-top-right'}

@@ -322,6 +322,12 @@
     "other",
     "unnamed"
   ],
+  "job-controls": [
+    "pausable-running",
+    "paused",
+    "held-run-now-disabled",
+    "not-stoppable"
+  ],
   "language-list": [
     "system",
     "german",
@@ -469,12 +475,16 @@
   ],
   "background-jobs-list": [
     "running",
-    "waiting",
-    "held",
+    "waiting-on-share",
     "paused",
-    "partial",
     "failed",
-    "idle",
-    "past-runs"
+    "held",
+    "done"
+  ],
+  "background-job-errors": [
+    "three-reasons"
+  ],
+  "job-error-activities": [
+    "activities"
   ]
 }

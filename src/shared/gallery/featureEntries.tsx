@@ -1,7 +1,17 @@
 import React from 'react';
 import { View } from 'react-native';
-import { FfiHoldCause, FfiMaxHrSource } from 'veloqrs';
-import type { HrZoneBand, PowerZoneBand } from 'veloqrs';
+import {
+  FfiControlReason,
+  FfiJobControl,
+  FfiJobFailureReason,
+  FfiJobState,
+  FfiJobWait,
+  FfiMaxHrSource,
+  type FfiFailedActivity,
+  type FfiJobRow,
+  type HrZoneBand,
+  type PowerZoneBand,
+} from 'veloqrs';
 import { SummaryCard } from '@/features/home/components/SummaryCard';
 import { ActivityCard } from '@/features/activity/components/ActivityCard';
 import { ActivityDetailCard } from '@/features/activity/components/ActivityDetailCard';
@@ -13,7 +23,9 @@ import { RouteRow } from '@/features/routes/components/RouteRow';
 import { FitnessChart } from '@/features/fitness/components/FitnessChart';
 import { FormZoneChart } from '@/features/fitness/components/FormZoneChart';
 import { BackgroundJobsList } from '@/features/settings/components/BackgroundJobsActivityBar';
-import type { BackgroundJob } from '@/features/settings/hooks/useBackgroundJobs';
+import { BackgroundJobErrors } from '@/features/settings/components/BackgroundJobPage';
+import { JobErrorActivityList } from '@/features/settings/components/JobErrorActivities';
+import { JobControls } from '@/features/settings/components/JobControls';
 import { InsightListCard } from '@/features/insights/components/InsightListCard';
 import { HeroNameRow, HeroStatsRow, HeroDateLine } from '@/shared/ui';
 import type { HeroStat } from '@/shared/ui';
@@ -47,35 +59,22 @@ const LONG_NAME =
   'Early morning out-and-back along the lakeshore to the far end of the valley and home again by the old railway cutting';
 const DEMO_ACTIVITY_ID = 'demo-test-0';
 
-const FINISHED_AT = Date.UTC(2026, 11, 5, 8, 30);
 const RESUMES_AT = Date.UTC(2026, 11, 6, 8, 30);
 
-function job(over: Partial<BackgroundJob> & Pick<BackgroundJob, 'id'>): BackgroundJob {
+function job(token: string, over: Partial<FfiJobRow> = {}): FfiJobRow {
   return {
-    state: 'idle',
-    completed: 0,
+    job: token,
+    state: FfiJobState.Idle,
+    done: 0,
     total: 0,
-    percent: null,
-    remaining: null,
-    phase: null,
-    resumesAt: null,
-    held: null,
-    pacedDays: null,
-    stagedHistory: null,
-    lastRun: null,
+    owed: 0,
+    waitsOn: new FfiJobWait.None(),
+    controls: [],
+    notStoppable: false,
+    failedActivities: 0,
     ...over,
   };
 }
-
-const PARTIAL_RUN = {
-  finishedAt: FINISHED_AT,
-  outcome: 'partial',
-  handled: 40,
-  added: 12,
-  changed: 0,
-  retired: 0,
-  failed: 3,
-};
 
 type SummaryFixture = React.ComponentProps<typeof SummaryCard>;
 type ActivityCardFixture = React.ComponentProps<typeof ActivityCard>;
@@ -84,7 +83,14 @@ type SectionRowFixture = React.ComponentProps<typeof SectionRow>;
 type RouteRowFixture = React.ComponentProps<typeof RouteRow>;
 type FitnessChartFixture = React.ComponentProps<typeof FitnessChart>;
 type FormChartFixture = React.ComponentProps<typeof FormZoneChart>;
+function jobControls(row: FfiJobRow): JobControlsFixture {
+  return { row, refused: null, onControl: () => {}, onDismissRefusal: () => {} };
+}
+
 type BackgroundJobsFixture = React.ComponentProps<typeof BackgroundJobsList>;
+type JobErrorsFixture = React.ComponentProps<typeof BackgroundJobErrors>;
+type JobErrorListFixture = React.ComponentProps<typeof JobErrorActivityList>;
+type JobControlsFixture = React.ComponentProps<typeof JobControls>;
 type InsightFixture = React.ComponentProps<typeof InsightListCard>;
 type ZoneTimeFixture = React.ComponentProps<typeof ZoneTimeCard>;
 type HrZonesFixture = React.ComponentProps<typeof HRZonesChart>;
@@ -407,97 +413,156 @@ export const FEATURE_GALLERY_ENTRIES: readonly GalleryEntry[] = [
       { name: 'sparse', props: { powerZones: [], ftp: null } },
     ],
   }),
+  entry<JobControlsFixture>({
+    id: 'job-controls',
+    title: 'JobControls',
+    source: 'src/features/settings/components/JobControls.tsx',
+    note: 'The engine lists each control and its reason; the section draws only what it lists.',
+    render: (props) => <JobControls {...props} />,
+    variants: [
+      {
+        name: 'pausable-running',
+        props: jobControls(
+          job('elevationBackfill', {
+            state: FfiJobState.Running,
+            controls: [
+              { control: FfiJobControl.Pause, enabled: true },
+              { control: FfiJobControl.CancelRun, enabled: true },
+            ],
+          })
+        ),
+      },
+      {
+        name: 'paused',
+        props: jobControls(
+          job('elevationBackfill', {
+            state: FfiJobState.Paused,
+            controls: [{ control: FfiJobControl.Resume, enabled: true }],
+          })
+        ),
+      },
+      {
+        name: 'held-run-now-disabled',
+        props: jobControls(
+          job('streamBackfill', {
+            state: FfiJobState.Waiting,
+            controls: [
+              {
+                control: FfiJobControl.RunNow,
+                enabled: false,
+                reason: new FfiControlReason.HeldUntil({ untilMs: RESUMES_AT }),
+              },
+            ],
+          })
+        ),
+      },
+      {
+        name: 'not-stoppable',
+        props: jobControls(job('passRecount', { state: FfiJobState.Running, notStoppable: true })),
+      },
+    ],
+  }),
   entry<BackgroundJobsFixture>({
     id: 'background-jobs-list',
     title: 'BackgroundJobsList',
     source: 'src/features/settings/components/BackgroundJobsActivityBar.tsx',
-    note: 'Fixed job states stand in for the engine, which reports one state per job at a time.',
+    note: 'One row per state stands in for the engine, which reports every job at once.',
     render: (props) => <BackgroundJobsList {...props} />,
     variants: [
       {
         name: 'running',
         props: {
-          jobs: [
-            job({ id: 'streamBackfill', state: 'running', completed: 120, total: 480 }),
-            job({
-              id: 'detection',
-              state: 'running',
-              phase: 'matching',
-              percent: 35,
-            }),
+          rows: [
+            job('streamBackfill', { state: FfiJobState.Running, done: 120, total: 480 }),
+            job('detection'),
           ],
         },
       },
       {
-        name: 'waiting',
+        name: 'waiting-on-share',
         props: {
-          jobs: [
-            job({
-              id: 'elevationBackfill',
-              state: 'waiting',
-              remaining: 64,
-              resumesAt: RESUMES_AT,
-            }),
-          ],
-        },
-      },
-      {
-        name: 'held',
-        props: {
-          jobs: [
-            job({
-              id: 'streamBackfill',
-              state: 'waiting',
-              remaining: 210,
-              pacedDays: 3,
-              held: { until: RESUMES_AT, cause: FfiHoldCause.Upstream },
+          rows: [
+            job('streamBackfill', {
+              state: FfiJobState.Waiting,
+              owed: 210,
+              waitsOn: new FfiJobWait.DailyShare(),
+              untilMs: RESUMES_AT,
             }),
           ],
         },
       },
       {
         name: 'paused',
-        props: {
-          jobs: [job({ id: 'elevationBackfill', state: 'paused', remaining: 18 })],
-        },
-      },
-      {
-        name: 'partial',
-        props: {
-          jobs: [
-            job({
-              id: 'elevationBackfill',
-              state: 'partial',
-              remaining: 3,
-              lastRun: PARTIAL_RUN,
-            }),
-          ],
-        },
+        props: { rows: [job('elevationBackfill', { state: FfiJobState.Paused, owed: 18 })] },
       },
       {
         name: 'failed',
+        props: { rows: [job('partRepair', { state: FfiJobState.Failed })] },
+      },
+      {
+        name: 'held',
         props: {
-          jobs: [
-            job({
-              id: 'detection',
-              state: 'failed',
-              remaining: 5,
-              lastRun: { ...PARTIAL_RUN, outcome: 'failed', added: 0, failed: 5 },
-            }),
+          rows: [job('garminPull', { state: FfiJobState.Held, waitsOn: new FfiJobWait.Athlete() })],
+        },
+      },
+      {
+        name: 'done',
+        props: { rows: [job('cutover', { state: FfiJobState.Done })] },
+      },
+    ],
+  }),
+  entry<JobErrorsFixture>({
+    id: 'background-job-errors',
+    title: 'BackgroundJobErrors',
+    source: 'src/features/settings/components/BackgroundJobPage.tsx',
+    note: 'The failure counts stand in for the engine, which reports them on the job page.',
+    render: (props) => <BackgroundJobErrors {...props} />,
+    variants: [
+      {
+        name: 'three-reasons',
+        props: {
+          job: 'elevationBackfill',
+          failures: [
+            { reason: FfiJobFailureReason.NoTrack, activities: 3 },
+            { reason: FfiJobFailureReason.Offline, activities: 2 },
+            { reason: FfiJobFailureReason.StorageFull, activities: 1 },
           ],
         },
       },
-      { name: 'idle', props: { jobs: [] } },
+    ],
+  }),
+  entry<JobErrorListFixture>({
+    id: 'job-error-activities',
+    title: 'JobErrorActivityList',
+    source: 'src/features/settings/components/JobErrorActivities.tsx',
+    note: 'The activities stand in for the engine, which pages them one reason at a time.',
+    render: (props) => <JobErrorActivityList {...props} />,
+    variants: [
       {
-        name: 'past-runs',
+        name: 'activities',
         props: {
-          jobs: [
-            job({
-              id: 'cutover',
-              state: 'complete',
-              lastRun: { ...PARTIAL_RUN, outcome: 'complete', failed: 0, changed: 4 },
-            }),
+          title: 'No GPS track in the activity',
+          read: (): FfiFailedActivity[] => [
+            {
+              activityId: 'gallery-failed-1',
+              name: 'Lakeshore loop',
+              startDateLocal: '2026-12-05T07:12:00',
+              sport: 'Ride',
+            },
+            {
+              activityId: 'gallery-failed-2',
+              name: 'Valley climb',
+              startDateLocal: '2026-12-03T17:40:00',
+              sport: 'Ride',
+            },
+            {
+              activityId: 'gallery-failed-3',
+              name: 'Railway cutting',
+              startDateLocal: '2026-11-28T09:05:00',
+              sport: 'Run',
+            },
           ],
+          onRetry: noop,
         },
       },
     ],

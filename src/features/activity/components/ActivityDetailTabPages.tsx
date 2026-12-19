@@ -1,8 +1,12 @@
 /** The activity card's pages that wrap one table: the exercises of a strength session and the pool lengths. */
 import React from 'react';
 import { StyleSheet } from 'react-native';
+import { useTranslation } from 'react-i18next';
 
+import { Badge } from '@/shared/ui/Badge';
 import { PageScrollView } from '@/shared/ui/PageScrollView';
+import { Stack } from '@/shared/ui/Stack';
+import { Txt } from '@/shared/ui/Txt';
 import { ExerciseTable } from '@/features/strength';
 import { spacing } from '@/theme';
 import { PoolLengthsTable } from './PoolLengthsTable';
@@ -11,9 +15,25 @@ const BOTTOM_BAR_HEIGHT = 80;
 
 type ExerciseTableProps = React.ComponentProps<typeof ExerciseTable>;
 
-export function ActivityExercisesPage(props: ExerciseTableProps) {
+/**
+ * A strength session's exercises, under the volume record it set when it set one, in the words
+ * of the push it sent, so the page a record push opens says the same thing.
+ */
+export function ActivityExercisesPage({
+  strengthRecord,
+  ...props
+}: ExerciseTableProps & { strengthRecord?: string | null | undefined }) {
+  const { t } = useTranslation();
   return (
     <PageScrollView style={styles.page} contentContainerStyle={styles.content}>
+      {strengthRecord ? (
+        <Stack row gap="sm" wrap testID="activity-strength-record" style={styles.record}>
+          <Badge tone="record" text={t('notifications.activityPr.title')} isDark={props.isDark} />
+          <Txt role="bodySmall" style={styles.recordText}>
+            {strengthRecord}
+          </Txt>
+        </Stack>
+      ) : null}
       <ExerciseTable {...props} />
     </PageScrollView>
   );
@@ -32,6 +52,12 @@ export function ActivityLengthsPage({
 }
 
 const styles = StyleSheet.create({
+  record: {
+    marginBottom: spacing.sm,
+  },
+  recordText: {
+    flexShrink: 1,
+  },
   page: {
     flex: 1,
     paddingHorizontal: spacing.md,

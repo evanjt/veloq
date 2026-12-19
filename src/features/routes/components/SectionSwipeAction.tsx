@@ -43,7 +43,10 @@ export function sectionSwipeAction(
   t: TFunction | ((key: string) => string),
   run: () => void
 ): AccessibleAction {
-  return { name: kind, label: String(t(SECTION_SWIPE_ACTIONS[kind].verb)), run };
+  // Typed keys make a call through the union of both forms too deep for the compiler, so the call
+  // goes through the plain form every caller satisfies.
+  const translate = t as (key: string) => string;
+  return { name: kind, label: String(translate(SECTION_SWIPE_ACTIONS[kind].verb)), run };
 }
 
 /** The glyph of a section action, the same on a swipe and on the section page's buttons. */

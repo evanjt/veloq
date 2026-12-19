@@ -67,10 +67,6 @@ pub struct FfiBackgroundJobsData {
     pub daily_limit: Option<crate::net::governor::FfiDailyLimit>,
     /// Whether the one-time pass recount is running on its own thread now.
     pub pass_recount_running: bool,
-    /// The fetch-again job over a list of activities: running now, or how it
-    /// ended, with what is done, failed and left. `None` until one has run
-    /// since launch.
-    pub ready_many: Option<crate::net::ready_many::FfiReadyManyProgress>,
     /// How much of the library at the staged cut has its elevation decided,
     /// while older activities are still joining. `None` once the counts are
     /// written, and for a library that never staged.
@@ -89,6 +85,10 @@ pub struct FfiJobsListData {
     pub daily_limit: Option<crate::net::governor::FfiDailyLimit>,
     /// The newest past runs, newest first, sync included.
     pub history: Vec<crate::persistence::job_runs::JobRunEntry>,
+    /// How much of the library at the staged cut has its elevation decided,
+    /// while older activities are still joining. `None` once the counts are
+    /// written, and for a library that never staged.
+    pub staged_history: Option<FfiStagedHistory>,
 }
 
 /// A job or sync in flight, with what it reports of itself.
@@ -160,4 +160,95 @@ pub struct FfiRetryNow {
     pub held_until_ms: Option<f64>,
     /// Who asked for that hold. `None` when nothing refused the restart.
     pub held_cause: Option<FfiHoldCause>,
+}
+
+/// The activity a job has in hand: its id, name and local start date, never a
+/// path or a file name.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiCurrentActivity {
+    pub id: String,
+    /// `None` when the library holds no name for it.
+    pub name: Option<String>,
+    /// The local start date as `YYYY-MM-DD`, `None` when it holds none.
+    pub start_date: Option<String>,
+}
+
+/// How far a job's run in flight has come.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiJobProgress {
+    /// Unit: count.
+    pub done: u32,
+    /// Unit: count.
+    pub total: u32,
+    /// Whole percent of `total` done, `None` when the job counts nothing.
+    /// Unit: percent.
+    pub percent: Option<u32>,
+    /// When the run in flight started, `None` when the job does not say.
+    /// Unit: epoch_millisecond.
+    pub started_at: Option<crate::WholeNumber>,
+    /// The activity in hand, `None` when the job works no one activity at a
+    /// time.
+    pub current: Option<FfiCurrentActivity>,
+    /// Items done a minute over the run so far, `None` until the run has
+    /// finished enough items to say.
+    /// Unit: count_per_minute.
+    pub rate_per_minute: Option<f64>,
+    /// The engine's estimate of the time left, `None` under the same floor.
+    /// Unit: second.
+    pub seconds_left: Option<u32>,
+}
+
+/// What limits a job now.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiJobLimits {
+    /// The day's request share used and when it resets, for a job that draws
+    /// on it. `None` for a job that does not.
+    pub daily_share: Option<crate::net::governor::FfiDailyLimit>,
+    /// Requests of the share left today.
+    /// Unit: count.
+    pub share_left: Option<u32>,
+    /// What holds the downloads now, `None` when nothing does.
+    pub hold_cause: Option<FfiHoldCause>,
+    /// When the hold ends.
+    /// Unit: epoch_millisecond.
+    pub hold_until_ms: Option<crate::WholeNumber>,
+    /// The job this one waits behind, when it does.
+    pub waits_behind: Option<crate::persistence::job_runs::BackgroundJob>,
+}
+
+/// One past run of a job, with how long it took.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiJobDetailRun {
+    pub run: crate::persistence::job_runs::JobRunEntry,
+    /// Finish less start, `None` when the start is not known.
+    /// Unit: millisecond.
+    pub duration_ms: Option<crate::WholeNumber>,
+}
+
+/// One job's page: its row, progress, limits and last runs.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiJobDetail {
+    pub row: crate::persistence::job_registry::FfiJobRow,
+    pub progress: FfiJobProgress,
+    pub limits: FfiJobLimits,
+    /// This job's runs, newest first, at most twenty.
+    pub runs: Vec<FfiJobDetailRun>,
+    /// The errors still standing, each reason with its count of activities,
+    /// largest first. Empty when the job has no error standing or keeps none.
+    pub failures: Vec<crate::persistence::job_failures::FfiJobFailureCount>,
+    /// The bytes the owed series and originals still download, on the stream
+    /// download's page. `None` for every other job.
+    /// Unit: byte.
+    pub owed_bytes: Option<crate::WholeNumber>,
+    /// The Garmin pull's count, month and given-up rides, on the Garmin pull's
+    /// page. `None` for every other job, and while no Garmin key is held.
+    pub garmin_pull: Option<crate::FfiGarminPull>,
+    /// Whether route matching is switched off, which holds the elevation
+    /// download off. Read on the elevation download's page.
+    pub route_matching_off: bool,
 }

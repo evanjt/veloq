@@ -493,3 +493,35 @@ fn each_owed_original_is_priced_at_the_one_flat_rate() {
     assert_eq!(owed_original_bytes(1_000), 1_000 * WIRE_BYTES_PER_ORIGINAL);
     assert_eq!(owed_original_bytes(u64::MAX), u64::MAX);
 }
+
+#[test]
+fn a_pause_holds_the_pass_until_the_athlete_lifts_it_and_the_series_stop_is_separate() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    assert!(!originals_paused(&engine.db).unwrap());
+    assert_eq!(
+        effective_permission(&engine.db).unwrap(),
+        SeriesPermission::Granted
+    );
+
+    engine.set_setting(ORIGINALS_HOLD_KEY, "held").unwrap();
+    assert!(originals_paused(&engine.db).unwrap());
+    assert_eq!(
+        effective_permission(&engine.db).unwrap(),
+        SeriesPermission::Held
+    );
+    assert!(!should_autostart(
+        5,
+        effective_permission(&engine.db).unwrap(),
+        false
+    ));
+    assert!(
+        !crate::net::stream_backfill::autostart_held(&engine.db).unwrap(),
+        "pausing the originals does not stop the series download"
+    );
+
+    engine.delete_setting(ORIGINALS_HOLD_KEY).unwrap();
+    assert_eq!(
+        effective_permission(&engine.db).unwrap(),
+        SeriesPermission::Granted
+    );
+}

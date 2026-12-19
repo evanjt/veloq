@@ -17,12 +17,14 @@
  * first download does not end it. While it holds only the restore offer asks,
  * because that answer decides what the library is, then the notice that the
  * sections were re-cut, which is about the athlete's own data and is met on the
- * first day, and then the tour offer, whose tour leaves the notification ask for
- * after it. After it, a session (one
+ * first day, then the tour offer, whose tour leaves the notification ask for
+ * after it, and then the held-back Garmin card, which explains rides on screen.
+ * After it, a session (one
  * process lifetime) raises one ask at most, the first eligible in `ASK_ORDER`:
  * the athlete's data first, then what the app does on its own, then what is
- * only helpful. The Garmin offer sits with the second, after the tour and notification asks, and
- * waits out the quiet period. Each surface decides its own eligibility; this only chooses
+ * only helpful. The Garmin offer sits with the second, after the tour and notification asks.
+ * Only its held-back card asks, and that one explains rides on screen, so it is let through
+ * the quiet period. Each surface decides its own eligibility; this only chooses
  * among the eligible. The ask that took the slot keeps it, and once it is
  * answered nothing else asks until the next session. No ask shows while a modal
  * or the tour is up.
@@ -43,12 +45,16 @@ const ASK_ORDER: readonly LaunchAsk[] = [
   'support',
 ];
 
-/** The asks the quiet period lets through, in `ASK_ORDER`. */
+/**
+ * The asks the quiet period lets through, in `ASK_ORDER`. The Garmin ask is the
+ * held-back card, which explains rides already on screen, not a prompt to connect.
+ */
 const QUIET_PERIOD_ASKS: readonly LaunchAsk[] = [
   'restore',
   'sectionsChanged',
   'tourOffer',
   'notifications',
+  'garmin',
 ];
 
 /** The launch the notification card first asks on, so never the launch that ran the tour or carried What's New. */

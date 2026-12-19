@@ -17,6 +17,11 @@ import { experimentalOnCount } from '@/features/settings/lib/experimental';
 import { SettingsCard } from './SettingsCard';
 import { settingsStyles } from './settingsStyles';
 import { SpokeRow } from './SpokeRow';
+import {
+  SECTION_ROW_STYLES,
+  SECTION_ROW_STYLE_LABEL,
+  SECTION_ROW_STYLE_NAMES,
+} from '../lib/sectionRowStyles';
 
 const UNLOCK_TAPS = 5;
 const UNLOCK_WINDOW_MS = 6000;
@@ -40,6 +45,34 @@ function useVersionUnlockTap(): () => void {
       }, UNLOCK_WINDOW_MS);
     }
   }, [debugUnlocked]);
+}
+
+/** Development builds only: how a section with no typed name reads in the Sections list. */
+function SectionRowStylePicker() {
+  const style = useDebugStore((s) => s.sectionRowStyle);
+  const setStyle = useDebugStore((s) => s.setSectionRowStyle);
+  const load = useDebugStore((s) => s.loadSectionRowStyle);
+  React.useEffect(() => {
+    void load();
+  }, [load]);
+  const next =
+    SECTION_ROW_STYLES[(SECTION_ROW_STYLES.indexOf(style) + 1) % SECTION_ROW_STYLES.length] ??
+    'today';
+  return (
+    <Row
+      testID="settings-section-row-style"
+      behaviour="act"
+      accessibilityLabel={SECTION_ROW_STYLE_LABEL}
+      onPress={() => void setStyle(next)}
+    >
+      <View style={styles.rowInfo}>
+        <Txt role="bodyBold">{SECTION_ROW_STYLE_LABEL}</Txt>
+        <Text testID="settings-section-row-style-value" style={styles.rowDescription}>
+          {SECTION_ROW_STYLE_NAMES[style]}
+        </Text>
+      </View>
+    </Row>
+  );
 }
 
 /**
@@ -138,6 +171,8 @@ export function DeveloperSection() {
           ) : null}
         </RowGroup>
       </SettingsCard>
+
+      {__DEV__ ? <SectionRowStylePicker /> : null}
 
       <Row
         testID="settings-version-text"

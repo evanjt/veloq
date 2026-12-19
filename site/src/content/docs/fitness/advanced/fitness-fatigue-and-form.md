@@ -53,6 +53,8 @@ A strength session adds its load to fatigue and nothing to fitness.
 
 Where intervals.icu is not one of your sources, you can set your own days on {{label thresholds.title}}. They must be whole numbers from 1 to {{fact fitness.mostDays}}, with fatigue shorter than fitness. Where intervals.icu is a source, the days it holds for each date apply, and the page there shows them without letting you edit them. With neither, the defaults above apply.
 
+{{walk fitness-chart}}
+
 ## Form
 
 Form is fitness minus fatigue, each rounded first, so the three numbers on a day always add up. As a percentage, it is that difference as a share of rounded fitness. A day whose fitness rounds to nothing has no percentage.

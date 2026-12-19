@@ -96,3 +96,5 @@ Some of the triggers are plain thresholds:
 - Strength: a month with at least {{fact insights.strengthMinSets}} weighted sets. [Strength figures](../strength-figures/) says how a balance or a progression is read.
 
 The sheet for any card has **{{label insights.howCalculated}}**, which gives the method behind that card.
+
+{{walk insight-sheet}}

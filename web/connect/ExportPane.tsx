@@ -146,7 +146,7 @@ export function ExportPane({
   const running = libraryExport !== null && RUNNING.includes(libraryExport.phase);
   const refused = refusals.get(form) ?? null;
   return (
-    <section id="export">
+    <section id="export" data-testid="connect-export">
       <h2>{t('connectPage.export.title')}</h2>
       <p className="note">{t('connectPage.export.note')}</p>
       {keysAsked ? (

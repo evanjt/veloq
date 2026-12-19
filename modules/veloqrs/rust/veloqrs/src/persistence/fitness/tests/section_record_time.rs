@@ -151,6 +151,32 @@ fn test_record_progression_reads_equal_dates_in_one_order() {
 }
 
 #[test]
+fn test_record_progression_measures_the_record_against_the_best_other_outing() {
+    let mut own = named("upload_a", 2, 1558.0, 100.0);
+    let mut second_lap = own.laps[0].clone();
+    second_lap.id = "upload_a_second".to_string();
+    second_lap.time = 95.0;
+    second_lap.pace = 1558.0 / 95.0;
+    second_lap.start_index = 10;
+    second_lap.end_index = 20;
+    own.laps.push(second_lap);
+    let result: SectionPerformanceResult =
+        summarise(1837.0, vec![named("upload_b", 1, 1558.0, 105.0), own]);
+
+    let steps = crate::persistence::records::section_record_progression(&result, false);
+    let gains: Vec<Option<f64>> = steps.iter().map(|s| s.improvement_secs).collect();
+    assert_eq!(gains, [None, Some(5.0), Some(10.0)]);
+    let holder = steps.last().expect("a record step");
+    assert_eq!(holder.lap_id, "upload_a_second");
+    let speed_gain = holder.improvement_speed.expect("a speed gain");
+    assert!((speed_gain - (1558.0 / 95.0 - 1558.0 / 105.0)).abs() < 1e-9);
+    assert_eq!(
+        crate::persistence::records::section_record_gain(&result, false),
+        Some(10.0)
+    );
+}
+
+#[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn test_record_progression_skips_a_gain_inside_the_tolerance() {
     let records = vec![

@@ -243,6 +243,7 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
     lower!(FfiActivityDetailData, v;
         blocks => |v: &FfiActivityDetailData| v.blocks.len(),
         exercise_groups => |v: &FfiActivityDetailData| v.exercise_groups.len(),
+        strength_record,
         fitness_impact,
         activity_count,
         has_gps_track,

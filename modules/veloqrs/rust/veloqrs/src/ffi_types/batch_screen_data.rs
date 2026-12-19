@@ -204,6 +204,30 @@ pub struct FfiSectionWithPolyline {
     pub last_attempt: Option<f64>,
 }
 
+/// Where one section sits in the catalogue's riding areas: the area it rides in,
+/// ranked by the traversals its sections hold, and whether the section is in the
+/// first band, the fewest sections that together hold half the catalogue's traversals.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSectionArea {
+    pub section_id: String,
+    /// Position of the area when areas are ordered by traversals, 0 first.
+    /// Unit: count.
+    pub area_rank: u32,
+    /// The locality at least two of the area's named sections share. `None`
+    /// leaves the screen to name the area.
+    pub area_name: Option<String>,
+    /// Traversals over every section of the area.
+    /// Unit: count.
+    pub area_traversals: u32,
+    /// Sections the area holds.
+    /// Unit: count.
+    pub area_sections: u32,
+    pub in_first_band: bool,
+    /// The athlete gave the section a name; false when its title is the engine's handle.
+    pub has_typed_name: bool,
+}
+
 /// The order the routes list is in. `Nearby` is the engine's own distance
 /// ranking, which is why the order is an argument rather than something the
 /// list redoes after it has been paged.

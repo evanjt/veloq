@@ -465,6 +465,13 @@ impl SectionManager {
         })
     }
 
+    /// The riding area and first-band place of each section in `section_ids`.
+    fn areas(&self, section_ids: Vec<String>) -> Result<Vec<crate::FfiSectionArea>, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::section_areas::pooled_section_areas(conn, &section_ids)
+        })
+    }
+
     fn accept(&self, section_id: String) -> Result<(), VeloqError> {
         with_engine_try(|e| e.accept_section(&section_id))
     }

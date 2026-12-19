@@ -24,6 +24,8 @@ claims:
 
 An activity's Charts tab has **{{label activity.timeInHRZones}}** and **{{label activity.timeInPowerZones}}**: for each zone, the range it covers and the time and share spent in it. This page says where those ranges and times come from.
 
+{{walk activity-zones}}
+
 ## Heart-rate zones
 
 Each zone is a range of beats per minute, written as its upper edge. The edges come from the first of these that has any:

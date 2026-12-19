@@ -19,6 +19,8 @@ mod clear_resets_identity;
 
 mod content_ids;
 
+mod detail_sections_measure;
+
 mod custom_section_survives_clear;
 
 mod evidence_cache_durability;

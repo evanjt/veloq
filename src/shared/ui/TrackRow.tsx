@@ -21,6 +21,7 @@ import { SlotIcon, type SlotGlyph } from '@/shared/activity/SportIcon';
 import { Icon, type IconName } from './Icon';
 import { PressTarget } from './PressTarget';
 import { accessibleActions } from './accessibleActions';
+import { FitText } from './FitText';
 import { NameText } from './NameText';
 import { Shimmer, SkeletonLine } from './Shimmer';
 import { Stack } from './Stack';
@@ -51,6 +52,10 @@ interface TrackRowProps {
   proximity?: string | null | undefined;
   /** Items after the proximity tag: a type badge, a state, a match. */
   badges?: React.ReactNode;
+  /** One caption line under the meta line. */
+  contextLine?: string | undefined;
+  /** A quiet tag at the row's end, before the count. */
+  tag?: string | undefined;
   count: TrackRowCount;
   chevron?: 'right' | 'down';
   onPress: () => void;
@@ -70,6 +75,8 @@ export function TrackRow({
   meta,
   proximity,
   badges,
+  contextLine,
+  tag,
   count,
   chevron = 'right',
   onPress,
@@ -123,7 +130,24 @@ export function TrackRow({
             ) : null}
             {badges}
           </View>
+          {contextLine ? (
+            <FitText
+              style={[rowContainers.metaText, { color: palette.textSecondary }]}
+              testID={testIdFor(pressTestID ?? testID, 'context')}
+            >
+              {contextLine}
+            </FitText>
+          ) : null}
         </View>
+
+        {tag ? (
+          <FitText
+            style={[rowContainers.metaText, { color: palette.textSecondary }]}
+            testID={testIdFor(pressTestID ?? testID, 'tag')}
+          >
+            {tag}
+          </FitText>
+        ) : null}
 
         <Stack row gap="xxs" style={rowContainers.countCell}>
           <Stack

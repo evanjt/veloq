@@ -20,12 +20,43 @@ fn english() -> Templates {
         section_pr_many: "PR on {{name}} and {{count}} more".into(),
         section_pr_many_one: "PR on {{name}} and one more".into(),
         faster_on_route: "Faster than usual on {{name}}".into(),
-        faster_on_route_delta: "Faster than usual on {{name}} ({{delta}} off PR)".into(),
+        faster_on_route_delta: "Faster than usual on {{name}} ({{delta}} faster)".into(),
         ftp_milestone: "Cycling eFTP: {{current}}W (+{{change}}W)".into(),
         pace_milestone: "Pace improved {{delta}}".into(),
         seconds_value: "{{value}} s".into(),
         strength_muscles: Some("Worked {{muscles}}".into()),
         muscle_names: english_muscle_names(),
+        strength_records: Some(StrengthRecordTemplates {
+            session_ever: "Most volume in a session".into(),
+            session_since: "Most volume since {{date}}".into(),
+            muscle_ever: "{{muscle}}: most volume in a session".into(),
+            muscle_since: "{{muscle}}: most volume since {{date}}".into(),
+            month: "Most volume in a month".into(),
+        }),
+        month_day: Some(english_date(false)),
+        month_day_year: Some(english_date(true)),
+    }
+}
+
+/// The `en-AU` short date as the app reads it from `Intl`: "23 Mar", and
+/// "23 Mar 2025" in another year.
+fn english_date(with_year: bool) -> DatePattern {
+    use crate::widget_snapshot::DatePart;
+    let part = |kind: &str, value: &str| DatePart {
+        r#type: kind.into(),
+        value: value.into(),
+    };
+    let mut parts = vec![part("day", ""), part("literal", " "), part("month", "")];
+    if with_year {
+        parts.extend([part("literal", " "), part("year", "")]);
+    }
+    DatePattern {
+        parts,
+        months: [
+            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+        ]
+        .map(String::from)
+        .to_vec(),
     }
 }
 
@@ -36,6 +67,7 @@ fn english_muscle_names() -> std::collections::BTreeMap<String, String> {
         ("lower-back", "Lower back"),
         ("quadriceps", "Quads"),
         ("gluteal", "Glutes"),
+        ("biceps", "Biceps"),
     ]
     .into_iter()
     .map(|(slug, name)| (slug.to_string(), name.to_string()))
@@ -47,7 +79,7 @@ fn route(
     is_pr: bool,
     trend: i8,
     pr_improvement: Option<u32>,
-    time_delta: Option<i32>,
+    gain: Option<i32>,
 ) -> crate::FfiActivityRouteHighlight {
     crate::FfiActivityRouteHighlight {
         activity_id: "a1".into(),
@@ -56,7 +88,8 @@ fn route(
         label: crate::route_chip_label(name, is_pr),
         is_pr,
         trend,
-        time_delta_seconds: time_delta,
+        trend_seconds: gain.map(|g| -f64::from(g)),
+        time_delta_seconds: Some(20),
         pr_improvement_seconds: pr_improvement,
     }
 }
@@ -204,12 +237,12 @@ fn an_upward_trend_without_a_pr_reads_faster_than_usual() {
 
     assert_eq!(
         body_of(&picked, ""),
-        "Faster than usual on Lake Loop (45 s off PR)"
+        "Faster than usual on Lake Loop (45 s faster)"
     );
 }
 
-/// The gap is what is left to close on the best, so a zero or negative one is
-/// not a gap and the plain form is what is true.
+/// The gain is the change between the median windows, so a zero or negative
+/// one is not a gain and the plain form is what is true.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_trend_rung_never_claims_a_time_it_does_not_have() {
@@ -783,6 +816,29 @@ fn stored_pairs() -> Vec<(String, String)> {
         (STRENGTH_MUSCLES_KEY, t.strength_muscles.unwrap()),
     ]
     .into_iter()
+    .chain(
+        STRENGTH_RECORD_KEYS
+            .into_iter()
+            .zip(t.strength_records.map_or_else(Vec::new, |r| {
+                vec![
+                    r.session_ever,
+                    r.session_since,
+                    r.muscle_ever,
+                    r.muscle_since,
+                    r.month,
+                ]
+            })),
+    )
+    .chain([
+        (
+            MONTH_DAY_KEY,
+            serde_json::to_string(&english_date(false)).expect("the pattern"),
+        ),
+        (
+            MONTH_DAY_YEAR_KEY,
+            serde_json::to_string(&english_date(true)).expect("the pattern"),
+        ),
+    ])
     .map(|(k, v)| (k.to_string(), v))
     .chain(
         t.muscle_names
@@ -949,6 +1005,17 @@ fn every_locale() -> Vec<(String, Templates)> {
                         (slug.to_string(), at(&path))
                     })
                     .collect(),
+                strength_records: Some(StrengthRecordTemplates {
+                    session_ever: body("strengthVolumeEver"),
+                    session_since: body("strengthVolumeSince"),
+                    muscle_ever: body("strengthMuscleEver"),
+                    muscle_since: body("strengthMuscleSince"),
+                    month: body("strengthMonthVolume"),
+                }),
+                // Longer than any short date the app's locales write, so the
+                // cap is held to the worst.
+                month_day: Some(long_date(false)),
+                month_day_year: Some(long_date(true)),
             },
         ));
     }
@@ -1054,7 +1121,7 @@ fn every_rung() -> Vec<(&'static str, Highlight, bool)> {
             "fasterOnRouteDelta",
             Highlight::FasterOnRoute {
                 route_name: LONG_PLACE.into(),
-                gap_seconds: Some(154),
+                gain_seconds: Some(154),
             },
             true,
         ),
@@ -1062,7 +1129,7 @@ fn every_rung() -> Vec<(&'static str, Highlight, bool)> {
             "fasterOnRoute",
             Highlight::FasterOnRoute {
                 route_name: LONG_PLACE.into(),
-                gap_seconds: None,
+                gain_seconds: None,
             },
             false,
         ),
@@ -1088,7 +1155,66 @@ fn every_rung() -> Vec<(&'static str, Highlight, bool)> {
             },
             false,
         ),
+        (
+            "strengthVolumeEver",
+            strength_record(StrengthScope::Session, None),
+            false,
+        ),
+        (
+            "strengthVolumeSince",
+            strength_record(StrengthScope::Session, Some((2024, 9, 23))),
+            false,
+        ),
+        (
+            "strengthMonthVolume",
+            strength_record(StrengthScope::Month, None),
+            false,
+        ),
     ]
+    .into_iter()
+    .chain(MUSCLES.iter().flat_map(|slug| {
+        let muscle = || StrengthScope::Muscle(slug.to_string());
+        [
+            ("strengthMuscleEver", strength_record(muscle(), None), false),
+            (
+                "strengthMuscleSince",
+                strength_record(muscle(), Some((2025, 9, 23))),
+                false,
+            ),
+            (
+                "strengthMuscleSinceWithYear",
+                strength_record(muscle(), Some((2024, 9, 23))),
+                false,
+            ),
+        ]
+    }))
+    .collect()
+}
+
+/// A record on 15 June 2026, since `since` as year, month and day.
+fn strength_record(scope: StrengthScope, since: Option<(i32, u32, u32)>) -> Highlight {
+    Highlight::StrengthRecord {
+        scope,
+        on: chrono::NaiveDate::from_ymd_opt(2026, 6, 15).expect("a day"),
+        since: since.map(|(y, m, d)| chrono::NaiveDate::from_ymd_opt(y, m, d).expect("a day")),
+    }
+}
+
+/// "23 de sept.", and "23 de sept. de 2025" with the year.
+fn long_date(with_year: bool) -> DatePattern {
+    use crate::widget_snapshot::DatePart;
+    let part = |kind: &str, value: &str| DatePart {
+        r#type: kind.into(),
+        value: value.into(),
+    };
+    let mut parts = vec![part("day", ""), part("literal", " de "), part("month", "")];
+    if with_year {
+        parts.extend([part("literal", " de "), part("year", "")]);
+    }
+    DatePattern {
+        parts,
+        months: vec!["sept.".to_string(); 12],
+    }
 }
 
 /// Scenario: the place-name cap was sized against the English templates, and a
@@ -1290,6 +1416,77 @@ mod pooled_highlight {
             .unwrap();
     }
 
+    fn add_second_section(engine: &mut PersistentEngine) {
+        engine
+            .db
+            .execute(
+                "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                    distance_meters, is_user_defined, version, created_at,
+                    bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng)
+                 SELECT 's1', section_type, 'Hill 2', sport_type, polyline_json,
+                    distance_meters, is_user_defined, version, created_at,
+                    bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng
+                 FROM sections WHERE id = 's0'",
+                [],
+            )
+            .unwrap();
+    }
+
+    fn add_activity_of(engine: &mut PersistentEngine, id: &str, sport: &str) {
+        let coords: Vec<GpsPoint> = (0..8)
+            .map(|i| GpsPoint::new(46.2 + f64::from(i) * 0.001, 7.3))
+            .collect();
+        engine
+            .add_activity(id.to_string(), coords, sport.to_string())
+            .unwrap();
+        let mut metrics = engine.activity_metrics.get("a1").unwrap().clone();
+        metrics.activity_id = id.to_string();
+        metrics.name = id.to_string();
+        metrics.sport_type = sport.to_string();
+        metrics.date += 86_400;
+        engine.set_activity_metrics(vec![metrics]).unwrap();
+    }
+
+    fn join_section(engine: &mut PersistentEngine, section: &str, activity: &str, time: f64) {
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_activities (section_id, activity_id, direction, start_index, end_index, distance_meters, lap_time, lap_pace)
+                 VALUES (?1, ?2, 'same', 1, 8, 400.0, ?3, ?4)",
+                params![section, activity, time, 400.0 / time],
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn test_section_notification_names_the_section_most_visited_in_the_activity_sport() {
+        let _serial = serial_global_state();
+        let tmp = TempDir::new().unwrap();
+        let mut engine = engine_with_a_section_pr(&tmp);
+        add_second_section(&mut engine);
+        let ride_time = engine.get_section_performances("s0").records[0].best_time;
+        // Across every sport the first section has five outings and the second
+        // three; among rides it has two and the second has three.
+        add_activity_of(&mut engine, "ride2", "Ride");
+        add_activity_of(&mut engine, "ride3", "Ride");
+        for run in ["run1", "run2", "run3"] {
+            add_activity_of(&mut engine, run, "Run");
+            join_section(&mut engine, "s0", run, ride_time + 5.0);
+        }
+        join_section(&mut engine, "s0", "ride2", ride_time + 5.0);
+        join_section(&mut engine, "s1", "a1", 4.0);
+        join_section(&mut engine, "s1", "ride2", 10.0);
+        join_section(&mut engine, "s1", "ride3", 10.0);
+
+        let sections = engine.get_sections_for_activity("a1");
+        assert_eq!(sections[0].id, "s0", "most visited across sports");
+        let prs = section_prs_from(&sections, "a1", |id| {
+            engine.get_section_performances_filtered(id, Some("Ride"))
+        });
+        assert_eq!(prs.count, 2);
+        assert_eq!(prs.first_name, "Hill 2");
+    }
+
     #[test]
     fn test_section_notification_same_direction_requires_strict_beat() {
         let _serial = serial_global_state();
@@ -1440,11 +1637,88 @@ mod pooled_highlight {
             crate::notifications::Highlight::None
         );
     }
+
+    /// Scenario: eFTP steps from 250 W to 256 W on the day of a ride that sets
+    /// a section PR. The next day's ride sets nothing, and so does the one
+    /// after.
+    ///
+    /// Expected behaviour: the crossing day's sentence is the PR and records
+    /// no step; the next day's ride carries the step, reads it the same on a
+    /// second build, and the day after that has nothing left to announce once
+    /// the step is recorded.
+    #[test]
+    fn a_pr_on_the_crossing_day_leaves_the_ftp_step_owed_to_the_next_ride() {
+        use crate::notifications::{Highlight, record_milestone, resolve_highlight_marked_pooled};
+        let _serial = serial_global_state();
+        let tmp = TempDir::new().unwrap();
+        let mut engine = engine_with_a_section_pr(&tmp);
+        let old_time = engine.get_section_performances("s0").records[0].best_time;
+        add_section_outing(&mut engine, "a2", "same", old_time - 1.0);
+        add_section_outing(&mut engine, "a3", "same", old_time + 5.0);
+        add_section_outing(&mut engine, "a4", "same", old_time + 6.0);
+        let first_day = 1_700_000_000 + 86_400;
+        for (id, offset) in [("a2", 0), ("a3", 1), ("a4", 2)] {
+            engine
+                .db
+                .execute(
+                    "UPDATE activity_metrics SET date = ? WHERE activity_id = ?",
+                    params![first_day + offset * 86_400, id],
+                )
+                .unwrap();
+        }
+        for offset in -45..=3_i64 {
+            let day = chrono::DateTime::from_timestamp(first_day + offset * 86_400, 0)
+                .unwrap()
+                .format("%Y-%m-%d")
+                .to_string();
+            let eftp = if offset >= 0 { 256 } else { 250 };
+            engine
+                .db
+                .execute(
+                    "INSERT INTO wellness (date, raw) VALUES (?, ?)",
+                    params![
+                        day,
+                        format!(r#"{{"sportInfo":[{{"type":"Ride","eftp":{eftp}}}]}}"#)
+                    ],
+                )
+                .unwrap();
+        }
+        let resolve = |id: &str| resolve_highlight_marked_pooled(&engine.db, id, true, true);
+
+        let (crossing, mark) = resolve("a2");
+        assert!(
+            matches!(crossing, Highlight::SectionPr { .. }),
+            "{crossing:?}"
+        );
+        assert_eq!(mark, None, "a PR carries no step to record");
+
+        let (next, mark) = resolve("a3");
+        assert_eq!(
+            next,
+            Highlight::FtpMilestone {
+                current_watts: 256,
+                change_watts: 6
+            }
+        );
+        let mark = mark.expect("the step is the sentence");
+        assert_eq!(resolve("a3").0, next, "not recorded yet, so still owed");
+        record_milestone(&engine.db, &mark).unwrap();
+        assert_eq!(
+            resolve("a3").0,
+            next,
+            "the ride that announced it reads it again"
+        );
+
+        assert_eq!(resolve("a4"), (Highlight::None, None));
+    }
 }
 
 /// The fitness step a ride caused, found by the engine from its own rows.
 mod fitness_milestone {
-    use crate::notifications::{Highlight, fitness_milestone_pooled, resolve_highlight_pooled};
+    use crate::notifications::{
+        Highlight, MilestoneMark, fitness_milestone_pooled, record_milestone,
+        resolve_highlight_pooled,
+    };
     use crate::persistence::PersistentEngine;
 
     /// 2023-11-14 UTC, the day every ride here is dated.
@@ -1527,7 +1801,44 @@ mod fitness_milestone {
                 change_watts: 6
             })
         );
+        record_milestone(
+            &engine.db,
+            &MilestoneMark {
+                family: "cycling",
+                step_day: day_string(0),
+                activity_id: "crossing".into(),
+            },
+        )
+        .unwrap();
         assert_eq!(fitness_milestone_pooled(&engine.db, "next-day"), None);
+        assert!(
+            fitness_milestone_pooled(&engine.db, "crossing").is_some(),
+            "the ride that announced it reads it again"
+        );
+    }
+
+    /// Scenario: eFTP rose to 256 W on the day of a ride that nothing
+    /// announced, and a ride the next day finds the rise standing.
+    ///
+    /// Expected behaviour: the next ride carries it, as a step is owed until an
+    /// activity announces it. A rise that has stood past the thirty day
+    /// lookback is no longer news.
+    #[test]
+    fn a_step_nothing_announced_is_owed_to_the_next_ride() {
+        let engine = engine_with_rides(&[
+            ("crossing", "Ride", RIDE_DATE + 3_600),
+            ("next-day", "Ride", RIDE_DATE + DAY + 3_600),
+            ("stale", "Ride", RIDE_DATE + 40 * DAY + 3_600),
+        ]);
+        write_eftp(
+            &engine,
+            45,
+            41,
+            |offset| if offset >= 0 { 256 } else { 250 },
+        );
+
+        assert!(fitness_milestone_pooled(&engine.db, "next-day").is_some());
+        assert_eq!(fitness_milestone_pooled(&engine.db, "stale"), None);
     }
 
     /// Scenario: two rides on the day eFTP steps from 250 W to 256 W.
@@ -1544,6 +1855,56 @@ mod fitness_milestone {
 
         assert!(fitness_milestone_pooled(&engine.db, "earlier").is_some());
         assert_eq!(fitness_milestone_pooled(&engine.db, "later"), None);
+    }
+
+    /// Scenario: a morning ride that did not move eFTP and an afternoon ride
+    /// the engine recorded as the one that raised it, on the day eFTP steps
+    /// from 250 W to 260 W.
+    ///
+    /// Expected behaviour: the afternoon ride carries the milestone and the
+    /// morning ride does not.
+    #[test]
+    fn the_ride_that_moved_eftp_carries_the_step_not_the_first_of_the_day() {
+        let engine = engine_with_rides(&[
+            ("morning", "Ride", RIDE_DATE + 3_600),
+            ("afternoon", "Ride", RIDE_DATE + 50_000),
+        ]);
+        write_eftp(&engine, 45, 0, |offset| if offset >= 0 { 260 } else { 250 });
+        engine
+            .db
+            .execute(
+                "INSERT INTO eftp_changes (activity_id, date, eftp, delta, activity_name) \
+                 VALUES ('afternoon', ?, 260, 10, 'afternoon')",
+                [RIDE_DATE + 50_000],
+            )
+            .unwrap();
+
+        assert_eq!(fitness_milestone_pooled(&engine.db, "morning"), None);
+        assert_eq!(
+            fitness_milestone_pooled(&engine.db, "afternoon"),
+            Some(Highlight::FtpMilestone {
+                current_watts: 260,
+                change_watts: 10
+            })
+        );
+    }
+
+    /// Scenario: eFTP read 250 W thirty one days before the ride, 245 W thirty
+    /// days before, and 250 W on every day since.
+    ///
+    /// Expected behaviour: eFTP did not rise on the ride's day, so no
+    /// milestone is announced, although the thirty day baseline moved by 5 W.
+    #[test]
+    fn a_moving_baseline_with_unchanged_eftp_is_not_a_step() {
+        let engine = engine_with_rides(&[("ride", "Ride", RIDE_DATE + 3_600)]);
+        write_eftp(
+            &engine,
+            31,
+            0,
+            |offset| if offset == -30 { 245 } else { 250 },
+        );
+
+        assert_eq!(fitness_milestone_pooled(&engine.db, "ride"), None);
     }
 
     /// Scenario: a ride and a run on the crossing day, the run earlier.
@@ -1661,6 +2022,15 @@ mod fitness_milestone {
                 delta: "6s/km".into()
             })
         );
+        record_milestone(
+            &engine.db,
+            &MilestoneMark {
+                family: "run",
+                step_day: day_string(0),
+                activity_id: "run".into(),
+            },
+        )
+        .unwrap();
         assert_eq!(fitness_milestone_pooled(&engine.db, "next-day"), None);
     }
 
@@ -1851,4 +2221,277 @@ fn a_bundle_without_the_strength_clause_still_reads() {
         &strings,
     );
     assert_eq!(built.body, "");
+}
+
+// ============================================================================
+// Strength records
+// ============================================================================
+
+/// The day the session under test happened, as wall-clock seconds: 15 June
+/// 2026 at noon.
+const LIFT_DAY: i64 = 1_781_524_800;
+const DAY: i64 = 86_400;
+const CURL: u16 = 7;
+const SQUAT: u16 = 28;
+
+/// A strength session of `(category, weight, reps)` sets, `days_before` the
+/// session under test.
+fn store_lift(engine: &PersistentEngine, id: &str, days_before: i64, sets: &[(u16, f64, u16)]) {
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                 elapsed_time, elevation_gain, sport_type)
+             VALUES (?1, 'Lift', ?2, 0, 0, 0, 0, 'WeightTraining')",
+            rusqlite::params![id, LIFT_DAY - days_before * DAY],
+        )
+        .expect("the metrics");
+    let sets: Vec<crate::fit::FitExerciseSet> = sets
+        .iter()
+        .enumerate()
+        .map(
+            |(order, (category, weight, reps))| crate::fit::FitExerciseSet {
+                set_order: order as u32,
+                exercise_category: *category,
+                exercise_name: None,
+                set_type: 0,
+                repetitions: Some(*reps),
+                weight_kg: Some(*weight),
+                duration_secs: None,
+                start_time: None,
+                corrected_from: None,
+            },
+        )
+        .collect();
+    engine.store_exercise_sets(id, &sets).expect("the sets");
+}
+
+fn lift_engine() -> (tempfile::TempDir, PersistentEngine) {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let engine =
+        PersistentEngine::new(&tmp.path().join("routes.db").to_string_lossy()).expect("the engine");
+    engine
+        .set_notification_templates("en-AU", &stored_pairs())
+        .expect("the write");
+    (tmp, engine)
+}
+
+/// Scenario: twelve weeks ago a session curled 900 kg; four sessions since,
+/// all inside the last ten weeks, curled 400 kg each and squatted far more than
+/// today. Today curls 750 kg and squats little.
+///
+/// Expected behaviour: today is no session record, but its biceps volume is
+/// the most since the session twelve weeks ago, and the push says so rather
+/// than listing the muscles it worked, in the words the screen it opens shows.
+#[test]
+fn a_muscle_record_names_the_last_session_that_beat_it() {
+    let (_tmp, engine) = lift_engine();
+    store_lift(&engine, "old", 84, &[(CURL, 30.0, 10); 3]);
+    for (id, days) in [("w9", 63), ("w7", 49), ("w5", 35), ("w3", 21)] {
+        store_lift(
+            &engine,
+            id,
+            days,
+            &[
+                (CURL, 20.0, 10),
+                (CURL, 20.0, 10),
+                (SQUAT, 100.0, 10),
+                (SQUAT, 100.0, 10),
+                (SQUAT, 100.0, 10),
+            ],
+        );
+    }
+    store_lift(
+        &engine,
+        "today",
+        0,
+        &[
+            (CURL, 25.0, 10),
+            (CURL, 25.0, 10),
+            (CURL, 25.0, 10),
+            (SQUAT, 60.0, 10),
+        ],
+    );
+
+    assert_eq!(
+        resolve_highlight_pooled(&engine.db, "today", true, true),
+        Highlight::StrengthRecord {
+            scope: StrengthScope::Muscle("biceps".into()),
+            on: day_of(LIFT_DAY),
+            since: Some(day_of(LIFT_DAY - 84 * DAY)),
+        }
+    );
+    let built = build_notification_pooled(&engine.db, "today", "Arm day", true, true)
+        .expect("a bundle is stored");
+    assert_eq!(built.title, "New PR");
+    assert_eq!(built.body, "Biceps: most volume since 23 Mar - Arm day");
+
+    let opened = crate::persistence::screens::pooled::activity_detail_data(&engine.db, "today", 2);
+    assert_eq!(opened.strength_record, built.sentence);
+}
+
+/// Curls of `weight` kg, ten reps, `days_before` the session under test.
+fn curl_session(engine: &PersistentEngine, id: &str, days_before: i64, weight: f64) {
+    store_lift(engine, id, days_before, &[(CURL, weight, 10)]);
+}
+
+/// Scenario: four sessions over ten weeks, then one that lifts more than any.
+///
+/// Expected behaviour: the session's volume is the most of any session, which
+/// wins over the muscle it worked, and the date is left out.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_session_that_lifts_more_than_any_before_is_a_session_record() {
+    let (_tmp, engine) = lift_engine();
+    for (id, days) in [("a", 70), ("b", 50), ("c", 30), ("d", 10)] {
+        curl_session(&engine, id, days, 20.0);
+    }
+    curl_session(&engine, "today", 0, 30.0);
+
+    let built = build_notification_pooled(&engine.db, "today", "Arm day", true, true)
+        .expect("a bundle is stored");
+    assert_eq!(built.body, "Most volume in a session - Arm day");
+}
+
+/// Scenario: a session that beats everything before it, where what came before
+/// is too little to make a record worth a push: three sessions, or four inside
+/// six weeks.
+///
+/// Expected behaviour: the push names the muscles it worked, as before.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_record_over_too_short_a_history_is_not_announced() {
+    for earlier in [vec![70, 50, 30], vec![40, 30, 20, 10]] {
+        let (_tmp, engine) = lift_engine();
+        for (n, days) in earlier.iter().enumerate() {
+            curl_session(&engine, &format!("s{n}"), *days, 20.0);
+        }
+        curl_session(&engine, "today", 0, 30.0);
+
+        assert_eq!(
+            resolve_highlight_pooled(&engine.db, "today", true, true),
+            Highlight::StrengthMuscles {
+                muscles: vec!["biceps".into()]
+            },
+            "{earlier:?}"
+        );
+    }
+}
+
+/// Scenario: a record session, with the PR category switched off, and with a
+/// bundle stored before the record clauses joined it.
+///
+/// Expected behaviour: both say which muscles it worked.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_record_falls_back_to_the_muscles_when_it_cannot_be_announced() {
+    let (_tmp, engine) = lift_engine();
+    for (id, days) in [("a", 70), ("b", 50), ("c", 30), ("d", 10)] {
+        curl_session(&engine, id, days, 20.0);
+    }
+    curl_session(&engine, "today", 0, 30.0);
+
+    let off = build_notification_pooled(&engine.db, "today", "Arm day", false, true)
+        .expect("a bundle is stored");
+    assert_eq!(off.body, "Worked Biceps - Arm day");
+
+    let mut pairs = stored_pairs();
+    pairs.retain(|(key, _)| !STRENGTH_RECORD_KEYS.contains(&key.as_str()));
+    engine
+        .set_notification_templates("en-AU", &pairs)
+        .expect("the write");
+    let older = build_notification_pooled(&engine.db, "today", "Arm day", true, true)
+        .expect("an older bundle reads");
+    assert_eq!(older.body, "Worked Biceps - Arm day");
+}
+
+/// Scenario: four earlier months of 1,000 kg each, then three June sessions of
+/// 600 kg. The second takes June past every earlier month.
+///
+/// Expected behaviour: the second session announces the month, and neither the
+/// first, short of it, nor the third, after it was already crossed, does.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_session_that_crosses_the_month_record_announces_it_once() {
+    let (_tmp, engine) = lift_engine();
+    for (id, days) in [("jan", 151), ("feb", 120), ("mar", 92), ("apr", 61)] {
+        curl_session(&engine, id, days, 100.0);
+    }
+    curl_session(&engine, "first", 10, 60.0);
+    curl_session(&engine, "today", 0, 60.0);
+    curl_session(&engine, "third", -5, 60.0);
+
+    let month = |id: &str| {
+        matches!(
+            resolve_highlight_pooled(&engine.db, id, true, true),
+            Highlight::StrengthRecord {
+                scope: StrengthScope::Month,
+                since: None,
+                ..
+            }
+        )
+    };
+    assert!(!month("first"));
+    assert!(month("today"));
+    assert!(!month("third"));
+    let built = build_notification_pooled(&engine.db, "today", "Arm day", true, true)
+        .expect("a bundle is stored");
+    assert_eq!(built.body, "Most volume in a month - Arm day");
+}
+
+/// Scenario: records since a day under a year back, across the turn of the
+/// year, and since a day more than a year back.
+///
+/// Expected behaviour: only the day a year or more back carries its year; on
+/// the lock screen the year gives way when the clause will not fit, and a
+/// bundle with no date pattern writes the day unambiguously.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn only_a_since_day_a_year_back_carries_the_year() {
+    let within = strength_record(StrengthScope::Session, Some((2025, 12, 23)));
+    let beyond = strength_record(StrengthScope::Session, Some((2025, 3, 1)));
+    assert_eq!(
+        highlight_sentence(&within, &english()).as_deref(),
+        Some("Most volume since 23 Dec")
+    );
+    assert_eq!(
+        highlight_sentence(&beyond, &english()).as_deref(),
+        Some("Most volume since 1 Mar 2025")
+    );
+
+    let crowded = Templates {
+        strength_records: english().strength_records.map(|t| StrengthRecordTemplates {
+            muscle_since: "{{muscle}}: the most volume lifted on any day since {{date}}".into(),
+            ..t
+        }),
+        ..english()
+    };
+    let muscle = strength_record(
+        StrengthScope::Muscle("lower-back".into()),
+        Some((2025, 3, 1)),
+    );
+    assert_eq!(
+        highlight_detail(&muscle, &crowded).as_deref(),
+        Some("Lower back: the most volume lifted on any day since 1 Mar")
+    );
+    assert_eq!(
+        highlight_sentence(&muscle, &crowded).as_deref(),
+        Some("Lower back: the most volume lifted on any day since 1 Mar 2025")
+    );
+
+    let undated = Templates {
+        month_day: None,
+        month_day_year: None,
+        ..english()
+    };
+    assert_eq!(
+        highlight_sentence(&within, &undated).as_deref(),
+        Some("Most volume since 2025-12-23")
+    );
+}
+
+fn day_of(wall_seconds: i64) -> chrono::NaiveDate {
+    chrono::DateTime::from_timestamp(wall_seconds, 0)
+        .expect("a date")
+        .date_naive()
 }

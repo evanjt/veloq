@@ -10,7 +10,8 @@
  * restore offer and from under a modal, and it takes no ask's slot. The restore
  * offer is never a modal. The quiet period lasts until a sync has settled clean
  * and the athlete has used the app on a second local day, and inside it only the
- * restore offer asks, then the tour offer. After it a session asks at most one thing, the first
+ * restore offer asks, then the tour offer, then the held-back Garmin card. After
+ * it a session asks at most one thing, the first
  * eligible in order, and an ask answered does not hand its slot to the next.
  */
 
@@ -146,13 +147,13 @@ describe('the one modal a launch may raise', () => {
 });
 
 describe('the one ask a session may raise', () => {
-  it('asks nothing in the quiet period with no backup to offer', () => {
+  it('asks only the held-back Garmin card in the quiet period with no backup to offer', () => {
     const surfaces = launchSurfaces({
       ...quiet,
       ...quietPeriod,
       ...eligible('garmin', 'support', 'support'),
     });
-    expect(surfaces.ask).toBeNull();
+    expect(surfaces.ask).toBe('garmin');
   });
 
   it('asks only the restore offer in the quiet period when a backup was found', () => {
@@ -176,15 +177,23 @@ describe('the one ask a session may raise', () => {
     expect(surfaces.ask).toBe('tourOffer');
   });
 
-  it('offers the tour in the quiet period after the restore offer, and holds the Garmin and support asks', () => {
+  it('offers the tour in the quiet period after the restore offer, and holds the support ask', () => {
     const asks = eligible('support', 'garmin', 'tourOffer');
     expect(launchSurfaces({ ...quiet, ...quietPeriod, restoreOffered: true, ...asks }).ask).toBe(
       'restore'
     );
     expect(launchSurfaces({ ...quiet, ...quietPeriod, ...asks }).ask).toBe('tourOffer');
-    expect(
-      launchSurfaces({ ...quiet, ...quietPeriod, ...eligible('support', 'garmin') }).ask
-    ).toBeNull();
+    expect(launchSurfaces({ ...quiet, ...quietPeriod, ...eligible('support') }).ask).toBeNull();
+  });
+
+  vaultIt('lets the held-back Garmin offer ask through the quiet period', () => {
+    expect(launchSurfaces({ ...quiet, ...quietPeriod, ...eligible('garmin', 'support') }).ask).toBe(
+      'garmin'
+    );
+  });
+
+  vaultIt('asks nothing in the quiet period when the Garmin offer is not held back', () => {
+    expect(launchSurfaces({ ...quiet, ...quietPeriod, ...eligible('support') }).ask).toBeNull();
   });
 
   it('asks nothing before the days of use are counted', () => {
@@ -212,7 +221,7 @@ describe('the one ask a session may raise', () => {
       ...quiet,
       firstSyncSettled: false,
       useDays: 2,
-      ...eligible('garmin', 'support'),
+      ...eligible('support'),
     });
     expect(surfaces.ask).toBeNull();
     expect(
@@ -409,9 +418,12 @@ describe('the Garmin offer', () => {
     expect(asked({ ...eligible(), sessionAsk: 'garmin' })).toBeNull();
   });
 
-  it('waits out the quiet period, which a download brings the athlete into', () => {
-    expect(asked({ ...quietPeriod })).toBeNull();
-  });
+  vaultIt(
+    'asks through the quiet period, since the held-back card explains rides on screen',
+    () => {
+      expect(asked({ ...quietPeriod })).toBe('garmin');
+    }
+  );
 
   vaultIt('shows nothing under a modal or the tour', () => {
     expect(asked({ taken: 'libraryRebuilt' })).toBeNull();
@@ -468,7 +480,7 @@ describe('the quiet period across launches', () => {
     for (const hour of [13, 21]) {
       await launchAt(0, hour);
       expect(verdict().ask).toBe('tourOffer');
-      expect(verdict(eligible('garmin', 'support')).ask).toBeNull();
+      expect(verdict(eligible('support')).ask).toBeNull();
       expect(verdict({ restoreOffered: true }).ask).toBe('restore');
     }
   });
@@ -492,7 +504,7 @@ describe('the quiet period across launches', () => {
     await launchAt(1, 8);
     expect(useWhatsNewStore.getState().useDays).toBe(2);
     expect(verdict().ask).toBe('tourOffer');
-    expect(verdict(eligible('garmin', 'support')).ask).toBeNull();
+    expect(verdict(eligible('support')).ask).toBeNull();
   });
 
   it('keeps a settle noted before the row was read', async () => {
@@ -529,8 +541,9 @@ describe('the sections-changed ask', () => {
     expect(verdict.ask).toBe('sectionsChanged');
   });
 
-  vaultIt('is never picked when it is not eligible', () => {
+  vaultIt('is picked only when it is eligible, in the quiet period too', () => {
     expect(launchSurfaces({ ...quiet, ...eligible('garmin') }).ask).toBe('garmin');
-    expect(launchSurfaces({ ...quiet, ...quietPeriod, ...eligible('garmin') }).ask).toBeNull();
+    expect(launchSurfaces({ ...quiet, ...quietPeriod, ...eligible('garmin') }).ask).toBe('garmin');
+    expect(launchSurfaces({ ...quiet, ...quietPeriod, ...eligible() }).ask).toBeNull();
   });
 });

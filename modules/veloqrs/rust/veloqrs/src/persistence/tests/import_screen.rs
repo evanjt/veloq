@@ -11,8 +11,8 @@
 //! that does not exist answers nothing.
 
 use crate::ffi_types::{
-    FfiImportClass, FfiImportHalt, FfiImportOutcomeFilter, FfiImportResult, FfiImportRunState,
-    FfiImportSummary,
+    FfiImportClass, FfiImportEntriesPage, FfiImportFilter, FfiImportFilterKind, FfiImportHalt,
+    FfiImportOutcomeFilter, FfiImportResult, FfiImportRunState, FfiImportSummary,
 };
 use crate::persistence::PersistentEngine;
 use crate::persistence::import_runs::{
@@ -148,6 +148,8 @@ fn collection() -> Vec<ScannedEntry> {
 fn one_read_answers_what_the_import_would_do() {
     let engine = PersistentEngine::in_memory().unwrap();
     let conn = &engine.db;
+    hold(conn, "a", "Lunch ride", 1_700_000_000);
+    hold(conn, "b", "Lunch ride again", 1_700_000_100);
     let run = scanned(conn, &collection());
 
     let summary = FfiImportSummary::read(conn, run).expect("the run is scanned");
@@ -321,6 +323,14 @@ fn walked(
             Class::Enhances => Outcome::Linked,
             _ => continue,
         };
+        if matches!(outcome, Outcome::Ambiguous) {
+            hold(
+                conn,
+                &format!("ride-{n}"),
+                "Stored ride",
+                e.facts.start_utc.unwrap_or_default(),
+            );
+        }
         let record = EntryRecord {
             idx: e.idx,
             path: e.path.clone(),
@@ -358,6 +368,8 @@ fn failures(first: u32, second: u32) -> Vec<ScannedEntry> {
 fn a_confirmed_run_answers_what_it_did() {
     let engine = PersistentEngine::in_memory().unwrap();
     let conn = &engine.db;
+    hold(conn, "held-a", "Held a", 1_600_000_000);
+    hold(conn, "held-b", "Held b", 1_600_000_100);
     let mut entries = collection_of(700, 2, 20, 5);
     let offset = entries.len() as u64;
     for mut f in failures(400, 3) {
@@ -512,4 +524,365 @@ fn a_run_cancelled_halfway_answers_what_it_stored() {
 fn a_result_for_no_run_answers_nothing() {
     let engine = PersistentEngine::in_memory().unwrap();
     assert_eq!(FfiImportResult::read(&engine.db, 99), None);
+}
+
+fn hold(conn: &Connection, id: &str, name: &str, date: i64) {
+    conn.execute(
+        "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                                       elapsed_time, elevation_gain, sport_type)
+         VALUES (?1, ?2, ?3, 0, 0, 0, 0, 'Ride')",
+        rusqlite::params![id, name, date],
+    )
+    .unwrap();
+}
+
+fn page(
+    conn: &Connection,
+    run: i64,
+    filter: FfiImportFilter,
+    offset: u32,
+    limit: u32,
+) -> FfiImportEntriesPage {
+    FfiImportEntriesPage::read(conn, run, &filter, offset, limit).expect("the run is scanned")
+}
+
+fn indexes(page: &FfiImportEntriesPage) -> Vec<u32> {
+    page.entries.iter().map(|e| e.index).collect()
+}
+
+fn new_filter() -> FfiImportFilter {
+    filter(FfiImportFilterKind::New)
+}
+
+fn filter(kind: FfiImportFilterKind) -> FfiImportFilter {
+    FfiImportFilter { kind, reason: None }
+}
+
+#[test]
+fn a_class_pages_newest_start_first_whatever_order_it_was_walked_in() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let conn = &engine.db;
+    let run = scanned(
+        conn,
+        &[
+            ride(0, Class::New, 1_560_000_000, 0, "cycling", 1.0, Some(1)),
+            ride(1, Class::New, 1_720_000_000, 0, "cycling", 1.0, Some(1)),
+            ride(2, Class::New, 1_620_000_000, 0, "cycling", 1.0, Some(1)),
+            entry(3, Class::New),
+        ],
+    );
+
+    let all = page(conn, run, new_filter(), 0, 10);
+
+    assert_eq!(indexes(&all), [1, 2, 0, 3], "undated entries come last");
+    assert_eq!(all.count, 4);
+}
+
+#[test]
+fn pages_neither_repeat_nor_skip_across_equal_starts() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let conn = &engine.db;
+    let same: Vec<ScannedEntry> = (0..7)
+        .map(|i| ride(i, Class::New, 1_700_000_000, 0, "running", 1.0, Some(1)))
+        .collect();
+    let run = scanned(conn, &same);
+
+    let mut seen = Vec::new();
+    for offset in (0..7).step_by(3) {
+        seen.extend(indexes(&page(conn, run, new_filter(), offset, 3)));
+    }
+
+    assert_eq!(seen, [0, 1, 2, 3, 4, 5, 6]);
+    assert!(page(conn, run, new_filter(), 7, 3).entries.is_empty());
+}
+
+#[test]
+fn an_enhancing_entry_names_the_held_ride_and_a_removed_one_names_none() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let conn = &engine.db;
+    hold(conn, "held-1", "Morning loop", 1_700_000_000);
+    let mut kept = ride(
+        0,
+        Class::Enhances,
+        1_700_000_005,
+        0,
+        "cycling",
+        9_000.0,
+        Some(900),
+    );
+    kept.activity_id = Some("held-1".to_string());
+    kept.adds = vec!["track".to_string()];
+    let mut removed = ride(
+        1,
+        Class::Enhances,
+        1_600_000_000,
+        0,
+        "cycling",
+        1.0,
+        Some(1),
+    );
+    removed.activity_id = Some("gone".to_string());
+    let run = scanned(conn, &[kept, removed]);
+
+    let enhancing = page(conn, run, filter(FfiImportFilterKind::Enhances), 0, 10);
+
+    let matched = enhancing.entries[0].matched.as_ref().expect("held ride");
+    assert_eq!(
+        (matched.id.as_str(), matched.name.as_str(), matched.start),
+        ("held-1", "Morning loop", Some(1_700_000_000.0))
+    );
+    assert_eq!(enhancing.entries[0].distance, Some(9_000.0));
+    assert_eq!(enhancing.entries[0].elapsed, Some(900.0));
+    assert_eq!(enhancing.entries[1].matched, None);
+}
+
+#[test]
+fn possible_duplicates_are_new_entries_with_rivals_and_stay_under_new() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let conn = &engine.db;
+    hold(conn, "a", "Lunch ride", 1_700_000_000);
+    hold(conn, "b", "Lunch ride again", 1_700_000_100);
+    let mut doubtful = ride(0, Class::New, 1_700_000_050, 0, "cycling", 1.0, Some(1));
+    doubtful.rivals = vec!["a".to_string(), "b".to_string(), "gone".to_string()];
+    let run = scanned(
+        conn,
+        &[
+            doubtful,
+            ride(1, Class::New, 1_650_000_000, 0, "cycling", 1.0, Some(1)),
+        ],
+    );
+
+    let doubts = page(
+        conn,
+        run,
+        filter(FfiImportFilterKind::PossibleDuplicates),
+        0,
+        10,
+    );
+    let fresh = page(conn, run, new_filter(), 0, 10);
+
+    assert_eq!(indexes(&doubts), [0]);
+    assert_eq!(doubts.count, 1);
+    let names: Vec<&str> = doubts.entries[0]
+        .rivals
+        .iter()
+        .map(|r| r.name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        ["Lunch ride", "Lunch ride again"],
+        "a removed rival is left out"
+    );
+    assert_eq!(indexes(&fresh), [0, 1]);
+}
+
+/// A possible duplicate the import stored: its file is now a ride of its own,
+/// `stored`, held beside the rides it may repeat.
+fn stored_doubt(conn: &Connection, rivals: &[&str]) -> i64 {
+    hold(conn, "stored", "Lunch ride (file)", 1_700_000_050);
+    conn.execute(
+        "UPDATE activity_metrics SET distance = 12000.0, elapsed_time = 2700
+         WHERE activity_id = 'stored'",
+        [],
+    )
+    .unwrap();
+    let mut doubtful = ride(0, Class::New, 1_700_000_050, 0, "cycling", 1.0, Some(1));
+    doubtful.sha256 = Some("digest-doubt".to_string());
+    doubtful.rivals = rivals.iter().map(|id| id.to_string()).collect();
+    let run = scanned(conn, &[doubtful]);
+    record_entry(
+        conn,
+        run,
+        &EntryRecord {
+            idx: 0,
+            path: "ride-0.fit".to_string(),
+            size: Some(10),
+            sha256: Some("digest-doubt".to_string()),
+            outcome: Outcome::Ambiguous,
+            activity_id: Some("stored".to_string()),
+            reason: None,
+            facts: FileFacts::default(),
+            rivals: rivals.iter().map(|id| id.to_string()).collect(),
+        },
+        1_700_000_002,
+    )
+    .unwrap();
+    run
+}
+
+#[test]
+fn a_stored_possible_duplicate_pairs_the_stored_ride_with_its_rivals() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let conn = &engine.db;
+    hold(conn, "a", "Lunch ride", 1_700_000_000);
+    hold(conn, "b", "Lunch ride again", 1_700_000_100);
+    let run = stored_doubt(conn, &["a", "b"]);
+
+    let pairs = page(
+        conn,
+        run,
+        filter(FfiImportFilterKind::PossibleDuplicates),
+        0,
+        10,
+    );
+
+    assert_eq!(indexes(&pairs), [0]);
+    let stored = pairs.entries[0].matched.as_ref().expect("the stored ride");
+    assert_eq!(
+        (stored.id.as_str(), stored.name.as_str(), stored.distance),
+        ("stored", "Lunch ride (file)", Some(12_000.0))
+    );
+    assert_eq!(stored.elapsed, Some(2_700.0));
+    let rivals: Vec<&str> = pairs.entries[0]
+        .rivals
+        .iter()
+        .map(|r| r.name.as_str())
+        .collect();
+    assert_eq!(rivals, ["Lunch ride", "Lunch ride again"]);
+    assert_eq!(
+        FfiImportResult::read(conn, run)
+            .unwrap()
+            .possible_duplicates,
+        pairs.count,
+        "the result's count is the list's"
+    );
+}
+
+#[test]
+fn a_possible_duplicate_whose_stored_ride_was_removed_is_left_out() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let conn = &engine.db;
+    hold(conn, "a", "Lunch ride", 1_700_000_000);
+    let run = stored_doubt(conn, &["a"]);
+    conn.execute(
+        "DELETE FROM activity_metrics WHERE activity_id = 'stored'",
+        [],
+    )
+    .unwrap();
+
+    let pairs = page(
+        conn,
+        run,
+        filter(FfiImportFilterKind::PossibleDuplicates),
+        0,
+        10,
+    );
+
+    assert!(pairs.entries.is_empty());
+    assert_eq!(pairs.count, 0);
+    assert_eq!(
+        FfiImportResult::read(conn, run)
+            .unwrap()
+            .possible_duplicates,
+        0
+    );
+}
+
+#[test]
+fn a_possible_duplicate_whose_every_rival_was_removed_is_left_out() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let conn = &engine.db;
+    hold(conn, "a", "Lunch ride", 1_700_000_000);
+    hold(conn, "b", "Lunch ride again", 1_700_000_100);
+    let run = stored_doubt(conn, &["a", "b"]);
+    conn.execute(
+        "DELETE FROM activity_metrics WHERE activity_id IN ('a', 'b')",
+        [],
+    )
+    .unwrap();
+
+    let pairs = page(
+        conn,
+        run,
+        filter(FfiImportFilterKind::PossibleDuplicates),
+        0,
+        10,
+    );
+
+    assert!(pairs.entries.is_empty());
+    assert_eq!(pairs.count, 0);
+    assert_eq!(
+        FfiImportResult::read(conn, run)
+            .unwrap()
+            .possible_duplicates,
+        0
+    );
+}
+
+#[test]
+fn a_reason_filter_answers_only_that_reasons_entries() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let conn = &engine.db;
+    let run = scanned(conn, &collection());
+
+    let cut = page(
+        conn,
+        run,
+        FfiImportFilter {
+            kind: FfiImportFilterKind::Unreadable,
+            reason: Some("the file is cut short".to_string()),
+        },
+        0,
+        10,
+    );
+
+    assert_eq!(indexes(&cut), [10]);
+    assert_eq!(cut.count, 1);
+    assert_eq!(cut.entries[0].name, "c.fit");
+    assert_eq!(
+        cut.entries[0].reason.as_deref(),
+        Some("the file is cut short")
+    );
+}
+
+#[test]
+fn the_first_page_carries_the_months_and_later_pages_do_not() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let conn = &engine.db;
+    let run = scanned(
+        conn,
+        &[
+            ride(0, Class::New, 1_560_000_000, 0, "cycling", 1.0, Some(1)),
+            ride(1, Class::New, 1_720_000_000, 0, "cycling", 1.0, Some(1)),
+            ride(2, Class::New, 1_620_000_000, 0, "cycling", 1.0, Some(1)),
+            ride(3, Class::New, 1_620_100_000, 0, "cycling", 1.0, Some(1)),
+            entry(4, Class::New),
+        ],
+    );
+
+    let first = page(conn, run, new_filter(), 0, 2);
+    let later = page(conn, run, new_filter(), 2, 2);
+
+    let months: Vec<(u32, u32, u32)> = first
+        .months
+        .iter()
+        .map(|m| (m.year, m.month, m.count))
+        .collect();
+    assert_eq!(months, [(2024, 7, 1), (2021, 5, 2), (2019, 6, 1)]);
+    assert_eq!(first.undated, 1);
+    assert!(later.months.is_empty());
+    assert_eq!(later.undated, 0);
+}
+
+#[test]
+fn a_file_name_is_the_last_path_component() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let conn = &engine.db;
+    let mut nested = entry(0, Class::New);
+    nested.path = "activities/2019/10234123.fit.gz".to_string();
+    let run = scanned(conn, &[nested]);
+
+    let listed = page(conn, run, new_filter(), 0, 10);
+
+    assert_eq!(listed.entries[0].name, "10234123.fit.gz");
+    assert_eq!(listed.entries[0].path, "activities/2019/10234123.fit.gz");
+}
+
+#[test]
+fn an_import_that_does_not_exist_answers_no_page() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    assert_eq!(
+        FfiImportEntriesPage::read(&engine.db, 99, &new_filter(), 0, 10),
+        None
+    );
 }

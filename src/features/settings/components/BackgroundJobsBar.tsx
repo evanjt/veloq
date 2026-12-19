@@ -7,6 +7,7 @@ import { useTheme } from '@/shared/app';
 import { useWindowInsets } from '@/shared/app/TopSafeAreaContext';
 import { jobsBarSlot, useNoticeAnchor } from '@/shared/app/noticeAnchor';
 import { IconButton } from '@/shared/ui';
+import { useReduceMotion } from '@/shared/ui/reduceMotion';
 import { elevatedGround } from '@/shared/ui/elevatedGround';
 import { FullWindowModal } from '@/shared/ui/FullWindowModal';
 import type { JobsBarState } from '@/shared/ui/useJobsBar';
@@ -42,7 +43,10 @@ export function BackgroundJobsBar({
   const { width: windowWidth } = useWindowDimensions();
   const insets = useWindowInsets();
   const anchor = useNoticeAnchor((s) => s.box);
+  const reduceMotion = useReduceMotion();
   if (bar.phase === 'closed') return null;
+
+  const motion = reduceMotion ? motionPresets.noticeReduced : motionPresets.notice;
 
   const palette = isDark ? darkColors : colors;
   const flipsLeft = I18nManager.isRTL && I18nManager.getConstants().doLeftAndRightSwapInRTL;
@@ -61,32 +65,34 @@ export function BackgroundJobsBar({
       <View style={[styles.slot, slot]} pointerEvents="box-none">
         {bar.out ? (
           <Animated.View
-            entering={motionPresets.pill.entering}
-            exiting={motionPresets.pill.exiting}
+            entering={motion.entering}
+            exiting={motion.exiting}
             style={[styles.bar, elevatedGround('pill', isDark)]}
             testID={`${testIDPrefix}-bar`}
           >
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={line}
-              onPress={onOpen}
-              style={styles.line}
-              testID={`${testIDPrefix}-bar-line`}
-            >
-              <Animated.Text
-                numberOfLines={1}
-                style={[styles.text, { color: palette.textPrimary }]}
+            <View style={styles.clip}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={line}
+                onPress={onOpen}
+                style={styles.line}
+                testID={`${testIDPrefix}-bar-line`}
               >
-                {line}
-              </Animated.Text>
-            </Pressable>
-            <IconButton
-              accessibilityLabel={t('common.close')}
-              onPress={bar.close}
-              testID={`${testIDPrefix}-bar-close`}
-            >
-              <IconButton.Glyph name="close" />
-            </IconButton>
+                <Animated.Text
+                  numberOfLines={1}
+                  style={[styles.text, { color: palette.textPrimary }]}
+                >
+                  {line}
+                </Animated.Text>
+              </Pressable>
+              <IconButton
+                accessibilityLabel={t('common.close')}
+                onPress={bar.close}
+                testID={`${testIDPrefix}-bar-close`}
+              >
+                <IconButton.Glyph name="close" />
+              </IconButton>
+            </View>
           </Animated.View>
         ) : null}
       </View>
@@ -100,6 +106,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: controlHeight.buttonSm,
+    borderRadius: layout.borderRadiusFull,
+  },
+  clip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexShrink: 1,
+    overflow: 'hidden',
     borderRadius: layout.borderRadiusFull,
     paddingStart: spacing.smPlus,
   },

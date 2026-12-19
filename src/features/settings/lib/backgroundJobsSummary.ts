@@ -1,8 +1,6 @@
-import { SyncState, type FfiSourceKind } from 'veloqrs';
+import { FfiJobState, SyncState, type FfiJobRow, type FfiSourceKind } from 'veloqrs';
 
 import type { SyncIndicator } from '@/shared/ui/syncPillVisible';
-
-import type { BackgroundJob } from '../hooks/useBackgroundJobs';
 
 export type BackgroundJobsSummary =
   | { kind: 'offline' }
@@ -26,17 +24,17 @@ export interface BackgroundJobsContext {
 const NO_CONTEXT: BackgroundJobsContext = { offline: false, paused: null, refreshing: false };
 
 /** Whether a job's last run ended early, or the job is stopped now. */
-function stoppedEarly(job: BackgroundJob): boolean {
+function stoppedEarly(row: FfiJobRow): boolean {
   return (
-    job.state === 'failed' ||
-    job.lastRun?.outcome === 'failed' ||
-    job.lastRun?.outcome === 'stopped'
+    row.state === FfiJobState.Failed ||
+    row.lastRun?.outcome === 'failed' ||
+    row.lastRun?.outcome === 'stopped'
   );
 }
 
 /** A job the engine holds back and resumes by itself. */
-function isWaiting(job: BackgroundJob): boolean {
-  return job.state === 'waiting' || job.held !== null;
+function isWaiting(row: FfiJobRow): boolean {
+  return row.state === FfiJobState.Waiting;
 }
 
 /**
@@ -48,26 +46,26 @@ function isWaiting(job: BackgroundJob): boolean {
  * or a wait.
  */
 export function summariseBackgroundJobs(
-  jobs: readonly BackgroundJob[],
+  rows: readonly FfiJobRow[],
   context: BackgroundJobsContext = NO_CONTEXT
 ): BackgroundJobsSummary {
   if (context.offline) return { kind: 'offline' };
 
-  const running = jobs.filter((job) => job.state === 'running');
+  const running = rows.filter((row) => row.state === FfiJobState.Running);
   if (running.length > 0) return { kind: 'running', count: running.length };
 
-  const failed = jobs.filter(stoppedEarly);
+  const failed = rows.filter(stoppedEarly);
   if (failed.length > 0) return { kind: 'failed', count: failed.length };
 
   if (context.paused !== null) {
     return { kind: 'paused', until: context.paused.until, source: context.paused.source };
   }
 
-  const waiting = jobs.filter(isWaiting);
+  const waiting = rows.filter(isWaiting);
   if (waiting.length > 0) {
     const times = waiting
-      .map((job) => job.held?.until ?? job.resumesAt)
-      .filter((time): time is number => time !== null);
+      .map((row) => row.untilMs)
+      .filter((time): time is number => time !== undefined);
     return {
       kind: 'waiting',
       count: waiting.length,
@@ -138,10 +136,8 @@ function share(done: number, of: number): number {
 }
 
 /** The share one running job reports, or null when it does not know its length. */
-function jobShare(job: BackgroundJob): number | null {
-  if (job.percent !== null) return share(job.percent, 100);
-  if (job.total > 0) return share(job.completed, job.total);
-  return null;
+function jobShare(row: FfiJobRow): number | null {
+  return row.total > 0 ? share(row.done, row.total) : null;
 }
 
 /**
@@ -149,11 +145,8 @@ function jobShare(job: BackgroundJob): number | null {
  * running jobs when every one knows its length, or with none running, the
  * sync's steps done. Null when the work's length is not known.
  */
-export function markProgress(
-  jobs: readonly BackgroundJob[],
-  sync: SyncShare | null
-): number | null {
-  const running = jobs.filter((job) => job.state === 'running');
+export function markProgress(rows: readonly FfiJobRow[], sync: SyncShare | null): number | null {
+  const running = rows.filter((row) => row.state === FfiJobState.Running);
   if (running.length > 0) {
     const shares = running.map(jobShare);
     if (shares.some((value) => value === null)) return null;

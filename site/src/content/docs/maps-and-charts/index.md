@@ -12,6 +12,8 @@ A map in Veloq is drawn on the phone, from tiles it keeps and from a few things 
 
 You change most of this under Settings, Maps. The pages below are for when you want the method behind it.
 
+For the screens themselves, the map tab and the activity's map, see [activities and the map](../activities-and-the-map/).
+
 ## The detail
 
 - [The heatmap](advanced/the-heatmap/)

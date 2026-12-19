@@ -13,10 +13,38 @@
  *     "route": "backup-settings"
  *   }
  *
- * The first step is the tab the walk starts on, by its name in the tab group. A group step is a
+ * The first step is the tab the walk starts on, by its name in the tab group, or a link: a screen
+ * opened by its address, `{ "link": "activity/demo-test-0" }`, the path after `veloq://`, for a
+ * screen no tap on a tab reaches the same way. A walk may start instead on a screen that is not a
+ * tab, the sign-in screen, drawn before demo mode is entered:
+ * `{ "start": TESTID, "label": KEY, "open": TESTID }` names the testID of the screen, the label it
+ * shows, and optionally a control pressed that leaves the screen where it is, as a section that
+ * unfolds. A link, and a tap on a row that shows data and no label of its own, take no label unless
+ * they name one, and a step with none adds nothing to the caption. A tap step may carry `shows`,
+ * text the app draws from data, such as an athlete's name, which the screen is read for in place of
+ * the label. A group step is a
  * heading the next tap sits under, and a tap step is what is pressed. `route` is the screen the
  * last step reaches, as the root stack or the tab group names it. `crop`, when present, is the
  * testID of the element on that screen the picture is cropped to, measured on screen at capture.
+ *
+ * Five steps reach what a label key alone cannot:
+ *
+ *   { "page": "sections", "label": "trainingScreen.sections" }
+ *       a page of the screen's strip of pages, pressed by its tab, `tab-<page>`
+ *   { "row": "section-row", "at": 0, "names": "routes.sectionWord" }
+ *       the row at a place in a list, `<row>-<at>`, which shows the athlete's own data (a
+ *       section's name), so `names` is the key the caption calls it by and is never read off
+ *       the screen
+ *   { "sheet": "section-rename-button", "label": "sections.renameTitle" }
+ *       a control that opens a sheet or a menu over the screen; `label` is the title the sheet
+ *       shows, and the step passes once that title is on screen
+ *   { "family": "insight-card-", "label": "insights.howCalculated" }
+ *       the first on screen of a family of ids that share a prefix, `<family><id>`, for a row whose
+ *       id and sentence are data and so name no fixed id; it opens a sheet like a `sheet` step, and
+ *       `label` is a title the sheet shows
+ *   { "choose": "edit-bounds", "label": "sections.editBounds" }
+ *       an entry of the menu a sheet step opened, by the `key` the menu gives it, pressed where
+ *       its label is shown, since a menu's entries carry no testID of their own
  *
  * A walk that reaches a page of the Connect site instead is `{ "connect": PAGE, "crop": TESTID }`:
  * PAGE is the name of one of its captures (scripts/connect-screenshots.ts) and `crop` the
@@ -39,8 +67,34 @@ export const CAPTION_SEPARATOR = ' › ';
 
 export type WalkStep =
   | { tab: string; label: string }
+  | { start: string; label: string; open?: string }
   | { group: string; label: string }
-  | { tap: string; label: string };
+  | { tap: string; label?: string; shows?: string }
+  | { page: string; label: string }
+  | { row: string; at: number; names: string }
+  | { sheet: string; label: string }
+  | { family: string; label: string }
+  | { choose: string; label: string }
+  | { link: string; label?: string };
+
+/** The key a step is captioned by: what it shows, or for a row of data, what it names. */
+export function stepCaptionKey(step: WalkStep): string | undefined {
+  return 'names' in step ? step.names : step.label;
+}
+
+/**
+ * The testID of the element a step presses, or undefined for a tab, pressed by the tab bar's, for
+ * a menu entry, pressed by its label, and for a link, which presses nothing.
+ */
+export function stepTestId(step: WalkStep): string | undefined {
+  if ('group' in step) return step.group;
+  if ('start' in step) return step.start;
+  if ('tap' in step) return step.tap;
+  if ('page' in step) return `tab-${step.page}`;
+  if ('row' in step) return `${step.row}-${step.at}`;
+  if ('sheet' in step) return step.sheet;
+  return undefined;
+}
 
 export interface AppWalk {
   steps: WalkStep[];
@@ -74,10 +128,15 @@ export function walkCaption(
   if (!walk) throw new Error(`no walk ${id} in ${WALKS_FILE}`);
   if (isConnectWalk(walk)) return walk.connect;
   return walk.steps
-    .map((step) => {
-      const text = label(step.label);
-      if (text === undefined) throw new Error(`walk ${id}: ${step.label} names no label`);
-      return text;
+    .flatMap((step) => {
+      const key = stepCaptionKey(step);
+      return key === undefined ? [] : [key];
+    })
+    .map((key) => {
+      const text = label(key);
+      if (text === undefined) throw new Error(`walk ${id}: ${key} names no label`);
+      // A value put into a label on screen, such as a count, is left out of the caption.
+      return text.replace(/\s*\(?\{\{[^}]+\}\}\)?/g, '').trim();
     })
     .join(CAPTION_SEPARATOR);
 }

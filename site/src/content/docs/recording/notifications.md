@@ -1,0 +1,39 @@
+---
+title: Notifications
+description: The messages Veloq can send, how to turn them on, and which ones need nothing from a server.
+sidebar:
+  order: 7
+claims:
+  - says: Activity notifications need a library with a source that announces a new activity, and a personal API key, files only and the demo have none.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/library/capabilities.rs
+  - says: The switch is off until the athlete turns it on, and the first time shows a privacy notice.
+    proof: src/i18n/locales/en-GB.json#privacyHint
+  - says: Recording, interrupted-recording and rest-over notifications need only the phone's own permission.
+    proof: src/features/recording/lib/liveActivity/restAlert.ts
+  - says: Personal bests and fitness milestones have their own switches.
+    proof: src/i18n/locales/en-GB.json#fitnessMilestone
+---
+
+Veloq posts a few kinds of notification. Most can be left off, and several need nothing from us at all.
+
+## Turning on activity notifications
+
+Open **{{label navigation.settings}}**, then **{{label notifications.settings.title}}** under **{{label settings.groupCollects}}**.
+
+{{walk settings-notifications}}
+
+Choose **{{label notifications.settings.enable}}**. With a source that pushes, the privacy notice comes first and the phone asks its own permission after it. Two more switches, **{{label notifications.settings.sectionPr}}** and **{{label notifications.settings.fitnessMilestone}}**, choose which achievements are worth a message.
+
+Notifications need an intervals.icu sign-in made with OAuth, or a Garmin connection. A personal API key, a files-only library and the demo have none, and the screen says which applies to you.
+
+## The ones that need no switch
+
+These need only the phone's own permission, and no server is involved:
+
+- **Recording in progress.** The Android notification, or the iPhone Live Activity, while you record.
+- **Recording interrupted.** If Android closes Veloq during an activity, a notification offers to resume it.
+- **Rest over.** In a strength workout, when a rest ends, with the next set.
+
+## What is sent to make one
+
+For an activity notification, the phone's push token and your athlete id are stored on our server for a limited time, and the push carries the event type and the ids, never the sentence. The sentence is built on the phone from your own library. [Notifications and what they send](../advanced/notification-payloads/) is the full account.

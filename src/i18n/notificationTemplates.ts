@@ -16,6 +16,8 @@ import { settings } from 'veloqrs';
 import { i18n } from './index';
 import { getEngine } from '@/shared/native/engine';
 import { debug } from '@/shared/debug/debug';
+import { getIntlLocale } from '@/shared/format/locale';
+import { localeDatePattern } from '@/shared/format/datePattern';
 
 const log = debug.create('NotificationTemplates');
 
@@ -30,8 +32,8 @@ const log = debug.create('NotificationTemplates');
  * (`scripts/lib/sourceRules/unused-i18n-keys.mjs`, run by the
  * `lint:source-rules` guard) and a renamed one fails the parity test beside it.
  * They interpolate `{{name}}`, `{{delta}}`, `{{count}}`, `{{current}}`,
- * `{{change}}`, `{{value}}` and `{{muscles}}` and nothing else, and no locale
- * carries a plural variant of any of them.
+ * `{{change}}`, `{{value}}`, `{{muscles}}`, `{{muscle}}` and `{{date}}` and
+ * nothing else, and no locale carries a plural variant of any of them.
  */
 export const NOTIFICATION_TEMPLATE_KEYS = [
   'notifications.activityBody.aSection',
@@ -47,6 +49,11 @@ export const NOTIFICATION_TEMPLATE_KEYS = [
   'notifications.activityBody.fasterOnRoute',
   'notifications.activityBody.fasterOnRouteDelta',
   'notifications.activityBody.strengthMuscles',
+  'notifications.activityBody.strengthVolumeEver',
+  'notifications.activityBody.strengthVolumeSince',
+  'notifications.activityBody.strengthMuscleEver',
+  'notifications.activityBody.strengthMuscleSince',
+  'notifications.activityBody.strengthMonthVolume',
   'notifications.activityPr.title',
   'notifications.activityFaster.title',
   'notifications.activityRecorded.title',
@@ -69,6 +76,32 @@ export const NOTIFICATION_TEMPLATE_KEYS = [
   'strength.muscles.triceps',
   'strength.muscles.upperBack',
 ] as const;
+
+/**
+ * The keys the locale's short date patterns are stored under beside the
+ * templates, each a JSON `DatePattern`: a strength record's "since" day, and
+ * the same with the year for a day in another year.
+ */
+export const NOTIFICATION_DATE_KEYS = {
+  monthDay: 'dates.monthDay',
+  monthDayYear: 'dates.monthDayYear',
+} as const;
+
+function datePairs(): { key: string; value: string }[] {
+  const locale = getIntlLocale();
+  return [
+    {
+      key: NOTIFICATION_DATE_KEYS.monthDay,
+      value: JSON.stringify(localeDatePattern(locale, { month: 'short', day: 'numeric' })),
+    },
+    {
+      key: NOTIFICATION_DATE_KEYS.monthDayYear,
+      value: JSON.stringify(
+        localeDatePattern(locale, { month: 'short', day: 'numeric', year: 'numeric' })
+      ),
+    },
+  ];
+}
 
 /**
  * Resolve them against the current bundle and store them.
@@ -105,7 +138,7 @@ export function pushNotificationTemplates(): void {
   }
 
   try {
-    settings.setNotificationTemplates(locale, templates);
+    settings.setNotificationTemplates(locale, [...templates, ...datePairs()]);
   } catch (e) {
     log.warn('could not store notification templates', e);
   }

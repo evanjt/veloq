@@ -1,4 +1,12 @@
-import { Easing, FadeIn, FadeOut, SlideInUp, SlideOutUp } from 'react-native-reanimated';
+import {
+  Easing,
+  FadeIn,
+  FadeOut,
+  SlideInUp,
+  SlideOutUp,
+  withTiming,
+} from 'react-native-reanimated';
+import type { EntryAnimationsValues, ExitAnimationsValues } from 'react-native-reanimated';
 
 import { durationTokens, easingTokens } from './tokens.generated';
 
@@ -86,6 +94,49 @@ export const motionPresets = {
   message: {
     entering: FadeIn.duration(motionPairs.message.enter),
     exiting: FadeOut.duration(motionPairs.message.exit),
+  },
+  /**
+   * A bar that grows out of the control at its trailing edge and folds back
+   * into it: its width runs from nothing to its own, the trailing edge fixed.
+   * The view clips its own content while it moves.
+   */
+  notice: {
+    entering: (values: EntryAnimationsValues) => {
+      'worklet';
+      const trailing = values.targetOriginX + values.targetWidth;
+      return {
+        initialValues: { originX: trailing, width: 0 },
+        animations: {
+          originX: withTiming(values.targetOriginX, {
+            duration: motionPairs.notice.enter,
+            easing: easing.enter,
+          }),
+          width: withTiming(values.targetWidth, {
+            duration: motionPairs.notice.enter,
+            easing: easing.enter,
+          }),
+        },
+      };
+    },
+    exiting: (values: ExitAnimationsValues) => {
+      'worklet';
+      const trailing = values.currentOriginX + values.currentWidth;
+      return {
+        initialValues: { originX: values.currentOriginX, width: values.currentWidth },
+        animations: {
+          originX: withTiming(trailing, {
+            duration: motionPairs.notice.exit,
+            easing: easing.exit,
+          }),
+          width: withTiming(0, { duration: motionPairs.notice.exit, easing: easing.exit }),
+        },
+      };
+    },
+  },
+  /** The notice under reduce motion: a fade in place. */
+  noticeReduced: {
+    entering: FadeIn.duration(motionPairs.notice.reduced),
+    exiting: FadeOut.duration(motionPairs.notice.reduced),
   },
 };
 

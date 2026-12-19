@@ -461,6 +461,24 @@ pub(crate) fn backup_running() -> bool {
         || WELLNESS_BACKUP_IN_FLIGHT.load(Ordering::SeqCst)
 }
 
+/// How far the running bulk export has got, as tracks visited of tracks
+/// expected, or `None` when none runs.
+pub(crate) fn bulk_export_now() -> Option<(u32, u32)> {
+    running(&BULK_EXPORT_RUN).map(|(_, progress)| progress.read())
+}
+
+/// Ask the running bulk export to stop at its next track. Answers whether one
+/// was going.
+pub(crate) fn cancel_bulk_export() -> bool {
+    match running(&BULK_EXPORT_RUN) {
+        Some((_, progress)) => {
+            progress.cancel();
+            true
+        }
+        None => false,
+    }
+}
+
 /// The id the backup screen's Cancel stops, for `cancel_run`, or nothing
 /// running: the library export when one is going, else the record backup. Each
 /// is single-flight, and the phone's export waits for the backup slot, so the
@@ -469,6 +487,19 @@ pub(crate) fn record_backup_run() -> Option<u64> {
     running(&BULK_EXPORT_RUN)
         .map(|(run, _)| run)
         .or_else(|| running(&RECORD_BACKUP_RUN).map(|(run, _)| run))
+}
+
+/// Ask the backup in flight, whichever of its three runs holds a slot, to
+/// stop at its next stage. Answers whether one was going.
+pub(crate) fn cancel_running_backup() -> bool {
+    let mut stopped = false;
+    for slot in [&RECORD_BACKUP_RUN, &PACK_BACKUP_RUN, &WELLNESS_BACKUP_RUN] {
+        if let Some((_, latch)) = running(slot) {
+            latch.store(true, std::sync::atomic::Ordering::SeqCst);
+            stopped = true;
+        }
+    }
+    stopped
 }
 
 /// Ask the export, record backup or detector cutover `run` to stop. Returns

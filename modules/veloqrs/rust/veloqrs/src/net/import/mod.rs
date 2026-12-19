@@ -655,7 +655,8 @@ pub(crate) fn confirm_as(
     }
 }
 
-/// The scanned entries of run `run_id` of one class, for the preview.
+/// The scanned entries of run `run_id` of one class, with the run's totals and the class's span.
+#[cfg(test)]
 pub fn preview(
     conn: &rusqlite::Connection,
     run_id: i64,
@@ -675,6 +676,7 @@ pub fn preview(
 }
 
 /// A scanned run's totals by class, and one page of one class with its span.
+#[cfg(test)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct Preview {
     pub run: import_runs::Run,

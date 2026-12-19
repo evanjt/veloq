@@ -4,6 +4,7 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
+  FfiNotifyTiming,
   FfiProviderAction,
   FfiProviderState_Tags,
   FfiPullTrigger,
@@ -20,6 +21,7 @@ import { setLoginEntrySection } from '@/shared/app/loginEntrySection';
 import { navigateTo } from '@/shared/app/navigation';
 import { openAddSource } from '@/shared/app/openAddSource';
 import { useAccountScreen } from '../hooks/useAccountScreen';
+import { useGarminOffer } from '../hooks/useGarminOffer';
 import { openGarminConnector } from '../lib/openGarminConnector';
 import { SOURCE_KIND_ICON } from '../lib/sourceKindIcon';
 import { providerStateText } from '../lib/providerState';
@@ -66,7 +68,12 @@ function openProvider(kind: FfiSourceKind): void {
   else navigateTo({ pathname: '/source/[kind]', params: { kind: sourceKindKey(kind) } });
 }
 
-const EMPTY: FfiAccountScreenData = { providers: [], removed: [], addable: [] };
+const EMPTY: FfiAccountScreenData = {
+  providers: [],
+  removed: [],
+  addable: [],
+  compare: { now: { rows: [], notify: FfiNotifyTiming.None }, adding: [] },
+};
 
 /** A failure of a source action, shown above the rows that started it. */
 function SourceError({ error }: { error: string | null }) {
@@ -86,6 +93,9 @@ export function SourcesList({ only }: { only?: FfiSourceKind | undefined }) {
   const wanted = ({ kind }: { kind: FfiSourceKind }) => only === undefined || kind === only;
   const { providers, removed, addable } = data ?? EMPTY;
   const canAdd = addable.some(wanted);
+  const { offer: garminOffer } = useGarminOffer();
+  const linkInIntervals =
+    garminOffer?.kind === 'linkInIntervals' && wanted({ kind: FfiSourceKind.Garmin });
   // A removed Garmin's screen is its connector, so it is connected again through the sheet.
   const openRemoved = (kind: FfiSourceKind) => {
     if (kind === FfiSourceKind.Garmin && addable.some((held) => held.kind === kind))
@@ -135,6 +145,15 @@ export function SourcesList({ only }: { only?: FfiSourceKind | undefined }) {
 
   return (
     <View testID="sources-screen">
+      {linkInIntervals ? (
+        <InlineNotice
+          testID="sources-link-intervals"
+          tone="neutral"
+          icon="link-variant"
+          title={t('sources.linkIntervalsTitle')}
+          detail={t('sources.linkIntervalsBody')}
+        />
+      ) : null}
       {rows.length > 0 ? (
         <>
           <SectionTitle level="group" style={settingsStyles.groupLabel}>

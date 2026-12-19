@@ -11,7 +11,7 @@
  * Nothing here touches a device or the disk: scripts/capture-docs-walks.ts drives the phone.
  */
 
-import type { Walk, Walks, WalkStep } from '../../site/src/walks';
+import { stepTestId, type Walk, type Walks, type WalkStep } from '../../site/src/walks';
 
 interface Png {
   width: number;
@@ -52,6 +52,8 @@ export interface ScreenNode {
   text: string;
   desc: string;
   bounds: Bounds;
+  /** Whether the view reports itself selected, as the tab in front of a pager does. */
+  selected: boolean;
   parent: ScreenNode | null;
   children: ScreenNode[];
 }
@@ -136,6 +138,7 @@ export function parseUiDump(xml: string): ScreenNode[] {
       text: fields.get('text') ?? '',
       desc: fields.get('content-desc') ?? '',
       bounds: boundsOf(fields.get('bounds')),
+      selected: fields.get('selected') === 'true',
       parent,
       children: [],
     };
@@ -144,6 +147,16 @@ export function parseUiDump(xml: string): ScreenNode[] {
     if (selfClosing !== '/') open.push(node);
   }
   return nodes;
+}
+
+/**
+ * Whether a tap on `id` did anything: the element left the screen, or it is a tab that stays and
+ * is now the one in front, which it was not before.
+ */
+export function tapTookEffect(before: ScreenNode[], after: ScreenNode[], id: string): boolean {
+  const now = findNode(after, id);
+  if (!now) return true;
+  return now.selected && !findNode(before, id)?.selected;
 }
 
 /** The first node carrying a testID, or undefined when it is not on screen. */
@@ -156,12 +169,26 @@ function normalise(text: string): string {
 }
 
 /**
+ * Whether a text on screen is one of the labels. A label with a value put into it, such as a
+ * count, `All efforts ({{n}})`, takes any value in its place.
+ */
+function isLabel(labels: string[]): (text: string) => boolean {
+  const patterns = labels.map((label) => {
+    const parts = normalise(label).split(/\{\{[^}]+\}\}/);
+    return new RegExp(
+      `^${parts.map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')}$`
+    );
+  });
+  return (text) => text !== '' && patterns.some((pattern) => pattern.test(normalise(text)));
+}
+
+/**
  * Whether a node shows a label: as the text or description of the node or anything inside it, or
  * as the description of an element around it, which is where a button's accessible name sits. The
  * case is ignored, since a group heading is drawn in capitals.
  */
 export function showsLabel(node: ScreenNode, labels: string[]): boolean {
-  const wanted = new Set(labels.map(normalise));
+  const shows = isLabel(labels);
   const seen: string[] = [];
   const inside = (at: ScreenNode) => {
     seen.push(at.text, at.desc);
@@ -169,7 +196,15 @@ export function showsLabel(node: ScreenNode, labels: string[]): boolean {
   };
   inside(node);
   for (let up = node.parent; up; up = up.parent) seen.push(up.desc);
-  return seen.some((text) => text !== '' && wanted.has(normalise(text)));
+  return seen.some(shows);
+}
+
+/** Whether any node on screen shows one of the labels, as a sheet shows its title once open. */
+export function showsAnywhere(nodes: ScreenNode[], labels: string[]): boolean {
+  const shows = isLabel(labels);
+  return nodes.some(
+    (node) => node.bounds.bottom > node.bounds.top && [node.text, node.desc].some(shows)
+  );
 }
 
 /** The lowest group heading on screen whose bottom is at or above `top`, by testID. */
@@ -206,25 +241,48 @@ export interface StepContext {
 /** The testID a step presses or looks for, or undefined for a tab the bar does not carry. */
 export function stepTarget(step: WalkStep, context: StepContext): string | undefined {
   if ('tab' in step) return context.tabButton(step.tab);
-  return 'group' in step ? step.group : step.tap;
+  if ('link' in step) return undefined;
+  if ('family' in step) return step.family;
+  return stepTestId(step);
 }
 
 /**
  * The step's verdict against one dump: the node it presses or reads, or what is wrong. Undefined
- * as both means the element is not on screen, and the caller scrolls.
+ * as both means the element is not on screen, and the caller scrolls. A row shows the athlete's
+ * data and a sheet's control shows no title of its own, so neither is read for its label: the
+ * sheet's title is read once it is open (`showsAnywhere`).
  */
 export function judgeStep(
-  step: WalkStep,
+  step: Exclude<WalkStep, { link: string }>,
   nodes: ScreenNode[],
   context: StepContext
 ): { node?: ScreenNode; problem?: string } {
+  if ('choose' in step) {
+    const shows = isLabel(context.labels(step.label));
+    const entry = nodes.find((node) => node.bounds.bottom > node.bounds.top && shows(node.text));
+    return entry ? { node: entry } : {};
+  }
+  if ('family' in step) {
+    const members = nodes.filter(
+      (node) => node.id.startsWith(step.family) && node.bounds.bottom > node.bounds.top
+    );
+    const first = members.reduce<ScreenNode | undefined>(
+      (best, node) => (best && best.bounds.top <= node.bounds.top ? best : node),
+      undefined
+    );
+    return first ? { node: first } : {};
+  }
   const id = stepTarget(step, context);
   if (id === undefined) return { problem: `tab ${'tab' in step ? step.tab : ''} has no button` };
   const node = findNode(nodes, id);
   if (!node) return {};
-  const labels = context.labels(step.label);
-  if (!showsLabel(node, labels)) {
-    return { problem: `${id} does not show ${step.label} (${labels.join(' or ')})` };
+  if ('row' in step || 'sheet' in step) return { node };
+  const shown = 'shows' in step ? step.shows : undefined;
+  if (shown !== undefined || step.label !== undefined) {
+    const labels = shown !== undefined ? [shown] : context.labels(step.label ?? '');
+    if (!showsLabel(node, labels)) {
+      return { problem: `${id} does not show ${step.label ?? shown} (${labels.join(' or ')})` };
+    }
   }
   if ('tap' in step && context.group !== undefined) {
     const under = headingAbove(nodes, node.bounds.top, context.groups) ?? context.headingOffScreen;

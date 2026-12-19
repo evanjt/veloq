@@ -31,6 +31,7 @@ fn garmin_day(date: &str) -> GarminDay {
         body_fat: Some(14.2),
         vo2max: Some(56.0),
         steps: Some(9_120.0),
+        answer: serde_json::Map::new(),
     }
 }
 
@@ -337,4 +338,124 @@ fn garmin_over_an_sdnn_day_never_resolves_sdnn() {
         .unwrap();
     assert_eq!(hrv, Some(63.0));
     assert_eq!(method, None, "Garmin's HRV under the platform's method");
+}
+
+/// The entries of one Garmin answer, as the wire reads them.
+fn entries<T: serde::de::DeserializeOwned>(answer: serde_json::Value) -> Vec<T> {
+    serde_json::from_value(answer).unwrap()
+}
+
+/// The one row Garmin keeps of `date`, with the answers it holds as stored.
+fn garmin_answer(engine: &PersistentEngine, date: &str) -> Option<serde_json::Value> {
+    let raw: Option<String> = engine
+        .db
+        .query_row(
+            "SELECT raw FROM wellness_upstream WHERE date = ?1 AND source = 'garmin'",
+            params![date],
+            |r| r.get(0),
+        )
+        .unwrap();
+    raw.map(|raw| serde_json::from_str(&raw).unwrap())
+}
+
+/// Scenario: Garmin's daily summary carries stress, Body Battery, respiration
+/// and pulse-ox, and its HRV answer a baseline and a status, none of which is
+/// read into a figure of the day.
+///
+/// Expected behaviour: the day's row keeps each answer Garmin gave whole, under
+/// the answer it came in, so a later reader of them needs no second walk of
+/// the history.
+#[test]
+fn a_garmin_day_keeps_the_whole_of_each_answer_garmin_gave() {
+    let (_dir, mut engine) = engine();
+    let summary = serde_json::json!({
+        "calendarDate": "2025-03-04",
+        "heartRate": {"restingValue": 47.0, "maxValue": 171.0},
+        "movement": {"steps": {"value": 9120.0}},
+        "stress": {"avgStressLevel": 32, "maxStressLevel": 87},
+        "bodyBattery": {"highestValue": 88, "lowestValue": 21},
+        "respiration": {"avgWakingRespirationValue": 14.0},
+        "pulseOx": {"averageSpo2": 96.0}
+    });
+    let hrv = serde_json::json!({
+        "calendarDate": "2025-03-04",
+        "lastNightAvg": 63.0,
+        "weeklyAvg": 61.0,
+        "status": "BALANCED",
+        "baseline": {"lowUpper": 52, "balancedLow": 55, "balancedUpper": 70}
+    });
+    let days = crate::net::garmin::wellness::fold_days(
+        &entries(serde_json::json!([summary])),
+        &entries(serde_json::json!([hrv])),
+        &[],
+        &[],
+        &[],
+    );
+
+    engine.store_garmin_vitals(&days).unwrap();
+
+    let stored = garmin_answer(&engine, "2025-03-04").expect("the answers are kept");
+    assert_eq!(stored["dailySummary"], summary);
+    assert_eq!(stored["hrv"], hrv);
+    assert_eq!(
+        stored.as_object().map(|o| o.len()),
+        Some(2),
+        "an answer Garmin gave nothing of the day is not stored: {stored}"
+    );
+    let day = read(&engine, "2025-03-04");
+    assert_eq!((day.resting_hr, day.hrv), (Some(47.0), Some(63.0)));
+}
+
+/// Scenario: a day Garmin answered before is asked again, and this time its
+/// daily summary says something else and no HRV answer carries the day.
+///
+/// Expected behaviour: the row holds what the newest pull gave, and a health
+/// platform's row of the same day keeps no Garmin answer.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_garmin_day_asked_again_holds_the_newest_answer_and_a_platform_day_none() {
+    let (_dir, mut engine) = engine();
+    let first = serde_json::json!({"calendarDate": "2025-03-04", "stress": {"avgStressLevel": 32},
+                                   "movement": {"steps": {"value": 100.0}}});
+    let hrv = serde_json::json!({"calendarDate": "2025-03-04", "lastNightAvg": 63.0});
+    let fold = |summary: &serde_json::Value, hrv: &[serde_json::Value]| {
+        crate::net::garmin::wellness::fold_days(
+            &entries(serde_json::json!([summary])),
+            &entries(serde_json::Value::from(hrv.to_vec())),
+            &[],
+            &[],
+            &[],
+        )
+    };
+    engine.store_garmin_vitals(&fold(&first, &[hrv])).unwrap();
+    let second = serde_json::json!({"calendarDate": "2025-03-04", "stress": {"avgStressLevel": 41},
+                                    "movement": {"steps": {"value": 200.0}}});
+    engine.store_garmin_vitals(&fold(&second, &[])).unwrap();
+    engine
+        .upsert_health_platform_wellness(
+            crate::persistence::library_sources::FfiSourceKind::HealthConnect,
+            &[crate::persistence::wellness::HealthPlatformDay {
+                date: "2025-03-04".to_string(),
+                hrv: None,
+                hrv_method: None,
+                resting_hr: Some(50.0),
+                weight: None,
+                sleep_secs: None,
+            }],
+        )
+        .unwrap();
+
+    assert_eq!(
+        garmin_answer(&engine, "2025-03-04"),
+        Some(serde_json::json!({"dailySummary": second}))
+    );
+    let platform: Option<String> = engine
+        .db
+        .query_row(
+            "SELECT raw FROM wellness_upstream WHERE source = 'health_connect'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(platform, None);
 }

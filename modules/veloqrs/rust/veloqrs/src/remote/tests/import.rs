@@ -784,23 +784,43 @@ mod linked {
         let scanned = status_past(id, &["receiving", "scanning"]);
         assert_eq!(scanned["result"]["state"], "scanned", "{scanned}");
         assert_eq!(rows(), 0, "a scan stores nothing");
-        let preview = read(
-            "import.preview",
-            json!({"importId": id, "kind": "new", "offset": 0, "limit": 10}),
-        );
-        let totals = &preview["result"]["preview"]["totals"];
-        assert_eq!(totals["new"], 2, "{preview}");
-        assert_eq!(totals["held"], 0, "{preview}");
+        let summary = read("import.summary", json!({"importId": id}));
+        let totals = &summary["result"]["summary"]["totals"];
+        assert_eq!(totals["new"], 2, "{summary}");
+        assert_eq!(totals["held"], 0, "{summary}");
         assert_eq!(
-            preview["result"]["preview"]["confirmed"], false,
-            "{preview}"
+            summary["result"]["summary"]["confirmed"], false,
+            "{summary}"
         );
-        assert_eq!(
-            preview["result"]["preview"]["entries"]
-                .as_array()
-                .map(Vec::len),
-            Some(2)
+
+        let entries = read(
+            "import.entries",
+            json!({
+                "importId": id,
+                "filter": {"kind": "new"},
+                "offset": 0,
+                "limit": 10,
+            }),
         );
+        let page = &entries["result"]["page"];
+        assert_eq!(page["count"], 2, "{entries}");
+        let starts: Vec<f64> = page["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["startLocal"].as_f64().unwrap())
+            .collect();
+        assert!(starts[0] > starts[1], "newest first: {entries}");
+        let unscanned = read(
+            "import.entries",
+            json!({
+                "importId": id + 1_000,
+                "filter": {"kind": "possibleDuplicates"},
+                "offset": 0,
+                "limit": 10,
+            }),
+        );
+        assert!(unscanned["result"]["page"].is_null(), "{unscanned}");
 
         let summary = read("import.summary", json!({"importId": id}));
         let summary = &summary["result"]["summary"];

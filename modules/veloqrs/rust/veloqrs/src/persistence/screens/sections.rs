@@ -75,11 +75,27 @@ where
                 Some(held) if held.1 >= candidate.1 => Some(held),
                 _ => Some(candidate),
             });
+    // The highlighted activity's own sport, read from which sport's laps hold
+    // it, so opening a section or route from an activity lands where its
+    // record was judged.
+    let highlight_sport = highlight.and_then(|id| {
+        offered.iter().map(|(sport, _)| sport).find(|sport| {
+            [laps::Rows::Included, laps::Rows::Excluded]
+                .into_iter()
+                .any(|rows| {
+                    read(Some(sport), rows)
+                        .records
+                        .iter()
+                        .any(|r| r.activity_id == id)
+                })
+        })
+    });
     let filter: Option<String> = match requested {
         Some(sport) => Some(sport.to_string()),
-        None if sports.len() > 1 => most_traversed
-            .or(sports.first())
-            .map(|(sport, _)| sport.clone()),
+        None if sports.len() > 1 => highlight_sport
+            .cloned()
+            .or_else(|| most_traversed.map(|(sport, _)| sport.clone()))
+            .or_else(|| sports.first().map(|(sport, _)| sport.clone())),
         None => None,
     };
     let sport_type = filter

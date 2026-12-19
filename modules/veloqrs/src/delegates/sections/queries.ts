@@ -16,6 +16,7 @@ import type {
   FfiWorkoutSection,
   SectionSummary,
   FfiSectionChartData,
+  FfiSectionArea,
 } from '../../generated/veloqrs';
 import { FfiPerformanceSubject } from '../../generated/veloqrs';
 import type { DelegateHost } from '../host';
@@ -40,6 +41,15 @@ export function getSectionSummaries(
   return host.timed('getSectionSummaries', () =>
     host.engine.sections().getSummaries(present({ sportType }), undefined)
   );
+}
+
+/**
+ * The riding area and first-band place of each section asked for, in the order asked. A section
+ * the engine does not hold is left out.
+ */
+export function getSectionAreas(host: DelegateHost, sectionIds: string[]): FfiSectionArea[] {
+  if (!host.ready || sectionIds.length === 0) return [];
+  return host.timed('getSectionAreas', () => host.engine.sections().areas(sectionIds));
 }
 
 /**

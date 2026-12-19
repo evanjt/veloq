@@ -194,6 +194,8 @@ export interface Section {
    * enough to tell there is none.
    */
   wellnessLink?: string | null | undefined;
+  /** Start of the newest timed, complete pass, in epoch seconds, as the sections page reads it. */
+  lastAttempt?: number | undefined;
   /** Eligible recent section trend: positive is faster, negative is slower. */
   trend?: number | null | undefined;
 }

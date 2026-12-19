@@ -314,22 +314,6 @@ impl SyncManager {
         }
     }
 
-    /// The scanned import `run_id`'s totals by class, and the `limit` entries
-    /// of class `kind` from the `offset`th with the span of their starts and
-    /// their sports. `None` when there is no such import.
-    pub(super) fn import_preview(
-        &self,
-        run_id: u32,
-        kind: crate::ffi_types::FfiImportClass,
-        offset: u32,
-        limit: u32,
-    ) -> Option<crate::ffi_types::FfiImportPreview> {
-        crate::error::with_reader(|conn| {
-            crate::ffi_types::FfiImportPreview::read(conn, i64::from(run_id), kind, offset, limit)
-        })
-        .ok()?
-    }
-
     /// What importing the scanned import `run_id` would do, in one read: its
     /// totals by class, the new rides' span, distance, time and sports, a row
     /// per calendar year and month, and the refused files by reason. `None`
@@ -371,6 +355,28 @@ impl SyncManager {
             )
         })
         .unwrap_or_default()
+    }
+
+    /// The `limit` entries of the scanned import `run_id` that `filter` holds,
+    /// from the `offset`th, newest start first, with the filter's count and,
+    /// on the first page, its months. `None` when there is no such import.
+    pub(super) fn import_entries_page(
+        &self,
+        run_id: u32,
+        filter: crate::ffi_types::FfiImportFilter,
+        offset: u32,
+        limit: u32,
+    ) -> Option<crate::ffi_types::FfiImportEntriesPage> {
+        crate::error::with_reader(|conn| {
+            crate::ffi_types::FfiImportEntriesPage::read(
+                conn,
+                i64::from(run_id),
+                &filter,
+                offset,
+                limit,
+            )
+        })
+        .ok()?
     }
 
     /// The `limit` import runs started last, newest first, with what each

@@ -231,6 +231,12 @@ export type FfiActivityDetailDataItem = {
    */
   exerciseGroups: FfiExerciseGroup[];
   /**
+   * The volume record a strength session set, in the words of the push
+   * it sends. None for any other sport, for a session that set none, and
+   * before the app has stored its notification templates.
+   */
+  strengthRecord: string | null;
+  /**
    * This activity's addition to the daily fitness, fatigue and form loads.
    */
   fitnessImpact: FfiActivityFitnessImpact | null;
@@ -1012,10 +1018,18 @@ export type FfiActivityRouteHighlight = {
    */
   isPr: boolean;
   /**
-   * -1=slower than preceding avg, 0=neutral, 1=faster
+   * -1=slower, 0=neutral, 1=faster, by the route insights' rule: the
+   * median of this attempt and the two before it against the median of
+   * the three before those.
    * Unit: code.
    */
   trend: number;
+  /**
+   * The change between those two medians, recent minus previous, so
+   * negative when `trend` is faster. None when `trend` is 0.
+   * Unit: second.
+   */
+  trendSeconds: number | null;
   /**
    * Seconds between this activity's moving time and the route PR's moving
    * time. Negative = ahead of PR, positive = behind PR. None when there is
@@ -1305,12 +1319,6 @@ export type FfiBackgroundJobsData = {
    * Whether the one-time pass recount is running on its own thread now.
    */
   passRecountRunning: boolean;
-  /**
-   * The fetch-again job over a list of activities: running now, or how it
-   * ended, with what is done, failed and left. `None` until one has run
-   * since launch.
-   */
-  readyMany: FfiReadyManyProgress | null;
   /**
    * How much of the library at the staged cut has its elevation decided,
    * while older activities are still joining. `None` once the counts are
@@ -2031,6 +2039,21 @@ export type FfiClimbBests = {
 };
 
 /**
+ * Why a control cannot be taken.
+ */
+export type FfiControlReason =
+  | {
+      heldUntil: {
+        /** Unit: epoch_millisecond. */ untilMs: WholeNumber;
+      };
+    }
+  | 'nothingOwed'
+  | 'alreadyRunning'
+  | 'offline'
+  | 'notStoppable'
+  | 'notOffered';
+
+/**
  * A correlation, or the reason there is none. An enum so a coefficient cannot
  * be read off a state that has none.
  */
@@ -2175,7 +2198,9 @@ export type FfiDataKind =
   | 'hrCurve'
   | 'writeBack'
   | 'remotePush'
-  | 'localNotify';
+  | 'localNotify'
+  | 'selfReport'
+  | 'activityExtras';
 
 /**
  * One local calendar day's recorded activity training load.
@@ -4063,46 +4088,54 @@ export type FfiHrvTrend = {
 export type FfiImportAddition = 'original' | 'track' | 'series';
 
 /**
+ * How many entries of a list start in one calendar month.
+ */
+export type FfiImportCalendarMonth = {
+  /**
+   * Unit: index.
+   */
+  year: number;
+  /**
+   * From 1 for January.
+   * Unit: index.
+   */
+  month: number;
+  /**
+   * Unit: count.
+   */
+  count: number;
+};
+
+/**
  * What a scan found an entry of a collection to be.
  */
 export type FfiImportClass =
   'new' | 'enhances' | 'held' | 'notActivity' | 'unsupported' | 'unreadable';
 
 /**
- * One scanned entry, as the preview lists it.
+ * One page of a list of a scanned run's entries.
  */
-export type FfiImportEntry = {
+export type FfiImportEntriesPage = {
   /**
-   * The entry's place in the collection, from 0.
-   * Unit: index.
+   * Unit: identifier.
    */
-  index: number;
+  runId: number;
   /**
-   * The entry as the collection names it.
+   * How many entries the filter holds.
+   * Unit: count.
    */
-  name: string;
+  count: number;
   /**
-   * Unit: byte.
+   * The filter's months by the ride's local start, newest first. Carried by
+   * the first page only.
    */
-  size: number | null;
+  months: FfiImportCalendarMonth[];
   /**
-   * The ride's start.
-   * Unit: epoch_second.
+   * The filter's entries with no start. Carried by the first page only.
+   * Unit: count.
    */
-  start: number | null;
-  sport: string | null;
-  /**
-   * The ride the file is held as, or the ride it enhances.
-   */
-  activityId: string | null;
-  /**
-   * What the file would give the ride it enhances.
-   */
-  adds: FfiImportAddition[];
-  /**
-   * Why the file is not an activity or could not be read.
-   */
-  reason: string | null;
+  undated: number;
+  entries: FfiImportListedEntry[];
 };
 
 /**
@@ -4124,6 +4157,24 @@ export type FfiImportFailureGroup = {
 };
 
 /**
+ * Which entries of a scanned run a list shows.
+ */
+export type FfiImportFilter = {
+  kind: FfiImportFilterKind;
+  /**
+   * Narrows the entries to those the scan gave this reason, an empty one
+   * for those it gave none. Absent for every reason.
+   */
+  reason: string | null;
+};
+
+/**
+ * What a list of a scanned run's entries is of.
+ */
+export type FfiImportFilterKind =
+  'new' | 'enhances' | 'held' | 'notActivity' | 'unsupported' | 'unreadable' | 'possibleDuplicates';
+
+/**
  * Why an import ended before the collection did.
  */
 export type FfiImportHalt =
@@ -4134,6 +4185,57 @@ export type FfiImportHalt =
       };
     }
   | 'unstorable';
+
+/**
+ * One scanned entry of a list, with what a row of it shows.
+ */
+export type FfiImportListedEntry = {
+  /**
+   * The entry's place in the collection, from 0.
+   * Unit: index.
+   */
+  index: number;
+  kind: FfiImportClass;
+  /**
+   * The last component of the entry's path.
+   */
+  name: string;
+  /**
+   * The entry as the collection names it.
+   */
+  path: string;
+  /**
+   * The ride's start by the clock on its wall.
+   * Unit: epoch_second.
+   */
+  startLocal: number | null;
+  sport: string | null;
+  /**
+   * Unit: second.
+   */
+  elapsed: number | null;
+  /**
+   * Unit: metre.
+   */
+  distance: number | null;
+  /**
+   * What the file would give the ride it enhances.
+   */
+  adds: FfiImportAddition[];
+  /**
+   * Why the file is not an activity or could not be read.
+   */
+  reason: string | null;
+  /**
+   * The held ride the file is, or the one it enhances. Absent when that
+   * ride has since been removed.
+   */
+  matched: FfiImportRide | null;
+  /**
+   * The held rides a new entry could also be, those still held.
+   */
+  rivals: FfiImportRide[];
+};
 
 /**
  * One calendar month of a scanned collection's rides.
@@ -4169,44 +4271,6 @@ export type FfiImportPeriod = {
    * Unit: count.
    */
   held: number;
-};
-
-/**
- * A scanned collection's totals, and one page of one class with the span of
- * its starts and its sports.
- */
-export type FfiImportPreview = {
-  /**
-   * Unit: identifier.
-   */
-  runId: number;
-  /**
-   * Whether the athlete has confirmed the import.
-   */
-  confirmed: boolean;
-  totals: FfiImportTotals;
-  /**
-   * The class the page and the span are of.
-   */
-  kind: FfiImportClass;
-  /**
-   * The first start among the class's entries.
-   * Unit: epoch_second.
-   */
-  firstStart: number | null;
-  /**
-   * The last start among the class's entries.
-   * Unit: epoch_second.
-   */
-  lastStart: number | null;
-  /**
-   * The class's entries per sport, the commonest first.
-   */
-  sports: FfiImportSport[];
-  /**
-   * The page asked for, in the collection's order.
-   */
-  entries: FfiImportEntry[];
 };
 
 /**
@@ -4336,6 +4400,27 @@ export type FfiImportResultEntry = {
    * The held rides a possible duplicate could be, as their ids.
    */
   rivals: string[];
+};
+
+/**
+ * A ride the library holds, as an entry names the one it matches or could be.
+ */
+export type FfiImportRide = {
+  id: string;
+  name: string;
+  /**
+   * Unit: epoch_second.
+   */
+  start: number | null;
+  sport: string;
+  /**
+   * Unit: metre.
+   */
+  distance: number | null;
+  /**
+   * Unit: second.
+   */
+  elapsed: number | null;
 };
 
 /**
@@ -4800,13 +4885,85 @@ export type FfiIntervalKind =
   'work' | 'recovery' | 'rest' | 'warmup' | 'cooldown' | 'activeRecovery' | 'lap' | 'other';
 
 /**
+ * One thing the athlete can ask of a job.
+ */
+export type FfiJobControl =
+  'pause' | 'resume' | 'runNow' | 'cancelRun' | 'catchUpFaster' | 'retryFailed';
+
+/**
+ * A control a job offers, and whether it can be taken now.
+ */
+export type FfiJobControlState = {
+  control: FfiJobControl;
+  enabled: boolean;
+  /**
+   * Why it cannot be taken, when `enabled` is false.
+   */
+  reason: FfiControlReason | null;
+};
+
+/**
+ * One job as the jobs list shows it.
+ */
+export type FfiJobRow = {
+  job: BackgroundJob;
+  state: FfiJobState;
+  /**
+   * What the run in flight has done of `total`, zero when the job counts
+   * nothing.
+   * Unit: count.
+   */
+  done: number;
+  /**
+   * What the run in flight set out to do, zero when the job counts nothing.
+   * Unit: count.
+   */
+  total: number;
+  /**
+   * What waits for the job while it rests.
+   * Unit: count.
+   */
+  owed: number;
+  waitsOn: FfiJobWait;
+  /**
+   * When the wait ends, in epoch milliseconds, when it has an end.
+   * Unit: epoch_millisecond.
+   */
+  untilMs: WholeNumber | null;
+  /**
+   * The last run this install recorded, `None` before the first.
+   */
+  lastRun: FfiJobRun | null;
+  /**
+   * What the athlete can do to the job now. A control the job does not offer
+   * in this state is absent; one it offers and cannot take now is listed
+   * with its reason.
+   */
+  controls: FfiJobControlState[];
+  /**
+   * The job must not be stopped, so it offers no pause or cancel and refuses
+   * both: the pass recount rewrites every section's passes under one rule,
+   * and the library check is read only and short.
+   */
+  notStoppable: boolean;
+  /**
+   * The activities this job has a standing error for, each counted once
+   * whatever its reason, zero when it has none or keeps no error store.
+   * Unit: count.
+   */
+  failedActivities: number;
+};
+
+/**
  * One job's last run. A job leaves at zero the counts it has no measure of.
  */
 export type FfiJobRun = {
   /**
    * detection, elevationBackfill, streamBackfill, cutover, passRecount,
-   * libraryCheck, partRepair, temperatureBackfill, partRederive, sync,
-   * originalFiles, garminPull, collectionImport or backup.
+   * libraryCheck, partRepair, temperatureBackfill, rederive, sync,
+   * originalFiles, garminPull, collectionImport, backup, trackDownload,
+   * activityRefetch, recordingUpload, heatmapTiles, newGround, offlineMap,
+   * routeGrouping or gpxExport.
    */
   job: BackgroundJob;
   /**
@@ -4884,6 +5041,50 @@ export type FfiJobRunEntry = {
    * What started a sync. `None` for every other job.
    */
   cause: SyncCause | null;
+};
+
+/**
+ * Where a job stands now.
+ */
+export type FfiJobState = 'running' | 'waiting' | 'paused' | 'done' | 'failed' | 'held' | 'idle';
+
+/**
+ * What a job waits on while it rests.
+ */
+export type FfiJobWait =
+  | 'none'
+  | 'network'
+  | 'dailyShare'
+  | 'upstream'
+  | 'sharedPool'
+  | { anotherJob: { job: BackgroundJob } }
+  | 'athlete'
+  | 'nextLaunch';
+
+/**
+ * The jobs list: every engine job in one row shape, the day's request share
+ * and the newest past runs.
+ */
+export type FfiJobsListData = {
+  /**
+   * Every job the engine runs, one row each, in a fixed order.
+   */
+  rows: FfiJobRow[];
+  /**
+   * What the backfill has drawn of today's allowance and when it resets.
+   * `None` where the governor only paces.
+   */
+  dailyLimit: FfiDailyLimit | null;
+  /**
+   * The newest past runs, newest first, sync included.
+   */
+  history: FfiJobRunEntry[];
+  /**
+   * How much of the library at the staged cut has its elevation decided,
+   * while older activities are still joining. `None` once the counts are
+   * written, and for a library that never staged.
+   */
+  stagedHistory: FfiStagedHistory | null;
 };
 
 /**
@@ -7178,6 +7379,36 @@ export type FfiLinkImportCommitted = {
 };
 
 /**
+ * What `import.entries` answers: one page of the entries a filter holds,
+ * newest start first, with the filter's count and, on the first page, its
+ * months. `page` is null until the import has been scanned.
+ */
+export type FfiLinkImportEntries = {
+  page: FfiImportEntriesPage | null;
+};
+
+/**
+ * What `import.entries` is asked: which import, which filter of its entries
+ * and which page of them.
+ */
+export type FfiLinkImportEntriesAsk = {
+  /**
+   * Unit: identifier.
+   */
+  importId: number;
+  filter: FfiImportFilter;
+  /**
+   * Unit: count.
+   */
+  offset: number;
+  /**
+   * At most 500.
+   * Unit: count.
+   */
+  limit: number;
+};
+
+/**
  * A file the import job could not make a ride of.
  */
 export type FfiLinkImportFailure = {
@@ -7199,36 +7430,6 @@ export type FfiLinkImportKnown = {
    * The row the file was read into, when it is held as a ride.
    */
   activityId: string | null;
-};
-
-/**
- * What `import.preview` answers: the scan's totals by class and one page of
- * one class, as the app's own preview reads them. `preview` is null until the
- * import has been scanned.
- */
-export type FfiLinkImportPreview = {
-  preview: FfiImportPreview | null;
-};
-
-/**
- * What `import.preview` is asked: which import, and which page of which
- * class of its entries.
- */
-export type FfiLinkImportPreviewAsk = {
-  /**
-   * Unit: identifier.
-   */
-  importId: number;
-  kind: FfiImportClass;
-  /**
-   * Unit: count.
-   */
-  offset: number;
-  /**
-   * At most 500.
-   * Unit: count.
-   */
-  limit: number;
 };
 
 /**
@@ -10928,32 +11129,6 @@ export type FfiRankedSectionsBySport = {
 };
 
 /**
- * What the job has done so far, for `status.backgroundJobs`.
- */
-export type FfiReadyManyProgress = {
-  /**
-   * Whether the job is running now.
-   */
-  running: boolean;
-  /**
-   * Activities readied, owing nothing afterwards.
-   * Unit: count.
-   */
-  done: number;
-  /**
-   * Activities that still owe something after their turn.
-   * Unit: count.
-   */
-  failed: number;
-  /**
-   * Activities whose turn has not come, or never will because the job
-   * stopped or the credential was refused.
-   * Unit: count.
-   */
-  left: number;
-};
-
-/**
  * A recent section PR detected in the last 7 days.
  */
 export type FfiRecentPr = {
@@ -11078,13 +11253,16 @@ export type FfiRecordStep = {
    */
   speed: number;
   /**
-   * Seconds faster than the step before. `None` on the first step.
+   * Seconds faster than the step before. The record's own step is measured
+   * against the best other outing instead. `None` on the first step unless
+   * that step is the record.
    * Unit: second.
    */
   improvementSecs: number | null;
   /**
-   * Metres per second faster than the step before. `None` on the first
-   * step.
+   * Metres per second faster than the step before, with the record's own
+   * step measured against the best other outing as `improvement_secs` is.
+   * `None` on the first step unless that step is the record.
    * Unit: metre_per_second.
    */
   improvementSpeed: number | null;
@@ -16296,6 +16474,14 @@ export type Methods = {
     clock: never;
     hold: 'live';
   };
+  'status.jobsList': {
+    params: FfiLinkNoAsk;
+    result: FfiJobsListData;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: 'live';
+  };
   'status.cache': {
     params: FfiLinkNoAsk;
     result: FfiCacheScreenData;
@@ -16880,9 +17066,9 @@ export type Methods = {
     clock: never;
     hold: null;
   };
-  'import.preview': {
-    params: FfiLinkImportPreviewAsk;
-    result: FfiLinkImportPreview;
+  'import.entries': {
+    params: FfiLinkImportEntriesAsk;
+    result: FfiLinkImportEntries;
     reads: never;
     item: null;
     clock: never;

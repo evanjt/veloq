@@ -230,9 +230,13 @@ impl PullStore for MemoryStore {
         self.ends.lock().unwrap().push(format!("{end:?}"));
     }
 
-    fn completed(&self, ids: &[i64]) -> HashSet<i64> {
+    fn completed(&self, listed: &[ListedActivity]) -> HashSet<i64> {
         let held = self.held.lock().unwrap();
-        ids.iter().copied().filter(|id| held.contains(id)).collect()
+        listed
+            .iter()
+            .map(|l| l.activity_id)
+            .filter(|id| held.contains(id))
+            .collect()
     }
 
     fn ingest(&self, listed: &ListedActivity, _fit: &[u8]) -> Result<Ingested, IngestError> {
@@ -1015,6 +1019,61 @@ fn the_library_holds_a_garmin_ride_complete_when_it_is_stored_or_served_in_full(
     assert_eq!(held, HashSet::from([101, 202, 505]));
 }
 
+/// Scenario: intervals.icu serves a Garmin import in full and names its file
+/// where the Garmin id would be, and holds another back as a stub.
+///
+/// Expected behaviour: a listed ride with the served row's start and sport is
+/// complete without a download, one with the held-back row's is not, and a
+/// ride at another start is not.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_listed_ride_matching_a_served_import_named_by_file_is_complete() {
+    let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
+    let insert = |id: &str, start: &str, date: i64| {
+        let raw = json!({
+            "id": id,
+            "start_date_local": start,
+            "type": "Ride",
+            "source": "GARMIN_CONNECT",
+            "external_id": format!("{id}.fit"),
+            "elapsed_time": 3600
+        })
+        .to_string();
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, ?2, ?3)",
+                rusqlite::params![id, date, raw],
+            )
+            .unwrap();
+    };
+    insert("i1", "2026-03-14T09:00:00", 1_773_478_800);
+    insert("i2", "2026-03-15T09:00:00", 1_773_565_200);
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_held_back (activity_id, source, external_id)
+             VALUES ('i2', 'GARMIN_CONNECT', 'i2.fit')",
+            [],
+        )
+        .unwrap();
+    let ride = |id: i64, day: u32| -> ListedActivity {
+        serde_json::from_value(json!({
+            "activityId": id,
+            "startTimeLocal": format!("2026-03-{day} 09:00:00"),
+            "startTimeGMT": format!("2026-03-{day} 07:00:00"),
+            "activityType": {"typeKey": "road_biking"},
+            "elapsedDuration": 3600.0
+        }))
+        .unwrap()
+    };
+    let listed = [ride(1, 14), ride(2, 15), ride(3, 16)];
+
+    let complete = completed_among(&engine.db, &listed).unwrap();
+
+    assert_eq!(complete, HashSet::from([1]));
+}
+
 fn progress_of(pairs: &[(&str, &str)]) -> Progress {
     let store = MemoryStore::default();
     for (key, value) in pairs {
@@ -1131,12 +1190,19 @@ fn the_install_store_keeps_settings_and_stores_an_original_once() {
         Some("2026-03-01")
     );
 
-    assert!(store.completed(&[9_001]).is_empty());
+    let other = ListedActivity {
+        activity_id: 9_002,
+        ..listed.clone()
+    };
+    assert!(store.completed(std::slice::from_ref(&listed)).is_empty());
     assert!(matches!(
         store.ingest(&listed, &fit),
         Ok(Ingested::Stored { .. })
     ));
-    assert_eq!(store.completed(&[9_001, 9_002]), HashSet::from([9_001]));
+    assert_eq!(
+        store.completed(&[listed.clone(), other]),
+        HashSet::from([9_001])
+    );
     assert!(matches!(
         store.ingest(&listed, &fit),
         Ok(Ingested::AlreadyStored)
@@ -1366,6 +1432,41 @@ fn the_wellness_backfill_ends_at_the_oldest_ride_day() {
     clipped.assert_calls(1);
     assert!(store.get(WELLNESS_DONE).is_some());
     assert_eq!(store.get(WELLNESS_CURSOR).as_deref(), Some("2026-03-10"));
+}
+
+/// Scenario: a first pass lists its recent window, then Garmin refuses the
+/// first month of the activity backfill with a 429.
+///
+/// Expected behaviour: the pass pauses in the backfill, and the trailing week
+/// of wellness is already stored by then. The year-by-year wellness backfill
+/// has not started.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_first_pass_paused_in_the_activity_backfill_has_stored_the_trailing_week_of_wellness() {
+    let garmin = Garmin::new();
+    let week = garmin.summarises("2026-10-19", "2026-10-25", "2026-10-24");
+    let year = garmin.summarises("2025-10-19", "2026-10-18", "2026-01-10");
+    garmin.serves_no_wellness_else();
+    garmin.lists("2026-09-25", "2026-10-25", &[]);
+    garmin.lists_history(&[(7, "2026-01-10")]);
+    let refused = garmin.server.mock(|when, then| {
+        when.method(GET)
+            .path(LIST_PATH)
+            .query_param("startDate", "2026-09-01")
+            .query_param("endDate", "2026-09-24");
+        then.status(429).header("retry-after", "60");
+    });
+    garmin.lists_nothing_else();
+    let store = MemoryStore::default();
+
+    let paused = run(&garmin, &store, day(2026, 10, 25), &never());
+
+    assert!(matches!(paused, Err(Halt::Paused { .. })), "{paused:?}");
+    refused.assert_calls(1);
+    week.assert_calls(1);
+    year.assert_calls(0);
+    assert_eq!(store.vitals_dates(), ["2026-10-24"]);
+    assert_eq!(store.get(WELLNESS_CURSOR), None);
 }
 
 /// Scenario: Garmin refuses a wellness path with a 429 after the rides of the

@@ -48,6 +48,8 @@ Every hidden activity is listed under **{{label settings.heatmapHiddenTitle}}** 
 
 The **{{label settings.heatmapGeneration}}** row in the Maps settings turns the heatmap on or off. While it is on, the row says how much storage the tiles use. Turning it off stops any drawing that is in progress and deletes the tiles to free the space; turning it on starts the pass again.
 
+{{walk settings-maps}}
+
 ## Reading it on the map
 
 The map's layers menu, **{{label maps.layerHeatmap}}**, shows or hides the heatmap on a map. Tapping a point on the heatmap opens a sheet of the rides, routes and sections that pass under it.

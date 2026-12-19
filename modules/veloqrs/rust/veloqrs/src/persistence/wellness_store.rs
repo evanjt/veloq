@@ -35,6 +35,9 @@ pub(crate) struct UpstreamDay {
     pub steps: Option<f64>,
     pub vo2max: Option<f64>,
     pub body_fat: Option<f64>,
+    /// What the source answered of the day, whole, as JSON text; `None` for a
+    /// source that gives only its figures.
+    pub raw: Option<String>,
 }
 
 /// One figure Veloq worked out of a day.
@@ -147,8 +150,8 @@ pub(crate) fn write_upstream_days(
         let mut put = conn.prepare_cached(
             "INSERT OR REPLACE INTO wellness_upstream (
                 date, source, hrv, hrv_method, resting_hr, weight, sleep_secs, sleep_score,
-                steps, vo2max, body_fat, updated_at
-             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%s', 'now'))",
+                steps, vo2max, body_fat, raw, updated_at
+             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%s', 'now'))",
         )?;
         for day in days {
             let hrv = finite(day.hrv);
@@ -164,6 +167,7 @@ pub(crate) fn write_upstream_days(
                 finite(day.steps),
                 finite(day.vo2max),
                 finite(day.body_fat),
+                day.raw,
             ])?;
         }
         resolve_dates(conn, days.iter().map(|d| d.date.as_str()))

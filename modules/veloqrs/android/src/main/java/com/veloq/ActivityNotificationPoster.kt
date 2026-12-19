@@ -72,6 +72,12 @@ object ActivityNotificationPoster {
     }
   }
 
+  /** Whether the entry for this ride is among the active notifications. */
+  @JvmStatic
+  fun isInTray(context: Context, activityId: String): Boolean =
+    context.getSystemService(NotificationManager::class.java).activeNotifications
+      .any { it.tag == "activity-$activityId" }
+
   @JvmStatic
   fun activityLink(activityId: String, athleteId: String): Uri =
     Uri.parse("veloq://activity/${Uri.encode(activityId)}?athlete=${Uri.encode(athleteId)}")

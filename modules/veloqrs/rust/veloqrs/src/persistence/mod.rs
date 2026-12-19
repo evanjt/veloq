@@ -101,6 +101,9 @@ pub use export::{ExportPrivacyPreview, GeoJsonFeature, SuggestedHome, write_geoj
 pub(crate) mod fitness;
 pub mod import_runs;
 pub(crate) mod indicators;
+pub(crate) mod job_detail;
+pub mod job_failures;
+pub(crate) mod job_now;
 pub mod job_registry;
 pub mod job_runs;
 pub(crate) mod kept_ids;
@@ -147,6 +150,7 @@ mod pre_upgrade_copy;
 #[doc(hidden)]
 pub mod regroup;
 mod routes_screen;
+pub(crate) mod section_areas;
 pub(crate) use routes_screen::pooled_routes_screen_data;
 use routes_screen::routes_screen_data;
 #[cfg(test)]
@@ -568,6 +572,11 @@ pub struct PersistentEngine {
     /// The boundary records of the detect being applied, held only for the
     /// duration of one apply so the event emitter can read them.
     boundary_records: Vec<tracematch::BoundaryRecord>,
+    /// The pool of the detect being applied, held only for the duration of one
+    /// apply. A stored ride outside it has no portion in the run's batch, so
+    /// the catalogue write cuts its rows itself and the section registry does
+    /// not count it as arrived.
+    apply_pool: Option<HashSet<String>>,
 
     /// The activity ids `section_evidence_cache` has folded, an engine-side
     /// shadow of the cache's per-cluster membership (tracematch does not expose
@@ -986,6 +995,7 @@ impl PersistentEngine {
             processed_activity_ids: HashSet::new(),
             section_evidence_cache: Arc::new(SectionEvidenceCache::new()),
             boundary_records: Vec::new(),
+            apply_pool: None,
             cache_folded_ids: Arc::default(),
             evidence_cache_restored: true,
             evidence_row_current: false,

@@ -24,7 +24,9 @@ import {
   cropPng,
   judgeStep,
   parseUiDump,
+  showsAnywhere,
   staleCaptures,
+  tapTookEffect,
   type Capture,
   type StepContext,
 } from '../../../scripts/lib/docsCapture';
@@ -56,7 +58,8 @@ import {
   buildSourceIndex,
   checkDocPictures,
   connectWalkSources,
-  unpicturedProblems,
+  unpicturedProblems as unpicturedIn,
+  PER_LABEL_TOPICS,
   walkProblems,
   walkSources,
   type SourceFile,
@@ -67,6 +70,7 @@ import {
   type ConnectWalk,
   type Walk,
   type Walks,
+  type WalkStep,
 } from '../../../site/src/walks';
 
 const ENGLISH = 'site/src/content/docs/index.md';
@@ -184,6 +188,19 @@ export function KennelScreen({ kennelId }: { kennelId: string }) {
 }
 `;
 
+const GATE_SCREEN = `
+export function GateScreen() {
+  const { t } = useTranslation();
+  return (
+    <View testID="gate-screen">
+      <Row testID="gate-other-button" title={t('gate.other')} onPress={toggle} />
+    </View>
+  );
+}
+`;
+
+const KENNEL_NAME_SOURCE = "export const DOG = { name: 'Rex' };";
+
 function sources(change: (files: Record<string, string>) => void = () => {}): SourceFile[] {
   const files: Record<string, string> = {
     'src/shared/app/screenHeaders.ts': HEADERS,
@@ -193,6 +210,9 @@ function sources(change: (files: Record<string, string>) => void = () => {}): So
     'src/app/sheets/leash.tsx': 'export default function Leash() { return null; }',
     'src/features/yard/YardScreen.tsx': YARD_SCREEN,
     'src/features/kennel/KennelScreen.tsx': KENNEL_SCREEN,
+    'src/app/gate.tsx': 'export { GateScreen as default } from "@/gate";',
+    'src/features/gate/GateScreen.tsx': GATE_SCREEN,
+    'src/shared/seed.ts': KENNEL_NAME_SOURCE,
   };
   change(files);
   return Object.entries(files).map(([path, text]) => ({ path, text }));
@@ -201,8 +221,13 @@ function sources(change: (files: Record<string, string>) => void = () => {}): So
 const walkBundles = {
   'en-GB': {
     navigation: { yard: 'Yard' },
-    yard: { title: 'The yard', groupCare: 'Care' },
+    yard: {
+      title: 'The yard',
+      groupCare: 'Care',
+      places: { puppies: 'Puppies', cats: 'Cats' },
+    },
     kennel: { title: 'Kennel', feed: 'Feeding' },
+    gate: { other: 'More ways in' },
   },
   'de-DE': { navigation: { yard: 'Hof' }, kennel: { title: 'Hütte' } },
 };
@@ -227,6 +252,82 @@ function problemsWith(change?: (files: Record<string, string>) => void, from: Wa
 describe('the docs walk guard', () => {
   it('passes a walk whose tab, group, tap and screen are all in the source', () => {
     expect(problemsWith()).toEqual([]);
+  });
+
+  it('passes a walk that starts on a screen before any tab, with its toggle open', () => {
+    const gate: Walks = {
+      'yard-kennel': {
+        steps: [{ start: 'gate-screen', label: 'gate.other', open: 'gate-other-button' }],
+        route: 'gate',
+      },
+    };
+
+    expect(problemsWith(undefined, gate)).toEqual([]);
+  });
+
+  it('fails a start whose screen testID is in no source, naming the page', () => {
+    const gate: Walks = {
+      'yard-kennel': {
+        steps: [{ start: 'gate-lobby', label: 'gate.other' }],
+        route: 'gate',
+      },
+    };
+
+    const problems = problemsWith(undefined, gate);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(KENNEL_PAGE);
+    expect(problems[0]).toContain('gate-lobby');
+  });
+
+  it('fails a start that is not the first step, and an open no element carries', () => {
+    const late: Walks = {
+      'yard-kennel': {
+        steps: [
+          { tab: 'yard', label: 'navigation.yard' },
+          { start: 'gate-screen', label: 'gate.other', open: 'gate-missing-button' },
+        ],
+        route: 'gate',
+      },
+    };
+
+    const problems = problemsWith(undefined, late).join('\n');
+
+    expect(problems).toContain('start');
+    expect(problems).toContain('gate-missing-button');
+  });
+
+  it('passes a tap whose row shows text from data, found in the source', () => {
+    const named: Walks = {
+      'yard-kennel': {
+        ...yardKennel,
+        steps: [
+          yardKennel.steps[0] as WalkStep,
+          yardKennel.steps[1] as WalkStep,
+          { tap: 'yard-nav-kennel', label: 'kennel.title', shows: 'Rex' },
+        ],
+      },
+    };
+
+    expect(problemsWith(undefined, named)).toEqual([]);
+  });
+
+  it('fails a tap whose shown text no source holds', () => {
+    const named: Walks = {
+      'yard-kennel': {
+        ...yardKennel,
+        steps: [
+          yardKennel.steps[0] as WalkStep,
+          yardKennel.steps[1] as WalkStep,
+          { tap: 'yard-nav-kennel', label: 'kennel.title', shows: 'Fido' },
+        ],
+      },
+    };
+
+    const problems = problemsWith(undefined, named);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('Fido');
   });
 
   it('fails naming the page when a testID the walk taps is removed from the source', () => {
@@ -313,6 +414,55 @@ describe('the docs walk guard', () => {
     expect(problems[0]).toContain('navigation.yard');
   });
 
+  describe('a walk that opens a screen by its link', () => {
+    const linked: Walks = {
+      'yard-kennel': {
+        steps: [{ link: 'kennel/rex' }, { tap: 'kennel-rex-feed' }],
+        route: 'sheets/leash',
+      },
+    };
+    const withKennelScreen = (files: Record<string, string>) => {
+      files['src/app/kennel/[id].tsx'] = 'export { KennelScreen as default } from "@/kennel";';
+    };
+
+    it('starts on a link to a screen the router serves, which needs no label', () => {
+      expect(problemsWith(withKennelScreen, linked)).toEqual([]);
+    });
+
+    it('fails a link that matches no screen the router serves', () => {
+      const problems = problemsWith(withKennelScreen, {
+        'yard-kennel': { ...linked['yard-kennel'], steps: [{ link: 'cattery/rex' }] } as AppWalk,
+      });
+
+      expect(problems.some((problem) => problem.includes('cattery/rex'))).toBe(true);
+    });
+
+    it('fails a link that is not the first step', () => {
+      const problems = problemsWith(withKennelScreen, {
+        'yard-kennel': {
+          ...yardKennel,
+          steps: [...yardKennel.steps, { link: 'kennel/rex' }],
+        },
+      });
+
+      expect(problems.some((problem) => problem.includes('link'))).toBe(true);
+    });
+
+    it('captions only the steps that carry a label', () => {
+      const english = (key: string) => resolveLabel(key, 'en-GB', walkBundles);
+
+      const labelled: Walks = {
+        'yard-kennel': {
+          ...linked['yard-kennel'],
+          steps: [{ link: 'kennel/rex' }, { tap: 'kennel-rex-feed', label: 'kennel.feed' }],
+        } as AppWalk,
+      };
+
+      expect(walkCaption('yard-kennel', linked, english)).toBe('');
+      expect(walkCaption('yard-kennel', labelled, english)).toBe('Feeding');
+    });
+  });
+
   it('fails a step label that is in no English bundle', () => {
     const problems = walkProblems(walks, pages, buildSourceIndex(sources()), {
       'en-GB': { ...walkBundles['en-GB'], kennel: { feed: 'Feeding' } },
@@ -331,6 +481,49 @@ describe('the docs walk guard', () => {
     };
 
     expect(problemsWith(undefined, deeper)).toEqual([]);
+  });
+
+  describe('a tap on a page tab', () => {
+    const TABS_FILE = 'src/shared/ui/SwipeableTabs.tsx';
+    const TABS = `
+export function SwipeableTabs({ tabs }: Props) {
+  return tabs.map((tab) => <PressTarget testID={\`tab-\${tab.key}\`} />);
+}
+`;
+    const PAGES = `
+const PLACE_LABELS = { puppies: 'yard.places.puppies' };
+export function YardPlaces() {
+  const { t } = useTranslation();
+  const tabs = ['puppies'].map((key) => ({ key, label: t(PLACE_LABELS[key]) }));
+  return <SwipeableTabs tabs={tabs} />;
+}
+`;
+    const withTabs = (files: Record<string, string>) => {
+      files[TABS_FILE] = TABS;
+      files['src/features/yard/YardPlaces.tsx'] = PAGES;
+    };
+    const puppies = (label: string): Walks => ({
+      puppies: {
+        steps: [
+          { tab: 'yard', label: 'navigation.yard' },
+          { tap: 'tab-puppies', label },
+        ],
+        route: 'yard',
+      },
+    });
+    const KENNEL_USE = [{ path: KENNEL_PAGE, body: 'See {{walk puppies}} first.' }];
+    const check = (label: string) =>
+      walkProblems(puppies(label), KENNEL_USE, buildSourceIndex(sources(withTabs)), walkBundles);
+
+    it('takes the label a screen building the tabs names', () => {
+      expect(check('yard.places.puppies')).toEqual([]);
+    });
+
+    it('fails a label no screen building the tabs names', () => {
+      expect(check('yard.places.cats')).toEqual([
+        `${KENNEL_PAGE}: {{walk puppies}} tap tab-puppies (${TABS_FILE}) shows no label yard.places.cats`,
+      ]);
+    });
   });
 
   it('names every page that uses a broken walk, once each', () => {
@@ -431,6 +624,301 @@ export function BottomTabBar() {
       new Map([
         ['(feed)', 'home'],
         ['yard', 'yardTab'],
+      ])
+    );
+  });
+});
+
+/** A screen of pens: a strip of pages, each pen a row by its place in the list. */
+const PEN_LIST = `
+export function PenList({ pens }: { pens: Pen[] }) {
+  const { t } = useTranslation();
+  const pages = [
+    { key: 'pens', label: t('pens.title') },
+    { key: 'runs', label: t('pens.runs') },
+  ];
+  return (
+    <PagerTabs pages={pages}>
+      {pens.map((pen, index) => (
+        <View testID={\`pen-row-\${index}\`}>
+          <PenRow pen={pen} onPress={() => router.push(\`/pen/\${pen.id}\`)} />
+        </View>
+      ))}
+    </PagerTabs>
+  );
+}
+`;
+
+const PAGER_TABS = `
+export function PagerTabs({ pages }: { pages: Page[] }) {
+  return pages.map((page) => (
+    <Pressable testID={\`tab-\${page.key}\`}>
+      <Text>{page.label}</Text>
+    </Pressable>
+  ));
+}
+`;
+
+/** A pen's screen: its name renames through a sheet, titled by the screen that opens it. */
+const PEN_SCREEN = `
+export function PenScreen({ pen }: { pen: Pen }) {
+  const { t } = useTranslation();
+  const rename = () => openSheet('sheets/rename', { title: t('pens.renameTitle') });
+  return (
+    <View testID="pen-screen">
+      <NameRow testID="pen-rename-button" accessibilityHint={t('common.rename')} onPress={rename}>
+        {pen.name}
+      </NameRow>
+    </View>
+  );
+}
+`;
+
+function penSources(change: (files: Record<string, string>) => void = () => {}) {
+  return sources((files) => {
+    files['src/features/pens/PenList.tsx'] = PEN_LIST;
+    files['src/shared/ui/PagerTabs.tsx'] = PAGER_TABS;
+    files['src/features/pens/PenScreen.tsx'] = PEN_SCREEN;
+    files['src/app/pen/[id].tsx'] = 'export { PenScreen as default } from "@/pens";';
+    files['src/app/sheets/rename.tsx'] =
+      'export default function Rename() { return <View testID="rename-sheet" />; }';
+    change(files);
+  });
+}
+
+const penBundles = {
+  'en-GB': {
+    ...walkBundles['en-GB'],
+    common: { rename: 'Rename' },
+    pens: {
+      title: 'Pens',
+      runs: 'Runs',
+      penWord: 'Pen',
+      renameTitle: 'Rename pen',
+      lonely: 'Nowhere',
+    },
+  },
+  'de-DE': { ...walkBundles['de-DE'], pens: { penWord: 'Gehege' } },
+};
+
+const toPens: WalkStep[] = [
+  { tab: 'yard', label: 'navigation.yard' },
+  { page: 'pens', label: 'pens.title' },
+];
+const firstPen: AppWalk = {
+  steps: [...toPens, { row: 'pen-row', at: 0, names: 'pens.penWord' }],
+  route: 'pen/[id]',
+};
+const penRename: AppWalk = {
+  steps: [...firstPen.steps, { sheet: 'pen-rename-button', label: 'pens.renameTitle' }],
+  route: 'sheets/rename',
+  crop: 'rename-sheet',
+};
+const penWalks: Walks = { 'first-pen': firstPen, 'pen-rename': penRename };
+const penPages = [{ path: KENNEL_PAGE, body: '{{walk first-pen}}\n\n{{walk pen-rename}}' }];
+
+function penProblems(
+  change?: (files: Record<string, string>) => void,
+  from: Walks = penWalks
+): string[] {
+  return walkProblems(from, penPages, buildSourceIndex(penSources(change)), penBundles);
+}
+
+describe('the docs walk guard on a page strip, a data row and a sheet', () => {
+  it('passes a walk to a page of the strip, the first row on it and the sheet its name opens', () => {
+    expect(penProblems()).toEqual([]);
+  });
+
+  it('fails a page step when no page of that key carries the label', () => {
+    const problems = penProblems((files) => {
+      files['src/features/pens/PenList.tsx'] = PEN_LIST.replace(
+        "label: t('pens.title')",
+        "label: t('pens.runs')"
+      );
+    });
+
+    expect(problems.length).toBeGreaterThan(0);
+    expect(problems[0]).toContain('page pens');
+    expect(problems[0]).toContain('pens.title');
+  });
+
+  it('fails a row whose list no longer builds its testID from the position', () => {
+    const problems = penProblems((files) => {
+      files['src/features/pens/PenList.tsx'] = PEN_LIST.replace('testID={`pen-row-${index}`}', '');
+    });
+
+    expect(problems.some((problem) => problem.includes('pen-row-0'))).toBe(true);
+  });
+
+  it('takes a row by what it names, since the row itself shows the athlete’s data', () => {
+    const problems = penProblems(undefined, {
+      ...penWalks,
+      'first-pen': {
+        ...firstPen,
+        steps: [...toPens, { row: 'pen-row', at: 0, names: 'pens.kennelWord' }],
+      },
+    });
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('pens.kennelWord');
+  });
+
+  it('passes a family step whose ids are built in the source and whose sheet title is shown beside the card', () => {
+    const withCards = (files: Record<string, string>) => {
+      files['src/features/pens/PenCard.tsx'] =
+        'export function PenCard({ pen }) { return <Row testID={`pen-card-${pen.id}`} /> }';
+      files['src/features/pens/PenSheetBody.tsx'] =
+        "export function Body() { const { t } = useTranslation(); return <Title>{t('pens.renameTitle')}</Title>; }";
+    };
+    const family: Walks = {
+      'pen-card': {
+        steps: [...toPens, { family: 'pen-card-', label: 'pens.renameTitle' }],
+        route: 'sheets/rename',
+      },
+    };
+    const pages = [{ path: KENNEL_PAGE, body: '{{walk pen-card}}' }];
+    const check = (change: (files: Record<string, string>) => void, from = family) =>
+      walkProblems(from, pages, buildSourceIndex(penSources(change)), penBundles);
+    const lonely: Walks = {
+      'pen-card': {
+        steps: [...toPens, { family: 'pen-card-', label: 'pens.lonely' }],
+        route: 'sheets/rename',
+      },
+    };
+
+    expect(check(withCards)).toEqual([]);
+    expect(check(() => {}).join('\n')).toContain('pen-card-');
+    expect(check(withCards, lonely).join('\n')).toContain('pens.lonely');
+  });
+
+  it('fails a sheet step whose title neither the control, its screen nor the sheet uses', () => {
+    const problems = penProblems((files) => {
+      files['src/features/pens/PenScreen.tsx'] = PEN_SCREEN.replace(
+        "t('pens.renameTitle')",
+        "t('pens.runs')"
+      );
+    });
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('pen-rename-button');
+    expect(problems[0]).toContain('pens.renameTitle');
+  });
+
+  it('takes a sheet titled from the screen the walk reaches', () => {
+    const problems = penProblems((files) => {
+      files['src/features/pens/PenScreen.tsx'] = PEN_SCREEN.replace(
+        "{ title: t('pens.renameTitle') }",
+        '{}'
+      );
+      files['src/app/sheets/rename.tsx'] =
+        'export default function Rename() { const { t } = useTranslation(); return <View testID="rename-sheet"><Title>{t(\'pens.renameTitle\')}</Title></View>; }';
+    });
+
+    expect(problems).toEqual([]);
+  });
+
+  it('takes a shared control’s sheet titled by the screen that sets its testID prefix', () => {
+    const shared = (title: string) => (files: Record<string, string>) => {
+      files['src/shared/ui/NameRow.tsx'] = `
+export function NameRow({ editable, name }: Props) {
+  const { t } = useTranslation();
+  return (
+    <Pressable testID={\`\${editable.testIDPrefix}-rename-button\`} accessibilityHint={t('common.rename')}>
+      <Text>{name}</Text>
+    </Pressable>
+  );
+}
+`;
+      files['src/features/pens/PenScreen.tsx'] = `
+export function PenScreen({ pen }: { pen: Pen }) {
+  const { t } = useTranslation();
+  const rename = () => openSheet('sheets/rename', { title: t('${title}') });
+  return <View testID="pen-screen"><NameRow name={pen.name} editable={{ testIDPrefix: 'pen', onStartEdit: rename }} /></View>;
+}
+`;
+    };
+
+    expect(penProblems(shared('pens.renameTitle'))).toEqual([]);
+    expect(penProblems(shared('pens.runs'))[0]).toContain('pens.renameTitle');
+    expect(
+      walkSources(penRename, buildSourceIndex(penSources(shared('pens.renameTitle'))))
+    ).toEqual(
+      expect.arrayContaining(['src/features/pens/PenScreen.tsx', 'src/shared/ui/NameRow.tsx'])
+    );
+  });
+
+  it('takes no testID from a template whose literal parts hold no word', () => {
+    const problems = penProblems((files) => {
+      files['src/features/pens/PenScreen.tsx'] = PEN_SCREEN.replace(
+        'testID="pen-rename-button"',
+        'testID={`${kind}-${part}`}'
+      );
+    });
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('no element in src carries testID pen-rename-button');
+  });
+
+  it('takes an entry of the menu a sheet step opened, by its key and the label it shows', () => {
+    const withMenu = (entryLabel: string) => (files: Record<string, string>) => {
+      files['src/features/pens/PenMenu.tsx'] = `
+export function PenMenu() {
+  const { t } = useTranslation();
+  const entries = [{ key: 'move', label: t('${entryLabel}'), onPress: move }];
+  return <MenuPopup entries={entries}><IconButton testID="pen-menu" onPress={open} /></MenuPopup>;
+}
+`;
+    };
+    const move: WalkStep[] = [
+      ...firstPen.steps,
+      { sheet: 'pen-menu', label: 'pens.move' },
+      { choose: 'move', label: 'pens.move' },
+    ];
+    const moveWalks: Walks = { ...penWalks, 'pen-move': { steps: move, route: 'pen/[id]' } };
+    const bundles = {
+      ...penBundles,
+      'en-GB': { ...penBundles['en-GB'], pens: { ...penBundles['en-GB'].pens, move: 'Move pen' } },
+    };
+    const check = (change: (files: Record<string, string>) => void, from: Walks) =>
+      walkProblems(from, penPages, buildSourceIndex(penSources(change)), bundles);
+
+    expect(check(withMenu('pens.move'), moveWalks)).toEqual([]);
+    expect(check(withMenu('pens.runs'), moveWalks).join('\n')).toContain('entry move');
+    const unopened: Walks = {
+      ...penWalks,
+      'pen-move': {
+        steps: [...firstPen.steps, { choose: 'move', label: 'pens.move' }],
+        route: 'pen/[id]',
+      },
+    };
+    expect(check(withMenu('pens.move'), unopened).join('\n')).toContain('chooses move');
+  });
+
+  it('leaves a count put into a label out of the caption', () => {
+    const counted: Walks = {
+      'pen-all': { steps: [...toPens, { tap: 'pen-all', label: 'pens.all' }], route: 'pen/[id]' },
+    };
+    const english = (key: string) =>
+      key === 'pens.all' ? 'All pens ({{n}})' : resolveLabel(key, 'en-GB', penBundles);
+
+    expect(walkCaption('pen-all', counted, english)).toBe('Yard › Pens › All pens');
+  });
+
+  it('captions a row by what it names, in the page language', () => {
+    const german = (key: string) => resolveLabel(key, 'de-DE', penBundles);
+
+    expect(walkCaption('first-pen', penWalks, german)).toBe('Hof › Pens › Gehege');
+  });
+
+  it('lists the page strip, the list and the sheet’s screen among a walk’s sources', () => {
+    const index = buildSourceIndex(penSources());
+
+    expect(walkSources(penRename, index)).toEqual(
+      expect.arrayContaining([
+        'src/app/sheets/rename.tsx',
+        'src/features/pens/PenList.tsx',
+        'src/features/pens/PenScreen.tsx',
+        'src/shared/ui/PagerTabs.tsx',
       ])
     );
   });
@@ -555,6 +1043,27 @@ describe('the docs walk guard for a Connect page', () => {
 });
 
 describe('a docs walk performed on screen', () => {
+  describe('a tap on a tab that stays on screen', () => {
+    const tab = (selected: boolean) =>
+      parseUiDump(dump(node('tab-puppies', '[0,100][300,200]', `selected="${selected}"`)));
+
+    it('took effect once the tab is selected', () => {
+      expect(tapTookEffect(tab(false), tab(true), 'tab-puppies')).toBe(true);
+    });
+
+    it('took no effect while the tab is still unselected', () => {
+      expect(tapTookEffect(tab(false), tab(false), 'tab-puppies')).toBe(false);
+    });
+
+    it('took no effect when the tab was selected already, so the tap moved nothing', () => {
+      expect(tapTookEffect(tab(true), tab(true), 'tab-puppies')).toBe(false);
+    });
+
+    it('took effect when the element left the screen', () => {
+      expect(tapTookEffect(tab(false), parseUiDump(dump()), 'tab-puppies')).toBe(true);
+    });
+  });
+
   it('passes a tap on a row under the group the walk names', () => {
     const verdict = judgeStep(KENNEL_TAP, parseUiDump(YARD), {
       ...context,
@@ -612,6 +1121,36 @@ describe('a docs walk performed on screen', () => {
     expect(judgeStep(KENNEL_TAP, renamed, context).problem).toContain('kennel.title');
   });
 
+  it('reads a start screen by its testID and the label of what it opens', () => {
+    const gate = parseUiDump(
+      `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">${node(
+        'gate-screen',
+        '[0,0][1080,2400]',
+        '',
+        row('gate-other-button', 900, 'More ways in')
+      )}</hierarchy>`
+    );
+    const step = { start: 'gate-screen', label: 'gate.other', open: 'gate-other-button' };
+    const labels = {
+      ...context,
+      labels: (key: string) => (key === 'gate.other' ? ['More ways in'] : []),
+    };
+
+    expect(judgeStep(step, gate, labels).node?.id).toBe('gate-screen');
+    expect(judgeStep(step, gate, labels).problem).toBeUndefined();
+    expect(judgeStep(step, parseUiDump(YARD), labels)).toEqual({});
+  });
+
+  it('reads a row by the text the app shows from data, not by its label', () => {
+    const named = parseUiDump(YARD.replace('text="Kennel"', 'text="Rex"'));
+    const step = { tap: 'yard-nav-kennel', label: 'kennel.title', shows: 'Rex' };
+
+    expect(
+      judgeStep(step, named, { ...context, group: 'yard-group-care' }).problem
+    ).toBeUndefined();
+    expect(judgeStep(step, parseUiDump(YARD), context).problem).toContain('Rex');
+  });
+
   it('reads a tab by its button and the accessible name around it', () => {
     const verdict = judgeStep(
       { tab: 'yard', label: 'navigation.yard' },
@@ -631,6 +1170,97 @@ describe('a docs walk performed on screen', () => {
     );
 
     expect(verdict).toEqual({});
+  });
+
+  it('presses a row by its place in the list, whatever name the athlete gave it', () => {
+    const pens = parseUiDump(
+      dump(row('pen-row-0', 300, 'Top paddock'), row('pen-row-1', 450, 'X'))
+    );
+
+    const verdict = judgeStep({ row: 'pen-row', at: 0, names: 'pens.penWord' }, pens, context);
+
+    expect(verdict.problem).toBeUndefined();
+    expect(verdict.node?.bounds.top).toBe(300);
+  });
+
+  it('reads a page of the strip by its tab and the label it shows', () => {
+    const strip = parseUiDump(dump(row('tab-pens', 200, 'Pens')));
+    const pageContext = {
+      ...context,
+      labels: (key: string) => (key === 'pens.title' ? ['Pens'] : []),
+    };
+
+    expect(judgeStep({ page: 'pens', label: 'pens.title' }, strip, pageContext).node?.id).toBe(
+      'tab-pens'
+    );
+    expect(
+      judgeStep(
+        { page: 'pens', label: 'pens.title' },
+        parseUiDump(dump(row('tab-pens', 200, 'Runs'))),
+        pageContext
+      ).problem
+    ).toContain('pens.title');
+  });
+
+  it('presses the first node of a family of ids, and names none of them by a fixed id', () => {
+    const list = parseUiDump(
+      dump(row('pen-card-b7', 700, 'Later'), row('pen-card-a3', 300, 'Top paddock'))
+    );
+    const step = { family: 'pen-card-', label: 'pens.renameTitle' };
+
+    expect(judgeStep(step, list, context).node?.id).toBe('pen-card-a3');
+    expect(judgeStep(step, parseUiDump(dump(row('pen-row-0', 300, 'x'))), context)).toEqual({});
+  });
+
+  it('does not take a node that only contains the family prefix', () => {
+    const list = parseUiDump(dump(row('old-pen-card-a3', 300, 'Top paddock')));
+
+    expect(judgeStep({ family: 'pen-card-', label: 'pens.renameTitle' }, list, context)).toEqual(
+      {}
+    );
+  });
+
+  it('presses the control a sheet opens from, and knows the sheet by the title it shows', () => {
+    const screen = parseUiDump(dump(row('pen-rename-button', 300, 'Top paddock')));
+    const opened = parseUiDump(
+      dump(row('pen-rename-button', 300, 'Top paddock'), heading('', 900, 'Rename pen'))
+    );
+    const step = { sheet: 'pen-rename-button', label: 'pens.renameTitle' };
+    const labels = ['Rename pen'];
+
+    expect(judgeStep(step, screen, context).node?.id).toBe('pen-rename-button');
+    expect(showsAnywhere(screen, labels)).toBe(false);
+    expect(showsAnywhere(opened, labels)).toBe(true);
+  });
+
+  it('reads a label with a count put into it as that label with any count', () => {
+    const screen = parseUiDump(dump(row('pen-all', 300, 'All pens (12)')));
+    const counted = { ...context, labels: () => ['All pens ({{n}})'] };
+
+    expect(
+      judgeStep({ tap: 'pen-all', label: 'pens.all' }, screen, counted).problem
+    ).toBeUndefined();
+    expect(
+      judgeStep({ tap: 'pen-all', label: 'pens.all' }, screen, {
+        ...context,
+        labels: () => ['All runs ({{n}})'],
+      }).problem
+    ).toContain('pens.all');
+  });
+
+  it('presses a menu entry where its label is shown', () => {
+    const menu = parseUiDump(dump(row('context-menu', 900, 'Move pen')));
+    const menuContext = {
+      ...context,
+      labels: (key: string) => (key === 'pens.move' ? ['Move pen'] : []),
+    };
+
+    expect(judgeStep({ choose: 'move', label: 'pens.move' }, menu, menuContext).node?.text).toBe(
+      'Move pen'
+    );
+    expect(
+      judgeStep({ choose: 'move', label: 'pens.move' }, parseUiDump(dump()), menuContext)
+    ).toEqual({});
   });
 
   it('decodes the entities a dump writes in text', () => {
@@ -1054,6 +1684,9 @@ describe('docs diagrams', () => {
 });
 
 describe('the docs picture guard', () => {
+  const unpicturedProblems = (pages: { path: string; body: string }[]) =>
+    unpicturedIn(pages, ['kennels']);
+
   const BASIC = 'site/src/content/docs/kennels/in-five-minutes.md';
   const ADVANCED = 'site/src/content/docs/kennels/advanced/tuning.md';
 
@@ -1109,6 +1742,73 @@ describe('the docs picture guard', () => {
     expect(problems).toHaveLength(1);
     expect(problems[0]).toContain('kennel.title');
     expect(problems[0]).toContain('kennel.feed');
+  });
+
+  it('fails a label whose only picture sits under another heading', () => {
+    const body = [
+      '## Rename',
+      '',
+      'Tap **{{label kennel.title}}** and type.',
+      '',
+      '## Feed',
+      '',
+      'Tap **{{label kennel.feed}}**.',
+      '',
+      '{{walk yard-kennel}}',
+    ].join('\n');
+
+    const problems = unpicturedProblems([{ path: BASIC, body }]);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('kennel.title');
+    expect(problems[0]).not.toContain('kennel.feed');
+  });
+
+  it('fails a label named after the only picture under its heading', () => {
+    const body = '## Feed\n\n{{walk yard-kennel}}\n\nThen tap **{{label kennel.feed}}**.\n';
+
+    expect(unpicturedProblems([{ path: BASIC, body }])[0]).toContain('kennel.feed');
+  });
+
+  it('passes every label followed by a picture before the next heading', () => {
+    const body = [
+      'Open **{{label kennel.title}}**.',
+      '',
+      '{{walk yard-kennel}}',
+      '',
+      '### Feed',
+      '',
+      'Tap **{{label kennel.feed}}**, then **{{label kennel.title}}** again.',
+      '',
+      '{{gallery kennel-latch open}}',
+    ].join('\n');
+
+    expect(unpicturedProblems([{ path: BASIC, body }])).toEqual([]);
+  });
+
+  it('holds a topic outside the per-label list to one picture on the page', () => {
+    const path = 'site/src/content/docs/yards/in-five-minutes.md';
+    const body = [
+      'Tap **{{label yard.gate}}**.',
+      '',
+      '## Later',
+      '',
+      'Tap **{{label yard.latch}}**.',
+      '',
+      '{{walk yard-gate}}',
+    ].join('\n');
+
+    expect(unpicturedIn([{ path, body }])).toEqual([]);
+    expect(unpicturedIn([{ path, body: 'Tap **{{label yard.gate}}**.' }])).toHaveLength(1);
+    expect(unpicturedIn([{ path, body }], ['yards'])).toHaveLength(1);
+  });
+
+  it('holds the routes and sections pages to a picture after each label', () => {
+    expect(PER_LABEL_TOPICS).toContain('routes-and-sections');
+    const path = 'site/src/content/docs/routes-and-sections/fixing-a-section.md';
+    const body = 'Tap **{{label yard.gate}}**.\n\n## Next\n\n{{walk yard-gate}}';
+
+    expect(unpicturedIn([{ path, body }])).toHaveLength(1);
   });
 
   it('holds the committed pilot pages to the rule', () => {

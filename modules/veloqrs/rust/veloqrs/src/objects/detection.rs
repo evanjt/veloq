@@ -360,6 +360,14 @@ fn drive_checkpoints_with(
     }
 }
 
+/// When the run holding the slot started, in epoch milliseconds.
+pub(crate) fn run_started_at() -> Option<i64> {
+    SECTION_DETECTION_HANDLE
+        .lock_recover()
+        .as_ref()
+        .map(|handle| handle.progress.started_at)
+}
+
 /// Whether the run that owns `slot` still holds the shared handle.
 fn still_running(slot: &Arc<crate::persistence::CheckpointSlot>) -> bool {
     SECTION_DETECTION_HANDLE
@@ -1756,6 +1764,7 @@ mod tests {
         slot.put(crate::persistence::CacheUpdate {
             cache: crate::SectionEvidenceCache::new(),
             folded_ids: std::collections::HashSet::from(["folded".to_string()]),
+            pool: std::collections::HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
         });
@@ -1773,6 +1782,7 @@ mod tests {
         slot.put(crate::persistence::CacheUpdate {
             cache: crate::SectionEvidenceCache::new(),
             folded_ids: std::collections::HashSet::from(["folded".to_string()]),
+            pool: std::collections::HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
         });
@@ -1819,6 +1829,7 @@ mod tests {
         let checkpoint = crate::persistence::CacheUpdate {
             cache: crate::SectionEvidenceCache::new(),
             folded_ids: std::collections::HashSet::from(["early-activity".to_string()]),
+            pool: std::collections::HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
         };
@@ -1848,6 +1859,7 @@ mod tests {
         let checkpoint = crate::persistence::CacheUpdate {
             cache: crate::SectionEvidenceCache::new(),
             folded_ids: std::collections::HashSet::from(["early-activity".to_string()]),
+            pool: std::collections::HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
         };
@@ -1871,6 +1883,7 @@ mod tests {
         let checkpoint = crate::persistence::CacheUpdate {
             cache: crate::SectionEvidenceCache::new(),
             folded_ids: std::collections::HashSet::from(["old-activity".to_string()]),
+            pool: std::collections::HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
         };
@@ -1938,6 +1951,7 @@ mod tests {
             crate::persistence::CacheUpdate {
                 cache: crate::SectionEvidenceCache::new(),
                 folded_ids: std::collections::HashSet::from([folded.to_string()]),
+                pool: std::collections::HashSet::new(),
                 checkpoint: true,
                 boundaries: Vec::new(),
             }

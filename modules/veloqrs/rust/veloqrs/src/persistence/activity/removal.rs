@@ -1012,6 +1012,7 @@ impl PersistentEngine {
         for prefix in [
             super::super::settings_keys::CURVE_REMOVED_AT_PREFIX,
             super::super::settings_keys::CURVE_DEPARTED_PREFIX,
+            super::super::settings_keys::FITNESS_MILESTONE_ANNOUNCED_PREFIX,
             crate::net::garmin_swap::CHECK_KEY_PREFIX,
         ] {
             tx.execute(

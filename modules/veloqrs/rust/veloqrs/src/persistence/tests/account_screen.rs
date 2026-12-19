@@ -267,3 +267,22 @@ fn a_health_source_this_phone_cannot_read_offers_removal_only() {
         }
     }
 }
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_garmin_library_is_shown_what_adding_intervals_brings() {
+    use crate::persistence::library::capabilities::{FfiDataKind as K, FfiNotifyTiming};
+    let data = account_screen_from(&[entry(Garmin, None)], &FfiSourceKind::ADDABLE);
+    assert_eq!(data.compare.now.notify, FfiNotifyTiming::OnOpen);
+    let adding = data
+        .compare
+        .adding
+        .iter()
+        .find(|a| a.kind == Intervals)
+        .expect("intervals.icu is addable");
+    for kind in [K::Calendar, K::SelfReport, K::ActivityExtras] {
+        assert!(adding.adds.contains(&kind), "{kind:?}");
+    }
+    assert_eq!(adding.set.notify, FfiNotifyTiming::Push);
+    assert!(!data.compare.adding.iter().any(|a| a.kind == Garmin));
+}

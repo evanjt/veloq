@@ -55,13 +55,9 @@ jest.mock('@/features/routes/hooks/useSectionRescan', () => ({
     clearResult: jest.fn(),
   }),
 }));
-// The status panels on detection settings read engine state the stub does not
-// carry, and none of them draws a row.
 jest.mock('@/features/settings/components', () => ({
   ...jest.requireActual('@/features/settings/components'),
   BackgroundJobsActivityBar: () => null,
-  ElevationBackfillStatus: () => null,
-  CutoverStatus: () => null,
 }));
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),

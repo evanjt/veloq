@@ -40,6 +40,8 @@ For every ride Veloq keeps its best at {{fact curves.durations.length}} lengths 
 
 Veloq reads at most {{fact curves.maxRideHours}} hours of one ride, since more than that is a recording left running. A missing power reading, or a gap in the ride's clock, counts as zero watts.
 
+{{walk fitness-power-curve}}
+
 ## The straight-line fit
 
 Over a few minutes to about twenty, the work you can do is close to a straight line against time. Veloq fits that line by least squares through your bests from {{fact curves.fitFromSeconds}} to {{fact curves.fitToSeconds}} seconds:

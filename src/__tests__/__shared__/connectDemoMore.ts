@@ -245,6 +245,7 @@ function highlightsOf(a: DemoActivity): Result<'feed.highlights'> {
               isPr: prRoute,
               trend: prRoute ? 1 : 0,
               timeDeltaSeconds: prRoute ? -41 : 18,
+              trendSeconds: null,
               prImprovementSeconds: prRoute ? 41 : null,
             },
           ],
@@ -385,6 +386,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
         ];
   return {
     exerciseGroups: sets,
+    strengthRecord: null,
     fitnessImpact: day
       ? {
           fitness: day.fitness,
@@ -2889,18 +2891,7 @@ export function moreResults(
     'import.begin': { importId: 1, offset: 0 },
     'import.check': { files: [] },
     'import.commit': { jobId: 1 },
-    'import.preview': {
-      preview: {
-        runId: 1,
-        confirmed: false,
-        totals: { new: 39, enhances: 0, held: 2, notActivity: 0, unsupported: 1, unreadable: 0 },
-        kind: 'new',
-        firstStart: null,
-        lastStart: null,
-        sports: [],
-        entries: [],
-      },
-    },
+    'import.entries': { page: { runId: 1, count: 0, months: [], undated: 0, entries: [] } },
     'import.summary': {
       summary: {
         runId: 1,

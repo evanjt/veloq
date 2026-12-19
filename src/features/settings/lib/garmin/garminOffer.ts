@@ -1,10 +1,16 @@
 /**
- * The feed offer to connect Garmin, raised after a download brought rides that
- * intervals.icu holds back from apps.
+ * What the Garmin connector offers the athlete, and where it is said.
  *
- * It is eligible only while the connector is off and at least one such ride came
- * in. Not now records how many there were, and the offer returns only when a
- * later download brings more than that.
+ * With no key held, a download that brought rides intervals.icu holds back gives
+ * the held-back offer: a feed card, declined once with Not now, returning only
+ * when a later download brings more such rides. Without those rides, an athlete
+ * whose intervals.icu syncs Garmin gets the standby line on the first sync, before
+ * any ride has arrived. With a key held, an athlete whose intervals.icu does not
+ * sync Garmin gets the Sources line that names the intervals.icu setting.
+ *
+ * The held-back card wins over the standby line. A held-back ride is stored as an
+ * activity, so the library is no longer empty when one exists, and the standby,
+ * which only shows over an empty library, cannot be the surface that needs it.
  */
 
 interface GarminOfferFacts {
@@ -14,17 +20,31 @@ interface GarminOfferFacts {
   heldBack: number;
   /** The held-back count at the last Not now, or null when never declined. */
   declinedAt: number | null;
+  /**
+   * Whether the athlete's intervals.icu syncs Garmin activities, from its record,
+   * or null when no record is read. A null record means intervals.icu is not
+   * connected, or its answer has not come yet.
+   */
+  garminSyncs: boolean | null;
 }
 
-export interface GarminOffer {
-  /** The held-back rides the card names. */
-  count: number;
-}
+export type GarminOffer =
+  /** The feed card, which names the held-back rides. */
+  | { kind: 'heldBack'; count: number }
+  /** The first-sync standby line: intervals.icu syncs Garmin and no key is held. */
+  | { kind: 'usesGarmin' }
+  /** The Sources line: a key is held and intervals.icu does not sync Garmin. */
+  | { kind: 'linkInIntervals' };
 
 export function garminOffer(facts: GarminOfferFacts): GarminOffer | null {
-  if (facts.connected !== false || facts.heldBack <= 0) return null;
-  if (facts.declinedAt !== null && facts.heldBack <= facts.declinedAt) return null;
-  return { count: facts.heldBack };
+  if (facts.connected === null) return null;
+  if (facts.connected) {
+    return facts.garminSyncs === false ? { kind: 'linkInIntervals' } : null;
+  }
+  if (facts.heldBack > 0 && (facts.declinedAt === null || facts.heldBack > facts.declinedAt)) {
+    return { kind: 'heldBack', count: facts.heldBack };
+  }
+  return facts.garminSyncs === true ? { kind: 'usesGarmin' } : null;
 }
 
 /** The count Not now records: the highest declined at, so a lower count never reopens it. */

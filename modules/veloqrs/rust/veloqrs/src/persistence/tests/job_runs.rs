@@ -511,6 +511,37 @@ fn a_staged_cut_reports_the_history_still_joining() {
     assert_eq!(read(&engine).staged_history, None, "nothing owed");
 }
 
+/// Scenario: a staged cut with tracks still waiting for elevation.
+///
+/// Expected behaviour: the jobs list carries the same staged progress as the
+/// background jobs read, and none once the counts are written.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_jobs_list_carries_the_staged_history() {
+    use crate::persistence::{ELEVATION_STATE_FETCHED, ELEVATION_STATE_UNKNOWN};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("staged_list.db");
+    let engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+    let list = |engine: &PersistentEngine| {
+        crate::persistence::screens::jobs_list_data(&engine.db)
+            .unwrap()
+            .staged_history
+    };
+    assert_eq!(list(&engine), None);
+
+    seed_track(&engine, "a1", ELEVATION_STATE_FETCHED);
+    seed_track(&engine, "a2", ELEVATION_STATE_UNKNOWN);
+    store_diff(&engine, r#"{"token":"t","counts":null}"#);
+    assert_eq!(list(&engine), read(&engine).staged_history);
+    assert!(list(&engine).is_some());
+
+    store_diff(
+        &engine,
+        r#"{"token":"t","counts":{"current":1,"new":0,"changed":0,"gone":0}}"#,
+    );
+    assert_eq!(list(&engine), None);
+}
+
 /// Scenario: a staged cut with more tracks owed than one day's backfill share.
 ///
 /// Expected behaviour: the staged history names the whole days the queue takes

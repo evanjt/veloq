@@ -1412,6 +1412,11 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
+  ubrn_uniffi_veloqrs_fn_method_sectionmanager_areas(
+    uniffiSelf: bigint,
+    sectionIds: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_sectionmanager_delete(
     uniffiSelf: bigint,
     sectionId: Uint8Array,
@@ -1732,6 +1737,25 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     sportType: Uint8Array,
     bpm: number,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_job_command(
+    uniffiSelf: bigint,
+    job: Uint8Array,
+    control: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_job_detail_data(
+    uniffiSelf: bigint,
+    job: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_job_failure_activities(
+    uniffiSelf: bigint,
+    job: Uint8Array,
+    reason: Uint8Array,
+    after: Uint8Array,
+    limit: number,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_jobs_list_data(
@@ -2116,16 +2140,16 @@ interface NativeModuleInterface {
     key: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
-  ubrn_uniffi_veloqrs_fn_method_syncmanager_import_history(
+  ubrn_uniffi_veloqrs_fn_method_syncmanager_import_entries_page(
     uniffiSelf: bigint,
+    runId: number,
+    filter: Uint8Array,
+    offset: number,
     limit: number,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
-  ubrn_uniffi_veloqrs_fn_method_syncmanager_import_preview(
+  ubrn_uniffi_veloqrs_fn_method_syncmanager_import_history(
     uniffiSelf: bigint,
-    runId: number,
-    kind: Uint8Array,
-    offset: number,
     limit: number,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
@@ -2729,6 +2753,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_routemanager_set_representative(): number;
   ubrn_uniffi_veloqrs_checksum_method_sectionmanager_accept(): number;
   ubrn_uniffi_veloqrs_checksum_method_sectionmanager_accept_all(): number;
+  ubrn_uniffi_veloqrs_checksum_method_sectionmanager_areas(): number;
   ubrn_uniffi_veloqrs_checksum_method_sectionmanager_delete(): number;
   ubrn_uniffi_veloqrs_checksum_method_sectionmanager_disable(): number;
   ubrn_uniffi_veloqrs_checksum_method_sectionmanager_enable(): number;
@@ -2790,6 +2815,9 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_health_backup_notice_owed(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_history_range_estimate(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_hr_zone_for(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_job_command(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_job_detail_data(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_job_failure_activities(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_jobs_list_data(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_layout_screens(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_library_sources(): number;
@@ -2866,8 +2894,8 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_garmin_swap_undo(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_get_sync_status(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_hold_garmin_key(): number;
+  ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_entries_page(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_history(): number;
-  ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_preview(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_progress(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_reads_name(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_result(): number;

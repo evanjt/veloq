@@ -9,6 +9,7 @@
 
 import { initialiseI18n, changeLanguage, i18n } from '@/i18n';
 import {
+  NOTIFICATION_DATE_KEYS,
   NOTIFICATION_TEMPLATE_KEYS,
   pushNotificationTemplates,
 } from '@/i18n/notificationTemplates';
@@ -48,6 +49,29 @@ describe('pushNotificationTemplates', () => {
     expect(locale).toBe('en-AU');
     expect(templates.map((pair: { key: string }) => pair.key)).toEqual([
       ...NOTIFICATION_TEMPLATE_KEYS,
+      ...Object.values(NOTIFICATION_DATE_KEYS),
+    ]);
+  });
+
+  vaultIt('stores the locale short date a record names its day with', async () => {
+    const pattern = (key: string) => {
+      const [, templates] = setNotificationTemplates.mock.calls.at(-1);
+      const pair = templates.find((p: { key: string }) => p.key === key);
+      return JSON.parse(pair.value) as { parts: { type: string }[]; months: string[] };
+    };
+
+    pushNotificationTemplates();
+    const monthDay = pattern(NOTIFICATION_DATE_KEYS.monthDay);
+    expect(monthDay.parts.map((p) => p.type)).toEqual(['day', 'literal', 'month']);
+    expect(monthDay.months).toHaveLength(12);
+    expect(pattern(NOTIFICATION_DATE_KEYS.monthDayYear).parts.map((p) => p.type)).toContain('year');
+
+    await changeLanguage('en-US');
+    pushNotificationTemplates();
+    expect(pattern(NOTIFICATION_DATE_KEYS.monthDay).parts.map((p) => p.type)).toEqual([
+      'month',
+      'literal',
+      'day',
     ]);
   });
 

@@ -2013,6 +2013,21 @@
       }
     },
     {
+      "name": "status.jobsList",
+      "write": false,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": "live",
+      "description": "Every background job the phone runs as one row: its state, counts, what it owes, what it waits on, its last run and the controls it offers, with the day's request share and the newest past runs.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkNoAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiJobsListData"
+      }
+    },
+    {
       "name": "status.cache",
       "write": false,
       "reads": [],
@@ -3103,7 +3118,7 @@
       "item": null,
       "clock": [],
       "hold": null,
-      "description": "Checks a sent archive against its digest and scans it, storing nothing. Its status reads scanning, then scanned once import.preview can read what it found.",
+      "description": "Checks a sent archive against its digest and scans it, storing nothing. Its status reads scanning, then scanned once import.summary can read what it found.",
       "params": {
         "$ref": "#/$defs/FfiLinkImportRef"
       },
@@ -3112,18 +3127,18 @@
       }
     },
     {
-      "name": "import.preview",
+      "name": "import.entries",
       "write": false,
       "reads": [],
       "item": null,
       "clock": [],
       "hold": "live",
-      "description": "What the scan of a committed import found: its entries counted by class (new, enhances, held, not an activity, unsupported, unreadable) and one page of one class with the span of its starts and its sports. Null until the import has been scanned.",
+      "description": "One page of the entries a scanned archive holds under a filter, newest start first and undated last: a class, the new entries that could also be rides the phone holds, or one refusal reason. Each entry carries its file name, local start, sport, length, what it adds, the reason it was refused, the ride it matches and its rivals, those still held. The answer carries the filter's count and, on the first page, its months newest first. Null until the import has been scanned.",
       "params": {
-        "$ref": "#/$defs/FfiLinkImportPreviewAsk"
+        "$ref": "#/$defs/FfiLinkImportEntriesAsk"
       },
       "result": {
-        "$ref": "#/$defs/FfiLinkImportPreview"
+        "$ref": "#/$defs/FfiLinkImportEntries"
       }
     },
     {
@@ -3749,6 +3764,17 @@
           },
           "description": "Exercise groups for this activity, with best sets and rest intervals."
         },
+        "strengthRecord": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The volume record a strength session set, in the words of the push\nit sends. None for any other sport, for a session that set none, and\nbefore the app has stored its notification templates."
+        },
         "fitnessImpact": {
           "anyOf": [
             {
@@ -4057,6 +4083,7 @@
       },
       "required": [
         "exerciseGroups",
+        "strengthRecord",
         "fitnessImpact",
         "hasGpsTrack",
         "hasSamples",
@@ -5316,8 +5343,20 @@
         },
         "trend": {
           "type": "number",
-          "description": "-1=slower than preceding avg, 0=neutral, 1=faster",
+          "description": "-1=slower, 0=neutral, 1=faster, by the route insights' rule: the\nmedian of this attempt and the two before it against the median of\nthe three before those.",
           "unit": "code"
+        },
+        "trendSeconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The change between those two medians, recent minus previous, so\nnegative when `trend` is faster. None when `trend` is 0.",
+          "unit": "second"
         },
         "timeDeltaSeconds": {
           "anyOf": [
@@ -5354,6 +5393,7 @@
         "routeName",
         "isPr",
         "trend",
+        "trendSeconds",
         "timeDeltaSeconds",
         "prImprovementSeconds",
         "label"
@@ -5854,17 +5894,6 @@
           "type": "boolean",
           "description": "Whether the one-time pass recount is running on its own thread now."
         },
-        "readyMany": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/FfiReadyManyProgress"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The fetch-again job over a list of activities: running now, or how it\nended, with what is done, failed and left. `None` until one has run\nsince launch."
-        },
         "stagedHistory": {
           "anyOf": [
             {
@@ -5890,7 +5919,6 @@
         "downloadsHeldCause",
         "dailyLimit",
         "passRecountRunning",
-        "readyMany",
         "stagedHistory"
       ],
       "additionalProperties": false,
@@ -7203,6 +7231,48 @@
       "additionalProperties": false,
       "description": "A climbing family's best window per stored length."
     },
+    "FfiControlReason": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "heldUntil": {
+              "type": "object",
+              "properties": {
+                "untilMs": {
+                  "$ref": "#/$defs/WholeNumber",
+                  "unit": "epoch_millisecond"
+                }
+              },
+              "required": [
+                "untilMs"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "heldUntil"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "const": "nothingOwed"
+        },
+        {
+          "const": "alreadyRunning"
+        },
+        {
+          "const": "offline"
+        },
+        {
+          "const": "notStoppable"
+        },
+        {
+          "const": "notOffered"
+        }
+      ],
+      "description": "Why a control cannot be taken."
+    },
     "FfiCorrelation": {
       "anyOf": [
         {
@@ -7505,7 +7575,9 @@
         "hrCurve",
         "writeBack",
         "remotePush",
-        "localNotify"
+        "localNotify",
+        "selfReport",
+        "activityExtras"
       ],
       "description": "One kind of data a library can hold or do."
     },
@@ -10808,6 +10880,31 @@
       ],
       "description": "What a file would give the ride it enhances."
     },
+    "FfiImportCalendarMonth": {
+      "type": "object",
+      "properties": {
+        "year": {
+          "type": "number",
+          "unit": "index"
+        },
+        "month": {
+          "type": "number",
+          "description": "From 1 for January.",
+          "unit": "index"
+        },
+        "count": {
+          "type": "number",
+          "unit": "count"
+        }
+      },
+      "required": [
+        "year",
+        "month",
+        "count"
+      ],
+      "additionalProperties": false,
+      "description": "How many entries of a list start in one calendar month."
+    },
     "FfiImportClass": {
       "type": "string",
       "enum": [
@@ -10820,93 +10917,46 @@
       ],
       "description": "What a scan found an entry of a collection to be."
     },
-    "FfiImportEntry": {
+    "FfiImportEntriesPage": {
       "type": "object",
       "properties": {
-        "index": {
+        "runId": {
           "type": "number",
-          "description": "The entry's place in the collection, from 0.",
-          "unit": "index"
+          "unit": "identifier"
         },
-        "name": {
-          "type": "string",
-          "description": "The entry as the collection names it."
+        "count": {
+          "type": "number",
+          "description": "How many entries the filter holds.",
+          "unit": "count"
         },
-        "size": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "unit": "byte"
-        },
-        "start": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The ride's start.",
-          "unit": "epoch_second"
-        },
-        "sport": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "activityId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The ride the file is held as, or the ride it enhances."
-        },
-        "adds": {
+        "months": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/FfiImportAddition"
+            "$ref": "#/$defs/FfiImportCalendarMonth"
           },
-          "description": "What the file would give the ride it enhances."
+          "description": "The filter's months by the ride's local start, newest first. Carried by\nthe first page only."
         },
-        "reason": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Why the file is not an activity or could not be read."
+        "undated": {
+          "type": "number",
+          "description": "The filter's entries with no start. Carried by the first page only.",
+          "unit": "count"
+        },
+        "entries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiImportListedEntry"
+          }
         }
       },
       "required": [
-        "index",
-        "name",
-        "size",
-        "start",
-        "sport",
-        "activityId",
-        "adds",
-        "reason"
+        "runId",
+        "count",
+        "months",
+        "undated",
+        "entries"
       ],
       "additionalProperties": false,
-      "description": "One scanned entry, as the preview lists it."
+      "description": "One page of a list of a scanned run's entries."
     },
     "FfiImportFailureGroup": {
       "type": "object",
@@ -10934,6 +10984,44 @@
       ],
       "additionalProperties": false,
       "description": "The files an import refused for one reason."
+    },
+    "FfiImportFilter": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/FfiImportFilterKind"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Narrows the entries to those the scan gave this reason, an empty one\nfor those it gave none. Absent for every reason."
+        }
+      },
+      "required": [
+        "kind",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "description": "Which entries of a scanned run a list shows."
+    },
+    "FfiImportFilterKind": {
+      "type": "string",
+      "enum": [
+        "new",
+        "enhances",
+        "held",
+        "notActivity",
+        "unsupported",
+        "unreadable",
+        "possibleDuplicates"
+      ],
+      "description": "What a list of a scanned run's entries is of."
     },
     "FfiImportHalt": {
       "anyOf": [
@@ -10966,6 +11054,123 @@
         }
       ],
       "description": "Why an import ended before the collection did."
+    },
+    "FfiImportListedEntry": {
+      "type": "object",
+      "properties": {
+        "index": {
+          "type": "number",
+          "description": "The entry's place in the collection, from 0.",
+          "unit": "index"
+        },
+        "kind": {
+          "$ref": "#/$defs/FfiImportClass"
+        },
+        "name": {
+          "type": "string",
+          "description": "The last component of the entry's path."
+        },
+        "path": {
+          "type": "string",
+          "description": "The entry as the collection names it."
+        },
+        "startLocal": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The ride's start by the clock on its wall.",
+          "unit": "epoch_second"
+        },
+        "sport": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "elapsed": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "second"
+        },
+        "distance": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "metre"
+        },
+        "adds": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiImportAddition"
+          },
+          "description": "What the file would give the ride it enhances."
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why the file is not an activity or could not be read."
+        },
+        "matched": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiImportRide"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The held ride the file is, or the one it enhances. Absent when that\nride has since been removed."
+        },
+        "rivals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiImportRide"
+          },
+          "description": "The held rides a new entry could also be, those still held."
+        }
+      },
+      "required": [
+        "index",
+        "kind",
+        "name",
+        "path",
+        "startLocal",
+        "sport",
+        "elapsed",
+        "distance",
+        "adds",
+        "reason",
+        "matched",
+        "rivals"
+      ],
+      "additionalProperties": false,
+      "description": "One scanned entry of a list, with what a row of it shows."
     },
     "FfiImportMonth": {
       "type": "object",
@@ -11020,76 +11225,6 @@
       ],
       "additionalProperties": false,
       "description": "How many entries of the three classes a scan can store or skip fall in one\nstretch of the calendar."
-    },
-    "FfiImportPreview": {
-      "type": "object",
-      "properties": {
-        "runId": {
-          "type": "number",
-          "unit": "identifier"
-        },
-        "confirmed": {
-          "type": "boolean",
-          "description": "Whether the athlete has confirmed the import."
-        },
-        "totals": {
-          "$ref": "#/$defs/FfiImportTotals"
-        },
-        "kind": {
-          "$ref": "#/$defs/FfiImportClass",
-          "description": "The class the page and the span are of."
-        },
-        "firstStart": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The first start among the class's entries.",
-          "unit": "epoch_second"
-        },
-        "lastStart": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The last start among the class's entries.",
-          "unit": "epoch_second"
-        },
-        "sports": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/FfiImportSport"
-          },
-          "description": "The class's entries per sport, the commonest first."
-        },
-        "entries": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/FfiImportEntry"
-          },
-          "description": "The page asked for, in the collection's order."
-        }
-      },
-      "required": [
-        "runId",
-        "confirmed",
-        "totals",
-        "kind",
-        "firstStart",
-        "lastStart",
-        "sports",
-        "entries"
-      ],
-      "additionalProperties": false,
-      "description": "A scanned collection's totals, and one page of one class with the span of\nits starts and its sports."
     },
     "FfiImportRefusal": {
       "type": "object",
@@ -11308,6 +11443,63 @@
       ],
       "additionalProperties": false,
       "description": "One entry of a run's result."
+    },
+    "FfiImportRide": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "start": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "epoch_second"
+        },
+        "sport": {
+          "type": "string"
+        },
+        "distance": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "metre"
+        },
+        "elapsed": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "second"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "start",
+        "sport",
+        "distance",
+        "elapsed"
+      ],
+      "additionalProperties": false,
+      "description": "A ride the library holds, as an entry names the one it matches or could be."
     },
     "FfiImportRunState": {
       "type": "string",
@@ -12005,12 +12197,136 @@
       ],
       "description": "What an interval is, as intervals.icu labels it."
     },
+    "FfiJobControl": {
+      "type": "string",
+      "enum": [
+        "pause",
+        "resume",
+        "runNow",
+        "cancelRun",
+        "catchUpFaster",
+        "retryFailed"
+      ],
+      "description": "One thing the athlete can ask of a job."
+    },
+    "FfiJobControlState": {
+      "type": "object",
+      "properties": {
+        "control": {
+          "$ref": "#/$defs/FfiJobControl"
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiControlReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it cannot be taken, when `enabled` is false."
+        }
+      },
+      "required": [
+        "control",
+        "enabled",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "description": "A control a job offers, and whether it can be taken now."
+    },
+    "FfiJobRow": {
+      "type": "object",
+      "properties": {
+        "job": {
+          "$ref": "#/$defs/BackgroundJob"
+        },
+        "state": {
+          "$ref": "#/$defs/FfiJobState"
+        },
+        "done": {
+          "type": "number",
+          "description": "What the run in flight has done of `total`, zero when the job counts\nnothing.",
+          "unit": "count"
+        },
+        "total": {
+          "type": "number",
+          "description": "What the run in flight set out to do, zero when the job counts nothing.",
+          "unit": "count"
+        },
+        "owed": {
+          "type": "number",
+          "description": "What waits for the job while it rests.",
+          "unit": "count"
+        },
+        "waitsOn": {
+          "$ref": "#/$defs/FfiJobWait"
+        },
+        "untilMs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WholeNumber"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the wait ends, in epoch milliseconds, when it has an end.",
+          "unit": "epoch_millisecond"
+        },
+        "lastRun": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiJobRun"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The last run this install recorded, `None` before the first."
+        },
+        "controls": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiJobControlState"
+          },
+          "description": "What the athlete can do to the job now. A control the job does not offer\nin this state is absent; one it offers and cannot take now is listed\nwith its reason."
+        },
+        "notStoppable": {
+          "type": "boolean",
+          "description": "The job must not be stopped, so it offers no pause or cancel and refuses\nboth: the pass recount rewrites every section's passes under one rule,\nand the library check is read only and short."
+        },
+        "failedActivities": {
+          "type": "number",
+          "description": "The activities this job has a standing error for, each counted once\nwhatever its reason, zero when it has none or keeps no error store.",
+          "unit": "count"
+        }
+      },
+      "required": [
+        "job",
+        "state",
+        "done",
+        "total",
+        "owed",
+        "waitsOn",
+        "untilMs",
+        "lastRun",
+        "controls",
+        "notStoppable",
+        "failedActivities"
+      ],
+      "additionalProperties": false,
+      "description": "One job as the jobs list shows it."
+    },
     "FfiJobRun": {
       "type": "object",
       "properties": {
         "job": {
           "$ref": "#/$defs/BackgroundJob",
-          "description": "detection, elevationBackfill, streamBackfill, cutover, passRecount,\nlibraryCheck, partRepair, temperatureBackfill, partRederive, sync,\noriginalFiles, garminPull, collectionImport or backup."
+          "description": "detection, elevationBackfill, streamBackfill, cutover, passRecount,\nlibraryCheck, partRepair, temperatureBackfill, rederive, sync,\noriginalFiles, garminPull, collectionImport, backup, trackDownload,\nactivityRefetch, recordingUpload, heatmapTiles, newGround, offlineMap,\nrouteGrouping or gpxExport."
         },
         "finishedAt": {
           "$ref": "#/$defs/WholeNumber",
@@ -12130,6 +12446,115 @@
       ],
       "additionalProperties": false,
       "description": "One past run, as the history lists it."
+    },
+    "FfiJobState": {
+      "type": "string",
+      "enum": [
+        "running",
+        "waiting",
+        "paused",
+        "done",
+        "failed",
+        "held",
+        "idle"
+      ],
+      "description": "Where a job stands now."
+    },
+    "FfiJobWait": {
+      "anyOf": [
+        {
+          "const": "none"
+        },
+        {
+          "const": "network"
+        },
+        {
+          "const": "dailyShare"
+        },
+        {
+          "const": "upstream"
+        },
+        {
+          "const": "sharedPool"
+        },
+        {
+          "type": "object",
+          "properties": {
+            "anotherJob": {
+              "type": "object",
+              "properties": {
+                "job": {
+                  "$ref": "#/$defs/BackgroundJob"
+                }
+              },
+              "required": [
+                "job"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "anotherJob"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "const": "athlete"
+        },
+        {
+          "const": "nextLaunch"
+        }
+      ],
+      "description": "What a job waits on while it rests."
+    },
+    "FfiJobsListData": {
+      "type": "object",
+      "properties": {
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiJobRow"
+          },
+          "description": "Every job the engine runs, one row each, in a fixed order."
+        },
+        "dailyLimit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiDailyLimit"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the backfill has drawn of today's allowance and when it resets.\n`None` where the governor only paces."
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiJobRunEntry"
+          },
+          "description": "The newest past runs, newest first, sync included."
+        },
+        "stagedHistory": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiStagedHistory"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How much of the library at the staged cut has its elevation decided,\nwhile older activities are still joining. `None` once the counts are\nwritten, and for a library that never staged."
+        }
+      },
+      "required": [
+        "rows",
+        "dailyLimit",
+        "history",
+        "stagedHistory"
+      ],
+      "additionalProperties": false,
+      "description": "The jobs list: every engine job in one row shape, the day's request share\nand the newest past runs."
     },
     "FfiLabelChange": {
       "type": "object",
@@ -16558,6 +16983,55 @@
       "additionalProperties": false,
       "description": "What `import.commit` answers once the archive is whole and its scan has\nbegun. The scan and the job that stores it are named by the import id."
     },
+    "FfiLinkImportEntries": {
+      "type": "object",
+      "properties": {
+        "page": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiImportEntriesPage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "page"
+      ],
+      "additionalProperties": false,
+      "description": "What `import.entries` answers: one page of the entries a filter holds,\nnewest start first, with the filter's count and, on the first page, its\nmonths. `page` is null until the import has been scanned."
+    },
+    "FfiLinkImportEntriesAsk": {
+      "type": "object",
+      "properties": {
+        "importId": {
+          "type": "number",
+          "unit": "identifier"
+        },
+        "filter": {
+          "$ref": "#/$defs/FfiImportFilter"
+        },
+        "offset": {
+          "type": "number",
+          "unit": "count"
+        },
+        "limit": {
+          "type": "number",
+          "description": "At most 500.",
+          "unit": "count"
+        }
+      },
+      "required": [
+        "importId",
+        "filter",
+        "offset",
+        "limit"
+      ],
+      "additionalProperties": false,
+      "description": "What `import.entries` is asked: which import, which filter of its entries\nand which page of them."
+    },
     "FfiLinkImportFailure": {
       "type": "object",
       "properties": {
@@ -16615,55 +17089,6 @@
       ],
       "additionalProperties": false,
       "description": "One digest `import.check` was asked about."
-    },
-    "FfiLinkImportPreview": {
-      "type": "object",
-      "properties": {
-        "preview": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/FfiImportPreview"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "preview"
-      ],
-      "additionalProperties": false,
-      "description": "What `import.preview` answers: the scan's totals by class and one page of\none class, as the app's own preview reads them. `preview` is null until the\nimport has been scanned."
-    },
-    "FfiLinkImportPreviewAsk": {
-      "type": "object",
-      "properties": {
-        "importId": {
-          "type": "number",
-          "unit": "identifier"
-        },
-        "kind": {
-          "$ref": "#/$defs/FfiImportClass"
-        },
-        "offset": {
-          "type": "number",
-          "unit": "count"
-        },
-        "limit": {
-          "type": "number",
-          "description": "At most 500.",
-          "unit": "count"
-        }
-      },
-      "required": [
-        "importId",
-        "kind",
-        "offset",
-        "limit"
-      ],
-      "additionalProperties": false,
-      "description": "What `import.preview` is asked: which import, and which page of which\nclass of its entries."
     },
     "FfiLinkImportRef": {
       "type": "object",
@@ -24261,38 +24686,6 @@
       "additionalProperties": false,
       "description": "Ranked sections for one sport, paired with the sport label. One element\nper input sport in `get_ranked_sections_batch`."
     },
-    "FfiReadyManyProgress": {
-      "type": "object",
-      "properties": {
-        "running": {
-          "type": "boolean",
-          "description": "Whether the job is running now."
-        },
-        "done": {
-          "type": "number",
-          "description": "Activities readied, owing nothing afterwards.",
-          "unit": "count"
-        },
-        "failed": {
-          "type": "number",
-          "description": "Activities that still owe something after their turn.",
-          "unit": "count"
-        },
-        "left": {
-          "type": "number",
-          "description": "Activities whose turn has not come, or never will because the job\nstopped or the credential was refused.",
-          "unit": "count"
-        }
-      },
-      "required": [
-        "running",
-        "done",
-        "failed",
-        "left"
-      ],
-      "additionalProperties": false,
-      "description": "What the job has done so far, for `status.backgroundJobs`."
-    },
     "FfiRecentPr": {
       "type": "object",
       "properties": {
@@ -24529,7 +24922,7 @@
               "type": "null"
             }
           ],
-          "description": "Seconds faster than the step before. `None` on the first step.",
+          "description": "Seconds faster than the step before. The record's own step is measured\nagainst the best other outing instead. `None` on the first step unless\nthat step is the record.",
           "unit": "second"
         },
         "improvementSpeed": {
@@ -24541,7 +24934,7 @@
               "type": "null"
             }
           ],
-          "description": "Metres per second faster than the step before. `None` on the first\nstep.",
+          "description": "Metres per second faster than the step before, with the record's own\nstep measured against the best other outing as `improvement_secs` is.\n`None` on the first step unless that step is the record.",
           "unit": "metre_per_second"
         },
         "improvementPace": {

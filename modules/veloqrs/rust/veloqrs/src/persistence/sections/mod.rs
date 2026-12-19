@@ -1517,6 +1517,55 @@ impl PersistentEngine {
         Ok(())
     }
 
+    /// Cut every stored ride the applying run did not fold, and that a run
+    /// starting now would pool, against the derived sections just written. The
+    /// run's batch carries portions only for its own pool, so a ride stored
+    /// while it ran, and attached at once, would otherwise lose the rows the
+    /// wipe cascaded. A ride the pool holds back, such as one still owed its
+    /// elevation, stays off the catalogue as it would for the run itself. An
+    /// apply with no pool to compare keeps its rows as they stand.
+    fn cut_rides_outside_the_pool(&self, tx: &rusqlite::Connection) -> SqlResult<()> {
+        let Some(pool) = &self.apply_pool else {
+            return Ok(());
+        };
+        let written: HashSet<String> = {
+            let mut stmt = tx.prepare(&format!(
+                "SELECT id FROM sections WHERE {DERIVED_SECTION_PREDICATE}"
+            ))?;
+            stmt.query_map([], |row| row.get(0))?
+                .collect::<SqlResult<_>>()?
+        };
+        let outside: Vec<String> = self
+            .detect_pool_ids()
+            .into_iter()
+            .filter(|id| !pool.contains(id))
+            .collect();
+        for activity_id in outside.iter().map(String::as_str) {
+            let matched = self.matched_section_portions(activity_id, false);
+            let heartrate = self.load_heartrate_series(activity_id);
+            let power = self.load_power_series(activity_id);
+            for (section_id, portions) in matched {
+                if !written.contains(&section_id) {
+                    continue;
+                }
+                for portion in &portions {
+                    self.insert_section_activity_with_sensors(
+                        &section_id,
+                        activity_id,
+                        &portion.direction,
+                        portion.start_index,
+                        portion.end_index,
+                        portion.distance_meters,
+                        heartrate.as_deref(),
+                        power.as_deref(),
+                    )
+                    .map_err(|e| rusqlite::Error::ToSqlConversionFailure(e.into()))?;
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// The detection method that cut the stored catalogue, absent until a save
     /// has run under a build that records it.
     pub fn catalogue_detection_method(&self) -> Option<String> {

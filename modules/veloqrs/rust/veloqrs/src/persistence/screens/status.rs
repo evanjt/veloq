@@ -625,11 +625,60 @@ pub(crate) fn jobs_list_data_under(
     let database = |error: rusqlite::Error| crate::error::VeloqError::database(error.to_string());
     let owed = OwedWork::read(conn, live).map_err(database)?;
     let runs = job_runs(conn).map_err(database)?;
+    let (share_today, drawn_today) = crate::net::governor::backfill_day_today();
+    let left_today = crate::net::governor::share_left(share_today, drawn_today).unwrap_or_default();
+    let allowance = crate::net::governor::backfill_allowance_now();
     Ok(crate::FfiJobsListData {
         rows: job_rows(live, &owed, &runs),
         daily_limit: live.daily_limit,
         history: job_run_history(conn, HISTORY_SHOWN).map_err(database)?,
+        staged_history: staged_history_read(conn, allowance, left_today),
     })
+}
+
+/// The staged cut's history progress with the days the tracks still owed take
+/// on `allowance`, after what is `left_today`. `None` when no cut is joining.
+fn staged_history_read(
+    conn: &rusqlite::Connection,
+    allowance: crate::net::governor::Allowance,
+    left_today: u32,
+) -> Option<crate::FfiStagedHistory> {
+    crate::persistence::cutover::pooled::staged_history(conn).map(|(done, total)| {
+        crate::FfiStagedHistory {
+            done,
+            total,
+            days_to_finish: crate::net::governor::days_to_draw(
+                u64::from(total.saturating_sub(done)),
+                allowance,
+                left_today,
+            ),
+        }
+    })
+}
+
+/// One job's page: its row as the list serves it, its progress with the
+/// activity in hand and the engine's estimate of the time left, what limits it
+/// and its last runs.
+pub fn job_detail_data(
+    conn: &rusqlite::Connection,
+    job: crate::persistence::job_runs::BackgroundJob,
+) -> Result<crate::FfiJobDetail, crate::error::VeloqError> {
+    job_detail_data_under(
+        conn,
+        job,
+        &crate::persistence::job_registry::LiveJobs::now(conn),
+    )
+}
+
+/// The job's page with the jobs' process state as `live` holds it. Counts and
+/// keyed lookups only, so the read runs the same statements on any library.
+pub(crate) fn job_detail_data_under(
+    conn: &rusqlite::Connection,
+    job: crate::persistence::job_runs::BackgroundJob,
+    live: &crate::persistence::job_registry::LiveJobs,
+) -> Result<crate::FfiJobDetail, crate::error::VeloqError> {
+    crate::persistence::job_detail::job_detail(conn, job, live)
+        .map_err(|error| crate::error::VeloqError::database(error.to_string()))
 }
 
 /// The background jobs' last runs and what they still owe, from one SQLite
@@ -686,18 +735,6 @@ pub(crate) fn background_jobs_data_under(
         downloads_held_cause: hold.map(|hold| crate::FfiHoldCause::from(hold.cause)),
         daily_limit: crate::net::governor::daily_limit(),
         pass_recount_running,
-        ready_many: Some(crate::net::ready_many::READY_MANY.progress())
-            .filter(|progress| *progress != Default::default()),
-        staged_history: crate::persistence::cutover::pooled::staged_history(conn).map(
-            |(done, total)| crate::FfiStagedHistory {
-                done,
-                total,
-                days_to_finish: crate::net::governor::days_to_draw(
-                    u64::from(total.saturating_sub(done)),
-                    allowance,
-                    left_today,
-                ),
-            },
-        ),
+        staged_history: staged_history_read(conn, allowance, left_today),
     })
 }

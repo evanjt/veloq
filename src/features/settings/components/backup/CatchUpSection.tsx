@@ -2,6 +2,8 @@ import React from 'react';
 import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { FfiCatchUp } from 'veloqrs';
+import { navigateTo } from '@/shared/app/navigation';
+import { jobPath, jobTitle } from '../BackgroundJobsActivityBar';
 import { formatFileSize } from '@/shared/format/format';
 import { formatPercent } from '@/shared/format/number';
 import { Button, Row, SectionTitle, Txt } from '@/shared/ui';
@@ -9,6 +11,9 @@ import { RowGroup } from '@/shared/ui/RowGroup';
 import { SettingsCard } from '../SettingsCard';
 import { settingsStyles } from '../settingsStyles';
 import { backupStyles as styles } from './backupStyles';
+
+/** The jobs that fetch or rebuild what the library still owes, each with its own page. */
+const CATCH_UP_JOBS = ['rederive', 'originalFiles'] as const;
 
 /**
  * The downloads the library still owes, shown only while there are some. The engine counts them and
@@ -68,6 +73,17 @@ export function CatchUpSection({
               ) : null}
             </View>
           </Row>
+          {CATCH_UP_JOBS.map((job) => (
+            <Row
+              key={job}
+              testID={`backup-catch-up-job-${job}`}
+              behaviour="navigate"
+              accessibilityLabel={jobTitle(t, job)}
+              onPress={() => navigateTo(jobPath(job))}
+            >
+              <Txt role="body">{jobTitle(t, job)}</Txt>
+            </Row>
+          ))}
         </RowGroup>
       </SettingsCard>
     </>

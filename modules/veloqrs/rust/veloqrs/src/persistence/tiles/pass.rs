@@ -79,6 +79,18 @@ pub(crate) fn tile_pass_running() -> bool {
     tile_pass_slot().is_some()
 }
 
+/// Ask the pass drawing now to stop between tiles. Answers whether one was
+/// going.
+pub(crate) fn cancel_tile_pass() -> bool {
+    match tile_pass_slot().as_ref() {
+        Some(token) => {
+            token.cancel();
+            true
+        }
+        None => false,
+    }
+}
+
 /// The attempt-store identity of the one tile pass.
 pub(super) fn tile_pass_key() -> JobKey {
     JobKey::new("tile_pass", &[])

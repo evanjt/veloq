@@ -40,6 +40,8 @@ Veloq judges a ride against thresholds: your FTP for power, your threshold heart
 
 You see and change them under {{label settings.groupCollects}} in Settings, on **{{label thresholds.title}}**.
 
+{{walk settings-thresholds}}
+
 ## Which figure is used
 
 A figure is read for the day of the ride, not for today, so a threshold you raise later does not rewrite how an old ride was judged. For one ride and one figure, Veloq takes the first of these that has one:

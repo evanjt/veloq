@@ -1,0 +1,52 @@
+---
+title: Sleep and wellness
+description: Where your HRV, resting heart rate, sleep and weight come from, how the trend lines are smoothed, and how to choose a source.
+sidebar:
+  order: 5
+claims:
+  - says: The wellness card charts five measures, HRV, resting heart rate, sleep, sleep score and weight.
+    proof: src/features/wellness/components/WellnessTrendsChart.tsx
+  - says: The card is absent when no source gives wellness.
+    proof: src/features/wellness/hooks/useHasWellnessSource.ts
+  - says: The wellness order screen offers each connector Up and Down, and a way to take wellness from one only.
+    proof: src/features/settings/components/WellnessConnectorOrder.tsx
+  - says: Each wellness figure is taken from the first source in the order that has it.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness_resolve.rs#resolve_day
+  - says: HRV measured by different methods is labelled and never mixed in one trend.
+    proof: src/features/wellness/lib/wellnessSourceCopy.ts
+  - says: Smoothing offers Auto and a choice of window, and Auto widens with the range.
+    proof: src/shared/math/smoothing.ts
+---
+
+Under the fitness chart there is a card for how your body is doing: **{{label metrics.hrv}}**, **{{label wellness.restingHR}}**, **{{label wellness.sleep}}**, **{{label wellness.sleepScore}}** and **{{label wellness.weight}}**.
+
+{{walk tab-fitness}}
+
+If nothing gives Veloq wellness data, the card is not there at all. Pick a range and each row shows the low, high and average for it. Drag to read a day.
+
+## Where each figure comes from
+
+Four things can supply wellness: intervals.icu, a Garmin connection, Health Connect on Android, and Apple Health on iPhone and iPad. For each day, Veloq takes each figure from the **first source in your order that has that figure**. HRV can come from Garmin while weight comes from intervals.icu on the same day. Weight also reads the activity files you have imported, after the four sources.
+
+By default the order is intervals.icu, Garmin, Health Connect, Apple Health. With two or more connectors on, a **{{label sources.wellnessOrder.title}}** control appears on the Account screen. Move a connector up or down, or choose **{{label sources.wellnessOrder.only}}**.
+
+What each can give:
+
+- **Garmin** (needs your Garmin key): resting heart rate, HRV as last night's average, sleep, sleep score, weight, body fat, VO2max and steps.
+- **Health Connect** (Android): resting heart rate, HRV, sleep and weight.
+- **Apple Health** (iPhone and iPad): resting heart rate, HRV, sleep and weight.
+- **intervals.icu** is the only source of soreness, fatigue, stress, mood and motivation.
+
+Veloq stores steps, VO2max and body fat, but does not chart them yet.
+
+## HRV is not one number
+
+Garmin, Apple Health and the others measure HRV in different ways. Veloq labels each ("HRV, overnight average", "HRV by SDNN") and never mixes two methods in one line. If your sources change method partway through, the days that do not match the majority are left blank rather than drawn as a jump.
+
+## Smoothing
+
+Daily readings are noisy. Tap the smoothing chip to choose **{{label wellness.smoothingNone}}**, a window from 3 to 28 days, or **{{label wellness.smoothingAuto}}**. Auto uses no smoothing for a week and widens as the range does. The line is smoothed, but when you drag to a day the reading is that day's own.
+
+## Arrows on the summary
+
+On the summary card and the widget, an arrow compares today with the nearest reading a day back (a week for weight). It needs earlier readings to compare with, and it ignores changes too small to mean something: 2 ms of HRV, 1 bpm of resting heart rate, 0.3 kg of weight. Weight, fatigue and form never read as better or worse.

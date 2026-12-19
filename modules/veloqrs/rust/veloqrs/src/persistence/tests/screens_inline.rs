@@ -184,6 +184,48 @@ fn a_range_that_ended_earlier_holds_no_lap_after_its_end() {
     assert_eq!(data.histograms.forward.expect("histogram").binned, 3);
 }
 
+/// Scenario: a section ridden mostly on road bikes and twice on a gravel bike,
+/// opened from a gravel ride with no sport asked for.
+///
+/// Expected behaviour: the page is answered for the gravel ride's sport, not
+/// the most traversed one; with no highlight it is still the most traversed.
+#[test]
+fn a_highlighted_activity_chooses_the_sport_the_page_is_read_in() {
+    use crate::persistence::fitness::performances::laps;
+    let road: Vec<_> = (1..=10).map(|d| lap_record(d, 300.0)).collect();
+    let gravel = vec![lap_record(40, 400.0), lap_record(41, 410.0)];
+    let road_rows = std::sync::Arc::new(laps::summarise(1000.0, road));
+    let gravel_rows = std::sync::Arc::new(laps::summarise(1000.0, gravel));
+    let sports = [("Ride".to_string(), 10), ("GravelRide".to_string(), 2)];
+    let sport_of = |highlight: Option<&str>| {
+        super::section_detail_from(
+            &sports,
+            Some(1000.0),
+            None,
+            0,
+            None,
+            crate::FfiPerformanceSubject::Section,
+            highlight,
+            true,
+            |_, _| Vec::new(),
+            |_| Some(std::sync::Arc::new(None)),
+            |_, _, _| None,
+            || None,
+            |_| Vec::new(),
+            |_, _, _| 0,
+            |sport, rows| match (sport, rows) {
+                (Some("Ride"), laps::Rows::Included) => road_rows.clone(),
+                (Some("GravelRide"), laps::Rows::Included) => gravel_rows.clone(),
+                _ => std::sync::Arc::new(laps::empty()),
+            },
+        )
+        .sport_type
+    };
+    assert_eq!(sport_of(Some("act40")).as_deref(), Some("GravelRide"));
+    assert_eq!(sport_of(Some("unknown")).as_deref(), Some("Ride"));
+    assert_eq!(sport_of(None).as_deref(), Some("Ride"));
+}
+
 #[test]
 fn activity_load_impact_is_marginal_and_additive() {
     let one = super::activity_load_impact(Some(100.0), "Ride", (42, 7)).unwrap();
@@ -6564,6 +6606,7 @@ fn an_activity_holds_a_record_by_a_section_pr_or_a_route_highlight_only() {
         label: "Loop".into(),
         is_pr,
         trend: 0,
+        trend_seconds: None,
         time_delta_seconds: None,
         pr_improvement_seconds: None,
     };

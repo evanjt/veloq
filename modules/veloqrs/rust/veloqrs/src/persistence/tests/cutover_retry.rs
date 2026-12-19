@@ -12,6 +12,7 @@ fn test_commit_switch_retry_keeps_detect_checkpoint() {
     engine.persist_evidence_checkpoint(&super::super::CacheUpdate {
         cache: super::super::SectionEvidenceCache::new(),
         folded_ids: folded_ids.clone(),
+        pool: HashSet::new(),
         checkpoint: true,
         boundaries: Vec::new(),
     });
@@ -61,6 +62,7 @@ fn assert_timeout_then_retry(
         checkpoint: RefCell::new(Some(super::super::CacheUpdate {
             cache: super::super::SectionEvidenceCache::new(),
             folded_ids: folded_ids.clone(),
+            pool: HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
         })),
@@ -154,6 +156,7 @@ fn test_cutover_detect_killed_before_the_limit_resumes_from_its_checkpoint() {
         checkpoint: RefCell::new(Some(super::super::CacheUpdate {
             cache: super::super::SectionEvidenceCache::new(),
             folded_ids: folded_ids.clone(),
+            pool: HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
         })),
@@ -221,6 +224,7 @@ fn test_a_final_update_read_mid_wait_travels_with_the_answer() {
         final_update: RefCell::new(Some(super::super::CacheUpdate {
             cache: super::super::SectionEvidenceCache::new(),
             folded_ids: HashSet::from(["a1".to_string()]),
+            pool: HashSet::from(["a1".to_string()]),
             checkpoint: false,
             boundaries: Vec::new(),
         })),
@@ -356,6 +360,7 @@ fn test_a_run_that_times_out_adopts_its_worker_and_keeps_its_checkpoint() {
         checkpoint: std::sync::Mutex::new(Some(super::super::CacheUpdate {
             cache: super::super::SectionEvidenceCache::new(),
             folded_ids: HashSet::from(["a1".to_string()]),
+            pool: HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
         })),

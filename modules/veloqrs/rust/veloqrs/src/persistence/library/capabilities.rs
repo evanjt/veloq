@@ -5,7 +5,9 @@
 //! is the sources connected now plus what the phone computes itself, so a
 //! surface asks the answer and never a source kind by name.
 
-use super::sources::{FfiLibrarySourceEntry, FfiSourceKind, FfiSourceScheme, FfiSourceState};
+use super::sources::{
+    FfiLibrarySourceEntry, FfiSourceKind, FfiSourceRun, FfiSourceScheme, FfiSourceState,
+};
 
 /// One kind of data a library can hold or do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
@@ -49,6 +51,11 @@ pub enum FfiDataKind {
     RemotePush,
     /// The phone telling the athlete something changed.
     LocalNotify,
+    /// How the athlete felt, entered on an activity or a day.
+    SelfReport,
+    /// Per-activity figures beyond the streams: strain, heart rate recovery
+    /// and weather.
+    ActivityExtras,
 }
 
 /// What kind of thing a [`FfiDataKind`] is.
@@ -63,7 +70,7 @@ pub enum DataClass {
 
 impl FfiDataKind {
     /// Every kind, in the order a library answers them.
-    pub const ALL: [FfiDataKind; 18] = [
+    pub const ALL: [FfiDataKind; 20] = [
         FfiDataKind::Activities,
         FfiDataKind::Census,
         FfiDataKind::DetailBodies,
@@ -82,6 +89,8 @@ impl FfiDataKind {
         FfiDataKind::WriteBack,
         FfiDataKind::RemotePush,
         FfiDataKind::LocalNotify,
+        FfiDataKind::SelfReport,
+        FfiDataKind::ActivityExtras,
     ];
 
     pub const fn class(self) -> DataClass {
@@ -149,6 +158,8 @@ pub const fn declared(kind: FfiSourceKind) -> Declaration {
                 K::Search,
                 K::WriteBack,
                 K::RemotePush,
+                K::SelfReport,
+                K::ActivityExtras,
             ],
             refills_cleared_ride: true,
             pull: Pull::Engine,
@@ -280,10 +291,87 @@ pub fn library_capabilities(sources: &[FfiLibrarySourceEntry]) -> Vec<FfiDataCap
         .collect()
 }
 
+/// When the athlete hears that something changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiNotifyTiming {
+    /// The source pushes, so the alert comes as the change happens.
+    Push,
+    /// The phone finds out when the app next opens or runs in the background.
+    OnOpen,
+    /// Nothing tells the athlete.
+    None,
+}
+
+/// What one set of sources brings: every data kind and when changes are told.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSourceSet {
+    pub rows: Vec<FfiDataCapability>,
+    pub notify: FfiNotifyTiming,
+}
+
+/// When a set of connected sources tells the athlete of a change, read from
+/// the answers for push and for a local alert.
+fn notify_timing(rows: &[FfiDataCapability]) -> FfiNotifyTiming {
+    let supplied = |kind| {
+        rows.iter()
+            .any(|c| c.kind == kind && c.availability == FfiAvailability::Supplied)
+    };
+    if supplied(FfiDataKind::RemotePush) {
+        FfiNotifyTiming::Push
+    } else if supplied(FfiDataKind::LocalNotify) {
+        FfiNotifyTiming::OnOpen
+    } else {
+        FfiNotifyTiming::None
+    }
+}
+
+/// What `sources` bring, answered as [`library_capabilities`] does.
+pub fn source_set(sources: &[FfiLibrarySourceEntry]) -> FfiSourceSet {
+    let rows = library_capabilities(sources);
+    let notify = notify_timing(&rows);
+    FfiSourceSet { rows, notify }
+}
+
+/// A source of `kind` signed in by `scheme`, as it would stand once added.
+pub fn hypothetical_source(
+    kind: FfiSourceKind,
+    scheme: Option<FfiSourceScheme>,
+) -> FfiLibrarySourceEntry {
+    FfiLibrarySourceEntry {
+        kind,
+        scheme,
+        account_ref: None,
+        enabled: true,
+        needs_access: false,
+        state: FfiSourceState::Connected,
+        added_at: 0.0,
+        removed_at: None,
+        last_success_at: None,
+        last_error: None,
+        last_error_reason: None,
+        run: FfiSourceRun::Idle,
+    }
+}
+
+/// What each set of sources brings, with no database: each set is a list of
+/// source kinds and how they sign in, all connected.
+pub fn compare_sources(sets: &[&[(FfiSourceKind, Option<FfiSourceScheme>)]]) -> Vec<FfiSourceSet> {
+    sets.iter()
+        .map(|set| {
+            let sources: Vec<_> = set
+                .iter()
+                .map(|&(kind, scheme)| hypothetical_source(kind, scheme))
+                .collect();
+            source_set(&sources)
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::persistence::library::sources::{FfiSourceRun, FfiSourceScheme, FfiSourceState};
 
     fn held(intervals: bool, garmin: bool) -> HeldCredentials {
         HeldCredentials { intervals, garmin }
@@ -504,6 +592,64 @@ mod tests {
         let lib = [source(FfiSourceKind::Intervals, false)];
         assert_eq!(answer(&lib, K::Calendar), FfiAvailability::Absent);
         assert_eq!(answer(&lib, K::Fitness), FfiAvailability::Computed);
+    }
+
+    fn row(set: &FfiSourceSet, kind: FfiDataKind) -> FfiAvailability {
+        set.rows
+            .iter()
+            .find(|c| c.kind == kind)
+            .expect("every kind is a row")
+            .availability
+    }
+
+    fn compared(set: &[(FfiSourceKind, Option<FfiSourceScheme>)]) -> FfiSourceSet {
+        compare_sources(&[set]).remove(0)
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn garmin_alone_alerts_on_open_and_lacks_the_calendar_and_self_report() {
+        let set = compared(&[(FfiSourceKind::Garmin, None)]);
+        assert_eq!(set.notify, FfiNotifyTiming::OnOpen);
+        assert_eq!(row(&set, K::Calendar), FfiAvailability::Absent);
+        assert_eq!(row(&set, K::SelfReport), FfiAvailability::Absent);
+        assert_eq!(row(&set, K::ActivityExtras), FfiAvailability::Absent);
+        assert_eq!(row(&set, K::Fitness), FfiAvailability::Computed);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn intervals_by_oauth_beside_garmin_pushes_and_supplies_the_calendar() {
+        let set = compared(&[
+            (FfiSourceKind::Garmin, None),
+            (FfiSourceKind::Intervals, Some(FfiSourceScheme::Oauth)),
+        ]);
+        assert_eq!(set.notify, FfiNotifyTiming::Push);
+        assert_eq!(row(&set, K::Calendar), FfiAvailability::Supplied);
+        assert_eq!(row(&set, K::SelfReport), FfiAvailability::Supplied);
+        assert_eq!(row(&set, K::ActivityExtras), FfiAvailability::Supplied);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn an_api_key_or_files_alone_never_notify() {
+        let key = compared(&[(FfiSourceKind::Intervals, Some(FfiSourceScheme::ApiKey))]);
+        assert_eq!(key.notify, FfiNotifyTiming::None);
+        let files = compared(&[(FfiSourceKind::Files, None)]);
+        assert_eq!(files.notify, FfiNotifyTiming::None);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn each_set_is_compared_apart_in_the_order_given() {
+        let sets = compare_sources(&[
+            &[(FfiSourceKind::Files, None)],
+            &[(FfiSourceKind::Garmin, None)],
+        ]);
+        assert_eq!(sets.len(), 2);
+        assert_eq!(sets[0].notify, FfiNotifyTiming::None);
+        assert_eq!(sets[1].notify, FfiNotifyTiming::OnOpen);
+        assert_eq!(sets[0].rows.len(), FfiDataKind::ALL.len());
     }
 
     #[test]

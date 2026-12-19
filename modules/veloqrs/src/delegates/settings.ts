@@ -29,6 +29,13 @@ import type {
   FfiRecordScreenData,
   FfiBackgroundJobsData,
   FfiJobsListData,
+  BackgroundJob,
+  FfiJobControl,
+  FfiJobCommandOutcome,
+  FfiJobDetail,
+  FfiFailedActivity,
+  FfiFailureCursor,
+  FfiJobFailureReason,
   FfiProfileField,
   FfiProfileFieldEntry,
   FfiThresholdField,
@@ -384,6 +391,47 @@ export function getBackgroundJobsData(host: DelegateHost): FfiBackgroundJobsData
 export function getJobsListData(host: DelegateHost): FfiJobsListData | undefined {
   if (!host.ready) return undefined;
   return host.timed('getJobsListData', () => host.engine.settings().jobsListData());
+}
+
+/**
+ * Take one control on one job, one of those its row offers. Refused with the
+ * row's reason, and nothing is called, when the row does not offer it now.
+ * It sets a flag or starts a thread, so it returns at once.
+ */
+export function jobCommand(
+  host: DelegateHost,
+  job: BackgroundJob,
+  control: FfiJobControl
+): FfiJobCommandOutcome | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('jobCommand', () => host.engine.settings().jobCommand(job, control));
+}
+
+/**
+ * One job's page: its row, progress with the activity in hand and the time
+ * left, what limits it and its last runs. Read on a tick while the page is
+ * open: counts and keyed lookups only.
+ */
+export function getJobDetailData(host: DelegateHost, job: string): FfiJobDetail | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getJobDetailData', () => host.engine.settings().jobDetailData(job));
+}
+
+/**
+ * One page, 50 at most, of the activities a job failed on for one reason,
+ * newest first. `after` is the last row of the page before.
+ */
+export function getJobFailureActivities(
+  host: DelegateHost,
+  job: string,
+  reason: FfiJobFailureReason,
+  after: FfiFailureCursor | undefined,
+  limit: number
+): FfiFailedActivity[] {
+  if (!host.ready) return [];
+  return host.timed('getJobFailureActivities', () =>
+    host.engine.settings().jobFailureActivities(job, reason, after, limit)
+  );
 }
 
 /**

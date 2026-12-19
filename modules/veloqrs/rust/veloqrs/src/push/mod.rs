@@ -264,7 +264,7 @@ pub fn activity_notification_outcome(
         announce_prs,
         announce_milestones,
     )
-    .map(|built| built.map(|entry| entry.json(false)))
+    .map(|built| built.map(|entry| entry.json(runs::Placement::Post)))
 }
 
 /// The title and body to post, or why there is none. See
@@ -278,7 +278,7 @@ fn activity_notification_entry(
     // Off the engine lock: the handler runs whenever the push lands, which is
     // as often as not while a sync page holds the writer.
     let built = crate::persistence::read_pool::with_read_conn(|conn| {
-        crate::notifications::build_notification_pooled(
+        crate::notifications::build_notification_marked_pooled(
             conn,
             activity_id,
             activity_name,
@@ -288,13 +288,20 @@ fn activity_notification_entry(
     })
     .ok_or_else(|| "the engine is not open".to_string())?;
 
-    let Some(notification) = built else {
+    let Some((notification, mark)) = built else {
         log::warn!("[push] no string bundle yet for {activity_id}");
         return Ok(Err(PushRunOutcome::NoStringBundle));
     };
     if notification.body.is_empty() {
         log::warn!("[push] the ladder found nothing for {activity_id}");
         return Ok(Err(PushRunOutcome::NothingWorthPosting));
+    }
+
+    // The step is written down once its sentence is the entry, so a later
+    // activity does not announce it again and a step an earlier rung hid stays
+    // owed.
+    if let Some(mark) = mark {
+        runs::record_milestone_for(crate::persistence::engine_install(), activity_id, &mark);
     }
 
     Ok(Ok(Entry {
@@ -313,12 +320,19 @@ struct Entry {
 impl Entry {
     /// The answer a handler reads. `repeat` is an entry this ride already has
     /// in the tray with nothing new in it, which the Android worker does not
-    /// post again. The iOS extension cannot withhold a visible push, so it
-    /// reads the title and body either way and ignores the flag.
-    fn json(&self, repeat: bool) -> String {
-        let repeat = if repeat { ",\"repeat\":true" } else { "" };
+    /// post again. `replace` is the plain entry taking the place of a
+    /// highlight the tray holds and the event no longer supports, which the
+    /// Android worker posts only while that entry is still in the tray. The
+    /// iOS extension cannot withhold a visible push, so it reads the title and
+    /// body either way and ignores both flags.
+    fn json(&self, placement: runs::Placement) -> String {
+        let flag = match placement {
+            runs::Placement::Post => "",
+            runs::Placement::Withhold => ",\"repeat\":true",
+            runs::Placement::Replace => ",\"replace\":true",
+        };
         format!(
-            "{{\"title\":{},\"body\":{}{repeat}}}",
+            "{{\"title\":{},\"body\":{}{flag}}}",
             json_string(&self.title),
             json_string(&self.body)
         )
@@ -439,7 +453,7 @@ pub(crate) const SKIP_MARKER: &str = "{\"skip\":true}";
 /// target is the activity id, which the poster carries either way, so an entry
 /// with no body still opens the ride.
 pub fn fallback_notification_json(activity_name: Option<&str>) -> String {
-    fallback_entry(activity_name).json(false)
+    fallback_entry(activity_name).json(runs::Placement::Post)
 }
 
 /// The plain entry of [`fallback_notification_json`], before it is JSON.
@@ -607,9 +621,9 @@ fn settle_with(
             &entry.title,
             &entry.body,
         );
-        return entry.json(false);
+        return entry.json(runs::Placement::Post);
     }
-    let posts = runs::settle_for(
+    let placement = runs::settle_for(
         install,
         activity_id,
         outcome,
@@ -617,7 +631,7 @@ fn settle_with(
         &entry.title,
         &entry.body,
     );
-    entry.json(!posts)
+    entry.json(placement)
 }
 
 /// What the handler is handed for a run that got past the gate: the sentence,
@@ -1225,7 +1239,7 @@ mod tests {
             activity_name: Some("Morning Ride".to_string()),
             detail: None,
         }))
-        .json(false);
+        .json(runs::Placement::Post);
 
         assert_eq!(
             json,
@@ -1247,7 +1261,7 @@ mod tests {
             activity_name: Some("Morning Ride".to_string()),
             detail: None,
         }))
-        .json(false);
+        .json(runs::Placement::Post);
 
         assert_eq!(
             json,
@@ -1709,7 +1723,7 @@ mod tests {
             ),
             (
                 "notifications.activityBody.fasterOnRouteDelta",
-                "Faster than usual on {{name}} ({{delta}} off PR)",
+                "Faster than usual on {{name}} ({{delta}} faster)",
             ),
             (
                 "insights.ftpIncrease",

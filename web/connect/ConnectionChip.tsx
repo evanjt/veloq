@@ -95,7 +95,7 @@ export function ConnectionChip({
   const showing = open && (live || held);
 
   return (
-    <div id="connection" className="connection">
+    <div id="connection" className="connection" data-testid="connection-chip">
       <PopoverFrame
         open={showing}
         onOpenChange={setOpen}

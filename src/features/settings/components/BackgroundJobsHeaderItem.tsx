@@ -20,7 +20,7 @@ import { colors, darkColors, iconSize, layout, spacing } from '@/theme';
 import { formatClockOrDate } from '@/shared/format/format';
 import { syncErrorLine } from '@/shared/format/syncErrorReason';
 import { BackgroundJobsBar } from './BackgroundJobsBar';
-import { useBackgroundJobs } from '../hooks/useBackgroundJobs';
+import { useJobsList } from '../hooks/useBackgroundJobs';
 import {
   jobsMarkRing,
   markProgress,
@@ -56,7 +56,7 @@ function useBackgroundJobsMark(): BackgroundJobsMark {
   const indicator = useSyncIndicator();
   const syncStatus = useSyncStatus();
   const refused = useSignInRefused();
-  const jobs = useBackgroundJobs();
+  const { rows: jobs } = useJobsList();
   const syncNotice = useSyncNotice();
   const bar = useJobsBar();
   const summary = summariseBackgroundJobs(jobs, {

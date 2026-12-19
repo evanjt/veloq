@@ -50,6 +50,17 @@ class ActivityPushResponseTest {
   }
 
   @Test
+  fun a_replacement_posts_only_while_the_entry_is_still_in_the_tray() {
+    val replace = ActivityPushResponse.resolve("""{"title":"Activity Recorded","body":"Ride","replace":true}""", null, { fallback })
+    assertFalse(replace.posts)
+    assertTrue(replace.postsWhen { true })
+    assertFalse(replace.postsWhen { false })
+    assertTrue(replace.refreshesWidget)
+    val plain = ActivityPushResponse.resolve("""{"title":"New PR","body":"Hill climb"}""", null, { fallback })
+    assertTrue(plain.postsWhen { false })
+  }
+
+  @Test
   fun a_new_entry_or_the_plain_one_after_a_failure_is_posted() {
     assertTrue(ActivityPushResponse.resolve("""{"title":"New PR","body":"Hill climb"}""", null, { fallback }).posts)
     assertTrue(ActivityPushResponse.resolve("""{"title":"New PR","body":"Hill climb","repeat":false}""", null, { fallback }).posts)

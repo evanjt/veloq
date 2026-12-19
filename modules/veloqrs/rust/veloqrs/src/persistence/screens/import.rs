@@ -2,12 +2,15 @@
 //! would do, from the entries the scan recorded.
 
 use crate::ffi_types::{
-    FfiImportClass, FfiImportFailureGroup, FfiImportHalt, FfiImportMonth, FfiImportOutcomeFilter,
-    FfiImportPeriod, FfiImportRefusal, FfiImportResult, FfiImportResultEntry, FfiImportRunState,
-    FfiImportSport, FfiImportSummary, FfiImportTotals, FfiImportYear,
+    FfiImportAddition, FfiImportCalendarMonth, FfiImportClass, FfiImportEntriesPage,
+    FfiImportFailureGroup, FfiImportFilter, FfiImportFilterKind, FfiImportHalt,
+    FfiImportListedEntry, FfiImportMonth, FfiImportOutcomeFilter, FfiImportPeriod,
+    FfiImportRefusal, FfiImportResult, FfiImportResultEntry, FfiImportRunState, FfiImportSport,
+    FfiImportSummary, FfiImportTotals, FfiImportYear,
 };
+use crate::held_ride;
 use crate::persistence::import_runs::{self, Class, RunState};
-use rusqlite::{Connection, Result as SqlResult};
+use rusqlite::{Connection, Result as SqlResult, params_from_iter, types::Value};
 
 /// The most file names a refusal row carries.
 const NAMES_PER_REASON: i64 = 3;
@@ -34,19 +37,12 @@ fn summarise(conn: &Connection, run_id: i64) -> SqlResult<Option<FfiImportSummar
         return Ok(None);
     };
     let span = import_runs::class_span(conn, run_id, Class::New)?;
-    let (possible_duplicates, distance, elapsed) = conn.query_row(
-        "SELECT count(rivals),
-                coalesce(sum(distance_m), 0.0),
-                coalesce(sum(elapsed_s), 0)
+    let possible_duplicates = possible_duplicates(conn, run_id)?;
+    let (distance, elapsed) = conn.query_row(
+        "SELECT coalesce(sum(distance_m), 0.0), coalesce(sum(elapsed_s), 0)
          FROM import_entries WHERE run_id = ?1 AND class = 'new'",
         [run_id],
-        |row| {
-            Ok((
-                row.get::<_, u32>(0)?,
-                row.get::<_, f64>(1)?,
-                row.get::<_, f64>(2)?,
-            ))
-        },
+        |row| Ok((row.get::<_, f64>(0)?, row.get::<_, f64>(1)?)),
     )?;
     let (years, undated) = calendar(conn, run_id)?;
     Ok(Some(FfiImportSummary {
@@ -269,7 +265,7 @@ fn result_of(conn: &Connection, run_id: i64) -> SqlResult<Option<FfiImportResult
         sports,
         linked: counts.linked,
         held: counts.held,
-        possible_duplicates: counts.ambiguous,
+        possible_duplicates: possible_duplicates(conn, run_id)?,
         failed: counts.not_activity + counts.unreadable,
         failures,
         skipped: counts.unsupported,
@@ -365,4 +361,241 @@ fn result_page(
         },
     )?;
     rows.collect()
+}
+
+/// The most entries one page of a list carries.
+pub(crate) const MAX_PAGE: u32 = 500;
+
+/// The start a list orders and groups an entry by: the wall-clock start, or
+/// the UTC start for a file that gave none.
+const ENTRY_START: &str = "coalesce(start_local, start_utc)";
+
+impl FfiImportEntriesPage {
+    /// The `limit` entries of run `run_id` that `filter` holds, from the
+    /// `offset`th, newest start first and undated last, at most [`MAX_PAGE`].
+    /// `None` when there is no such run or it could not be read.
+    pub(crate) fn read(
+        conn: &Connection,
+        run_id: i64,
+        filter: &FfiImportFilter,
+        offset: u32,
+        limit: u32,
+    ) -> Option<Self> {
+        entries_page(conn, run_id, filter, offset, limit.min(MAX_PAGE))
+            .map_err(|e| log::warn!("veloqrs: [import] the entries were not read: {e}"))
+            .ok()?
+    }
+}
+
+/// The ride an entry names as its own. For an entry the import stored, that is
+/// the ride it was stored as, recorded under its digest; otherwise the row the
+/// scan named.
+const STORED_RIDE: &str = "coalesce(CASE WHEN import_entries.outcome = 'ambiguous'
+    THEN (SELECT s.activity_id FROM import_seen s WHERE s.sha256 = import_entries.sha256)
+    END, import_entries.activity_id)";
+
+/// The clause a possible duplicate is read by: a new entry the library held
+/// rides it may repeat, not yet imported or imported as a ride of its own. A
+/// pair is left out once its stored ride, or every one of its rivals, has been
+/// removed from the library.
+fn possible_duplicate_clause() -> String {
+    format!(
+        "class = 'new' AND rivals IS NOT NULL
+         AND (import_entries.outcome IS NULL OR import_entries.outcome = 'ambiguous')
+         AND EXISTS (SELECT 1 FROM activity_metrics m
+                     WHERE instr(',' || import_entries.rivals || ',', ',' || m.activity_id || ',') > 0)
+         AND (import_entries.outcome IS NULL OR EXISTS (
+                 SELECT 1 FROM activity_metrics m WHERE m.activity_id = {STORED_RIDE}))"
+    )
+}
+
+/// The possible duplicates a run holds, counted as its list reads them.
+fn possible_duplicates(conn: &Connection, run_id: i64) -> SqlResult<u32> {
+    conn.query_row(
+        &format!(
+            "SELECT count(*) FROM import_entries WHERE run_id = ?1 AND {}",
+            possible_duplicate_clause()
+        ),
+        [run_id],
+        |row| row.get(0),
+    )
+}
+
+/// The `WHERE` clause a filter stands for, and what it binds after the run.
+fn condition(filter: &FfiImportFilter) -> (String, Vec<Value>) {
+    let class = match filter.kind {
+        FfiImportFilterKind::New => Some(Class::New),
+        FfiImportFilterKind::Enhances => Some(Class::Enhances),
+        FfiImportFilterKind::Held => Some(Class::Held),
+        FfiImportFilterKind::NotActivity => Some(Class::NotActivity),
+        FfiImportFilterKind::Unsupported => Some(Class::Unsupported),
+        FfiImportFilterKind::Unreadable => Some(Class::Unreadable),
+        FfiImportFilterKind::PossibleDuplicates => None,
+    };
+    let mut binds = Vec::new();
+    let mut clause = match class {
+        Some(class) => {
+            binds.push(Value::from(class.token().to_string()));
+            "class = ?2".to_string()
+        }
+        None => possible_duplicate_clause(),
+    };
+    if let Some(reason) = &filter.reason {
+        binds.push(Value::from(reason.clone()));
+        clause.push_str(&format!(" AND coalesce(reason, '') = ?{}", binds.len() + 1));
+    }
+    (clause, binds)
+}
+
+fn entries_page(
+    conn: &Connection,
+    run_id: i64,
+    filter: &FfiImportFilter,
+    offset: u32,
+    limit: u32,
+) -> SqlResult<Option<FfiImportEntriesPage>> {
+    let Some(run) = import_runs::run(conn, run_id)? else {
+        return Ok(None);
+    };
+    let (condition, binds) = condition(filter);
+    let bound = |extra: &[Value]| {
+        let mut all = vec![Value::from(run_id)];
+        all.extend(binds.iter().cloned());
+        all.extend(extra.iter().cloned());
+        params_from_iter(all)
+    };
+    let filter_args = || {
+        let mut all = vec![Value::from(run_id)];
+        all.extend(binds.iter().cloned());
+        all
+    };
+    let count: u32 = conn.query_row(
+        &format!("SELECT count(*) FROM import_entries WHERE run_id = ?1 AND {condition}"),
+        bound(&[]),
+        |row| row.get(0),
+    )?;
+    let (months, undated) = if offset == 0 {
+        months(conn, &condition, filter_args())?
+    } else {
+        (Vec::new(), 0)
+    };
+    let last = binds.len() + 2;
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT idx, class, path, start_local, start_utc, sport, elapsed_s, distance_m,
+                adds, reason, {STORED_RIDE}, rivals
+         FROM import_entries WHERE run_id = ?1 AND {condition}
+         ORDER BY {ENTRY_START} IS NULL, {ENTRY_START} DESC, idx
+         LIMIT ?{last} OFFSET ?{}",
+        last + 1
+    ))?;
+    let rows = stmt
+        .query_map(
+            bound(&[
+                Value::from(i64::from(limit)),
+                Value::from(i64::from(offset)),
+            ]),
+            |row| {
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    row.get::<_, String>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, Option<i64>>(3)?,
+                    row.get::<_, Option<i64>>(4)?,
+                    row.get::<_, Option<String>>(5)?,
+                    row.get::<_, Option<i64>>(6)?,
+                    row.get::<_, Option<f64>>(7)?,
+                    row.get::<_, Option<String>>(8)?,
+                    row.get::<_, Option<String>>(9)?,
+                    row.get::<_, Option<String>>(10)?,
+                    row.get::<_, Option<String>>(11)?,
+                ))
+            },
+        )?
+        .collect::<SqlResult<Vec<_>>>()?;
+    let held = |id: &str| held_ride(conn, id);
+    let mut entries = Vec::with_capacity(rows.len());
+    for (idx, class, path, local, utc, sport, elapsed, distance, adds, reason, activity, rivals) in
+        rows
+    {
+        let Some(kind) = kind_of(&class) else {
+            continue;
+        };
+        let matched = match activity {
+            Some(id) => held(&id)?,
+            None => None,
+        };
+        let mut found = Vec::new();
+        for id in rivals.iter().flat_map(|ids| ids.split(',')) {
+            found.extend(held(id)?);
+        }
+        entries.push(FfiImportListedEntry {
+            index: u32::try_from(idx.max(0)).unwrap_or(u32::MAX),
+            kind,
+            name: path.rsplit(['/', '\\']).next().unwrap_or(&path).to_string(),
+            path,
+            start_local: local.or(utc).map(|at| at as f64),
+            sport,
+            elapsed: elapsed.map(|s| s as f64),
+            distance,
+            adds: adds
+                .iter()
+                .flat_map(|adds| adds.split(','))
+                .filter_map(|token| match token {
+                    "original" => Some(FfiImportAddition::Original),
+                    "track" => Some(FfiImportAddition::Track),
+                    "series" => Some(FfiImportAddition::Series),
+                    _ => None,
+                })
+                .collect(),
+            reason,
+            matched,
+            rivals: found,
+        });
+    }
+    Ok(Some(FfiImportEntriesPage {
+        run_id: u32::try_from(run.id).unwrap_or(u32::MAX),
+        count,
+        months,
+        undated,
+        entries,
+    }))
+}
+
+/// The class a stored token names, as the front end knows it.
+fn kind_of(token: &str) -> Option<FfiImportClass> {
+    [
+        (Class::New, FfiImportClass::New),
+        (Class::Enhances, FfiImportClass::Enhances),
+        (Class::Held, FfiImportClass::Held),
+    ]
+    .into_iter()
+    .chain(REFUSED)
+    .find(|(class, _)| class.token() == token)
+    .map(|(_, kind)| kind)
+}
+
+/// The filter's entries counted by calendar month of their start, newest
+/// first, and those with no start.
+fn months(
+    conn: &Connection,
+    condition: &str,
+    args: Vec<Value>,
+) -> SqlResult<(Vec<FfiImportCalendarMonth>, u32)> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT CAST(strftime('%Y', {ENTRY_START}, 'unixepoch') AS INTEGER),
+                CAST(strftime('%m', {ENTRY_START}, 'unixepoch') AS INTEGER), count(*)
+         FROM import_entries WHERE run_id = ?1 AND {condition}
+         GROUP BY 1, 2 ORDER BY 1 DESC, 2 DESC"
+    ))?;
+    let mut months = Vec::new();
+    let mut undated = 0;
+    let mut rows = stmt.query(params_from_iter(args))?;
+    while let Some(row) = rows.next()? {
+        let count: u32 = row.get(2)?;
+        match (row.get::<_, Option<u32>>(0)?, row.get::<_, Option<u32>>(1)?) {
+            (Some(year), Some(month)) => months.push(FfiImportCalendarMonth { year, month, count }),
+            _ => undated += count,
+        }
+    }
+    Ok((months, undated))
 }

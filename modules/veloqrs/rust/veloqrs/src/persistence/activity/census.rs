@@ -58,7 +58,7 @@ pub(in crate::persistence) fn detail_body_present(raw: &str) -> String {
 /// A census row whose track was refused for good at the version the census
 /// still names. An edit upstream moves `icu_sync_date` off the recorded one,
 /// which retires the refusal. Refers to the alias `c`.
-pub(super) const CENSUS_TRACK_REFUSED: &str =
+pub(in crate::persistence) const CENSUS_TRACK_REFUSED: &str =
     "c.track_refusal IS NOT NULL AND c.track_refused_sync_date IS c.icu_sync_date";
 
 /// Settled runs a track may fail before the engine gives up on it. A run is

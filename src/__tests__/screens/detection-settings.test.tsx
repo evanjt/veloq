@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen, fireEvent, act, within } from '@testing-library/react-native';
 import DetectionSettingsScreen from '@/app/detection-settings';
-import { AccessibilityInfo, Alert, Platform, View } from 'react-native';
+import { AccessibilityInfo, Alert, Platform } from 'react-native';
 import { router } from 'expo-router';
 import { routes } from 'veloqrs';
 import { useRouteSettings } from '@/features/routes/stores/RouteSettingsStore';
@@ -96,14 +96,10 @@ jest.mock('@/features/settings/components', () =>
     () => ({
       ...jest.requireActual('@/features/settings/components'),
       BackgroundJobsActivityBar: () => null,
-      ElevationBackfillStatus: () => null,
-      CutoverStatus: () => null,
     }),
     () => ({
       ...jest.requireActual('@/features/settings/components'),
       BackgroundJobsActivityBar: mockActivityBar,
-      ElevationBackfillStatus: mockElevationStatus,
-      CutoverStatus: mockCutoverStatus,
     }),
   ])
 );
@@ -118,20 +114,7 @@ jest.mock('@/features/settings/hooks/useBackgroundJobs', () =>
   require('../__shared__/moduleVariants').variants('@/features/settings/hooks/useBackgroundJobs', [
     () => jest.requireActual('@/features/settings/hooks/useBackgroundJobs'),
     () => ({
-      useBackgroundJobs: () => [
-        {
-          id: 'detection',
-          state: 'running',
-          completed: 1,
-          total: 2,
-          percent: 50,
-          remaining: 1,
-          phase: null,
-          resumesAt: null,
-          pacedDays: null,
-          lastRun: null,
-        },
-      ],
+      useJobsList: () => ({ rows: [], history: [] }),
     }),
   ])
 );
@@ -161,14 +144,6 @@ function mockActivityBar() {
     '@/features/settings/components/BackgroundJobsActivityBar'
   );
   return React.createElement(BackgroundJobsActivityBar);
-}
-
-function mockElevationStatus() {
-  return React.createElement(View, { testID: 'elevation-backfill-status' });
-}
-
-function mockCutoverStatus() {
-  return React.createElement(View, { testID: 'cutover-status-probe' });
 }
 
 function liveRegionOf(node: { props: Record<string, unknown>; parent: unknown }): unknown {
@@ -289,12 +264,6 @@ describe('detectionSettings', () => {
       expect(tree.queryByText('settings.detectionSensitivity')).toBeNull();
       expect(tree.queryByText('settings.balanced')).toBeNull();
       expect(tree.queryByText('settings.default')).toBeNull();
-    });
-
-    vaultIt('leaves the pipeline status rows to the background jobs screen', async () => {
-      const tree = await render(<DetectionSettingsScreen />);
-      expect(tree.queryByTestId('cutover-status-probe')).toBeNull();
-      expect(tree.queryByTestId('elevation-backfill-status')).toBeNull();
     });
 
     it('never writes the detector config from this screen', async () => {

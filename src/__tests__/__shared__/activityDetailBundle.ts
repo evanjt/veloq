@@ -20,6 +20,7 @@ const NOT_STUB = 1 as FfiStubVerdict;
 export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailBundle {
   const complete: ActivityDetailBundle = {
     exerciseGroups: [],
+    strengthRecord: null,
     activityCount: 1,
     hasGpsTrack: false,
     hasSamples: false,

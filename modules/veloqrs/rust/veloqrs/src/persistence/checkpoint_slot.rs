@@ -17,6 +17,12 @@ pub struct CacheUpdate {
     /// cache's per-cluster membership (tracematch does not expose it). Becomes
     /// `cache_folded_ids` on success and drives the next detect's new-id set.
     pub folded_ids: HashSet<String>,
+    /// The run's pool: the activity ids read once under the engine lock when
+    /// the run started, the set the worker loaded its tracks from and the set
+    /// saved as processed. The apply takes in these rides and no other, so a
+    /// ride stored after the read is left whole for the next run. Empty on a
+    /// checkpoint, which is never applied.
+    pub pool: HashSet<String>,
     /// A mid-fold snapshot (memos and grids stripped, dirty clusters
     /// marked), persisted while the run is polled so a killed run resumes
     /// from it. Never applied as a result.

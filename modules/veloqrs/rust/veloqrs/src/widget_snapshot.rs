@@ -226,7 +226,7 @@ pub struct NumberWords {
 }
 
 /// One date format: its parts in order, and the month names it writes.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase", default)]
 pub struct DatePattern {
     pub parts: Vec<DatePart>,
@@ -235,7 +235,7 @@ pub struct DatePattern {
 }
 
 /// A piece of a date format: `month`, `day` or `year`, or `literal` with its text.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 #[serde(default)]
 pub struct DatePart {
     pub r#type: String,
@@ -2050,7 +2050,7 @@ fn compose_impact(
 // ---------------------------------------------------------------------------
 
 /// A date in the locale's own order, or none when the pattern is not one this can write.
-fn write_date(pattern: &DatePattern, date: chrono::NaiveDate) -> Option<String> {
+pub(crate) fn write_date(pattern: &DatePattern, date: chrono::NaiveDate) -> Option<String> {
     use chrono::Datelike;
     if pattern.parts.is_empty() {
         return None;

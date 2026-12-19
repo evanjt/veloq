@@ -412,6 +412,47 @@ fn test_nothing_owed_schedules_nothing() {
     assert!(!schedule());
 }
 
+/// A scheduled regroup is one run of the route grouping job: its history row
+/// says when the run started, when it finished, and how many activities its
+/// last committed pass placed into a route.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn test_a_scheduled_regroup_logs_its_start_and_the_activities_it_placed() {
+    let _serial = serial_global_state();
+    let _dir = init_global_engine("regroup.db");
+    let _ = grouped_library(&[("a", 44.0), ("b", 48.0)]);
+    let before = crate::persistence::attempts::now_ms();
+    assert!(schedule());
+    assert!(wait_for_every_regroup(WAIT));
+    let (runs, placed) = with_persistent_engine(|engine| {
+        let runs = crate::persistence::job_runs::job_run_history_of(
+            &engine.db,
+            crate::persistence::job_runs::BackgroundJob::RouteGrouping,
+            10,
+        )
+        .expect("the history read answers");
+        let placed: usize = engine.groups.iter().map(|g| g.activity_ids.len()).sum();
+        (runs, placed)
+    })
+    .expect("engine");
+    let [run] = runs.as_slice() else {
+        panic!("one regroup, one history row, got {}", runs.len());
+    };
+    let started = run.started_at.expect("the run says when it started").0;
+    assert!(
+        before <= started && started <= run.finished_at.0,
+        "started {started}, finished {}, before {before}",
+        run.finished_at.0
+    );
+    assert_eq!(
+        run.outcome,
+        crate::persistence::job_runs::RunOutcome::Complete
+    );
+    assert_eq!(run.handled as usize, placed);
+    assert!(placed > 0, "the regroup placed something to count");
+    crate::persistence::clear_persistent_engine();
+}
+
 /// The readers of the catalogue hear of a regroup that landed, once, and the
 /// catalogue they then read is the new one.
 #[test]

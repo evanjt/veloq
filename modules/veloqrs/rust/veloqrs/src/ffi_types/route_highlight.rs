@@ -9,9 +9,15 @@ pub struct FfiActivityRouteHighlight {
     pub route_name: String,
     /// True when this activity's duration is the best across all route attempts
     pub is_pr: bool,
-    /// -1=slower than preceding avg, 0=neutral, 1=faster
+    /// -1=slower, 0=neutral, 1=faster, by the route insights' rule: the
+    /// median of this attempt and the two before it against the median of
+    /// the three before those.
     /// Unit: code.
     pub trend: i8,
+    /// The change between those two medians, recent minus previous, so
+    /// negative when `trend` is faster. None when `trend` is 0.
+    /// Unit: second.
+    pub trend_seconds: Option<f64>,
     /// Seconds between this activity's moving time and the route PR's moving
     /// time. Negative = ahead of PR, positive = behind PR. None when there is
     /// no PR comparison available (e.g. first attempt).

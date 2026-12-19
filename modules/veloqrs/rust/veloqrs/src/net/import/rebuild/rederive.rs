@@ -495,22 +495,56 @@ const BATCH: usize = 25;
 pub(super) static RUNNING: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
+/// The parts the running pass set out to bring current.
+static TOTAL: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// Whether the athlete paused the pass, until a resume or the next launch.
+static PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Whether the pass is writing parts again now.
 pub(crate) fn running() -> bool {
     RUNNING.load(std::sync::atomic::Ordering::SeqCst)
 }
 
+/// The parts the running pass set out to bring current, `None` while none runs.
+pub(crate) fn running_total() -> Option<u32> {
+    running().then(|| TOTAL.load(std::sync::atomic::Ordering::SeqCst))
+}
+
+/// Whether the athlete has paused the pass in this process.
+pub(crate) fn paused() -> bool {
+    PAUSED.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Stop the pass at its next batch boundary. The rides already looked at are
+/// marked, so a resume lists only what is still owed.
+pub fn pause_pass() {
+    PAUSED.store(true, std::sync::atomic::Ordering::SeqCst);
+    log::info!("[Rederive] pass paused until resumed or the next launch");
+}
+
+/// Lift the athlete's pause and start the pass again.
+pub fn resume_pass() -> crate::persistence::start::FfiStartOutcome {
+    PAUSED.store(false, std::sync::atomic::Ordering::SeqCst);
+    log::info!("[Rederive] pass resumed");
+    start_pass()
+}
+
 /// Write again, on a thread of its own and a batch at a time, the parts stored
 /// under an older derivation version. It reads only what is stored and asks
 /// no server, so it needs no credential; with nothing owed it costs one query
-/// and no thread, so it is safe to ask at every open.
+/// and no thread, so it is safe to ask at every open. A pass the athlete
+/// paused answers held until a resume.
 pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
     use crate::persistence::start::FfiStartOutcome;
     use std::sync::atomic::Ordering;
-    match crate::error::with_reader(ride_parts::below_current_count) {
+    let owed = match crate::error::with_reader(ride_parts::below_current_count) {
         Ok(Ok(0)) => return FfiStartOutcome::NotOwed,
-        Ok(Ok(_)) => {}
+        Ok(Ok(owed)) => owed,
         _ => return FfiStartOutcome::NotReady,
+    };
+    if PAUSED.load(Ordering::SeqCst) {
+        return FfiStartOutcome::Held;
     }
     if RUNNING
         .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
@@ -518,14 +552,26 @@ pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
     {
         return FfiStartOutcome::Busy;
     }
+    TOTAL.store(u32::try_from(owed).unwrap_or(u32::MAX), Ordering::SeqCst);
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-rederive", move || {
+        let _mark = crate::persistence::job_now::begin(
+            crate::persistence::job_runs::BackgroundJob::PartRederive,
+        );
         let started_at = crate::persistence::attempts::now_ms();
         let mut after = String::new();
         let mut total = Batch::default();
-        while let Some(batch) = crate::persistence::with_persistent_engine_for(install, |engine| {
-            rederive_batch(engine, &after, BATCH)
-        }) {
+        let mut paused = false;
+        loop {
+            if PAUSED.load(Ordering::SeqCst) {
+                paused = true;
+                break;
+            }
+            let Some(batch) = crate::persistence::with_persistent_engine_for(install, |engine| {
+                rederive_batch(engine, &after, BATCH)
+            }) else {
+                break;
+            };
             let Some(last) = batch.last.clone() else {
                 break;
             };
@@ -546,7 +592,9 @@ pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
                 &JobRun {
                     job: BackgroundJob::PartRederive,
                     finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
-                    outcome: if total.failed == 0 {
+                    outcome: if paused {
+                        RunOutcome::Paused
+                    } else if total.failed == 0 {
                         RunOutcome::Complete
                     } else {
                         RunOutcome::Partial

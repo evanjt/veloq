@@ -101,5 +101,529 @@
   "connect-detection-lab": {
     "connect": "detection-lab",
     "crop": "detection-lab"
+  },
+  "backup-recovery-key": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "group": "settings-group-keeps",
+        "label": "settings.groupKeeps"
+      },
+      {
+        "tap": "settings-nav-backup",
+        "label": "backup.title"
+      },
+      {
+        "tap": "backup-recovery-key",
+        "label": "backup.sectionRecoveryKey"
+      }
+    ],
+    "route": "recovery-key"
+  },
+  "backup-restore": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "group": "settings-group-keeps",
+        "label": "settings.groupKeeps"
+      },
+      {
+        "tap": "settings-nav-backup",
+        "label": "backup.title"
+      },
+      {
+        "tap": "backup-restore-row",
+        "label": "backup.sectionRestore"
+      }
+    ],
+    "route": "backup-restore"
+  },
+  "backup-destinations": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "group": "settings-group-keeps",
+        "label": "settings.groupKeeps"
+      },
+      {
+        "tap": "settings-nav-backup",
+        "label": "backup.title"
+      },
+      {
+        "tap": "backup-destinations-row",
+        "label": "backup.sectionDestinations"
+      }
+    ],
+    "route": "backup-destinations"
+  },
+  "backup-export": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "group": "settings-group-keeps",
+        "label": "settings.groupKeeps"
+      },
+      {
+        "tap": "settings-nav-backup",
+        "label": "backup.title"
+      },
+      {
+        "tap": "backup-export-row",
+        "label": "backup.sectionExport"
+      }
+    ],
+    "route": "backup-export"
+  },
+  "settings-maps": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "group": "settings-group-shows",
+        "label": "settings.groupShows"
+      },
+      {
+        "tap": "settings-nav-maps",
+        "label": "settings.maps"
+      }
+    ],
+    "route": "map-settings"
+  },
+  "tab-feed": {
+    "steps": [
+      {
+        "tab": "(feed)",
+        "label": "navigation.feed"
+      }
+    ],
+    "route": "(feed)"
+  },
+  "tab-map": {
+    "steps": [
+      {
+        "tab": "map",
+        "label": "navigation.map"
+      }
+    ],
+    "route": "map"
+  },
+  "tab-fitness": {
+    "steps": [
+      {
+        "tab": "fitness",
+        "label": "navigation.fitness"
+      }
+    ],
+    "route": "fitness"
+  },
+  "tab-insights": {
+    "steps": [
+      {
+        "tab": "insights",
+        "label": "navigation.insights"
+      }
+    ],
+    "route": "insights"
+  },
+  "tab-settings": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      }
+    ],
+    "route": "settings"
+  },
+  "settings-import": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "group": "settings-group-keeps",
+        "label": "settings.groupKeeps"
+      },
+      {
+        "tap": "settings-nav-import-collection",
+        "label": "importCollection.title"
+      }
+    ],
+    "route": "import-collection"
+  },
+  "insights-routes": {
+    "steps": [
+      {
+        "tab": "insights",
+        "label": "navigation.insights"
+      },
+      {
+        "page": "routes",
+        "label": "trainingScreen.routes"
+      }
+    ],
+    "route": "insights"
+  },
+  "insights-sections": {
+    "steps": [
+      {
+        "tab": "insights",
+        "label": "navigation.insights"
+      },
+      {
+        "page": "sections",
+        "label": "trainingScreen.sections"
+      }
+    ],
+    "route": "insights"
+  },
+  "section-best-efforts": {
+    "steps": [
+      {
+        "tab": "insights",
+        "label": "navigation.insights"
+      },
+      {
+        "page": "sections",
+        "label": "trainingScreen.sections"
+      },
+      {
+        "row": "section-row",
+        "at": 0,
+        "names": "routes.sectionWord"
+      }
+    ],
+    "route": "section/[id]",
+    "crop": "section-best-efforts"
+  },
+  "section-rename": {
+    "steps": [
+      {
+        "tab": "insights",
+        "label": "navigation.insights"
+      },
+      {
+        "page": "sections",
+        "label": "trainingScreen.sections"
+      },
+      {
+        "row": "section-row",
+        "at": 0,
+        "names": "routes.sectionWord"
+      },
+      {
+        "sheet": "section-rename-button",
+        "label": "sections.renameTitle"
+      }
+    ],
+    "route": "sheets/rename",
+    "crop": "rename-sheet"
+  },
+  "section-switch-off": {
+    "steps": [
+      {
+        "tab": "insights",
+        "label": "navigation.insights"
+      },
+      {
+        "page": "sections",
+        "label": "trainingScreen.sections"
+      },
+      {
+        "row": "section-row",
+        "at": 0,
+        "names": "routes.sectionWord"
+      },
+      {
+        "sheet": "section-overflow-menu",
+        "label": "sections.removeSection"
+      }
+    ],
+    "route": "section/[id]"
+  },
+  "section-trim": {
+    "steps": [
+      {
+        "tab": "insights",
+        "label": "navigation.insights"
+      },
+      {
+        "page": "sections",
+        "label": "trainingScreen.sections"
+      },
+      {
+        "row": "section-row",
+        "at": 0,
+        "names": "routes.sectionWord"
+      },
+      {
+        "sheet": "section-overflow-menu",
+        "label": "sections.editBounds"
+      },
+      {
+        "choose": "edit-bounds",
+        "label": "sections.editBounds"
+      }
+    ],
+    "route": "section/[id]"
+  },
+  "fitness-chart": {
+    "steps": [
+      {
+        "tab": "fitness",
+        "label": "navigation.fitness"
+      }
+    ],
+    "route": "fitness",
+    "crop": "fitness-chart-surface"
+  },
+  "fitness-power-curve": {
+    "steps": [
+      {
+        "tab": "fitness",
+        "label": "navigation.fitness"
+      },
+      {
+        "tap": "tab-performance",
+        "label": "fitnessScreen.places.performance"
+      }
+    ],
+    "route": "fitness",
+    "crop": "fitness-performance-curve"
+  },
+  "settings-thresholds": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "group": "settings-group-collects",
+        "label": "settings.groupCollects"
+      },
+      {
+        "tap": "settings-nav-thresholds",
+        "label": "thresholds.title"
+      }
+    ],
+    "route": "athlete-thresholds"
+  },
+  "insights-strength": {
+    "steps": [
+      {
+        "tab": "insights",
+        "label": "navigation.insights"
+      },
+      {
+        "tap": "tab-strength",
+        "label": "insights.strength"
+      }
+    ],
+    "route": "insights"
+  },
+  "insight-sheet": {
+    "steps": [
+      {
+        "tab": "insights",
+        "label": "navigation.insights"
+      },
+      {
+        "family": "insight-card-",
+        "label": "insights.howCalculated"
+      }
+    ],
+    "route": "sheets/insight"
+  },
+  "activity-zones": {
+    "steps": [
+      {
+        "link": "activity/demo-test-0",
+        "label": "activityDetail.zones.title"
+      },
+      {
+        "tap": "activity-zones-row"
+      }
+    ],
+    "route": "activity/[id]",
+    "crop": "map-sheet-cards"
+  },
+  "activity-new-ground": {
+    "steps": [
+      {
+        "link": "activity/demo-test-0",
+        "label": "activity.stats.newGround"
+      }
+    ],
+    "route": "activity/[id]",
+    "crop": "activity-stats-grid"
+  },
+  "sign-in-other-ways": {
+    "steps": [
+      {
+        "start": "login-screen",
+        "label": "login.otherWays",
+        "open": "login-other-ways-button"
+      }
+    ],
+    "route": "login"
+  },
+  "settings-account-leave-demo": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "tap": "settings-account-row",
+        "label": "settings.account",
+        "shows": "Demo Athlete"
+      }
+    ],
+    "route": "account",
+    "crop": "settings-demo-leave-section"
+  },
+  "settings-display": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "group": "settings-group-shows",
+        "label": "settings.groupShows"
+      },
+      {
+        "tap": "settings-nav-display",
+        "label": "settings.display"
+      }
+    ],
+    "route": "display-settings"
+  },
+  "settings-summary-card": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "group": "settings-group-shows",
+        "label": "settings.groupShows"
+      },
+      {
+        "tap": "settings-nav-summary-card",
+        "label": "settings.summaryCard"
+      }
+    ],
+    "route": "summary-card-settings"
+  },
+  "feed-record": {
+    "steps": [
+      {
+        "tab": "(feed)",
+        "label": "navigation.feed"
+      },
+      {
+        "tap": "record-fab",
+        "label": "recording.startActivity"
+      }
+    ],
+    "route": "record"
+  },
+  "settings-sensors": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "group": "settings-group-collects",
+        "label": "settings.groupCollects"
+      },
+      {
+        "tap": "settings-nav-sensors",
+        "label": "sensors.title"
+      }
+    ],
+    "route": "sensor-settings"
+  },
+  "settings-notifications": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "group": "settings-group-collects",
+        "label": "settings.groupCollects"
+      },
+      {
+        "tap": "settings-nav-notifications",
+        "label": "notifications.settings.title"
+      }
+    ],
+    "route": "notification-settings"
+  },
+  "recording-equipment": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "group": "settings-group-collects",
+        "label": "settings.groupCollects"
+      },
+      {
+        "tap": "settings-nav-recording",
+        "label": "recording.settings"
+      },
+      {
+        "tap": "settings-equipment-link",
+        "label": "strength.equipment.title"
+      }
+    ],
+    "route": "strength-equipment"
+  },
+  "connect-link": {
+    "connect": "pairing",
+    "crop": "connect-pair"
+  },
+  "connect-frame": {
+    "connect": "feed",
+    "crop": "connect-frame"
+  },
+  "connect-import": {
+    "connect": "library-import-queued",
+    "crop": "connect-import"
+  },
+  "connect-import-no-right": {
+    "connect": "library-import-no-right",
+    "crop": "connect-import"
+  },
+  "connect-export": {
+    "connect": "library-export",
+    "crop": "connect-export"
+  },
+  "connect-read-errors": {
+    "connect": "errors",
+    "crop": "connect-frame"
+  },
+  "connect-phone-behind": {
+    "connect": "behind-activity",
+    "crop": "connect-frame"
   }
 }

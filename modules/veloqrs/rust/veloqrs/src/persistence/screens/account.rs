@@ -3,13 +3,14 @@
 use crate::error::VeloqError;
 use crate::net::sync::FfiSyncErrorReason;
 use crate::persistence::fitness::sport_settings;
+use crate::persistence::library::capabilities::{FfiAvailability, hypothetical_source, source_set};
 use crate::persistence::library_sources::{
     self, FfiLibrarySourceEntry, FfiSourceKind, FfiSourceRun, FfiSourceScheme, FfiSourceState,
 };
 use crate::persistence::profile;
 use crate::{
-    FfiAccountScreenData, FfiAddableProvider, FfiProvider, FfiProviderAction, FfiProviderRemoval,
-    FfiProviderState, FfiRemovedProvider, FfiSharedRides,
+    FfiAccountScreenData, FfiAddableProvider, FfiAddingProvider, FfiProvider, FfiProviderAction,
+    FfiProviderRemoval, FfiProviderState, FfiRemovedProvider, FfiSharedRides, FfiSourceComparison,
 };
 
 /// The account page's providers. `offers` is the kinds this build and phone
@@ -69,7 +70,12 @@ pub(crate) fn account_screen_from(
     offers: &[FfiSourceKind],
 ) -> FfiAccountScreenData {
     let connected = |kind| sources.iter().any(|s| s.enabled && s.kind == kind);
+    let addable: Vec<FfiSourceKind> = FfiSourceKind::ADDABLE
+        .into_iter()
+        .filter(|kind| offers.contains(kind) && !connected(*kind))
+        .collect();
     FfiAccountScreenData {
+        compare: compare_adding(sources, &addable),
         providers: sources
             .iter()
             .filter(|source| source.enabled)
@@ -99,15 +105,46 @@ pub(crate) fn account_screen_from(
                 last_read_at: source.last_success_at,
             })
             .collect(),
-        addable: FfiSourceKind::ADDABLE
+        addable: addable
             .into_iter()
-            .filter(|kind| offers.contains(kind) && !connected(*kind))
             .map(|kind| FfiAddableProvider {
                 kind,
                 label_key: kind.label_key().to_string(),
             })
             .collect(),
     }
+}
+
+/// What the library's sources bring now, and with each of `addable` added. An
+/// added intervals.icu signs in by OAuth, the sign-in that pushes.
+fn compare_adding(
+    sources: &[FfiLibrarySourceEntry],
+    addable: &[FfiSourceKind],
+) -> FfiSourceComparison {
+    let now = source_set(sources);
+    let supplied = |set: &crate::persistence::library::capabilities::FfiSourceSet| {
+        set.rows
+            .iter()
+            .filter(|c| c.availability == FfiAvailability::Supplied)
+            .map(|c| c.kind)
+            .collect::<Vec<_>>()
+    };
+    let before = supplied(&now);
+    let adding = addable
+        .iter()
+        .map(|&kind| {
+            let scheme = (kind == FfiSourceKind::Intervals).then_some(FfiSourceScheme::Oauth);
+            let mut with = sources.to_vec();
+            with.push(hypothetical_source(kind, scheme));
+            let set = source_set(&with);
+            let adds = supplied(&set)
+                .into_iter()
+                .filter(|k| !before.contains(k))
+                .collect();
+            FfiAddingProvider { kind, set, adds }
+        })
+        .collect();
+    FfiSourceComparison { now, adding }
 }
 
 /// A run in progress or held back outranks the refusal an earlier run left,

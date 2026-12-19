@@ -11,9 +11,7 @@
 import { AppState, type AppStateStatus } from 'react-native';
 import { getCalendars } from 'expo-localization';
 
-import { FfiGarminPullPhase, type FfiGarminPull } from 'veloqrs';
 import { formatClockOrDate, formatClockTime, formatDateTime } from '@/shared/format/format';
-import { garminPullLine } from '@/features/settings/lib/garmin/garminPullLine';
 
 let mockLanguage = 'en-US';
 jest.mock('@/i18n', () => ({
@@ -109,18 +107,6 @@ describe('clock times follow the system 12 or 24-hour setting', () => {
     setSystemClock(false);
     foreground();
     expect(formatClockTime('2026-03-10T16:30:00')).toBe('4:30 PM');
-  });
-
-  vaultIt('prints the Garmin resume time in the system setting', () => {
-    const pausedUntil = (resumeAt: number): FfiGarminPull =>
-      ({ phase: FfiGarminPullPhase.Paused, resumeAt }) as FfiGarminPull;
-
-    setSystemClock(true);
-    foreground();
-    expect(garminPullLine(pausedUntil(evening.getTime()), 'en-US').time).toBe('19:30');
-    setSystemClock(false);
-    foreground();
-    expect(garminPullLine(pausedUntil(evening.getTime()), 'en-US').time).toBe('7:30 PM');
   });
 
   vaultIt('formats an epoch instant the same as its ISO string', () => {

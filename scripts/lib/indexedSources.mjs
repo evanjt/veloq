@@ -53,6 +53,82 @@ function git(root, args, input) {
   });
 }
 
+// Pictures are binary blobs no guard judges as text, and the docs pictures
+// alone passed 256 MB. A picture is read only when the pathspec names it, which
+// is how the icon guard reads the one PNG it decodes.
+const PICTURE = /\.(png|jpe?g|gif|webp|ico|heic)$/i;
+
+// The most blob bytes one `cat-file` reply carries. A blob larger than this is
+// read alone, so the reply is never larger than its biggest blob plus headers.
+const CHUNK_BYTES = 64 * 1024 * 1024;
+
+/** The sizes git holds for each of `files`, in order, `null` for a non-blob. */
+function blobSizes(root, files) {
+  const reply = git(root, ['cat-file', '--batch-check', '-z'], files.map((f) => `:${f}\0`).join(''))
+    .toString('utf8')
+    .split('\n');
+  // A `missing` reply names its path, and a path holding a newline breaks the
+  // line count: then every file counts as unsized and the chunks fall to one.
+  if (reply.length - 1 !== files.length) return files.map(() => null);
+  return files.map((_, i) => {
+    const size = Number(reply[i]?.split(' ')[2]);
+    return Number.isFinite(size) ? size : null;
+  });
+}
+
+/** `files` in runs whose blobs total at most `CHUNK_BYTES`, order kept. */
+function* chunksOf(root, files) {
+  const sizes = blobSizes(root, files);
+  let run = [];
+  let total = 0;
+  for (let i = 0; i < files.length; i += 1) {
+    const size = sizes[i] ?? 0;
+    if (run.length > 0 && total + size > CHUNK_BYTES) {
+      yield run;
+      run = [];
+      total = 0;
+    }
+    run.push(files[i]);
+    total += size;
+  }
+  if (run.length > 0) yield run;
+}
+
+/** One `cat-file` over `files`, into `sources`; how many replies it walked. */
+function readChunk(root, files, sources, unreadable) {
+  // `-z` so the requests are NUL-delimited, the way `ls-files -z` answered. A
+  // path holding a newline is two requests to a line-delimited `--batch`, and
+  // the replies then stop matching the requests: the walk reads a header
+  // where a blob should be, gives up, and hands back a short map.
+  const batch = git(
+    root,
+    ['cat-file', '--batch', '-z'],
+    files.map((file) => `:${file}\0`).join('')
+  );
+  let at = 0;
+  let read = 0;
+  for (const file of files) {
+    const newline = batch.indexOf(0x0a, at);
+    if (newline === -1) break;
+    const parts = batch.subarray(at, newline).toString('utf8').split(' ');
+    read += 1;
+    // A bodiless answer is stepped over, not read for a length. A gitlink
+    // answers `<sha> submodule` and has no bytes. Every other one is a file
+    // the listing named and git could not read (`missing`, or unmerged), and
+    // is recorded so it is reported rather than dropped.
+    const size = Number(parts[2]);
+    if (!Number.isFinite(size)) {
+      if (parts[parts.length - 1] !== 'submodule') unreadable.add(file);
+      at = newline + 1;
+      continue;
+    }
+    const start = newline + 1;
+    sources.set(file, batch.subarray(start, start + size));
+    at = start + size + 1;
+  }
+  return read;
+}
+
 /**
  * The tracked paths under `pathspec`, each with the bytes the index holds.
  *
@@ -63,52 +139,15 @@ export function indexedSources(root, pathspec = []) {
   const files = git(root, ['ls-files', '-z', '--', ...pathspec], undefined)
     .toString('utf8')
     .split('\0')
-    .filter(Boolean);
+    .filter(Boolean)
+    .filter((file) => !PICTURE.test(file) || pathspec.includes(file));
   if (files.length === 0) return new Map();
-
-  // One `cat-file` for the lot: a process per file is thousands of processes.
-  //
-  // `-z` so the requests are NUL-delimited, the way `ls-files -z` answered. A
-  // path holding a newline is two requests to a line-delimited `--batch`, and
-  // the replies then stop matching the requests: the walk below reads a header
-  // where a blob should be, gives up, and hands back a short map. Every guard
-  // over this judges only what it returns, so the files after the odd one were
-  // reported clean without being read.
-  const batch = git(
-    root,
-    ['cat-file', '--batch', '-z'],
-    files.map((file) => `:${file}\0`).join('')
-  );
 
   const sources = new Map();
   const unreadable = new Set();
-  let at = 0;
   let read = 0;
-  for (const file of files) {
-    const newline = batch.indexOf(0x0a, at);
-    if (newline === -1) break;
-    const header = batch.subarray(at, newline).toString('utf8');
-    const parts = header.split(' ');
-    read += 1;
-    // Anything that is not a blob answers with a header and no body, and the
-    // walk has to step over the one line rather than read a length. A gitlink
-    // answers `<sha> submodule`, which is what `modules/veloqrs/rust/tracematch`
-    // is, and has no bytes to read. Reading its header as a blob's is what
-    // stopped the walk at file 730 of 3,022 and left everything after it unread.
-    //
-    // Every other bodiless answer is a file the listing named and git could not
-    // read: `:<path> missing` for a blob gone from the object store, or for a
-    // path left unmerged, which has nothing at stage 0. Stepping over those as
-    // well is how a pruned object dropped a file from every guard's reading.
-    const size = Number(parts[2]);
-    if (!Number.isFinite(size)) {
-      if (parts[parts.length - 1] !== 'submodule') unreadable.add(file);
-      at = newline + 1;
-      continue;
-    }
-    const start = newline + 1;
-    sources.set(file, batch.subarray(start, start + size));
-    at = start + size + 1;
+  for (const chunk of chunksOf(root, files)) {
+    read += readChunk(root, chunk, sources, unreadable);
   }
 
   // A reply that does not answer every request means the walk lost its place,

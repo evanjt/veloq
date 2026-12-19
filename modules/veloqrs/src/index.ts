@@ -67,6 +67,7 @@ import {
   type FfiFeedCard,
   type FfiGroupWithPolyline,
   type FfiSectionWithPolyline,
+  type FfiSectionArea,
   type FfiStalePrOpportunity,
   type FfiSectionChange,
   type FfiHrvTrend,
@@ -261,6 +262,7 @@ export type SectionHiddenFilters = FfiSectionFilters;
 export type FeedCard = FfiFeedCard;
 export type GroupWithPolyline = FfiGroupWithPolyline;
 export type SectionWithPolyline = FfiSectionWithPolyline;
+export type SectionArea = FfiSectionArea;
 export type StalePrOpportunity = FfiStalePrOpportunity;
 /** One visible change the section ledger recorded. */
 export type SectionChange = FfiSectionChange;

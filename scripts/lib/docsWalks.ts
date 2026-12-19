@@ -8,13 +8,19 @@
  * starts on is titled from `TAB_TITLE_KEYS`, and the screen it reaches must be a route under
  * src/app. Every label must resolve in English, where every locale's fallback chain ends.
  *
+ * A page step is a page of a screen's strip, an object with a literal `key` whose `label` shows the
+ * step's label. A row step's testID is built from its place in the list, and it shows the
+ * athlete's data, so only the key it is captioned by is checked, and that only in English. A sheet
+ * step's label is the sheet's title: a `t('key')` call inside the control, in the file that
+ * carries it, or in the screen the walk reaches.
+ *
  * A problem names each page that uses the walk, or the walks file when no page does yet, so a
  * removed testID, a deleted screen or a header that lost its title fails the landing and says
  * which page shows the stale path.
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
 
 import ts from 'typescript';
 
@@ -24,6 +30,8 @@ import {
   type AppWalk,
   type ConnectWalk,
   type Walks,
+  type WalkStep,
+  stepTestId,
 } from '../../site/src/walks';
 import { GALLERY_TOKEN } from './docsGallery';
 import {
@@ -47,6 +55,9 @@ export const HEADERS_FILE = 'src/shared/app/screenHeaders.ts';
 
 /** The bottom tab bar, whose items name each tab's button by key and route. */
 export const TAB_BAR_FILE = 'src/shared/ui/BottomTabBar.tsx';
+
+/** The pager whose strip builds `tab-${key}`, each tab titled by the screen that passes it. */
+export const PAGE_TABS_FILE = 'src/shared/ui/SwipeableTabs.tsx';
 
 /** The heading component, and the level at which it heads a group of rows. */
 const HEADING_ELEMENT = 'SectionTitle';
@@ -76,7 +87,7 @@ export interface SourceIndex {
   /** Carriers by the literal testID they carry. */
   exact: Map<string, Carrier[]>;
   /** Carriers whose testID is a template with a literal head, as a pattern over the whole id. */
-  patterns: { pattern: RegExp; carrier: Carrier }[];
+  patterns: { pattern: RegExp; names: (string | undefined)[]; carrier: Carrier }[];
   /** Every route the router serves, with the tab group's folder dropped and `/index` too. */
   screens: Set<string>;
   /** `TAB_TITLE_KEYS`: each tab's name to the key of its title. */
@@ -89,6 +100,19 @@ export interface SourceIndex {
   tabKeys: Map<string, string>;
   /** Each route to the file under APP_DIR that serves it. */
   routeFiles: Map<string, string>;
+  /**
+   * Every object with a literal `key` and a `label`, a strip's pages and a menu's entries, the key
+   * to what the label shows.
+   */
+  pages: Map<string, Carrier[]>;
+  /** The literal first argument of every `t(...)` call in each file. */
+  fileKeys: Map<string, Set<string>>;
+  /** The files setting each property or attribute to a literal, by `name=value`. */
+  literalProps: Map<string, Set<string>>;
+  /** Every string a screen that renders the page tabs holds, where the label of a tab is named. */
+  pageTabLabels: Set<string>;
+  /** The text of every source file, which text a step says the app shows from data is found in. */
+  texts: string[];
 }
 
 /** The bundle every English label resolves in at the end of its fallback chain. */
@@ -113,8 +137,23 @@ function literalOf(node: ts.Node | undefined): string | undefined {
   return undefined;
 }
 
-/** What a testID can be: each literal it may take, and each template with a literal head. */
-function testIdForms(node: ts.Node | undefined): { exact?: string; pattern?: RegExp }[] {
+/** The name a template span reads, `prefix` for both `${prefix}` and `${props.prefix}`. */
+function spanName(node: ts.Expression): string | undefined {
+  if (ts.isIdentifier(node)) return node.text;
+  if (ts.isPropertyAccessExpression(node)) return node.name.text;
+  return undefined;
+}
+
+interface TestIdForm {
+  exact?: string;
+  /** A template as a pattern over the whole id, each substitution a group. */
+  pattern?: RegExp;
+  /** The name each group of the pattern is read from. */
+  names?: (string | undefined)[];
+}
+
+/** What a testID can be: each literal it may take, and each template with a literal part. */
+function testIdForms(node: ts.Node | undefined): TestIdForm[] {
   if (!node) return [];
   const literal = literalOf(node);
   if (literal !== undefined) return [{ exact: literal }];
@@ -131,9 +170,19 @@ function testIdForms(node: ts.Node | undefined): { exact?: string; pattern?: Reg
   ) {
     return [...testIdForms(node.left), ...testIdForms(node.right)];
   }
-  if (ts.isTemplateExpression(node) && node.head.text !== '') {
-    const body = node.templateSpans.map((span) => `.+${escapeRegExp(span.literal.text)}`);
-    return [{ pattern: new RegExp(`^${escapeRegExp(node.head.text)}${body.join('')}$`) }];
+  // A template is taken by its literal parts, and one whose parts hold no word would match
+  // almost any testID at all.
+  if (
+    ts.isTemplateExpression(node) &&
+    /[a-z0-9]/i.test(node.head.text + node.templateSpans.map((span) => span.literal.text).join(''))
+  ) {
+    const body = node.templateSpans.map((span) => `(.+)${escapeRegExp(span.literal.text)}`);
+    return [
+      {
+        pattern: new RegExp(`^${escapeRegExp(node.head.text)}${body.join('')}$`),
+        names: node.templateSpans.map((span) => spanName(span.expression)),
+      },
+    ];
   }
   return [];
 }
@@ -259,6 +308,24 @@ function tabItemsOf(source: ts.SourceFile): [string, string][] {
   return items;
 }
 
+/** A page of a strip: an object with a literal `key` and a `label`, as the key and the label. */
+function stripPagesOf(path: string, source: ts.SourceFile): [string, Carrier][] {
+  const pages: [string, Carrier][] = [];
+  const visit = (at: ts.Node) => {
+    if (ts.isObjectLiteralExpression(at)) {
+      const entries = new Map(entriesOf(at));
+      const key = literalOf(entries.get('key'));
+      const label = entries.get('label');
+      if (key !== undefined && label) pages.push([key, carrierOf(path, label)]);
+    }
+    ts.forEachChild(at, visit);
+  };
+  visit(source);
+  return pages;
+}
+
+const T_CALL = /\bt\(\s*['"`]([^'"`$]+)['"`]/g;
+
 /** Every testID, screen, tab title and header the source declares. */
 export function buildSourceIndex(files: SourceFile[]): SourceIndex {
   const index: SourceIndex = {
@@ -270,16 +337,37 @@ export function buildSourceIndex(files: SourceFile[]): SourceIndex {
     groups: new Set(),
     tabKeys: new Map(),
     routeFiles: new Map(),
+    pages: new Map(),
+    fileKeys: new Map(),
+    literalProps: new Map(),
+    pageTabLabels: new Set(),
+    texts: [],
   };
   for (const file of files) {
     for (const screen of screenOf(file.path)) {
       index.screens.add(screen);
       index.routeFiles.set(screen, file.path);
     }
+    index.fileKeys.set(
+      file.path,
+      new Set([...file.text.matchAll(T_CALL)].map(([, key = '']) => key))
+    );
+    index.texts.push(file.text);
     const isHeaders = file.path === HEADERS_FILE;
-    if (!isHeaders && !file.text.includes('testID')) continue;
+    const hasPages = /\blabel:/.test(file.text) && /\bkey:/.test(file.text);
+    const buildsPageTabs = file.text.includes('<SwipeableTabs');
+    if (!isHeaders && !hasPages && !buildsPageTabs && !file.text.includes('testID')) continue;
     const kind = file.path.endsWith('.tsx') ? ts.ScriptKind.TSX : ts.ScriptKind.TS;
     const source = ts.createSourceFile(file.path, file.text, ts.ScriptTarget.Latest, true, kind);
+    if (buildsPageTabs) {
+      const collect = (at: ts.Node) => {
+        if (ts.isStringLiteral(at) || ts.isNoSubstitutionTemplateLiteral(at)) {
+          index.pageTabLabels.add(at.text);
+        }
+        ts.forEachChild(at, collect);
+      };
+      collect(source);
+    }
     if (isHeaders) {
       for (const [name, value] of entriesOf(objectDeclared(source, 'TAB_TITLE_KEYS'))) {
         const key = literalOf(value);
@@ -294,7 +382,20 @@ export function buildSourceIndex(files: SourceFile[]): SourceIndex {
     if (file.path === TAB_BAR_FILE) {
       for (const [tab, key] of tabItemsOf(source)) index.tabKeys.set(tab, key);
     }
+    if (hasPages) {
+      for (const [key, carrier] of stripPagesOf(file.path, source)) {
+        index.pages.set(key, [...(index.pages.get(key) ?? []), carrier]);
+      }
+    }
     const visit = (at: ts.Node) => {
+      if (ts.isJsxAttribute(at) || ts.isPropertyAssignment(at)) {
+        const name = nameOf(at.name);
+        const value = literalOf(at.initializer);
+        if (name !== undefined && value !== undefined) {
+          const key = `${name}=${value}`;
+          index.literalProps.set(key, new Set([...(index.literalProps.get(key) ?? []), file.path]));
+        }
+      }
       if ((ts.isJsxAttribute(at) || ts.isPropertyAssignment(at)) && nameOf(at.name) === 'testID') {
         const forms = testIdForms(at.initializer);
         if (ts.isJsxAttribute(at) && isGroupHeading(at)) {
@@ -306,7 +407,7 @@ export function buildSourceIndex(files: SourceFile[]): SourceIndex {
             if (form.exact !== undefined) {
               index.exact.set(form.exact, [...(index.exact.get(form.exact) ?? []), carrier]);
             } else if (form.pattern) {
-              index.patterns.push({ pattern: form.pattern, carrier });
+              index.patterns.push({ pattern: form.pattern, names: form.names ?? [], carrier });
             }
           }
         }
@@ -323,6 +424,26 @@ function carriersOf(testID: string, index: SourceIndex): Carrier[] {
     ...(index.exact.get(testID) ?? []),
     ...index.patterns.filter(({ pattern }) => pattern.test(testID)).map(({ carrier }) => carrier),
   ];
+}
+
+/**
+ * The files that set a part of a templated testID: for `${testIDPrefix}-rename-button` matched by
+ * `section-rename-button`, each file setting `testIDPrefix` to `section`. That file is the screen
+ * that places the shared control, and what the control opens is often titled there.
+ */
+function settersOf(testID: string, index: SourceIndex): string[] {
+  const files = new Set<string>();
+  for (const { pattern, names } of index.patterns) {
+    const match = pattern.exec(testID);
+    if (!match) continue;
+    names.forEach((name, at) => {
+      if (name === undefined) return;
+      for (const path of index.literalProps.get(`${name}=${match[at + 1] ?? ''}`) ?? []) {
+        files.add(path);
+      }
+    });
+  }
+  return [...files];
 }
 
 /** The Connect site's pages a walk may name, and its source files, which carry the test ids. */
@@ -373,6 +494,19 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
 }
 
+/** Whether a link's path is a screen the router serves, a `[name]` segment taking any text. */
+function linkMatchesScreen(link: string, index: SourceIndex): boolean {
+  const path = link.replace(/^\/+/, '');
+  for (const screen of index.screens) {
+    const pattern = screen
+      .split('/')
+      .map((part) => (/^\[.+\]$/.test(part) ? '[^/]+' : escapeRegExp(part)))
+      .join('/');
+    if (new RegExp(`^${pattern}$`).test(path)) return true;
+  }
+  return false;
+}
+
 /** Everything wrong with one walk against the source, each as the rest of a sentence. */
 function problemsOfWalk(
   walk: unknown,
@@ -400,15 +534,59 @@ function problemsOfWalk(
   }
 
   steps.forEach((step, at) => {
-    const label = isRecord(step) ? step['label'] : undefined;
-    if (!isRecord(step) || typeof label !== 'string') {
+    if (!isRecord(step)) {
       problems.push(`step ${at + 1} names no label`);
       return;
     }
-    if (resolveLabel(label, 'en-GB', bundles) === undefined) {
+    const isRow = typeof step['row'] === 'string';
+    const label = isRow ? step['names'] : step['label'];
+    if (typeof step['link'] === 'string') {
+      const link = step['link'];
+      if (at !== 0) problems.push(`has a link ${link} at step ${at + 1}, and a link starts a walk`);
+      else if (!linkMatchesScreen(link, index)) {
+        problems.push(`starts on link ${link}, which matches no screen in ${APP_DIR}`);
+      }
+      if (typeof label === 'string' && resolveLabel(label, 'en-GB', bundles) === undefined) {
+        problems.push(`step ${at + 1} label ${label} is in no English bundle`);
+      }
+      return;
+    }
+    const unlabelledTap = typeof step['tap'] === 'string' && label === undefined;
+    if (typeof label !== 'string' && !unlabelledTap) {
+      problems.push(
+        isRow ? `step ${at + 1} names no key for its row` : `step ${at + 1} names no label`
+      );
+      return;
+    }
+    const key = typeof label === 'string' ? label : '';
+    if (typeof label === 'string' && resolveLabel(label, 'en-GB', bundles) === undefined) {
       problems.push(`step ${at + 1} label ${label} is in no English bundle`);
     }
     const last = at === steps.length - 1;
+
+    if (typeof step['start'] === 'string') {
+      const start = step['start'];
+      const open = step['open'];
+      if (
+        open !== undefined &&
+        (typeof open !== 'string' || carriersOf(open, index).length === 0)
+      ) {
+        problems.push(`opens ${String(open)}, which no element in ${SOURCE_DIR} carries`);
+      }
+      if (at !== 0) {
+        problems.push(
+          `names start ${start} at step ${at + 1}, and a walk starts on its first step`
+        );
+        return;
+      }
+      const carriers = carriersOf(start, index);
+      if (carriers.length === 0) {
+        problems.push(`no element in ${SOURCE_DIR} carries testID ${start}`);
+      } else if (!carriers.some((carrier) => carrier.keys.has(key))) {
+        problems.push(`start ${start} shows no label ${label}`);
+      }
+      return;
+    }
 
     if (typeof step['tab'] === 'string') {
       const tab = step['tab'];
@@ -422,11 +600,80 @@ function problemsOfWalk(
       }
       return;
     }
-    if (at === 0) problems.push('does not start on a tab');
+    if (at === 0) problems.push('does not start on a tab, a link or a screen');
 
-    const testID = typeof step['group'] === 'string' ? step['group'] : step['tap'];
-    if (typeof testID !== 'string') {
-      problems.push(`step ${at + 1} is neither a tab, a group nor a tap`);
+    if (typeof step['choose'] === 'string') {
+      const entry = step['choose'];
+      const menus = index.pages.get(entry) ?? [];
+      if (
+        at === 0 ||
+        !isRecord(steps[at - 1]) ||
+        typeof (steps[at - 1] as Record<string, unknown>)['sheet'] !== 'string'
+      ) {
+        problems.push(
+          `chooses ${entry} at step ${at + 1}, and a menu entry follows the step that opens the menu`
+        );
+      }
+      if (!menus.some((carrier) => carrier.keys.has(key))) {
+        problems.push(
+          menus.length === 0
+            ? `no menu in ${SOURCE_DIR} has an entry ${entry}`
+            : `entry ${entry} (${[...new Set(menus.map((carrier) => carrier.path))].join(', ')}) shows no label ${label}`
+        );
+      }
+      return;
+    }
+    if (typeof step['page'] === 'string') {
+      const page = step['page'];
+      const strip = index.pages.get(page) ?? [];
+      if (!strip.some((carrier) => carrier.keys.has(key))) {
+        problems.push(
+          strip.length === 0
+            ? `no strip in ${SOURCE_DIR} has a page ${page}`
+            : `page ${page} (${[...new Set(strip.map((carrier) => carrier.path))].join(', ')}) shows no label ${label}`
+        );
+      }
+      if (carriersOf(`tab-${page}`, index).length === 0) {
+        problems.push(`no element in ${SOURCE_DIR} carries testID tab-${page}`);
+      }
+      return;
+    }
+    if (
+      isRow &&
+      (typeof step['at'] !== 'number' || !Number.isInteger(step['at']) || step['at'] < 0)
+    ) {
+      problems.push(`step ${at + 1} names no place in the list for row ${String(step['row'])}`);
+      return;
+    }
+
+    if (typeof step['family'] === 'string') {
+      const family = step['family'];
+      // A family is a template `<family>${id}`, so a made-up id after the prefix finds its carrier.
+      const carriers = carriersOf(`${family}x`, index);
+      if (carriers.length === 0) {
+        problems.push(`no element in ${SOURCE_DIR} builds ids from ${family}`);
+        return;
+      }
+      if (!last) problems.push(`family ${family} opens a sheet, so it ends a walk`);
+      // The sheet's title is shown beside the card, or by the screen the walk reaches.
+      const files = [
+        ...carriers.map((carrier) => dirname(carrier.path)),
+        ...(index.routeFiles.has(route) ? [index.routeFiles.get(route) ?? ''] : []),
+      ];
+      const titled = [...index.fileKeys].some(
+        ([path, keys]) => keys.has(key) && files.some((at) => path === at || dirname(path) === at)
+      );
+      if (!titled) {
+        problems.push(
+          `family ${family} (${[...new Set(carriers.map((carrier) => carrier.path))].join(', ')}) has no sheet beside it or at ${route} titled ${label}`
+        );
+      }
+      return;
+    }
+
+    const testID = stepTestId(step as WalkStep);
+    if (testID === undefined) {
+      problems.push(`step ${at + 1} is neither a tab, a group, a page, a row, a sheet nor a tap`);
       return;
     }
     const carriers = carriersOf(testID, index);
@@ -435,7 +682,10 @@ function problemsOfWalk(
       return;
     }
     const where = [...new Set(carriers.map((carrier) => carrier.path))].join(', ');
-    const shown = carriers.some((carrier) => carrier.keys.has(label));
+    const shown = carriers.some(
+      (carrier) =>
+        carrier.keys.has(key) || (carrier.path === PAGE_TABS_FILE && index.pageTabLabels.has(key))
+    );
 
     if (typeof step['group'] === 'string') {
       if (last) problems.push(`ends on group ${testID}, not on a tap`);
@@ -443,11 +693,32 @@ function problemsOfWalk(
       return;
     }
 
+    const shows = step['shows'];
+    if (
+      shows !== undefined &&
+      (typeof shows !== 'string' || !index.texts.some((text) => text.includes(shows)))
+    ) {
+      problems.push(`tap ${testID} shows ${String(shows)}, which no file in ${SOURCE_DIR} holds`);
+    }
+
     const opens = new Set(carriers.flatMap((carrier) => [...carrier.opens]));
     if (last && opens.size > 0 && !opens.has(route)) {
       problems.push(`tap ${testID} opens ${[...opens].join(', ')}, not ${route}`);
     }
-    if (shown) return;
+    if (isRow) return;
+
+    if (typeof step['sheet'] === 'string') {
+      const files = [...carriers.map((carrier) => carrier.path), ...settersOf(testID, index)];
+      const reached = last ? index.routeFiles.get(route) : undefined;
+      if (reached) files.push(reached);
+      if (shown || files.some((path) => index.fileKeys.get(path)?.has(key))) return;
+      problems.push(
+        `sheet ${testID} (${where}) is titled ${label} by neither the control, its file nor the screen reached`
+      );
+      return;
+    }
+
+    if (shown || label === undefined) return;
     const screens = last ? [route] : [...opens];
     if (screens.some((screen) => index.headers.get(screen)?.titleKey === label)) return;
     const untitled = screens.filter((screen) => !index.headers.get(screen)?.titleKey);
@@ -469,11 +740,33 @@ export function walkSources(walk: AppWalk, index: SourceIndex): string[] {
   const files = new Set([HEADERS_FILE, TAB_BAR_FILE, ENGLISH_BUNDLE]);
   const route = index.routeFiles.get(walk.route);
   if (route) files.add(route);
-  const ids = walk.steps.flatMap((step) =>
-    'group' in step ? [step.group] : 'tap' in step ? [step.tap] : []
-  );
+  const ids = walk.steps.flatMap((step) => {
+    const id = stepTestId(step);
+    if (id === undefined) return [];
+    return 'start' in step && step.open !== undefined ? [id, step.open] : [id];
+  });
   if (walk.crop !== undefined) ids.push(walk.crop);
   for (const id of ids) for (const carrier of carriersOf(id, index)) files.add(carrier.path);
+  for (const step of walk.steps) {
+    if ('family' in step) {
+      for (const carrier of carriersOf(`${step.family}x`, index)) {
+        files.add(carrier.path);
+        for (const [path, keys] of index.fileKeys) {
+          if (keys.has(step.label) && dirname(path) === dirname(carrier.path)) files.add(path);
+        }
+      }
+    }
+    if (!('sheet' in step)) continue;
+    for (const path of settersOf(step.sheet, index)) files.add(path);
+  }
+  for (const step of walk.steps) {
+    const keyed = 'page' in step ? step.page : 'choose' in step ? step.choose : undefined;
+    if (keyed === undefined || !('label' in step)) continue;
+    const label = step.label;
+    for (const carrier of index.pages.get(keyed) ?? []) {
+      if (carrier.keys.has(label)) files.add(carrier.path);
+    }
+  }
   return [...files].sort();
 }
 
@@ -573,23 +866,69 @@ function isAdvancedPage(path: string): boolean {
   return path.split('/').includes('advanced');
 }
 
+/** A Markdown heading line, which ends the part of a page a picture belongs to. */
+const HEADING_LINE = /^#{1,6}\s/;
+
 /**
- * Every basic page that names an app label, a screen or control the reader is told to open, and
- * shows none of them through a walk or a gallery picture, once per page and listing its keys. A
- * picture is written as a token so it is drawn from the code, never typed in by hand.
+ * The keys of a body's labels with no picture after them before the next heading, in the order
+ * first met. A picture is shown where the text names the screen, so one higher on the page or
+ * under another heading does not count.
  */
-export function unpicturedProblems(pages: DocPage[]): string[] {
+function labelsWithoutPicture(body: string): string[] {
+  const missing = new Set<string>();
+  const parts: string[][] = [[]];
+  for (const line of body.split('\n')) {
+    if (HEADING_LINE.test(line)) parts.push([]);
+    parts[parts.length - 1]?.push(line);
+  }
+  const picture = new RegExp(`${WALK_TOKEN.source}|${GALLERY_TOKEN.source}`, 'g');
+  for (const part of parts) {
+    const text = part.join('\n');
+    const pictures = [...text.matchAll(picture)].map((match) => match.index);
+    for (const match of text.matchAll(LABEL_TOKEN)) {
+      if (!pictures.some((at) => at > match.index)) missing.add(match[1] ?? '');
+    }
+  }
+  return [...missing];
+}
+
+/**
+ * The topics whose basic pages show every label they name, each one after the text that names it.
+ * Every other topic is held to one picture on the page until its pictures are taken per label,
+ * and a topic joins this list when they are.
+ */
+export const PER_LABEL_TOPICS: readonly string[] = ['routes-and-sections'];
+
+function topicOf(path: string): string {
+  const parts = path.split('/');
+  const at = parts.indexOf('docs');
+  return at >= 0 ? (parts[at + 1] ?? '') : '';
+}
+
+/**
+ * Every basic page with an app label, a screen or control the reader is told to open, that no
+ * walk or gallery picture follows before the next heading, once per page and listing its keys. A
+ * page outside `perLabel` needs only one picture anywhere on it. A picture is written as a token
+ * so it is drawn from the code, never typed in by hand.
+ */
+export function unpicturedProblems(
+  pages: DocPage[],
+  perLabel: readonly string[] = PER_LABEL_TOPICS
+): string[] {
   const problems: string[] = [];
+  const picture = new RegExp(`${WALK_TOKEN.source}|${GALLERY_TOKEN.source}`);
   for (const page of pages) {
     if (isAdvancedPage(page.path)) continue;
-    const keys = [...new Set([...page.body.matchAll(LABEL_TOKEN)].map(([, key = '']) => key))];
-    if (keys.length === 0) continue;
-    const shown =
-      new RegExp(WALK_TOKEN.source).test(page.body) ||
-      new RegExp(GALLERY_TOKEN.source).test(page.body);
-    if (!shown) {
+    const every = perLabel.includes(topicOf(page.path));
+    const keys = every
+      ? labelsWithoutPicture(page.body)
+      : picture.test(page.body)
+        ? []
+        : [...new Set([...page.body.matchAll(LABEL_TOKEN)].map(([, key = '']) => key))];
+    if (keys.length > 0) {
+      const where = every ? 'after it before the next heading' : 'on the page';
       problems.push(
-        `${page.path}: names ${keys.map((key) => `{{label ${key}}}`).join(', ')} with no {{walk}} or {{gallery}} picture on the page`
+        `${page.path}: names ${keys.map((key) => `{{label ${key}}}`).join(', ')} with no {{walk}} or {{gallery}} picture ${where}`
       );
     }
   }

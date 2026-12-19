@@ -15,7 +15,9 @@ use std::time::{Duration, Instant};
 use tracematch::{Bounds, MatchConfig, RouteGroup, RouteSignature};
 
 use super::PersistentEngine;
+use super::attempts::now_ms;
 use super::codec::TrackRead;
+use super::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
 use super::route_identity::{
     RouteIdentity, advance_group_generation, load_identity, note_group_commit_off_engine,
     read_group_generation,
@@ -514,6 +516,11 @@ pub(crate) fn regroup_in_flight(db_path: &str) -> bool {
     REGROUP_SLOT.0.lock_recover().contains(db_path)
 }
 
+/// Whether a regroup holds any library's slot now.
+pub(crate) fn any_regroup_in_flight() -> bool {
+    !REGROUP_SLOT.0.lock_recover().is_empty()
+}
+
 impl Drop for RegroupClaim {
     fn drop(&mut self) {
         REGROUP_SLOT.0.lock_recover().remove(&self.0);
@@ -615,6 +622,9 @@ pub struct RegroupComputed {
     install: u64,
     epoch: u64,
     save: GroupSave,
+    /// The activities the pass placed into a route when its save committed,
+    /// zero otherwise.
+    handled: u32,
 }
 
 /// What a swap held the engine lock for, and whether the regroup is still
@@ -633,7 +643,7 @@ impl RegroupSnapshot {
     #[doc(hidden)]
     pub fn compute(&self) -> RegroupComputed {
         let start = Instant::now();
-        let save = match Connection::open(&self.db_path) {
+        let (groups, save) = match Connection::open(&self.db_path) {
             Ok(conn) => {
                 let _ = conn.busy_timeout(Duration::from_secs(5));
                 let _ = super::apply_write_pragmas(&conn);
@@ -645,12 +655,17 @@ impl RegroupSnapshot {
                     self.generation,
                     &self.moved_tracks,
                 )
-                .1
             }
             Err(e) => {
                 log::warn!("veloqrs: [regroup] Failed to open DB: {:?}", e);
-                GroupSave::Kept
+                (Vec::new(), GroupSave::Kept)
             }
+        };
+        let handled = if save == GroupSave::Committed {
+            let placed: usize = groups.iter().map(|group| group.activity_ids.len()).sum();
+            u32::try_from(placed).unwrap_or(u32::MAX)
+        } else {
+            0
         };
         log::info!(
             "[RUST: PERF] regroup compute: {}ms ({:?})",
@@ -661,8 +676,35 @@ impl RegroupSnapshot {
             install: self.install,
             epoch: self.epoch,
             save,
+            handled,
         }
     }
+}
+
+/// File the history row of a scheduled regroup run: when it started, when its
+/// last pass swapped, how that pass's save ended and the activities it placed.
+/// The added, changed, retired and failed counts stay zero, since a regroup
+/// has no measure of them.
+fn record_regroup_run(conn: &Connection, started_at: i64, computed: &RegroupComputed) {
+    let outcome = match computed.save {
+        GroupSave::Committed => RunOutcome::Complete,
+        GroupSave::Superseded => RunOutcome::Partial,
+        GroupSave::Kept => RunOutcome::Failed,
+    };
+    record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::RouteGrouping,
+            finished_at: crate::WholeNumber(now_ms()),
+            outcome,
+            handled: computed.handled,
+            added: 0,
+            changed: 0,
+            retired: 0,
+            failed: 0,
+        },
+        Some(started_at),
+    );
 }
 
 /// A regroup whose snapshot is taken and whose slot is held, waiting to be
@@ -680,11 +722,14 @@ impl ScheduledRegroup {
         crate::threads::spawn_background("veloq-regroup", move || self.run());
     }
 
+    /// Runs the passes. The run's history row is written in the lock hold that
+    /// adopts its last pass, so the outcome and the count are that pass's.
     fn run(self) {
         let ScheduledRegroup {
             claim,
             mut snapshot,
         } = self;
+        let started_at = now_ms();
         for pass in 1..=MAX_PASSES {
             let computed = snapshot.compute();
             #[cfg(test)]
@@ -693,7 +738,11 @@ impl ScheduledRegroup {
             // swap that outlived its library is refused by the lock.
             let next = super::with_persistent_engine_for(computed.install, |engine| {
                 let swap = engine.swap_regroup(&computed);
-                (swap.owed && pass < MAX_PASSES).then(|| engine.regroup_snapshot())
+                let next = (swap.owed && pass < MAX_PASSES).then(|| engine.regroup_snapshot());
+                if next.is_none() {
+                    record_regroup_run(&engine.db, started_at, &computed);
+                }
+                next
             })
             .flatten();
             match next {

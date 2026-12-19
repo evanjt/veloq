@@ -17,6 +17,8 @@
 
 use crate::persistence::settings::NotificationTemplates;
 use crate::strength::muscles::{MUSCLES, muscle_name_key};
+pub use crate::strength::records::RecordScope as StrengthScope;
+use crate::widget_snapshot::{DatePattern, write_date};
 
 /// Roughly what an Android lock screen shows of a body before it collapses the
 /// line. iOS is more generous, around four lines, but truncates mid-word with
@@ -73,6 +75,30 @@ pub struct Templates {
     /// Each muscle slug and its name in the locale, as the strength screen
     /// prints it. A slug the bundle does not name is left out of the clause.
     pub muscle_names: std::collections::BTreeMap<String, String>,
+    /// The clauses a strength volume record is written with. `None` for a
+    /// bundle stored before they joined it, which reads a record session as
+    /// the muscles it worked.
+    pub strength_records: Option<StrengthRecordTemplates>,
+    /// The locale's day and month, for a record's "since", and the same with
+    /// the year for a day a year or more back. `None` in a bundle stored
+    /// before they joined it, which writes the date as `2026-03-03`.
+    pub month_day: Option<DatePattern>,
+    pub month_day_year: Option<DatePattern>,
+}
+
+/// The five clauses of a strength volume record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StrengthRecordTemplates {
+    /// The session's volume, the most of any session.
+    pub session_ever: String,
+    /// `{{date}}`: the session's volume, the most since that day.
+    pub session_since: String,
+    /// `{{muscle}}`: one muscle group's volume, the most of any session.
+    pub muscle_ever: String,
+    /// `{{muscle}}` and `{{date}}`: one muscle group's, the most since that day.
+    pub muscle_since: String,
+    /// The calendar month's volume, the most of any month.
+    pub month: String,
 }
 
 /// The enriched notification for one activity, and the same finding whole.
@@ -143,11 +169,12 @@ pub enum Highlight {
     },
     /// A personal best over a route with no name to show.
     RoutePrUnnamed { improvement_seconds: Option<u32> },
-    /// Faster than the running average of prior traversals. `gap_seconds` is
-    /// the gap still to close on the all-time best, never an improvement on it.
+    /// Faster than usual on the route, by the route insights' rule.
+    /// `gain_seconds` is the change between the two median windows, never the
+    /// gap to the best.
     FasterOnRoute {
         route_name: String,
-        gap_seconds: Option<u32>,
+        gain_seconds: Option<u32>,
     },
     /// The athlete's FTP crossed the milestone step on the day of this ride.
     FtpMilestone {
@@ -160,6 +187,14 @@ pub enum Highlight {
     /// The muscle groups a strength session worked, as slugs, most worked
     /// first.
     StrengthMuscles { muscles: Vec<String> },
+    /// A strength session that set a volume record. `on` is the session's own
+    /// day, and `since` the day of the last session that lifted more, `None`
+    /// when none ever did.
+    StrengthRecord {
+        scope: StrengthScope,
+        on: chrono::NaiveDate,
+        since: Option<chrono::NaiveDate>,
+    },
     /// Nothing worth a push, so there is no notification.
     None,
 }
@@ -170,7 +205,8 @@ impl Highlight {
             Highlight::RoutePr { .. }
             | Highlight::SectionPr { .. }
             | Highlight::SectionPrMany { .. }
-            | Highlight::RoutePrUnnamed { .. } => Tier::Pr,
+            | Highlight::RoutePrUnnamed { .. }
+            | Highlight::StrengthRecord { .. } => Tier::Pr,
             Highlight::FasterOnRoute { .. } => Tier::Faster,
             Highlight::FtpMilestone { .. }
             | Highlight::PaceMilestone { .. }
@@ -230,7 +266,7 @@ fn interpolate(template: &str, params: &[(&str, &str)]) -> String {
 /// until it does.
 ///
 /// `MAX_PLACE_NAME` was sized against the English templates, and a translated
-/// one is longer: "Faster than usual on X (2:34 off PR)" is 56 characters in
+/// one is longer: "Faster than usual on X (2:34 faster)" is 56 characters in
 /// English and 72 in Portuguese, so the clause cleared the cap on its own with
 /// no name left to give and the lock screen dropped the delta. The delta is
 /// the finding, so the name yields to it, and the clause is only cut outright
@@ -285,6 +321,25 @@ fn format_duration_delta(seconds: u32, strings: &Templates) -> String {
 /// An unnamed section reads as "a section" rather than as an empty name.
 fn section_place<'a>(name: &'a str, named: bool, strings: &'a Templates) -> &'a str {
     if named { name } else { &strings.a_section }
+}
+
+/// A record's "since" day in the locale's order. A day less than a year back
+/// reads as its latest occurrence, so the year is written only for one a year
+/// or more back, and only when `with_year` allows it.
+fn since_date(
+    day: chrono::NaiveDate,
+    on: chrono::NaiveDate,
+    strings: &Templates,
+    with_year: bool,
+) -> String {
+    let pattern = if with_year && (on - day).num_days() >= 365 {
+        strings.month_day_year.as_ref()
+    } else {
+        strings.month_day.as_ref()
+    };
+    pattern
+        .and_then(|pattern| write_date(pattern, day))
+        .unwrap_or_else(|| day.format("%Y-%m-%d").to_string())
 }
 
 fn render(
@@ -360,9 +415,9 @@ fn render(
         }),
         Highlight::FasterOnRoute {
             route_name,
-            gap_seconds,
+            gain_seconds,
         } => Some(fit(
-            &|place| match gap_seconds {
+            &|place| match gain_seconds {
                 Some(delta) => interpolate(
                     &strings.faster_on_route_delta,
                     &[
@@ -406,6 +461,38 @@ fn render(
                 .find(|kept| units(&clause(*kept)) <= limit)
                 .unwrap_or(1);
             Some(clause(kept))
+        }
+        Highlight::StrengthRecord { scope, on, since } => {
+            let templates = strings.strength_records.as_ref()?;
+            let clause = |date: Option<String>| -> Option<String> {
+                Some(match (scope, date) {
+                    (StrengthScope::Session, None) => templates.session_ever.clone(),
+                    (StrengthScope::Session, Some(date)) => {
+                        interpolate(&templates.session_since, &[("date", &date)])
+                    }
+                    (StrengthScope::Muscle(slug), date) => {
+                        let muscle = strings.muscle_names.get(slug)?;
+                        match date {
+                            None => interpolate(&templates.muscle_ever, &[("muscle", muscle)]),
+                            Some(date) => interpolate(
+                                &templates.muscle_since,
+                                &[("muscle", muscle), ("date", &date)],
+                            ),
+                        }
+                    }
+                    (StrengthScope::Month, _) => templates.month.clone(),
+                })
+            };
+            let written = clause(since.map(|day| since_date(day, *on, strings, true)))?;
+            // The year gives way when the clause will not fit. The day it leaves
+            // reads as its latest occurrence, which is later than the one meant,
+            // so the claim is weaker but still true.
+            match since {
+                Some(day) if units(&written) > limit => {
+                    clause(Some(since_date(*day, *on, strings, false)))
+                }
+                _ => Some(written),
+            }
         }
         Highlight::None => None,
     }
@@ -469,8 +556,11 @@ fn section_pr_delta(
             continue;
         }
         if crate::persistence::records::is_section_record_pr(result, best) {
-            return crate::persistence::records::section_record_rival(result, best)
-                .map(|time| (time - best.best_time).round() as u32);
+            return crate::persistence::records::section_record_gain(
+                result,
+                best.direction == "reverse",
+            )
+            .map(|gain| gain.round() as u32);
         }
     }
     None
@@ -537,7 +627,11 @@ pub fn pick_highlight(
     if let Some(r) = route.filter(|r| r.trend > 0 && !r.route_name.is_empty()) {
         return Highlight::FasterOnRoute {
             route_name: r.route_name.clone(),
-            gap_seconds: r.time_delta_seconds.filter(|s| *s > 0).map(|s| s as u32),
+            gain_seconds: r
+                .trend_seconds
+                .map(|s| (-s).round())
+                .filter(|s| *s >= 1.0)
+                .map(|s| s as u32),
         };
     }
     // A named route with no verdict on the time, and riding through a section,
@@ -580,20 +674,93 @@ fn is_first_of_family_on_day(
         .is_none_or(|(first, _)| first == activity_id)
 }
 
+/// The cycling activity that last moved the accepted eFTP on the day starting
+/// at `day_start`, from the engine's recorded changes. `None` when none did.
+fn eftp_setter_on_day(conn: &rusqlite::Connection, day_start: i64) -> Option<String> {
+    use crate::persistence::fitness::derivations::pooled as fitness;
+    fitness::eftp_changes(conn)
+        .into_iter()
+        .rfind(|c| (day_start..day_start + 86_400).contains(&(c.date as i64)))
+        .map(|c| c.activity_id)
+}
+
 /// The fitness step an activity caused, read from committed rows.
 ///
-/// A step is the activity's own: FTP counts only on the ride whose day first
-/// carries a thirty day rise of [`MIN_FTP_STEP_WATTS`] or more, judged by the
-/// trend as it stood that day against the day before, and pace only on the
-/// ride whose day holds the snapshot that improved it. A later ride sees the
-/// same standing step and finds no crossing, so one step is announced once.
+/// A step is pending until an activity has announced it. FTP is a thirty day
+/// rise of [`MIN_FTP_STEP_WATTS`] or more, which starts on the first day of
+/// the unbroken run of days that carry it; pace is the day of the snapshot
+/// that improved it. Either belongs to the first activity of its sport family
+/// on a day on or after that start, that is not already carrying a higher
+/// rung, so a PR on the crossing day delays the step to the next activity
+/// rather than losing it. Once an activity announces it ([`record_milestone`])
+/// no other activity does, and the same activity still reads it, so building
+/// its notification twice gives the same answer. A step that has stood for
+/// the whole thirty day lookback is no longer news.
 /// FTP is judged for cycling, running pace for runs and swim pace for swims.
-/// Of several activities of one sport family on the crossing day, the earliest
-/// carries the step.
+/// The FTP step goes to the ride the engine recorded as moving eFTP that day,
+/// or the earliest ride of the day when none is recorded, and only when eFTP
+/// itself rose. A pace snapshot names no activity, so the earliest run or
+/// swim of the day carries it.
+#[cfg(test)]
 pub fn fitness_milestone_pooled(
     conn: &rusqlite::Connection,
     activity_id: &str,
 ) -> Option<Highlight> {
+    pending_milestone(conn, activity_id).map(|(highlight, _)| highlight)
+}
+
+/// The step an activity announced: which family's, the day it began, and the
+/// activity that carried it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MilestoneMark {
+    pub family: &'static str,
+    pub step_day: String,
+    pub activity_id: String,
+}
+
+/// Days a step stays news: the window the FTP rise is measured across.
+const MILESTONE_LOOKBACK_DAYS: i64 = 30;
+
+fn announced_step(conn: &rusqlite::Connection, family: &str) -> Option<(String, String)> {
+    let key = format!(
+        "{}{family}",
+        crate::persistence::settings_keys::FITNESS_MILESTONE_ANNOUNCED_PREFIX
+    );
+    let value = crate::persistence::settings::setting_from(conn, &key).ok()??;
+    let (day, who) = value.split_once('|')?;
+    Some((day.to_string(), who.to_string()))
+}
+
+/// Whether the step that began on `step_day` is still owed to `activity_id`:
+/// nothing announced it, a step before it was the last announced, or this
+/// activity is the one that announced it.
+fn step_is_pending(
+    conn: &rusqlite::Connection,
+    family: &str,
+    step_day: &str,
+    activity_id: &str,
+) -> bool {
+    match announced_step(conn, family) {
+        None => true,
+        Some((day, who)) => day.as_str() < step_day || (day == step_day && who == activity_id),
+    }
+}
+
+/// Write down that `mark.activity_id` announced its step.
+pub fn record_milestone(conn: &rusqlite::Connection, mark: &MilestoneMark) -> rusqlite::Result<()> {
+    let key = format!(
+        "{}{}",
+        crate::persistence::settings_keys::FITNESS_MILESTONE_ANNOUNCED_PREFIX,
+        mark.family
+    );
+    let value = format!("{}|{}", mark.step_day, mark.activity_id);
+    crate::persistence::settings::set_settings_on(conn, &[(key, value)]).map(|_| ())
+}
+
+fn pending_milestone(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+) -> Option<(Highlight, MilestoneMark)> {
     use crate::persistence::fitness::derivations::pooled as fitness;
     let (sport, date): (String, i64) = conn
         .query_row(
@@ -604,27 +771,58 @@ pub fn fitness_milestone_pooled(
         .ok()?;
     let day = chrono::DateTime::from_timestamp(date, 0)?.date_naive();
     let day_start = day.and_hms_opt(0, 0, 0)?.and_utc().timestamp();
-    if !is_first_of_family_on_day(conn, activity_id, &sport, day_start) {
-        return None;
-    }
+    let day_text = |d: chrono::NaiveDate| d.format("%Y-%m-%d").to_string();
+    let mark = |family: &'static str, step_day: String| MilestoneMark {
+        family,
+        step_day,
+        activity_id: activity_id.to_string(),
+    };
 
     if crate::sport::is_cycling(&sport) {
-        let on = fitness::ftp_trend_to(conn, &day.format("%Y-%m-%d").to_string());
-        let before = fitness::ftp_trend_to(
-            conn,
-            &(day - chrono::Duration::days(1))
-                .format("%Y-%m-%d")
-                .to_string(),
-        );
-        let step = on.delta_watts.filter(|d| *d >= MIN_FTP_STEP_WATTS)?;
-        let standing = before.delta_watts.is_some_and(|d| d >= MIN_FTP_STEP_WATTS);
-        if standing {
+        let setter = eftp_setter_on_day(conn, day_start);
+        let carries = match setter.as_deref() {
+            Some(setter) => setter == activity_id,
+            None => is_first_of_family_on_day(conn, activity_id, &sport, day_start),
+        };
+        if !carries {
             return None;
         }
-        return Some(Highlight::FtpMilestone {
-            current_watts: on.latest_ftp?,
-            change_watts: step as u32,
-        });
+        let on = fitness::ftp_trend_to(conn, &day_text(day));
+        let before = fitness::ftp_trend_to(conn, &day_text(day - chrono::Duration::days(1)));
+        // The figure itself has to have risen that day: the thirty day
+        // baseline moves with the day, so a delta can cross the step while
+        // eFTP stands still.
+        if on.latest_ftp <= before.latest_ftp {
+            return None;
+        }
+        let step = on.delta_watts.filter(|d| *d >= MIN_FTP_STEP_WATTS)?;
+        let mut start = day;
+        let mut broken = false;
+        for back in 1..=MILESTONE_LOOKBACK_DAYS {
+            let earlier = day - chrono::Duration::days(back);
+            let standing = fitness::ftp_trend_to(conn, &day_text(earlier))
+                .delta_watts
+                .is_some_and(|d| d >= MIN_FTP_STEP_WATTS);
+            if !standing {
+                broken = true;
+                break;
+            }
+            start = earlier;
+        }
+        if !broken {
+            return None;
+        }
+        let step_day = day_text(start);
+        if !step_is_pending(conn, "cycling", &step_day, activity_id) {
+            return None;
+        }
+        return Some((
+            Highlight::FtpMilestone {
+                current_watts: on.latest_ftp?,
+                change_watts: step as u32,
+            },
+            mark("cycling", step_day),
+        ));
     }
 
     let metric = crate::persistence::settings::unit_system_on(conn) != "imperial";
@@ -643,35 +841,61 @@ pub fn fitness_milestone_pooled(
     } else {
         return None;
     };
+    if !is_first_of_family_on_day(conn, activity_id, &sport, day_start) {
+        return None;
+    }
     let trend = fitness::pace_trend_through(conn, family, day_start + 86_399);
     let snapshot = trend.latest_date? as i64;
-    if snapshot < day_start {
+    if snapshot < day_start - MILESTONE_LOOKBACK_DAYS * 86_400 {
         return None;
     }
     let seconds = (trend.delta_seconds? * factor).round() as i64;
     // The arrow is the engine's one judgement of whether pace moved: a gain
     // inside the trend table's deadband reads flat and is not announced.
     let improved = trend.glyph.as_deref() == Some("↑");
-    (seconds > 0 && improved).then(|| Highlight::PaceMilestone {
-        delta: format!("{seconds}{unit}"),
-    })
+    if seconds <= 0 || !improved {
+        return None;
+    }
+    let step_day = day_text(chrono::DateTime::from_timestamp(snapshot, 0)?.date_naive());
+    let family_key = if family == "Run" { "run" } else { "swim" };
+    if !step_is_pending(conn, family_key, &step_day, activity_id) {
+        return None;
+    }
+    Some((
+        Highlight::PaceMilestone {
+            delta: format!("{seconds}{unit}"),
+        },
+        mark(family_key, step_day),
+    ))
 }
 
 /// What this activity did on every section it matched.
 ///
 /// Takes the sections and a way to ask for one section's performances, so the
 /// same walk serves a lock holder and a pooled reader and the two cannot
-/// drift apart.
+/// drift apart. The performances are those of the activity's own sport, and
+/// the section named first is the one most traversed in that sport, ties by
+/// id: a run is not announced on the section rides visit most.
 fn section_prs_from(
     sections: &[crate::sections::Section],
     activity_id: &str,
     mut performances: impl FnMut(&str) -> crate::types::SectionPerformanceResult,
 ) -> SectionPrs {
+    let mut ranked: Vec<(
+        &crate::sections::Section,
+        crate::types::SectionPerformanceResult,
+    )> = sections
+        .iter()
+        .map(|section| (section, performances(&section.id)))
+        .collect();
+    let visits = |perf: &crate::types::SectionPerformanceResult| -> u32 {
+        perf.records.iter().map(|r| r.lap_count).sum()
+    };
+    ranked.sort_by(|(a, pa), (b, pb)| visits(pb).cmp(&visits(pa)).then_with(|| a.id.cmp(&b.id)));
     let mut prs = SectionPrs::default();
     let mut first = true;
-    for section in sections {
-        let perf = performances(&section.id);
-        let Some(improvement) = section_pr_delta(&perf, activity_id) else {
+    for (section, perf) in &ranked {
+        let Some(improvement) = section_pr_delta(perf, activity_id) else {
             continue;
         };
         prs.count += 1;
@@ -686,20 +910,66 @@ fn section_prs_from(
     prs
 }
 
-/// The muscle groups a strength session worked, from its stored exercise sets:
-/// the primary groups of its active sets, as the strength screen counts them.
-/// `None` for a session with no stored sets or none that works a primary group.
-pub fn strength_highlight_pooled(
-    conn: &rusqlite::Connection,
-    activity_id: &str,
-) -> Option<Highlight> {
-    let sets = crate::persistence::strength::pooled::exercise_sets(conn, activity_id).ok()?;
-    let muscles: Vec<String> = crate::strength::muscles::aggregate_muscle_groups(&sets)
+/// The primary muscle groups of a session's active sets, as the strength
+/// screen counts them, in the order they are listed.
+fn primary_muscles(sets: &[crate::fit::FitExerciseSet]) -> Vec<String> {
+    crate::strength::muscles::aggregate_muscle_groups(sets)
         .into_iter()
         .filter(|m| m.intensity == 2)
         .map(|m| m.slug)
-        .collect();
+        .collect()
+}
+
+/// The volume record a strength session set, as a finding: its total, then
+/// one of its `primary` groups, then its month's total, as
+/// [`crate::strength::records::volume_record`] judges them.
+fn strength_record_pooled(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+    primary: &[String],
+) -> Option<Highlight> {
+    let record = crate::strength::records::volume_record_pooled(conn, activity_id, primary)?;
+    let day = |seconds: i64| chrono::DateTime::from_timestamp(seconds, 0).map(|d| d.date_naive());
+    Some(Highlight::StrengthRecord {
+        scope: record.scope,
+        on: day(record.on)?,
+        since: record.since.and_then(day),
+    })
+}
+
+/// What a strength session is worth a push for, from its stored exercise sets.
+///
+/// With `announce_records`, a volume record the session set; otherwise, and
+/// when it set none, the primary groups of its active sets. `None` for a
+/// session with no stored sets or none that works a primary group.
+pub fn strength_highlight_pooled(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+    announce_records: bool,
+) -> Option<Highlight> {
+    let sets = crate::persistence::strength::pooled::exercise_sets(conn, activity_id).ok()?;
+    let muscles = primary_muscles(&sets);
+    if announce_records && let Some(record) = strength_record_pooled(conn, activity_id, &muscles) {
+        return Some(record);
+    }
     (!muscles.is_empty()).then_some(Highlight::StrengthMuscles { muscles })
+}
+
+/// The volume record a strength session set, worded whole as its push words
+/// it, for the screen the push opens. Shown whichever categories the athlete
+/// announces. `None` for any other sport, for a session that set none, and
+/// before the app has stored a template bundle.
+pub fn strength_record_sentence_pooled(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+) -> Option<String> {
+    if !sport_of_metrics(conn, activity_id).is_some_and(|sport| crate::sport::is_strength(&sport)) {
+        return None;
+    }
+    let sets = crate::persistence::strength::pooled::exercise_sets(conn, activity_id).ok()?;
+    let record = strength_record_pooled(conn, activity_id, &primary_muscles(&sets))?;
+    let stored = crate::persistence::settings::notification_templates_from(conn).ok()??;
+    highlight_sentence(&record, &templates_from_stored(&stored)?)
 }
 
 fn sport_of_metrics(conn: &rusqlite::Connection, activity_id: &str) -> Option<String> {
@@ -715,25 +985,56 @@ fn sport_of_metrics(conn: &rusqlite::Connection, activity_id: &str) -> Option<St
 ///
 /// A push can arrive while a sync page commits. Every read uses committed rows
 /// so the handler does not wait for the engine lock.
+#[cfg(test)]
 pub fn resolve_highlight_pooled(
     conn: &rusqlite::Connection,
     activity_id: &str,
     announce_prs: bool,
     announce_milestones: bool,
 ) -> Highlight {
+    resolve_highlight_marked_pooled(conn, activity_id, announce_prs, announce_milestones).0
+}
+
+/// [`resolve_highlight_pooled`] with the step the sentence announces, when it
+/// is a fitness milestone, so the caller that posts it can [`record_milestone`].
+pub fn resolve_highlight_marked_pooled(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+    announce_prs: bool,
+    announce_milestones: bool,
+) -> (Highlight, Option<MilestoneMark>) {
     // A strength session has no track, route or fitness step to announce. What
-    // it has is the muscles it worked, and that is announced whichever PR and
-    // milestone categories the athlete has on.
+    // it has is a volume record, under the PR category like a route or
+    // section PR, and otherwise the muscles it worked, which is announced
+    // whichever categories the athlete has on.
     if sport_of_metrics(conn, activity_id).is_some_and(|sport| crate::sport::is_strength(&sport)) {
-        return strength_highlight_pooled(conn, activity_id).unwrap_or(Highlight::None);
+        return (
+            strength_highlight_pooled(conn, activity_id, announce_prs).unwrap_or(Highlight::None),
+            None,
+        );
     }
-    let milestone = announce_milestones
-        .then(|| fitness_milestone_pooled(conn, activity_id))
+    let pending = announce_milestones
+        .then(|| pending_milestone(conn, activity_id))
         .flatten();
+    let milestone = pending.as_ref().map(|(highlight, _)| highlight.clone());
+    let marked = |highlight: Highlight| {
+        let mark = pending.map(|(_, mark)| mark).filter(|_| {
+            matches!(
+                highlight,
+                Highlight::FtpMilestone { .. } | Highlight::PaceMilestone { .. }
+            )
+        });
+        (highlight, mark)
+    };
     // Route matching off means no route or section rung: a section the athlete
     // kept would otherwise still announce itself for a feature they switched off.
     if !crate::persistence::settings::detection_enabled_from(conn) {
-        return pick_highlight(None, &SectionPrs::default(), announce_prs, milestone);
+        return marked(pick_highlight(
+            None,
+            &SectionPrs::default(),
+            announce_prs,
+            milestone,
+        ));
     }
     let ids = [activity_id.to_string()];
     let route = crate::persistence::fitness::derivations::pooled::route_highlights(conn, &ids)
@@ -753,7 +1054,12 @@ pub fn resolve_highlight_pooled(
             sport.as_deref(),
         )
     });
-    pick_highlight(route.as_ref(), &prs, announce_prs, milestone)
+    marked(pick_highlight(
+        route.as_ref(),
+        &prs,
+        announce_prs,
+        milestone,
+    ))
 }
 
 /// The key of the plain "an activity arrived" title.
@@ -768,6 +1074,22 @@ pub const SECONDS_VALUE_KEY: &str = "units.secondsValue";
 
 /// The key of the clause naming the muscle groups a strength session worked.
 pub const STRENGTH_MUSCLES_KEY: &str = "notifications.activityBody.strengthMuscles";
+
+/// The keys of the five strength record clauses, in the order of
+/// [`StrengthRecordTemplates`]'s fields.
+pub const STRENGTH_RECORD_KEYS: [&str; 5] = [
+    "notifications.activityBody.strengthVolumeEver",
+    "notifications.activityBody.strengthVolumeSince",
+    "notifications.activityBody.strengthMuscleEver",
+    "notifications.activityBody.strengthMuscleSince",
+    "notifications.activityBody.strengthMonthVolume",
+];
+
+/// The key of the locale's day and month pattern, a JSON [`DatePattern`].
+pub const MONTH_DAY_KEY: &str = "dates.monthDay";
+
+/// The key of the same pattern with the year.
+pub const MONTH_DAY_YEAR_KEY: &str = "dates.monthDayYear";
 
 /// What a bundle stored before the seconds unit joined it is read with: the SI
 /// symbol, rather than no notification until the app is next opened.
@@ -804,7 +1126,32 @@ pub fn templates_from_stored(stored: &NotificationTemplates) -> Option<Templates
             .iter()
             .filter_map(|slug| Some((slug.to_string(), at(&muscle_name_key(slug))?)))
             .collect(),
+        strength_records: (|| {
+            let [
+                session_ever,
+                session_since,
+                muscle_ever,
+                muscle_since,
+                month,
+            ] = STRENGTH_RECORD_KEYS;
+            Some(StrengthRecordTemplates {
+                session_ever: at(session_ever)?,
+                session_since: at(session_since)?,
+                muscle_ever: at(muscle_ever)?,
+                muscle_since: at(muscle_since)?,
+                month: at(month)?,
+            })
+        })(),
+        month_day: date_pattern(stored, MONTH_DAY_KEY),
+        month_day_year: date_pattern(stored, MONTH_DAY_YEAR_KEY),
     })
+}
+
+/// A stored date pattern, or `None` when it is absent or no longer parses.
+fn date_pattern(stored: &NotificationTemplates, key: &str) -> Option<DatePattern> {
+    serde_json::from_str::<DatePattern>(stored.templates.get(key)?)
+        .ok()
+        .filter(|pattern| !pattern.parts.is_empty())
 }
 
 /// The whole path from SQLite alone, for a push handler that must not wait.
@@ -815,10 +1162,36 @@ pub fn build_notification_pooled(
     announce_prs: bool,
     announce_milestones: bool,
 ) -> Option<FfiActivityNotification> {
+    build_notification_marked_pooled(
+        conn,
+        activity_id,
+        activity_name,
+        announce_prs,
+        announce_milestones,
+    )
+    .map(|(notification, _)| notification)
+}
+
+/// [`build_notification_pooled`] with the milestone step the sentence
+/// announces. The connection reads only, so the caller that posts the entry
+/// records the step.
+pub fn build_notification_marked_pooled(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+    activity_name: &str,
+    announce_prs: bool,
+    announce_milestones: bool,
+) -> Option<(FfiActivityNotification, Option<MilestoneMark>)> {
     let stored = crate::persistence::settings::notification_templates_from(conn).ok()??;
     let strings = templates_from_stored(&stored)?;
-    let highlight = resolve_highlight_pooled(conn, activity_id, announce_prs, announce_milestones);
-    Some(notification_for(&highlight, activity_name, &strings))
+    let (mut highlight, mark) =
+        resolve_highlight_marked_pooled(conn, activity_id, announce_prs, announce_milestones);
+    // A bundle stored before the record clauses joined it cannot write a
+    // record, and says what the session worked instead.
+    if matches!(highlight, Highlight::StrengthRecord { .. }) && strings.strength_records.is_none() {
+        highlight = strength_highlight_pooled(conn, activity_id, false).unwrap_or(Highlight::None);
+    }
+    Some((notification_for(&highlight, activity_name, &strings), mark))
 }
 
 #[cfg(test)]

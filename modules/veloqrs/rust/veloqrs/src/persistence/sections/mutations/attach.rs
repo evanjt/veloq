@@ -69,7 +69,7 @@ impl PersistentEngine {
 
     /// The sections the activity's track passes, with the portions on each.
     /// Empty when the track is too short or too far from every section.
-    pub(super) fn matched_section_portions(
+    pub(in crate::persistence::sections) fn matched_section_portions(
         &self,
         activity_id: &str,
         user_made_only: bool,

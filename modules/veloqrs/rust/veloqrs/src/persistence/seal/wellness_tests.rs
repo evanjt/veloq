@@ -95,6 +95,7 @@ fn filled() -> PersistentEngine {
                     steps: Some(11_234.0),
                     vo2max: Some(51.5),
                     body_fat: Some(0.1),
+                    raw: Some(r#"{"dailySummary":{"stress":{"avgStressLevel":30}}}"#.to_string()),
                 },
                 UpstreamDay {
                     date: day(400),

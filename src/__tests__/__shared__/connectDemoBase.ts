@@ -1459,8 +1459,8 @@ export function baseResults() {
       downloadsHeldCause: null,
       dailyLimit: null,
       passRecountRunning: false,
-      readyMany: null,
       stagedHistory: null,
     },
+    'status.jobsList': { rows: [], dailyLimit: null, history: [], stagedHistory: null },
   } satisfies Partial<DemoResults>;
 }

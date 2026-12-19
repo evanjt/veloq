@@ -429,6 +429,11 @@ impl PassSlot {
     }
 }
 
+/// Whether a ground pre-seed holds its slot now.
+pub(crate) fn ground_pass_running() -> bool {
+    GROUND_PASS.state.lock_recover().0
+}
+
 /// Frees the slot however the pass ends, a panic included.
 struct RunningGuard;
 

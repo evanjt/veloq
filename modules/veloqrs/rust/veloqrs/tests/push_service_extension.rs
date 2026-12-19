@@ -350,7 +350,7 @@ fn bundle() -> Vec<(String, String)> {
         ),
         (
             "notifications.activityBody.fasterOnRouteDelta",
-            "Faster than usual on {{name}} ({{delta}} off PR)",
+            "Faster than usual on {{name}} ({{delta}} faster)",
         ),
     ]
     .into_iter()

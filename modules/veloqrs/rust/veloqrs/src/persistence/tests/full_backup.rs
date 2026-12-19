@@ -706,6 +706,7 @@ fn sync_profile(engine: &mut PersistentEngine) {
                 steps: Some(9_876.0),
                 vo2max: Some(50.5),
                 body_fat: Some(0.18),
+                raw: None,
             }],
         )
         .unwrap();

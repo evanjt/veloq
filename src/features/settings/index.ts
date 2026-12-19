@@ -52,6 +52,7 @@ export { ExperimentalFeatures } from './components/ExperimentalFeatures';
 export { ExperimentalOnly } from './components/ExperimentalOnly';
 export { GarminAccountOnly } from './components/GarminAccountOnly';
 export { useDebugStore, initialiseDebugStore } from './stores/DebugStore';
+export type { SectionRowStyle } from './lib/sectionRowStyles';
 export { useExperimental, useGarminAccountShown } from './lib/experimental';
 export {
   getNotificationPreferences,
@@ -78,6 +79,8 @@ export { WhatsNewModal, TourReturnPill } from './components/whatsNew';
 export {
   ActivityHistoryRow,
   BackgroundJobsActivityBar,
+  BackgroundJobPage,
+  JobErrorActivities,
   BackgroundJobsHeaderItem,
   useBackgroundJobsMapMark,
   BackupHistoryScreen,
@@ -85,7 +88,6 @@ export {
   BackupExport,
   BackupRestore,
   BackupSummary,
-  CutoverStatus,
   DataAttribution,
   DataCacheSection,
   AccountConnectionsSection,
@@ -95,9 +97,6 @@ export {
   WellnessConnectorOrder,
   DisplaySettings,
   PurposeChooser,
-  ElevationBackfillStatus,
-  GarminPullRow,
-  StreamBackfillRow,
   EditScreensRow,
   DebugScreen,
   DeveloperSection,
@@ -135,6 +134,7 @@ export { RemoteLinkSheet } from './components/RemoteLinkSheet';
 export { remoteLink } from './lib/deviceLink/remoteLinkSession';
 export { AthleteThresholds } from './components/AthleteThresholds';
 export { ImportCollection } from './components/ImportCollection';
+export { ImportEntries, type EntryFilter } from './components/ImportEntries';
 export type { TileCacheBudgetSheetInput } from './lib/tileCacheBudgetSheet';
 export { PURPOSES, writePurpose } from './lib/purposes';
 export type { ThresholdEditorInput } from './lib/thresholdEditor';

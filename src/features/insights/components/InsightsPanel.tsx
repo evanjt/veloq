@@ -4,7 +4,9 @@ import { useTranslation } from 'react-i18next';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { TodayRows } from '@/features/routes';
 import { InsightListCard } from './InsightListCard';
-import { EmptyState, ErrorState, useScrollEndInset, PressTarget, Txt } from '@/shared/ui';
+import { Button, EmptyState, ErrorState, useScrollEndInset, PressTarget, Txt } from '@/shared/ui';
+import type { FfiLayoutBlock } from 'veloqrs';
+import { hiddenInsightBlocks, insightsEmptyState } from '../lib/rules';
 import { Card } from '@/shared/ui/Card';
 import { RowDivider, RowGroup } from '@/shared/ui/RowGroup';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
@@ -44,6 +46,10 @@ interface InsightsPanelProps {
   refreshing?: boolean | undefined;
   /** Shown at the foot of the list while routes and sections are off, with the way back on */
   routesNotice?: React.ReactNode;
+  /** The Insights layout, hidden categories included; drives the hidden footer and empty state */
+  layoutBlocks?: readonly FfiLayoutBlock[] | undefined;
+  /** Opens the layout editor */
+  onEditLayout?: (() => void) | undefined;
 }
 
 export const InsightsPanel = React.memo(function InsightsPanel({
@@ -58,6 +64,8 @@ export const InsightsPanel = React.memo(function InsightsPanel({
   onRefresh,
   refreshing = false,
   routesNotice,
+  layoutBlocks = [],
+  onEditLayout,
 }: InsightsPanelProps) {
   const scrollEndInset = useScrollEndInset();
   const scrollRef = useRef<ScrollViewInstance>(null);
@@ -83,6 +91,13 @@ export const InsightsPanel = React.memo(function InsightsPanel({
       onInsightOpened?.();
     }
   }, [initialInsightId, insights, onInsightOpened, handleInsightPress]);
+
+  const hiddenCount = hiddenInsightBlocks(layoutBlocks);
+  const emptyState = insightsEmptyState(layoutBlocks, insights.length);
+  const editButton = (label: string, testID: string) =>
+    onEditLayout ? (
+      <Button testID={testID} label={label} variant="ghost" size="sm" onPress={onEditLayout} />
+    ) : null;
 
   const todayRows = (rows: React.ReactElement) =>
     __DEV__ ? (
@@ -158,12 +173,23 @@ export const InsightsPanel = React.memo(function InsightsPanel({
                   variant="compact"
                   testID="insights-empty"
                   icon="lightbulb-outline"
-                  title={t('insights.noInsights')}
-                  description={t('insights.noInsightsHint')}
+                  title={
+                    emptyState.kind === 'hidden'
+                      ? t('insights.allHidden')
+                      : t('insights.noInsights')
+                  }
+                  description={
+                    emptyState.kind === 'hidden'
+                      ? t('insights.allHiddenHint')
+                      : t('insights.noInsightsHint')
+                  }
                 />
               )}
             </>
           )}
+          {hiddenCount > 0
+            ? editButton(t('layout.hiddenEdit', { count: hiddenCount }), 'insights-layout-hidden')
+            : null}
           {routesNotice}
         </View>
       </ScrollView>

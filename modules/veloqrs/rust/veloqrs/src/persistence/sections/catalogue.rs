@@ -764,6 +764,9 @@ impl PersistentEngine {
         drop(junction_stmt);
 
         self.recut_forced_rides(&tx)?;
+        if from_detect {
+            self.cut_rides_outside_the_pool(&tx)?;
+        }
 
         // The ledger rows below compare records, and a record is a time.
         self.time_untimed_laps(None, true);

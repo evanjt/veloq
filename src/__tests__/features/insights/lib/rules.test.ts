@@ -1,7 +1,11 @@
+import type { FfiLayoutBlock } from 'veloqrs';
 import type { Insight } from '@/types';
 import { INSIGHTS_CONFIG } from '@/features/insights/lib/config';
 import {
   applyMixAndCap,
+  hiddenInsightBlocks,
+  insightsEmptyState,
+  layoutWithHidden,
   passesRecency,
   passesRepetition,
   scoreInsight,
@@ -646,5 +650,43 @@ describe('insightSpecificity', () => {
     });
 
     expect(specificityScore(rowOnly)).toBe(any2);
+  });
+});
+
+/** Scenario: the athlete hides insight categories and the list ends up empty. Expected behaviour: the empty state names hidden categories, else keeps the training hint. */
+const block = (id: string, shown = true): FfiLayoutBlock => ({ id, shown, anchor: false });
+
+describe('insightsEmptyState', () => {
+  it('names hidden categories when none is shown and there are no insights', () => {
+    const blocks = [block('route', false), block('section_pr', false)];
+    expect(insightsEmptyState(blocks, 0)).toEqual({ kind: 'hidden', count: 2 });
+  });
+
+  it('keeps the training hint when nothing is hidden', () => {
+    expect(insightsEmptyState([block('route'), block('section_pr')], 0)).toEqual({
+      kind: 'training',
+    });
+    expect(insightsEmptyState([], 0)).toEqual({ kind: 'training' });
+  });
+
+  it('is not empty when an insight shows', () => {
+    expect(insightsEmptyState([block('route', false)], 1)).toEqual({ kind: 'insights' });
+  });
+});
+
+describe('hiddenInsightBlocks', () => {
+  it('counts the hidden categories', () => {
+    expect(hiddenInsightBlocks([block('a', false), block('b'), block('c', false)])).toBe(2);
+  });
+});
+
+describe('layoutWithHidden', () => {
+  it('hides one category and leaves the rest as they were', () => {
+    const blocks = [block('a'), block('b', false), block('c')];
+    expect(layoutWithHidden(blocks, 'c')).toEqual([
+      { id: 'a', shown: true },
+      { id: 'b', shown: false },
+      { id: 'c', shown: false },
+    ]);
   });
 });

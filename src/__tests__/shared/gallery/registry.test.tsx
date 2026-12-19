@@ -6,6 +6,7 @@ import path from 'path';
 import React from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MapPreferencesProvider } from '@/features/settings/stores/MapPreferencesContext';
+import { TopSafeAreaProvider } from '@/shared/app/TopSafeAreaContext';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -53,13 +54,12 @@ jest.mock('@/shared/app/NetworkContext', () =>
 );
 
 const STATES: Record<string, { job: string; label: string }> = {
-  running: { job: 'streamBackfill', label: 'backgroundJobs.stateRunning' },
-  waiting: { job: 'elevationBackfill', label: 'backgroundJobs.stateWaiting' },
-  held: { job: 'streamBackfill', label: 'backgroundJobs.stateWaiting' },
-  paused: { job: 'elevationBackfill', label: 'backgroundJobs.statePaused' },
-  partial: { job: 'elevationBackfill', label: 'backgroundJobs.statePartial' },
-  failed: { job: 'detection', label: 'backgroundJobs.stateFailed' },
-  idle: { job: 'detection', label: 'backgroundJobs.headerIdle' },
+  running: { job: 'streamBackfill', label: 'backgroundJobs.row.running' },
+  'waiting-on-share': { job: 'streamBackfill', label: 'backgroundJobs.row.waiting' },
+  paused: { job: 'elevationBackfill', label: 'backgroundJobs.row.paused' },
+  failed: { job: 'partRepair', label: 'backgroundJobs.row.failed' },
+  held: { job: 'garminPull', label: 'backgroundJobs.row.held' },
+  done: { job: 'cutover', label: 'backgroundJobs.row.done' },
 };
 
 const KEBAB = /^[a-z0-9-]+$/;
@@ -82,12 +82,32 @@ describe('backgroundJobsGallery', () => {
       const found = findVariant('background-jobs-list', name);
       expect(found).toBeDefined();
       const tree = render(found!.entry.render(found!.variant.props));
-      if (name === 'idle') {
-        expect(tree.getByTestId('background-jobs-empty')).toBeTruthy();
-      } else {
-        expect(tree.getByTestId(`background-job-${job}`)).toBeTruthy();
-        expect(tree.getAllByText(label).length).toBeGreaterThan(0);
-      }
+      expect(tree.getByTestId(`background-job-${job}`)).toBeTruthy();
+      expect(tree.getAllByText(label).length).toBeGreaterThan(0);
+      tree.unmount();
+    });
+  });
+
+  describe('job error gallery entries', () => {
+    beforeAll(() => {
+      useVariant('@/shared/app/NetworkContext', 1);
+    });
+
+    it('draws a row for each error reason of a job page', () => {
+      const found = findVariant('background-job-errors', 'three-reasons');
+      expect(found).toBeDefined();
+      const tree = render(found!.entry.render(found!.variant.props));
+      expect(tree.getAllByTestId(/^background-job-error-/)).toHaveLength(3);
+      tree.unmount();
+    });
+
+    it('lists the activities under a reason', () => {
+      const found = findVariant('job-error-activities', 'activities');
+      expect(found).toBeDefined();
+      const tree = render(
+        <TopSafeAreaProvider>{found!.entry.render(found!.variant.props)}</TopSafeAreaProvider>
+      );
+      expect(tree.getAllByTestId(/^job-error-activity-/)).toHaveLength(3);
       tree.unmount();
     });
   });

@@ -8,9 +8,20 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs#INTERVALS
 ---
 
-Veloq records rides, runs, walks and the rest on the phone itself: a GPS track outdoors, sensors indoors, a set-by-set log in a strength workout. The page below is for when you want the working behind it.
+Veloq records activities on the phone itself: a GPS track outdoors, sensors indoors, a set-by-set log in a strength workout. Nothing needs an account of ours, and a recording goes only where you send it.
+
+## Start here
+
+- [Your first activity](your-first-activity/): starting, moving, stopping, saving.
+- [Sensors](sensors/): pairing a strap, a power meter or a cadence sensor.
+- [Planned workouts and routes](planned-workouts/): starting from your calendar, and following a saved route.
+- [Strength workouts](strength-workouts/): sets, rest, bars and plates.
+- [Widgets and shortcuts](widgets-and-shortcuts/): Home Screen widgets and one-tap ways in.
+- [Notifications](notifications/): what Veloq posts, and what it needs to do it.
 
 ## The detail
+
+For when you want the working behind it.
 
 - [GPS and auto-pause](advanced/gps-and-auto-pause/)
 - [Resuming a recording](advanced/resuming-a-recording/)

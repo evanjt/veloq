@@ -71,7 +71,7 @@ class ActivityPushWorker(context: Context, params: WorkerParameters) : Worker(co
       Log.w(TAG, "notifications off or athlete mismatch for $activityId")
       return Result.success()
     }
-    if (decision.posts) {
+    if (decision.postsWhen { ActivityNotificationPoster.isInTray(applicationContext, activityId) }) {
       ActivityNotificationPoster.post(
         applicationContext,
         activityId,

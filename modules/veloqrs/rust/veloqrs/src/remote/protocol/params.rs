@@ -1824,14 +1824,14 @@ pub struct FfiLinkImportCommitted {
     pub job_id: u32,
 }
 
-/// What `import.preview` is asked: which import, and which page of which
-/// class of its entries.
+/// What `import.entries` is asked: which import, which filter of its entries
+/// and which page of them.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
-pub struct FfiLinkImportPreviewAsk {
+pub struct FfiLinkImportEntriesAsk {
     /// Unit: identifier.
     pub import_id: u32,
-    pub kind: crate::ffi_types::FfiImportClass,
+    pub filter: crate::ffi_types::FfiImportFilter,
     /// Unit: count.
     pub offset: u32,
     /// At most 500.
@@ -1839,13 +1839,13 @@ pub struct FfiLinkImportPreviewAsk {
     pub limit: u32,
 }
 
-/// What `import.preview` answers: the scan's totals by class and one page of
-/// one class, as the app's own preview reads them. `preview` is null until the
-/// import has been scanned.
+/// What `import.entries` answers: one page of the entries a filter holds,
+/// newest start first, with the filter's count and, on the first page, its
+/// months. `page` is null until the import has been scanned.
 #[derive(Debug, Clone, Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
-pub struct FfiLinkImportPreview {
-    pub preview: Option<crate::ffi_types::FfiImportPreview>,
+pub struct FfiLinkImportEntries {
+    pub page: Option<crate::ffi_types::FfiImportEntriesPage>,
 }
 
 /// What `import.summary` answers: what importing the scanned archive would do,

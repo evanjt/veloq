@@ -242,18 +242,43 @@ pub fn below_current(conn: &Connection, after: &str, limit: usize) -> SqlResult<
     .collect()
 }
 
-/// How many rides [`below_current`] would list from the start.
+/// How many parts [`below_current`] would list from the start, one per part
+/// of each listed ride.
 ///
 /// # Errors
 ///
 /// Fails when the table cannot be read.
 pub fn below_current_count(conn: &Connection) -> SqlResult<i64> {
     conn.query_row(
+        &format!("SELECT COUNT(*) FROM ride_parts WHERE {}", owed_arms()),
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// How many rides hold an owed part read from a file, Garmin or the phone,
+/// whose kept original is not in the library yet and has not been found to
+/// be absent upstream. The re-derive pass cannot write those parts until the
+/// original arrives, so the original files download is what it waits on.
+///
+/// # Errors
+///
+/// Fails when the table cannot be read.
+pub fn awaiting_original_count(conn: &Connection) -> SqlResult<i64> {
+    use crate::persistence::SourceKind;
+    conn.query_row(
         &format!(
-            "SELECT COUNT(DISTINCT activity_id) FROM ride_parts WHERE {}",
+            "SELECT COUNT(DISTINCT p.activity_id) FROM ride_parts p
+             WHERE p.origin IN (?1, ?2, ?3) AND ({})
+               AND NOT EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = p.activity_id)
+               AND NOT EXISTS (SELECT 1 FROM original_absent n WHERE n.activity_id = p.activity_id)",
             owed_arms()
         ),
-        [],
+        params![
+            SourceKind::Files.as_str(),
+            SourceKind::Garmin.as_str(),
+            SourceKind::Phone.as_str()
+        ],
         |row| row.get(0),
     )
 }

@@ -20,6 +20,10 @@ import { MethodologySection } from './MethodologySection';
 import { InsightSheetContext } from './InsightSheetContext';
 import { viewInDetailTarget } from '../lib/dataLink';
 import { followInsightLink } from '../lib/followLink';
+import { settings } from 'veloqrs';
+import { saveScreenLayout } from '@/shared/app/layoutSheet';
+import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
+import { layoutWithHidden } from '../lib/rules';
 import type { Insight } from '@/types';
 import { Row, SheetHeader, SheetScrollView, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
@@ -42,6 +46,15 @@ export const InsightDetailSheet = React.memo(function InsightDetailSheet({
   const handleNavigate = useCallback(() => {
     if (detailTarget) followInsightLink(detailTarget, onClose, insight.id);
   }, [detailTarget, onClose, insight.id]);
+
+  const hideCategory = useCallback(() => {
+    saveScreenLayout(
+      'insights',
+      layoutWithHidden(settings.screenLayout('insights'), insight.category)
+    );
+    onClose();
+  }, [insight.category, onClose]);
+  const categoryLabel = layoutBlockLabels('insights', t)[insight.category] ?? insight.category;
 
   const toneColor = insightToneColor(insight.iconTone, isDark);
   const sheet = useMemo(() => ({ insight, onLeave: onClose }), [insight, onClose]);
@@ -135,6 +148,18 @@ export const InsightDetailSheet = React.memo(function InsightDetailSheet({
           </Row>
         </View>
       ) : null}
+
+      <View style={styles.navLink}>
+        <Row
+          behaviour="act"
+          inset="none"
+          testID="insight-hide-category"
+          accessibilityLabel={t('insights.hideCategory', { category: categoryLabel })}
+          onPress={hideCategory}
+        >
+          <Txt role="bodySmallBold">{t('insights.hideCategory', { category: categoryLabel })}</Txt>
+        </Row>
+      </View>
     </SheetScrollView>
   );
 });

@@ -5,74 +5,89 @@ import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
-import { elevation } from 'veloqrs';
-import { holdKey } from '@/shared/format/downloadHold';
-import { Button, Card, Dot, EmptyState, RowGroup, SectionTitle, Spinner, Stack } from '@/shared/ui';
+import { navigateTo } from '@/shared/app/navigation';
+import { routeFromData } from '@/shared/app/entryRoutes';
+import {
+  Card,
+  Dot,
+  EmptyState,
+  ProgressBar,
+  Row,
+  RowGroup,
+  SectionTitle,
+  Stack,
+} from '@/shared/ui';
 import { useNetwork } from '@/shared/app/NetworkContext';
 import { usePausedSync } from '@/shared/ui/StatusPills';
-import { summariseBackgroundJobs } from '../lib/backgroundJobsSummary';
 import { Icon } from '@/shared/ui/Icon';
-import { getPhaseDisplayKey } from '@/features/routes';
 import { formatClockOrDate, formatDayHeading } from '@/shared/format/format';
-import { formatPercent } from '@/shared/format';
 import type { TFunction } from 'i18next';
-import type { FfiJobRunEntry, FfiRunningJob, FfiSourceKind } from 'veloqrs';
 import {
-  useBackgroundJobs,
-  useBackgroundJobsActivity,
-  type BackgroundJob,
-  type BackgroundJobRun,
-  type BackgroundJobId,
-} from '@/features/settings/hooks/useBackgroundJobs';
+  FfiJobState,
+  FfiJobWait_Tags,
+  type FfiDailyLimit,
+  type FfiJobRow,
+  type FfiJobRunEntry,
+  type FfiSourceKind,
+} from 'veloqrs';
+import { useJobsList } from '@/features/settings/hooks/useBackgroundJobs';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 
-const ICONS: Record<BackgroundJobId, React.ComponentProps<typeof MaterialCommunityIcons>['name']> =
-  {
-    detection: 'map-marker-path',
-    elevationBackfill: 'terrain',
-    cutover: 'autorenew',
-    streamBackfill: 'chart-line',
-    passRecount: 'counter',
-  };
+type JobIcon = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 
-const TITLE_KEYS = {
-  detection: 'backgroundJobs.detection',
-  elevationBackfill: 'backgroundJobs.elevationBackfill',
-  cutover: 'backgroundJobs.cutover',
-  streamBackfill: 'settings.streamBackfill',
-  passRecount: 'backgroundJobs.passRecount',
-} as const satisfies Record<BackgroundJobId, string>;
+/** The glyph each job the engine runs is drawn with. */
+export const JOB_ICONS: Record<string, JobIcon> = {
+  detection: 'map-marker-path',
+  elevationBackfill: 'terrain',
+  streamBackfill: 'chart-line',
+  cutover: 'autorenew',
+  passRecount: 'counter',
+  libraryCheck: 'database-check-outline',
+  partRepair: 'wrench-outline',
+  temperatureBackfill: 'thermometer',
+  partRederive: 'database-refresh-outline',
+  sync: 'sync',
+  originalFiles: 'folder-download-outline',
+  garminPull: 'watch',
+  collectionImport: 'folder-plus-outline',
+  backup: 'backup-restore',
+};
 
-/** Every job the engine records a run for, so a run of any of them is named in the history. */
-const RUN_TITLE_KEYS = {
-  ...TITLE_KEYS,
-  sync: 'backgroundJobs.sync',
-  libraryCheck: 'backgroundJobs.libraryCheck',
-  partRepair: 'backgroundJobs.partRepair',
-  temperatureBackfill: 'backgroundJobs.temperatureBackfill',
-  partRederive: 'backgroundJobs.partRederive',
+const UNKNOWN_ICON: JobIcon = 'cog-outline';
+
+/** The plain title of each job the engine runs. */
+const JOB_TITLE_KEYS = {
+  detection: 'backgroundJobs.jobTitle.detection',
+  elevationBackfill: 'backgroundJobs.jobTitle.elevationBackfill',
+  streamBackfill: 'backgroundJobs.jobTitle.streamBackfill',
+  cutover: 'backgroundJobs.jobTitle.cutover',
+  passRecount: 'backgroundJobs.jobTitle.passRecount',
+  libraryCheck: 'backgroundJobs.jobTitle.libraryCheck',
+  partRepair: 'backgroundJobs.jobTitle.partRepair',
+  temperatureBackfill: 'backgroundJobs.jobTitle.temperatureBackfill',
+  partRederive: 'backgroundJobs.jobTitle.partRederive',
+  rederive: 'backgroundJobs.jobTitle.partRederive',
+  sync: 'backgroundJobs.jobTitle.sync',
+  originalFiles: 'backgroundJobs.jobTitle.originalFiles',
+  garminPull: 'backgroundJobs.jobTitle.garminPull',
+  collectionImport: 'backgroundJobs.jobTitle.collectionImport',
+  backup: 'backgroundJobs.jobTitle.backup',
 } as const;
 
-function runTitle(t: TFunction, job: string): string {
-  return job in RUN_TITLE_KEYS ? t(RUN_TITLE_KEYS[job as keyof typeof RUN_TITLE_KEYS]) : job;
+/**
+ * The title of a job by its token. A token this app does not know reads as a
+ * generic job, never as the token itself.
+ */
+export function jobTitle(t: TFunction, token: string): string {
+  return Object.hasOwn(JOB_TITLE_KEYS, token)
+    ? t(JOB_TITLE_KEYS[token as keyof typeof JOB_TITLE_KEYS])
+    : t('backgroundJobs.jobTitle.unknown');
 }
 
-/**
- * What a resting row rests on, per job.
- *
- * The count is not the same thing for each of them. The download counts tracks
- * it has yet to fetch, the stream pass counts activities owed a series,
- * detection counts activities it has never looked at, and
- * the rebuild is one unit of work that fetches nothing at all. One shared line
- * said "still to fetch" for all three, so a resting rebuild read "1 still to
- * fetch".
- */
-const WAITING_KEYS = {
-  detection: 'backgroundJobs.detectionWaiting',
-  elevationBackfill: 'backgroundJobs.remaining',
-  cutover: 'backgroundJobs.cutoverWaiting',
-  streamBackfill: 'settings.streamBackfillOwed',
-} as const satisfies Record<Exclude<BackgroundJobId, 'passRecount'>, string>;
+/** The route of a job's own page. */
+export function jobPath(token: string) {
+  return routeFromData({ pathname: '/background-jobs/[job]', params: { job: token } });
+}
 
 /** What a run's items are called, per job. A job not listed counts activities. */
 const HANDLED_KEYS: Record<string, 'backgroundJobs.lastRunSections' | undefined> = {
@@ -99,95 +114,15 @@ const OUTCOME_KEYS: Record<
   stopped: 'backgroundJobs.lastRunStopped',
 };
 
-/**
- * The detail line under a job's title: what it is doing, or what waits. Returns
- * null where the state alone is the whole line, since the tone label above it
- * already names that state.
- */
-function useDetail(job: BackgroundJob): string | null {
-  const { t } = useTranslation();
-
-  // What a row owes: its count, then for the stream download the days the
-  // engine paces it to. A day figure is never shown without the count it
-  // belongs to.
-  const owedParts = (): string[] => {
-    // The recount is one-off and owes no count to rest on.
-    if (job.id === 'passRecount' || job.remaining === null || job.remaining <= 0) return [];
-    return [
-      t(WAITING_KEYS[job.id], { count: job.remaining }),
-      ...(job.pacedDays !== null
-        ? [t('backgroundJobs.pacedOnCaps', { count: job.pacedDays })]
-        : []),
-    ];
-  };
-
-  if (job.stagedHistory && job.state !== 'running') {
-    return t('backgroundJobs.cutoverJoining', job.stagedHistory);
-  }
-
-  if (job.state === 'running') {
-    if (job.id === 'detection' && job.phase) {
-      const phaseKey = getPhaseDisplayKey(job.phase);
-      const phaseName = phaseKey ? t(phaseKey) : job.phase;
-      return job.percent === null
-        ? phaseName
-        : `${phaseName} · ${t('backgroundJobs.progressPercent', {
-            percent: formatPercent(job.percent, 0),
-          })}`;
-    }
-    if (job.id === 'cutover' && job.phase) {
-      const phaseKey = getPhaseDisplayKey(job.phase);
-      return phaseKey ? t(phaseKey) : job.phase;
-    }
-    if (job.total > 0) {
-      return t('backgroundJobs.progressCount', { completed: job.completed, total: job.total });
-    }
-    return null;
-  }
-
-  // A hold names who asked and until when, ahead of the engine's own
-  // resume time: that time is a guess, this one is the wait in force.
-  if (job.held && (job.state === 'waiting' || job.state === 'partial')) {
-    return [
-      ...owedParts(),
-      t(holdKey(job.held.cause), {
-        time: formatClockOrDate(job.held.until),
-      }),
-    ].join(' · ');
-  }
-
-  if (job.state === 'idle' && job.remaining !== null && job.remaining > 0) {
-    return owedParts().join(' · ');
-  }
-
-  // A held download says what it owes and when it resumes. The copy names no
-  // cause: the install's own request budget holds it far more often than
-  // intervals.icu refuses it, and in that case nothing refused anything.
-  if (job.state === 'waiting') {
-    const parts = [
-      ...owedParts(),
-      job.resumesAt !== null
-        ? t('backgroundJobs.resumesAt', { time: formatClockOrDate(job.resumesAt) })
-        : null,
-    ].filter((part): part is string => part !== null);
-    return parts.length > 0 ? parts.join(' · ') : null;
-  }
-
-  switch (job.state) {
-    // Finished, stopped and paused rows are named by their tone label. A paused
-    // download still shows what it owes, since the label does not say that.
-    case 'complete':
-    case 'failed':
-      return null;
-    case 'partial':
-      return t('backgroundJobs.statePartial');
-    case 'paused': {
-      const owed = owedParts();
-      return owed.length > 0 ? owed.join(' · ') : null;
-    }
-    default:
-      return t('backgroundJobs.stateIdle');
-  }
+/** The fields of a finished run the line reads. */
+interface RunSummary {
+  finishedAt: number;
+  outcome: string;
+  handled: number;
+  added: number;
+  changed: number;
+  retired: number;
+  failed: number;
 }
 
 /**
@@ -195,7 +130,7 @@ function useDetail(job: BackgroundJob): string | null {
  * naming only the counts that are not zero. A complete run that changed
  * nothing says so; a run that did not finish says how it ended.
  */
-function runLine(t: TFunction, job: string, run: BackgroundJobRun): string {
+export function runLine(t: TFunction, job: string, run: RunSummary): string {
   const parts = [formatClockOrDate(run.finishedAt)];
   const outcome = OUTCOME_KEYS[run.outcome];
   if (outcome) parts.push(t(outcome));
@@ -216,118 +151,127 @@ function runLine(t: TFunction, job: string, run: BackgroundJobRun): string {
   return parts.join(' · ');
 }
 
-function useLastRunLine(job: BackgroundJob): string | null {
-  const { t } = useTranslation();
-  return job.lastRun ? runLine(t, job.id, job.lastRun) : null;
+export const STATE_WORD_KEYS = {
+  [FfiJobState.Running]: 'backgroundJobs.row.running',
+  [FfiJobState.Waiting]: 'backgroundJobs.row.waiting',
+  [FfiJobState.Paused]: 'backgroundJobs.row.paused',
+  [FfiJobState.Done]: 'backgroundJobs.row.done',
+  [FfiJobState.Failed]: 'backgroundJobs.row.failed',
+  [FfiJobState.Held]: 'backgroundJobs.row.held',
+  [FfiJobState.Idle]: 'backgroundJobs.row.idle',
+} as const satisfies Record<FfiJobState, string>;
+
+/** The line saying what a resting job waits on, or null when it waits on nothing. */
+export function waitLine(t: TFunction, row: FfiJobRow, dailyLimit: FfiDailyLimit | undefined) {
+  const wait = row.waitsOn;
+  const time = (epochMs: number | undefined) =>
+    epochMs === undefined ? null : formatClockOrDate(epochMs);
+  switch (wait.tag) {
+    case FfiJobWait_Tags.Network:
+      return t('backgroundJobs.row.waitNetwork');
+    case FfiJobWait_Tags.DailyShare: {
+      const until = time(row.untilMs ?? dailyLimit?.resetsAtMs);
+      return until === null
+        ? t('backgroundJobs.row.waitDailyShareNoTime')
+        : t('backgroundJobs.row.waitDailyShare', { time: until });
+    }
+    case FfiJobWait_Tags.Upstream: {
+      const until = time(row.untilMs);
+      return until === null
+        ? t('backgroundJobs.row.waitUpstreamNoTime')
+        : t('backgroundJobs.heldByUpstream', { time: until });
+    }
+    case FfiJobWait_Tags.SharedPool: {
+      const until = time(row.untilMs);
+      return until === null
+        ? t('backgroundJobs.row.waitPoolNoTime')
+        : t('backgroundJobs.heldForPool', { time: until });
+    }
+    case FfiJobWait_Tags.AnotherJob:
+      return t('backgroundJobs.row.waitJob', { job: jobTitle(t, wait.inner.job) });
+    case FfiJobWait_Tags.Athlete:
+      return t('backgroundJobs.row.waitAthlete');
+    default:
+      return null;
+  }
 }
 
-/** Whether a download has something to ask again: held back, or finished with some to retry. */
-function canRetry(job: BackgroundJob): boolean {
-  return (
-    (job.id === 'elevationBackfill' || job.id === 'streamBackfill') &&
-    (job.state === 'waiting' || job.state === 'partial')
-  );
+/** Whether a job is working now, which lifts it under the Now heading. */
+function isActive(row: FfiJobRow): boolean {
+  return row.state === FfiJobState.Running;
 }
-
-type JobTone = 'running' | 'finished' | 'paused' | 'waiting' | 'failed';
 
 /**
- * The tone a job's state is drawn in: running, finished, paused, waiting, or
- * stopped early.
+ * One job as a row: its icon and plain title, its state as a dot and a word,
+ * a bar and its count when it counts, what it waits on, and a chevron. The
+ * row opens the job's own page.
  */
-function toneOf(job: BackgroundJob): JobTone {
-  if (job.state === 'running') return 'running';
-  if (summariseBackgroundJobs([job]).kind === 'failed') return 'failed';
-  if (job.state === 'waiting' || job.held !== null) return 'waiting';
-  if (job.state === 'paused') return 'paused';
-  return 'finished';
-}
-
-const TONE_LABEL_KEYS = {
-  running: 'backgroundJobs.stateRunning',
-  finished: 'backgroundJobs.stateComplete',
-  paused: 'backgroundJobs.statePaused',
-  waiting: 'backgroundJobs.stateWaiting',
-  failed: 'backgroundJobs.stateFailed',
-} as const satisfies Record<JobTone, string>;
-
-function JobRow({ job }: { job: BackgroundJob }) {
+function JobRowView({
+  row,
+  dailyLimit,
+}: {
+  row: FfiJobRow;
+  dailyLimit: FfiDailyLimit | undefined;
+}) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const detail = useDetail(job);
-  const lastRun = useLastRunLine(job);
-
-  const textPrimary = isDark ? colors.textOnFill : colors.textPrimary;
-  const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
   const palette = isDark ? darkColors : colors;
-  const danger = palette.errorText;
-  const tone = toneOf(job);
-  const toneInk = {
-    running: palette.actionLink,
-    finished: palette.successText,
-    paused: textSecondary,
-    waiting: palette.warningText,
-    failed: palette.errorText,
-  }[tone];
+  const title = jobTitle(t, row.job);
+  const stateWord = t(STATE_WORD_KEYS[row.state]);
+  const ink = {
+    [FfiJobState.Running]: palette.actionLink,
+    [FfiJobState.Waiting]: palette.warningText,
+    [FfiJobState.Paused]: palette.textSecondary,
+    [FfiJobState.Done]: palette.successText,
+    [FfiJobState.Failed]: palette.errorText,
+    [FfiJobState.Held]: palette.warningText,
+    [FfiJobState.Idle]: palette.textSecondary,
+  }[row.state];
+  const wait = row.state === FfiJobState.Running ? null : waitLine(t, row, dailyLimit);
+  const id = `background-job-${row.job}`;
 
   return (
-    <View style={styles.row} testID={`background-job-${job.id}`}>
-      <Icon name={ICONS[job.id]} size={iconSize.md} color={textSecondary} />
+    <Row
+      testID={id}
+      icon={JOB_ICONS[row.job] ?? UNKNOWN_ICON}
+      behaviour="navigate"
+      accessibilityLabel={`${title}, ${stateWord}`}
+      onPress={() => navigateTo(jobPath(row.job))}
+    >
       <View style={styles.rowText}>
-        <Text style={[styles.title, { color: textPrimary }]}>{t(TITLE_KEYS[job.id])}</Text>
-        <Stack row gap="xs" testID={`background-job-${job.id}-status`}>
-          <Dot color={toneInk} />
-          <Text style={[styles.detail, { color: toneInk }]}>{t(TONE_LABEL_KEYS[tone])}</Text>
+        <Text style={[styles.title, { color: isDark ? colors.textOnFill : colors.textPrimary }]}>
+          {title}
+        </Text>
+        <Stack row gap="xs" testID={`${id}-status`}>
+          <Dot color={ink} />
+          <Text style={[styles.detail, { color: ink }]}>{stateWord}</Text>
         </Stack>
-        {detail !== null ? (
-          <Text
-            style={[styles.detail, { color: job.state === 'failed' ? danger : textSecondary }]}
-            testID={`background-job-${job.id}-detail`}
-          >
-            {detail}
+        {row.total > 0 ? (
+          <>
+            <ProgressBar
+              done={row.done}
+              total={row.total}
+              testID={`${id}-bar`}
+              fillTestID={`${id}-bar-fill`}
+              label={title}
+            />
+            <Text style={[styles.detail, { color: palette.textSecondary }]} testID={`${id}-detail`}>
+              {t('backgroundJobs.progressCount', { completed: row.done, total: row.total })}
+            </Text>
+          </>
+        ) : null}
+        {row.state === FfiJobState.Failed && row.failedActivities > 0 ? (
+          <Text style={[styles.detail, { color: palette.errorText }]} testID={`${id}-errors`}>
+            {t('backgroundJobs.withErrors', { count: row.failedActivities })}
           </Text>
         ) : null}
-        {lastRun ? (
-          <Text
-            style={[styles.detail, { color: textSecondary }]}
-            testID={`background-job-${job.id}-last-run`}
-          >
-            {lastRun}
+        {wait !== null ? (
+          <Text style={[styles.detail, { color: palette.textSecondary }]} testID={`${id}-wait`}>
+            {wait}
           </Text>
         ) : null}
       </View>
-      {job.state === 'running' ? (
-        <Spinner label={t(TITLE_KEYS[job.id])} testID={`background-job-${job.id}-spinner`} />
-      ) : null}
-      {canRetry(job) ? (
-        <Button
-          testID={`background-job-${job.id}-retry`}
-          label={t('backgroundJobs.retryNow')}
-          onPress={() => {
-            // The row reports the next pass itself, so a refused retry needs only a log line.
-            try {
-              elevation.retryDownloadsNow();
-            } catch (e) {
-              console.error('[Engine] retryDownloadsNow threw:', e);
-            }
-          }}
-          disabled={job.held !== null}
-          variant="ghost"
-          size="sm"
-        />
-      ) : null}
-    </View>
-  );
-}
-
-/** Whether a job is working or owes work, which keeps it open on the jobs screen. */
-function owes(job: BackgroundJob): boolean {
-  // A held download is owed work even when its count cannot be read.
-  return (
-    job.state === 'running' ||
-    job.state === 'waiting' ||
-    job.stagedHistory !== null ||
-    (job.remaining ?? 0) > 0
+    </Row>
   );
 }
 
@@ -363,39 +307,6 @@ function NoticeRow({
   );
 }
 
-/** A run in flight that is not one of the five jobs above it: a sync or a library pass. */
-function RunningRow({ running }: { running: FfiRunningJob }) {
-  const { t } = useTranslation();
-  const { isDark } = useTheme();
-  const palette = isDark ? darkColors : colors;
-  const title = runTitle(t, running.job);
-  return (
-    <View style={styles.row} testID={`background-run-${running.job}`}>
-      <Icon name="sync" size={iconSize.md} color={palette.textSecondary} />
-      <View style={styles.rowText}>
-        <Text style={[styles.title, { color: isDark ? colors.textOnFill : colors.textPrimary }]}>
-          {title}
-        </Text>
-        <Stack row gap="xs">
-          <Dot color={palette.actionLink} />
-          <Text style={[styles.detail, { color: palette.actionLink }]}>
-            {t('backgroundJobs.stateRunning')}
-          </Text>
-        </Stack>
-        {running.total > 0 ? (
-          <Text
-            style={[styles.detail, { color: palette.textSecondary }]}
-            testID={`background-run-${running.job}-detail`}
-          >
-            {t('backgroundJobs.progressCount', { completed: running.done, total: running.total })}
-          </Text>
-        ) : null}
-      </View>
-      <Spinner label={title} testID={`background-run-${running.job}-spinner`} />
-    </View>
-  );
-}
-
 function HistoryRow({ entry }: { entry: FfiJobRunEntry }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -403,15 +314,17 @@ function HistoryRow({ entry }: { entry: FfiJobRunEntry }) {
   const stopped = endedEarly(entry.outcome);
   const ink = stopped ? palette.errorText : palette.textSecondary;
   return (
-    <View style={styles.row} testID={`background-history-${entry.id}`}>
-      <Icon
-        name={stopped ? 'alert-circle-outline' : 'check-circle-outline'}
-        size={iconSize.md}
-        color={ink}
-      />
+    <Row
+      testID={`background-history-${entry.id}`}
+      icon={stopped ? 'alert-circle-outline' : 'check-circle-outline'}
+      iconTone={stopped ? 'warning' : undefined}
+      behaviour="navigate"
+      accessibilityLabel={`${jobTitle(t, entry.job)}, ${runLine(t, entry.job, entry)}`}
+      onPress={() => navigateTo(jobPath(entry.job))}
+    >
       <View style={styles.rowText}>
         <Text style={[styles.title, { color: isDark ? colors.textOnFill : colors.textPrimary }]}>
-          {runTitle(t, entry.job)}
+          {jobTitle(t, entry.job)}
         </Text>
         <Text
           style={[styles.detail, { color: ink }]}
@@ -420,7 +333,7 @@ function HistoryRow({ entry }: { entry: FfiJobRunEntry }) {
           {runLine(t, entry.job, entry)}
         </Text>
       </View>
-    </View>
+    </Row>
   );
 }
 
@@ -447,18 +360,32 @@ function groupByDay(history: readonly FfiJobRunEntry[]): JobDay[] {
   return days;
 }
 
+/** A titled card of rows. */
+function JobsGroup({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <View style={styles.card}>
+      <SectionTitle level="group" inset={false}>
+        {title}
+      </SectionTitle>
+      <Card variant="flat" padding="none">
+        <RowGroup inset="edge">{children}</RowGroup>
+      </Card>
+    </View>
+  );
+}
+
 /**
- * The jobs screen's body: what runs or is held now, then the dated history of
- * past runs, newest first.
+ * The jobs screen's body: every job the engine runs, those working now first,
+ * then the dated history of past runs, newest first.
  */
 export function BackgroundJobsActivityBar() {
   const { offlineIndicator } = useNetwork();
   const paused = usePausedSync();
-  const { running, history } = useBackgroundJobsActivity();
+  const { rows, dailyLimit, history } = useJobsList();
   return (
     <BackgroundJobsList
-      jobs={useBackgroundJobs()}
-      running={running}
+      rows={rows}
+      dailyLimit={dailyLimit}
       history={history}
       offline={offlineIndicator !== 'none'}
       paused={paused}
@@ -466,72 +393,68 @@ export function BackgroundJobsActivityBar() {
   );
 }
 
-/** The list a set of jobs is drawn in, apart from the engine that reports them. */
+/** The list a set of job rows is drawn in, apart from the engine that reports them. */
 export function BackgroundJobsList({
-  jobs,
-  running = [],
+  rows,
+  dailyLimit,
   history = [],
   offline = false,
   paused = null,
 }: {
-  jobs: readonly BackgroundJob[];
-  running?: readonly FfiRunningJob[];
+  rows: readonly FfiJobRow[];
+  dailyLimit?: FfiDailyLimit | undefined;
   history?: readonly FfiJobRunEntry[];
   offline?: boolean;
   paused?: { until: number; source: FfiSourceKind | null } | null;
 }) {
   const { t } = useTranslation();
-  const active = jobs.filter(owes);
-  // The five jobs above draw their own progress, so only the runs they do not cover are added.
-  const jobIds = new Set<string>(jobs.map((job) => job.id));
-  const otherRuns = running.filter((entry) => !jobIds.has(entry.job));
-  const hasNow = offline || paused !== null || active.length > 0 || otherRuns.length > 0;
+  const active = rows.filter(isActive);
+  const rest = rows.filter((row) => !isActive(row));
+  const hasNow = offline || paused !== null || active.length > 0;
 
   return (
     <View testID="background-jobs-activity" style={styles.frame}>
       {hasNow ? (
-        <View style={styles.card}>
-          <SectionTitle level="group" inset={false}>
-            {t('backgroundJobs.now')}
-          </SectionTitle>
-          <Card variant="flat" padding="none">
-            <RowGroup inset="edge">
-              {offline ? (
-                <NoticeRow
-                  key="offline"
-                  testID="background-jobs-offline"
-                  icon="cloud-off-outline"
-                  title={t('backgroundJobs.headerOffline')}
-                  detail={t('backgroundJobs.offlineDetail')}
-                />
-              ) : null}
-              {paused !== null && !offline ? (
-                <NoticeRow
-                  key="paused"
-                  testID="background-jobs-paused"
-                  icon="timer-sand"
-                  title={t('backgroundJobs.headerPaused', {
-                    time: formatClockOrDate(paused.until),
-                  })}
-                  detail={t('emptyState.syncError.pausedDetail')}
-                />
-              ) : null}
-              {otherRuns.map((entry) => (
-                <RunningRow key={entry.job} running={entry} />
-              ))}
-              {active.map((job) => (
-                <JobRow key={job.id} job={job} />
-              ))}
-            </RowGroup>
-          </Card>
-        </View>
-      ) : (
+        <JobsGroup title={t('backgroundJobs.now')}>
+          {offline ? (
+            <NoticeRow
+              key="offline"
+              testID="background-jobs-offline"
+              icon="cloud-off-outline"
+              title={t('backgroundJobs.headerOffline')}
+              detail={t('backgroundJobs.offlineDetail')}
+            />
+          ) : null}
+          {paused !== null && !offline ? (
+            <NoticeRow
+              key="paused"
+              testID="background-jobs-paused"
+              icon="timer-sand"
+              title={t('backgroundJobs.headerPaused', {
+                time: formatClockOrDate(paused.until),
+              })}
+              detail={t('emptyState.syncError.pausedDetail')}
+            />
+          ) : null}
+          {active.map((row) => (
+            <JobRowView key={row.job} row={row} dailyLimit={dailyLimit} />
+          ))}
+        </JobsGroup>
+      ) : null}
+      {rest.length > 0 ? (
+        <JobsGroup title={t(hasNow ? 'backgroundJobs.otherJobs' : 'backgroundJobs.jobs')}>
+          {rest.map((row) => (
+            <JobRowView key={row.job} row={row} dailyLimit={dailyLimit} />
+          ))}
+        </JobsGroup>
+      ) : null}
+      {rows.length === 0 && !hasNow ? (
         <EmptyState
           variant="inline"
           testID="background-jobs-empty"
           title={t('backgroundJobs.headerIdle')}
         />
-      )}
+      ) : null}
       {history.length > 0 ? (
         <View testID="background-jobs-history">
           <SectionTitle level="section">{t('backgroundJobs.history')}</SectionTitle>

@@ -107,6 +107,38 @@ describe('the shared index reader', () => {
     expect(Object.keys(read(root)).sort()).toEqual(['docs/b.md', 'src/a.ts']);
     expect(Object.keys(read(root, ['src']))).toEqual(['src/a.ts']);
   });
+
+  it('reads every file of a tree larger than one batch, each with its own bytes', () => {
+    const files: Record<string, string> = {};
+    for (let at = 0; at < 1203; at += 1) files[`bulk/f${at}.txt`] = `body ${at}\n`;
+    const sources = read(fixture(files));
+
+    expect(Object.keys(sources)).toHaveLength(1203);
+    expect(sources['bulk/f0.txt']).toBe('body 0\n');
+    expect(sources['bulk/f500.txt']).toBe('body 500\n');
+    expect(sources['bulk/f1202.txt']).toBe('body 1202\n');
+  });
+});
+
+describe('a tree heavier than one read buffer', () => {
+  it('returns every source file and leaves the picture blobs unread', () => {
+    const root = mkdtempSync(join(tmpdir(), 'heavy-tree-'));
+    roots.push(root);
+    mkdirSync(join(root, 'docs'), { recursive: true });
+    writeFileSync(join(root, 'a.ts'), 'a\n');
+    writeFileSync(join(root, 'docs/readme.md'), 'doc\n');
+    const picture = Buffer.alloc(40 * 1024 * 1024);
+    for (let n = 0; n < 7; n += 1) {
+      picture.writeUInt32LE(n + 1, 0);
+      writeFileSync(join(root, `docs/pic${n}.png`), picture);
+    }
+    runGit(['init', '-q'], root);
+    runGit(['add', '-A'], root);
+
+    const sources = read(root);
+
+    expect(Object.keys(sources).sort()).toEqual(['a.ts', 'docs/readme.md']);
+  });
 });
 
 /**

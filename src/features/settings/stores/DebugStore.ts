@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 import { getSetting, setSetting } from '@/shared/storage';
 import { EXPERIMENTAL_FEATURES, type ExperimentalFeatureKey } from '../lib/experimentalFeatures';
+import { SECTION_ROW_STYLES, type SectionRowStyle } from '../lib/sectionRowStyles';
 import { safeJsonParse } from '@/shared/validation/validation';
 
+const SECTION_ROW_STYLE_KEY = 'veloq-section-row-style';
 const DEBUG_MODE_KEY = 'veloq-debug-mode';
 /** The row holding the athlete's experimental choices. The engine reads it as `EXPERIMENTAL`. */
 export const EXPERIMENTAL_KEY = 'veloq-experimental';
@@ -18,6 +20,11 @@ interface DebugState {
 
   /** Per-feature choices. A feature never switched is off. */
   experimentalFeatures: ExperimentalChoices;
+
+  /** Developer-only row style of an unnamed section in the Sections list. */
+  sectionRowStyle: SectionRowStyle;
+  setSectionRowStyle: (style: SectionRowStyle) => Promise<void>;
+  loadSectionRowStyle: () => Promise<void>;
 
   initialise: () => Promise<void>;
   unlock: () => Promise<void>;
@@ -76,6 +83,19 @@ export const useDebugStore = create<DebugState>((set, get) => ({
   enabled: false,
   isLoaded: false,
   experimentalFeatures: {},
+  sectionRowStyle: 'today',
+
+  setSectionRowStyle: async (style) => {
+    if ((await setSetting(SECTION_ROW_STYLE_KEY, style)) === false) return;
+    set({ sectionRowStyle: style });
+  },
+
+  loadSectionRowStyle: async () => {
+    const stored = await getSetting(SECTION_ROW_STYLE_KEY);
+    if (stored && (SECTION_ROW_STYLES as readonly string[]).includes(stored)) {
+      set({ sectionRowStyle: stored as SectionRowStyle });
+    }
+  },
 
   initialise: async () => {
     try {

@@ -50,7 +50,7 @@ export function PairPane({
   const notice = state.name === 'unpaired' || state.name === 'inviting' ? state.notice : undefined;
   const step = CURRENT_STEP[view];
   return (
-    <section id="pair">
+    <section id="pair" data-testid="connect-pair">
       <h2>{t('connectPage.pair.heading')}</h2>
       <div className="pair-body">
         <div className="pair-code">

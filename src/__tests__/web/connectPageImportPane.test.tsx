@@ -25,7 +25,7 @@ import {
   queueWorkoutFiles,
   setImportQueue,
 } from '../../../web/connect/importQueue';
-import type { ImportPreview, Upload } from '../../../web/connect/session';
+import type { ImportSummary, Upload } from '../../../web/connect/session';
 import { createWithKit as create } from '../__shared__/connectKit';
 import { fakePhone } from '../__shared__/connectPhone';
 
@@ -277,31 +277,27 @@ describe('the import pane', () => {
     const entries = [
       {
         index: 3,
+        kind: 'enhances',
         name: 'morning.fit',
-        size: 100,
-        start: 1_700_000_000,
+        path: 'rides/morning.fit',
+        startLocal: 1_700_000_000,
         sport: 'Ride',
-        activityId: 'i77',
+        distance: 42_500,
+        elapsed: 5_400,
         adds: ['series'],
         reason: null,
+        matched: { id: 'i77', name: 'Lunch spin', start: 1_700_000_000, sport: 'Ride' },
+        rivals: [],
       },
     ];
     const phone = () =>
       fakePhone((method, params) => {
         if (method === 'import.summary') return { summary };
-        if (method === 'import.preview') {
-          const { kind } = params as { kind: string };
+        if (method === 'import.entries') {
+          const { filter } = params as { filter: { kind: string } };
+          const held = filter.kind === 'enhances' ? entries : [];
           return {
-            preview: {
-              runId: 4,
-              confirmed: false,
-              totals,
-              kind,
-              firstStart: null,
-              lastStart: null,
-              sports: [],
-              entries: kind === 'enhances' ? entries : [],
-            },
+            page: { runId: 4, count: held.length, months: [], undated: 0, entries: held },
           };
         }
         return null;
@@ -317,7 +313,7 @@ describe('the import pane', () => {
                 phase: 'previewed',
                 done: 4_000_000,
                 importId: 9,
-                preview: { runId: 4, confirmed: false, totals } as unknown as ImportPreview,
+                summary: summary as unknown as ImportSummary,
               })}
               notice={null}
               importArchive={jest.fn()}
@@ -365,20 +361,24 @@ describe('the import pane', () => {
 
     it('opens the fills-in count as a table read with that filter, linking the held ride', async () => {
       const { root, stand } = await mountPreview();
-      expect(stand.callsOf('import.preview')).toHaveLength(0);
+      expect(stand.callsOf('import.entries')).toHaveLength(0);
       await act(async () => {
         root.root.findByProps({ id: 'import-count-enhances' }).props.onClick();
       });
-      expect(stand.callsOf('import.preview')[0]?.params).toMatchObject({
+      expect(stand.callsOf('import.entries')[0]?.params).toMatchObject({
         importId: 9,
-        kind: 'enhances',
+        filter: { kind: 'enhances', reason: null },
         offset: 0,
       });
       const link = root.root.find(
         (n) => n.type === 'a' && n.props.className === 'import-held-ride'
       );
       expect(link.props.href).toBe('#/activity/i77');
-      expect(textOf(root.root.findByProps({ id: 'import-entries' }))).toContain('morning.fit');
+      const table = textOf(root.root.findByProps({ id: 'import-entries' }));
+      expect(table).toContain('morning.fit');
+      expect(table).toContain('42.5 km');
+      expect(table).toContain('1 h 30 min');
+      expect(textOf(link)).toContain('Lunch spin');
     });
 
     it('confirms only on the button', async () => {

@@ -7,7 +7,8 @@
  *   npx tsx scripts/capture-docs-walks.ts --stale
  *       exit 1 naming each walk whose picture is missing, or whose walk or sources changed
  *   scripts/capture-docs-walks.sh [--only ID] [--walks FILE] [--check]
- *       the device run, which calls this with --capture once the app is in demo mode
+ *       the device run, which calls this with --capture --starts on the signed-out app for the
+ *       walks that start on a screen, then with --capture once the app is in demo mode
  *
  * At each step the run reads the screen, checks the element the step names is there and shows
  * the step's label, and for a tap under a group that the nearest group heading above the row is
@@ -31,9 +32,11 @@ import {
   headingAbove,
   judgeStep,
   parseUiDump,
+  showsAnywhere,
   showsLabel,
   staleCaptures,
   stepTarget,
+  tapTookEffect,
   type Bounds,
   type Captures,
   type ScreenNode,
@@ -186,6 +189,44 @@ function waitFor(done: (nodes: ScreenNode[]) => boolean): ScreenNode[] | undefin
   }
 }
 
+/**
+ * Opens a screen by its address and waits for the app to show something other than the tab bar it
+ * was on, since a screen opened over it leaves the bar in the hierarchy.
+ */
+function openLink(link: string, where: string): void {
+  const app = process.env['VELOQ_APP_ID'];
+  if (!app) throw new Error(`${where}: VELOQ_APP_ID names no app to open ${link} in`);
+  const before = signature(readScreen());
+  adb(['shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', `veloq://${link}`, app]);
+  if (!waitFor((nodes) => signature(nodes) !== before)) {
+    throw new Error(`${where}: opening ${link} left the screen where it was`);
+  }
+  sleep(1500);
+}
+
+/**
+ * Scrolls until the element a walk crops to is on screen, since a card below the fold mounts only
+ * once the page is dragged, and returns the screen it is on.
+ */
+function scrollToCrop(crop: string, route: string): ScreenNode[] {
+  let previous = '';
+  for (let scroll = 0; scroll <= SCROLLS; scroll++) {
+    const nodes = readScreen();
+    if (findNode(nodes, crop)) return nodes;
+    const shape = signature(nodes);
+    if (shape === previous) break;
+    previous = shape;
+    const { width, height } = screenSize(nodes);
+    drag(width, Math.round(height * 0.7), Math.round(height * 0.35));
+  }
+  throw new Error(`${crop} never came on screen on ${route}`);
+}
+
+/** Whether a walk starts on a screen that is not a tab, which is drawn before demo mode. */
+function startsOnScreen(walk: AppWalk): boolean {
+  return walk.steps.some((step) => 'start' in step);
+}
+
 interface Performed {
   screen: ScreenNode[];
 }
@@ -214,7 +255,11 @@ function scrollToTop(): void {
  * drag brings up. A tap under a group not found below the group is looked for again from the top
  * of the list, so a row moved above it is found and named under the group it now sits in.
  */
-function reach(step: WalkStep, where: string, context: StepContext): ScreenNode {
+function reach(
+  step: Exclude<WalkStep, { link: string }>,
+  where: string,
+  context: StepContext
+): ScreenNode {
   const passes = 'tap' in step && context.group !== undefined ? 2 : 1;
   for (let pass = 0; pass < passes; pass++) {
     if (pass > 0) scrollToTop();
@@ -226,7 +271,7 @@ function reach(step: WalkStep, where: string, context: StepContext): ScreenNode 
       if (judged.problem) throw new Error(`${where}: ${judged.problem}`);
       if (judged.node) return judged.node;
       const shape = signature(nodes);
-      if ('tab' in step || shape === previous) break;
+      if ('tab' in step || 'start' in step || shape === previous) break;
       previous = shape;
       const { width, height } = screenSize(nodes);
       headingOffScreen = headingAbove(nodes, height, context.groups) ?? headingOffScreen;
@@ -236,6 +281,35 @@ function reach(step: WalkStep, where: string, context: StepContext): ScreenNode 
   throw new Error(`${where}: ${stepTarget(step, context) ?? ''} never came on screen`);
 }
 
+/** Scrolls down until an element is on screen, throwing when the list stops first. */
+function scrollUntilShown(id: string, where: string): void {
+  let previous = '';
+  for (let scroll = 0; scroll <= SCROLLS; scroll++) {
+    const nodes = readScreen();
+    if (findNode(nodes, id)) return;
+    const shape = signature(nodes);
+    if (shape === previous) break;
+    previous = shape;
+    const { width, height } = screenSize(nodes);
+    drag(width, Math.round(height * 0.7), Math.round(height * 0.35));
+  }
+  throw new Error(`${where}: ${id} never came on screen`);
+}
+
+/** Scrolls down until a node shows one of the labels, as a sheet's lower section does. */
+function scrollUntilLabel(labels: string[]): void {
+  let previous = '';
+  for (let scroll = 0; scroll <= SCROLLS; scroll++) {
+    const nodes = readScreen();
+    if (showsAnywhere(nodes, labels)) return;
+    const shape = signature(nodes);
+    if (shape === previous) return;
+    previous = shape;
+    const { width, height } = screenSize(nodes);
+    drag(width, Math.round(height * 0.7), Math.round(height * 0.35));
+  }
+}
+
 /** Performs one walk, throwing a sentence naming the step that failed. */
 function perform(
   id: string,
@@ -243,11 +317,30 @@ function perform(
   context: StepContext,
   headerLabels: string[]
 ): Performed {
-  backToTabs();
+  if (!startsOnScreen(walk)) backToTabs();
   let group: string | undefined;
   for (const [at, step] of walk.steps.entries()) {
     const where = `walk ${id} step ${at + 1}`;
+    if ('link' in step) {
+      openLink(step.link, where);
+      continue;
+    }
     const node = reach(step, where, { ...context, group });
+
+    if ('start' in step) {
+      if (step.open === undefined) continue;
+      // The control goes near the top so what it unfolds shares the screen with it.
+      const { width, height } = screenSize(readScreen());
+      let control = reach({ tap: step.open, label: step.label }, where, context);
+      for (let moves = 0; moves < SCROLLS && control.bounds.top > height * 0.4; moves++) {
+        const from = control.bounds.top;
+        drag(width, from, Math.max(Math.round(height * 0.2), from - Math.round(height * 0.3)));
+        control = reach({ tap: step.open, label: step.label }, where, context);
+      }
+      tap(control.bounds);
+      sleep(1200);
+      continue;
+    }
 
     if ('tab' in step) {
       // The first press opens the tab, a second on the tab in front scrolls it to its top.
@@ -255,6 +348,40 @@ function perform(
       sleep(1200);
       tap(node.bounds);
       sleep(1200);
+      continue;
+    }
+    if ('page' in step) {
+      // The strip stays on screen, so the page is pressed and given time to slide in.
+      tap(node.bounds);
+      sleep(1500);
+      group = undefined;
+      continue;
+    }
+    if ('choose' in step) {
+      tap(node.bounds);
+      group = undefined;
+      // The screen the entry opens may be titled with the same words, so the entry itself must go.
+      const gone = (nodes: ScreenNode[]) =>
+        !nodes.some(
+          (at) => at.text === node.text && JSON.stringify(at.bounds) === JSON.stringify(node.bounds)
+        );
+      if (!waitFor(gone)) {
+        throw new Error(`${where}: choosing ${step.choose} left its menu open`);
+      }
+      continue;
+    }
+    if ('sheet' in step || 'family' in step) {
+      tap(node.bounds);
+      group = undefined;
+      const title = context.labels(step.label);
+      if ('family' in step) {
+        sleep(1500);
+        scrollUntilLabel(title);
+      }
+      if (!waitFor((nodes) => showsAnywhere(nodes, title))) {
+        const pressed = 'sheet' in step ? step.sheet : `${step.family}*`;
+        throw new Error(`${where}: tapping ${pressed} opened nothing showing ${step.label}`);
+      }
       continue;
     }
     if ('group' in step) {
@@ -272,10 +399,18 @@ function perform(
       }
       continue;
     }
+    const before = readScreen();
     tap(node.bounds);
     group = undefined;
-    const left = waitFor((nodes) => !findNode(nodes, step.tap));
-    if (!left) throw new Error(`${where}: tapping ${step.tap} left the screen where it was`);
+    const pressed = stepTarget(step, context) ?? '';
+    const left = waitFor((nodes) => tapTookEffect(before, nodes, pressed));
+    if (!left) throw new Error(`${where}: tapping ${pressed} left the screen where it was`);
+  }
+  if (walk.crop !== undefined) {
+    const crop = walk.crop;
+    // A screen reached by a row reads its data after it opens, so the cropped element may follow.
+    if (!waitFor((nodes) => findNode(nodes, crop) !== undefined))
+      scrollUntilShown(crop, `walk ${id}`);
   }
 
   const screen =
@@ -335,6 +470,7 @@ function capture(args: string[]): number {
   for (const [id, walk] of Object.entries(walks)) {
     if (only !== undefined && id !== only) continue;
     if (isConnectWalk(walk)) continue;
+    if (startsOnScreen(walk) !== args.includes('--starts')) continue;
     const files = walkSources(walk, index);
     if (!check) {
       const dirty = git(['status', '--porcelain', '--', ...files]);
@@ -346,7 +482,11 @@ function capture(args: string[]): number {
     }
     const titleKey = index.headers.get(walk.route)?.titleKey;
     try {
-      const { screen } = perform(id, walk, context, titleKey ? labels(titleKey) : []);
+      const performed = perform(id, walk, context, titleKey ? labels(titleKey) : []);
+      const screen =
+        walk.crop !== undefined && !findNode(performed.screen, walk.crop)
+          ? scrollToCrop(walk.crop, walk.route)
+          : performed.screen;
       const { width, height } = screenSize(screen);
       let bounds: Bounds = { left: 0, top: 0, right: width, bottom: height };
       if (walk.crop !== undefined) {
@@ -442,7 +582,7 @@ if (args.includes('--connect')) {
   process.exit(holdingTheDevice(args));
 } else {
   console.error(
-    'usage: capture-docs-walks.ts --stale | --connect [--check] [--only ID] | --capture [--build STAMP] [--theme T] [--only ID] [--walks FILE] [--check]'
+    'usage: capture-docs-walks.ts --stale | --connect [--check] [--only ID] | --capture [--starts] [--build STAMP] [--theme T] [--only ID] [--walks FILE] [--check]'
   );
   process.exit(2);
 }

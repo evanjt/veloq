@@ -216,9 +216,11 @@ fn progress(
     }
     let times: Vec<f64> = ranked.iter().map(|&(_, time, _)| time).collect();
     let improvement = improvement_signal(&times);
+    // The first step is where the record starts, so it falls from nothing,
+    // whatever gain the record is credited with over a later rival.
     let falls: Vec<f64> = steps
         .iter()
-        .filter(|step| step.improvement_secs.is_some())
+        .skip(1)
         .map(|step| step.activity_date)
         .filter(|&date| date >= cutoff as f64 && date <= until as f64)
         .collect();

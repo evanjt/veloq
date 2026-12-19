@@ -1,7 +1,7 @@
 // What the phone's scan of a sent archive found, drawn from `import.summary`: the new rides with
 // their span, distance and time, a table of years newest first with a row per month under an
 // expanded year, the counts of the other classes, and the refused files by reason. Each count
-// opens a table of its entries under it, read from `import.preview` with that class and paged.
+// opens a table of its entries under it, read from `import.entries` with that class and paged.
 // No figure is computed here beyond formatting.
 
 import type { ParseKeys } from 'i18next';
@@ -11,15 +11,15 @@ import { useTranslation } from 'react-i18next';
 import { dayText, distanceUnit, distanceValue, totalClock } from './format';
 import { useSportName } from './names';
 import { write } from './router';
-import type { ImportPreview } from './session';
 import { Button } from './ui';
 import { useRead } from './useRead';
 
 type Summary = NonNullable<
   NonNullable<ReturnType<typeof useRead<'import.summary'>>['data']>['summary']
 >;
-type Class = ImportPreview['kind'];
-type Addition = ImportPreview['entries'][number]['adds'][number];
+type Page = NonNullable<NonNullable<ReturnType<typeof useRead<'import.entries'>>['data']>['page']>;
+type Class = Page['entries'][number]['kind'];
+type Addition = Page['entries'][number]['adds'][number];
 
 /** Each class the scan counts, in the order the preview lists them. */
 const CLASSES = [
@@ -37,7 +37,7 @@ const ADDITION_KEY = {
   series: 'connectPage.import.addsSeries',
 } as const satisfies Record<Addition, ParseKeys>;
 
-/** The entries read at a time; `import.preview` answers at most 500. */
+/** The entries read at a time; `import.entries` answers at most 500. */
 const PAGE = 50;
 
 export function ImportPreviewPanel({ importId }: { importId: number }) {
@@ -173,16 +173,21 @@ function Entries({ importId, kind }: { importId: number; kind: Class }) {
   const { t } = useTranslation();
   const sportName = useSportName();
   const [shown, setShown] = useState(PAGE);
-  const read = useRead('import.preview', { importId, kind, offset: 0, limit: shown });
-  const preview = read.data?.preview ?? null;
-  if (!preview) {
+  const read = useRead('import.entries', {
+    importId,
+    filter: { kind, reason: null },
+    offset: 0,
+    limit: shown,
+  });
+  const page = read.data?.page ?? null;
+  if (!page) {
     return (
       <p id="import-entries-loading" className="note">
         {t('connectPage.import.previewLoading')}
       </p>
     );
   }
-  const total = preview.totals[kind];
+  const total = page.count;
   return (
     <div id="import-entries">
       <table>
@@ -191,24 +196,32 @@ function Entries({ importId, kind }: { importId: number; kind: Class }) {
             <th scope="col">{t('connectPage.import.columnStart')}</th>
             <th scope="col">{t('connectPage.import.columnSport')}</th>
             <th scope="col">{t('connectPage.import.columnFile')}</th>
+            <th scope="col">{t('connectPage.columns.distance')}</th>
+            <th scope="col">{t('connectPage.columns.time')}</th>
             <th scope="col">{t('connectPage.import.columnAdds')}</th>
             <th scope="col">{t('connectPage.import.columnHeldRide')}</th>
           </tr>
         </thead>
         <tbody>
-          {preview.entries.map((entry) => (
+          {page.entries.map((entry) => (
             <tr key={entry.index} className="import-entry">
-              <td>{entry.start === null ? '' : dayText(entry.start)}</td>
+              <td>{entry.startLocal === null ? '' : dayText(entry.startLocal)}</td>
               <td>{entry.sport === null ? '' : sportName(entry.sport)}</td>
               <td>{entry.name}</td>
+              <td className="import-distance">
+                {entry.distance === null
+                  ? ''
+                  : `${distanceValue(entry.distance)} ${distanceUnit()}`}
+              </td>
+              <td className="import-elapsed">{totalClock(entry.elapsed) ?? ''}</td>
               <td>{entry.adds.map((add) => t(ADDITION_KEY[add])).join(', ')}</td>
               <td>
-                {entry.activityId !== null ? (
+                {entry.matched !== null ? (
                   <a
                     className="import-held-ride"
-                    href={write({ screen: 'activity', id: entry.activityId, query: [] })}
+                    href={write({ screen: 'activity', id: entry.matched.id, query: [] })}
                   >
-                    {t('connectPage.import.openHeldRide')}
+                    {`${entry.matched.name}${entry.matched.start === null ? '' : `, ${dayText(entry.matched.start)}`}`}
                   </a>
                 ) : (
                   (entry.reason ?? '')
@@ -218,14 +231,14 @@ function Entries({ importId, kind }: { importId: number; kind: Class }) {
           ))}
         </tbody>
       </table>
-      {preview.entries.length < total ? (
+      {page.entries.length < total ? (
         <Button
           id="import-entries-more"
           variant="secondary"
           onClick={() => setShown(Math.min(shown + PAGE, 500))}
           disabled={shown >= 500}
         >
-          {t('connectPage.import.showMore', { count: total - preview.entries.length })}
+          {t('connectPage.import.showMore', { count: total - page.entries.length })}
         </Button>
       ) : null}
     </div>

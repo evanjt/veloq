@@ -201,7 +201,7 @@
     },
     "activityBody": {
       "fasterOnRoute": "Quicker than usual on {{name}}",
-      "fasterOnRouteDelta": "Quicker than usual on {{name}} ({{delta}} off PR)"
+      "fasterOnRouteDelta": "Quicker than usual on {{name}} ({{delta}} quicker)"
     },
     "stillRegisteredMessage": "Veloq couldn't reach the notification server while signing out. This device might still get notifications for your activities for up to 30 days."
   },
@@ -293,12 +293,6 @@
     "streamBackfillRefusedBusy": "A download's already running.",
     "streamBackfillRefusedFailed": "The download couldn't get going.",
     "tileCacheLimitHint": "Bump it up to keep more map tiles for offline and local browsing.",
-    "elevationBackfillRunning": "Adding elevation to your activity tracks",
-    "elevationBackfillComplete": "Every activity track has elevation now, too easy",
-    "elevationBackfillPartial": "Some activity tracks still need elevation. They'll get another go later.",
-    "elevationBackfillRetrying_one": "{{count}} activity track couldn't be updated. It'll get another go later.",
-    "elevationBackfillRetrying_other": "{{count}} activity tracks couldn't be updated. They'll get another go later.",
-    "elevationBackfillFailed": "The elevation update couldn't run.",
     "cutoverFailed": "The section rebuild didn't finish. Your sections are unchanged and it has another go next launch.",
     "previewFailed": "The preview couldn't finish.",
     "runSlow": "This is taking a bit longer than usual. It's still going.",

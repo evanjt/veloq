@@ -578,6 +578,9 @@ fn spawn_pass() -> crate::persistence::start::FfiStartOutcome {
     }
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-repair", move || {
+        let _mark = crate::persistence::job_now::begin(
+            crate::persistence::job_runs::BackgroundJob::PartRepair,
+        );
         let started_at = crate::persistence::attempts::now_ms();
         let mut walk = Walk::default();
         while let Some(Ok(filled)) =

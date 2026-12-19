@@ -106,7 +106,7 @@ export function ImportPane({
   const { t } = useTranslation();
   const queue = useImportQueue();
   const job = upload?.job ?? null;
-  const preview = upload?.phase === 'previewed' ? (upload.preview ?? null) : null;
+  const preview = upload?.phase === 'previewed' ? (upload.summary ?? null) : null;
   const [failedRead, setFailedRead] = useState<Refusal | null>(null);
   const running = upload !== null && STOPPABLE_PHASES.includes(upload.phase);
   const refusal: Refusal | null =
@@ -142,7 +142,7 @@ export function ImportPane({
   };
   if (canImport === false) {
     return (
-      <section id="import">
+      <section id="import" data-testid="connect-import">
         <h2>{t('connectPage.import.title')}</h2>
         <div id="import-no-right" className="notice" role="status">
           <h3>{t('connectPage.import.noRightTitle')}</h3>
@@ -167,7 +167,12 @@ export function ImportPane({
     );
   }
   return (
-    <section id="import" onDragOver={(event) => event.preventDefault()} onDrop={onDrop}>
+    <section
+      id="import"
+      data-testid="connect-import"
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={onDrop}
+    >
       <p id="import-drop" className="import-drop">
         {t('connectPage.import.dropPanel')}
       </p>

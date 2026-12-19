@@ -20,10 +20,9 @@ import { getActivityCategory } from '@/shared/activity/sportCategories';
 import { widgetPalette } from '@/shared/theme/widgetTheme';
 import { sportFamilyColours, type SportFamilyName } from '@/theme';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
+import { localeDatePattern, SAMPLE_DAY, SAMPLE_YEAR } from '@/shared/format/datePattern';
 import {
   fitness,
-  type DatePart,
-  type DatePattern,
   type DateWords,
   type FfiWidgetContext,
   type NumberWords,
@@ -240,10 +239,6 @@ function composeRecordShortcuts(
 /** 2023-01-01 was a Sunday, so the seven days from it are the week Sunday first. */
 const FIRST_SUNDAY = { year: 2023, month: 0, day: 1 };
 
-/** A day and a year that cannot be mistaken for each other or for a month. */
-const SAMPLE_DAY = 22;
-const SAMPLE_YEAR = 2001;
-
 /**
  * The app locale's weekday and month names and its short date order, read from
  * `Intl`, so the engine writes "Friday" or "5 janv." as the app would.
@@ -257,40 +252,12 @@ export function widgetDateWords(locale: string = getIntlLocale()): DateWords {
   );
   return {
     weekdays,
-    monthDay: datePattern(locale, { month: 'short', day: 'numeric' }),
-    monthDayYear: datePattern(locale, { month: 'short', day: 'numeric', year: 'numeric' }),
+    monthDay: localeDatePattern(locale, { month: 'short', day: 'numeric' }),
+    monthDayYear: localeDatePattern(locale, { month: 'short', day: 'numeric', year: 'numeric' }),
     months: Array.from({ length: 12 }, (_, m) =>
       new Date(SAMPLE_YEAR, m, SAMPLE_DAY).toLocaleDateString(locale, { month: 'long' })
     ),
   };
-}
-
-function datePattern(locale: string, options: Intl.DateTimeFormatOptions): DatePattern {
-  try {
-    const format = new Intl.DateTimeFormat(locale, options);
-    if (typeof format.formatToParts !== 'function') return { parts: [], months: [] };
-    const sample = (month: number) =>
-      format.formatToParts(new Date(SAMPLE_YEAR, month, SAMPLE_DAY));
-    const parts: DatePart[] = [];
-    for (const part of sample(0)) {
-      if (part.type === 'month' || part.type === 'day' || part.type === 'year') {
-        parts.push({ type: part.type, value: '' });
-      } else if (part.type === 'literal') {
-        parts.push({ type: 'literal', value: part.value });
-      } else {
-        // A part the engine cannot write, such as an era: no pattern, and the
-        // engine falls back to an unambiguous date.
-        return { parts: [], months: [] };
-      }
-    }
-    const months = Array.from(
-      { length: 12 },
-      (_, m) => sample(m).find((p) => p.type === 'month')?.value ?? ''
-    );
-    return { parts, months };
-  } catch {
-    return { parts: [], months: [] };
-  }
 }
 
 /**

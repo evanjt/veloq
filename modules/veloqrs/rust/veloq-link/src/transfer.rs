@@ -188,20 +188,16 @@ pub fn import_status(
     connection.ask("import.status", &json!({ "importId": import_id }), wait)
 }
 
-/// The scan of import `import_id` as `import.preview` answers it: its entries
-/// counted by class and the first page of the rides it would store. Null until
-/// the import has been scanned.
-pub fn import_preview(
+/// The scan of import `import_id` as `import.summary` answers it: what
+/// importing it would do, with its entries counted by class. Null until the
+/// import has been scanned.
+pub fn import_summary(
     connection: &mut Connection,
     import_id: u32,
     wait: Duration,
 ) -> Result<Value, Error> {
-    let answer = connection.ask(
-        "import.preview",
-        &json!({ "importId": import_id, "kind": "new", "offset": 0, "limit": 100 }),
-        wait,
-    )?;
-    Ok(answer["preview"].clone())
+    let answer = connection.ask("import.summary", &json!({ "importId": import_id }), wait)?;
+    Ok(answer["summary"].clone())
 }
 
 /// Store what the scan of import `import_id` found, after the athlete

@@ -18,7 +18,8 @@ pub(crate) mod tiles;
 pub use detection::DetectionManager;
 pub use engine::VeloqEngine;
 pub(crate) use engine::{
-    backup_running, cancel_stoppable_run, import_prepared, next_stoppable_run, record_backup_run,
+    backup_running, bulk_export_now, cancel_bulk_export, cancel_running_backup,
+    cancel_stoppable_run, import_prepared, next_stoppable_run, record_backup_run,
 };
 pub use maps::MapManager;
 pub use preview::SectionPreview;

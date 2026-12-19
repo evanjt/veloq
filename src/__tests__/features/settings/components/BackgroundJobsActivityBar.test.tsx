@@ -1,20 +1,49 @@
 import React from 'react';
-import { StyleSheet, Text, View, processColor } from 'react-native';
+import { Alert, StyleSheet, View, processColor } from 'react-native';
 import { fireEvent, render, act } from '@testing-library/react-native';
-import { FfiHoldCause, FfiSourceKind, FfiSyncErrorReason, SyncState } from 'veloqrs';
+import {
+  FfiControlReason,
+  FfiGarminPullPhase,
+  FfiJobCommandOutcome,
+  FfiJobControl,
+  FfiJobState,
+  FfiJobWait,
+  settings,
+  type FfiJobDetail,
+  type FfiFailedActivity,
+  FfiJobFailureReason,
+  FfiSourceKind,
+  FfiSyncErrorReason,
+  SyncState,
+  type FfiJobRow,
+  type FfiJobsListData,
+} from 'veloqrs';
+import { BackgroundJobPage } from '@/features/settings/components/BackgroundJobPage';
+import { JobErrorActivities } from '@/features/settings/components/JobErrorActivities';
 import { BackgroundJobsActivityBar } from '@/features/settings/components/BackgroundJobsActivityBar';
-import type { BackgroundJob } from '@/features/settings/hooks/useBackgroundJobs';
 import { initialiseI18n, changeLanguage } from '@/i18n';
-import { formatClockOrDate } from '@/shared/format/format';
+import { formatClockOrDate, formatFileSize } from '@/shared/format/format';
 import { routesStatus } from '@/__tests__/__shared__/routesStatusStub';
 import { getEngine } from '@/shared/native/engine';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { BackgroundJobsHeaderItem } from '@/features/settings/components/BackgroundJobsHeaderItem';
 import { SYNC_NOTICE_THRESHOLD_MS, SYNC_PILL_GRACE_MS } from '@/shared/ui/syncPillVisible';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { useNoticeAnchor } from '@/shared/app/noticeAnchor';
 import { TabHeaderActions } from '@/shared/ui/TabHeaderActions';
-import { colors } from '@/theme';
+import { colors, motionPresets } from '@/theme';
+
+let mockFocused = true;
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  Stack: { Screen: () => null },
+  useIsFocused: () => mockFocused,
+}));
+
+jest.mock('@/shared/ui/ScreenSafeAreaView', () => ({
+  ScreenSafeAreaView: ({ children }: { children: React.ReactNode }) => children,
+}));
 
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 
@@ -55,8 +84,7 @@ jest.mock('@/features/settings/hooks/useBackgroundJobs', () =>
     '@/features/settings/hooks/useBackgroundJobs',
     [
       () => ({
-        useBackgroundJobs: () => mockUseBackgroundJobs(),
-        useBackgroundJobsActivity: () => mockUseActivity(),
+        useJobsList: () => mockUseJobsList(),
       }),
       () => jest.requireActual('@/features/settings/hooks/useBackgroundJobs'),
     ]
@@ -110,8 +138,7 @@ jest.mock('@/shared/native/useSyncStatus', () => {
   };
 });
 
-const mockUseBackgroundJobs = jest.fn();
-const mockUseActivity = jest.fn();
+const mockUseJobsList = jest.fn();
 const mockUseNetwork = jest.fn();
 const mockUseSyncHealth = jest.fn();
 const mockUseReduceMotion = jest.fn();
@@ -154,33 +181,36 @@ function testIDsInOrder(node: unknown): string[] {
   return [...(props?.testID ? [props.testID] : []), ...(children ?? []).flatMap(testIDsInOrder)];
 }
 
-function job(id: BackgroundJob['id'], over: Partial<BackgroundJob> = {}): BackgroundJob {
+function jobRow(token: string, over: Partial<FfiJobRow> = {}): FfiJobRow {
   return {
-    id,
-    state: 'idle',
-    completed: 0,
+    job: token,
+    state: FfiJobState.Idle,
+    done: 0,
     total: 0,
-    percent: null,
-    remaining: 0,
-    phase: null,
-    resumesAt: null,
-    held: null,
-    pacedDays: null,
-    stagedHistory: null,
-    lastRun: null,
+    owed: 0,
+    waitsOn: new FfiJobWait.None(),
+    controls: [],
+    notStoppable: false,
+    failedActivities: 0,
     ...over,
   };
 }
 
-const finishedRun = {
-  finishedAt: Date.now() - 60_000,
-  outcome: 'complete',
-  handled: 5,
-  added: 0,
-  changed: 0,
-  retired: 0,
-  failed: 0,
-};
+const job = jobRow;
+
+function mockRows(rows: FfiJobRow[]) {
+  mockUseJobsList.mockReturnValue(listData(rows));
+}
+
+function listData(
+  rows: FfiJobRow[],
+  dailyLimit?: FfiJobsListData['dailyLimit'],
+  entries: FfiJobsListData['history'] = []
+): FfiJobsListData {
+  return dailyLimit === undefined
+    ? { rows, history: entries }
+    : { rows, dailyLimit, history: entries };
+}
 
 const mockGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
 
@@ -209,15 +239,11 @@ function run(job: string, over: Partial<Run> = {}): Run {
   };
 }
 
-let runs: Run[];
-
 interface HistoryEntry extends Run {
   id: number;
 }
 
 let history: HistoryEntry[];
-
-let running: { job: string; done: number; total: number }[];
 
 const DAY_MS = 86_400_000;
 
@@ -232,9 +258,9 @@ const listeners = new Map<string, Set<() => void>>();
 function engine() {
   return {
     getRoutesStatusData: () => routesStatus({}),
-    getBackgroundJobsData: () => {
+    getJobsListData: () => {
       screenReads += 1;
-      return { runs, running, history, detectionAwaiting: 0, cutoverOwed: false };
+      return { rows: [], history };
     },
     subscribe: (event: string, callback: () => void) => {
       const forEvent = listeners.get(event) ?? new Set<() => void>();
@@ -270,6 +296,7 @@ describe('BackgroundJobsActivityBar', () => {
       useVariant('@/features/settings/hooks/useBackgroundJobs', 0);
       useVariant('@/shared/native/engine', 0);
       useVariant('@/features/routes', 0);
+      useVariant('@/shared/app/navigation', 1);
     });
 
     describe('BackgroundJobsActivityBar', () => {
@@ -279,7 +306,8 @@ describe('BackgroundJobsActivityBar', () => {
 
       beforeEach(async () => {
         await changeLanguage('en-GB');
-        mockUseActivity.mockReturnValue({ running: [], history: [] });
+        mockNavigateTo.mockReset();
+        mockUseJobsList.mockReturnValue(listData([]));
         mockUseNetwork.mockReturnValue({ isOnline: true, offlineIndicator: 'none' });
         mockUseSyncHealth.mockReturnValue(IDLE_SYNC_HEALTH);
         useAuthStore.setState({ isAuthenticated: true, isDemoMode: false });
@@ -289,335 +317,179 @@ describe('BackgroundJobsActivityBar', () => {
         useAuthStore.setState({ isAuthenticated: false, isDemoMode: false });
       });
 
-      vaultIt('says all jobs are done when none runs or owes work and none has run', async () => {
-        mockUseBackgroundJobs.mockReturnValue([job('detection'), job('streamBackfill')]);
-        const tree = await render(<BackgroundJobsActivityBar />);
-        expect(tree.getByTestId('background-jobs-empty')).toHaveTextContent(
-          'All background jobs done'
+      it('lists a finished job whose work is done, and opens its page from the row', async () => {
+        mockUseJobsList.mockReturnValue(
+          listData([
+            jobRow('detection', { state: FfiJobState.Done }),
+            jobRow('backup', { state: FfiJobState.Idle }),
+          ])
         );
+        const tree = await render(<BackgroundJobsActivityBar />);
+
+        const row = tree.getByTestId('background-job-detection');
+        expect(row.props.accessibilityRole).toBe('button');
+        expect(row.props.accessibilityLabel).toBe('Finding sections, Done');
+        expect(tree.getByTestId('background-job-backup')).toBeTruthy();
+        await fireEvent.press(row);
+        expect(mockNavigateTo).toHaveBeenCalledWith({
+          pathname: '/background-jobs/[job]',
+          params: { job: 'detection' },
+        });
       });
 
-      vaultIt(
-        'lists each running or owed job open, with its progress and a status colour',
-        async () => {
-          mockUseBackgroundJobs.mockReturnValue([
-            job('detection', { state: 'running', completed: 4, total: 12 }),
-            job('elevationBackfill', { state: 'complete', lastRun: finishedRun }),
-            job('cutover', { remaining: 1 }),
-            job('streamBackfill', { remaining: 8 }),
-          ]);
-          const tree = await render(<BackgroundJobsActivityBar />);
-
-          expect(tree.getByTestId('background-job-detection-detail').props.children).toBe(
-            '4 of 12'
-          );
-          expect(tree.getByTestId('background-job-cutover')).toBeTruthy();
-          expect(tree.getByTestId('background-job-streamBackfill')).toBeTruthy();
-          expect(tree.getByTestId('background-job-detection-status')).toHaveTextContent('Running');
-          // The finished job is history, not a row of the Now group.
-          expect(tree.queryByTestId('background-job-elevationBackfill')).toBeNull();
-        }
-      );
-
-      vaultIt('draws running, waiting and stopped jobs in three different inks', async () => {
-        mockUseBackgroundJobs.mockReturnValue([
-          job('detection', { state: 'running' }),
-          job('elevationBackfill', { state: 'waiting', remaining: 3 }),
-          job('streamBackfill', { remaining: 2, lastRun: { ...finishedRun, outcome: 'failed' } }),
-        ]);
+      it('draws a bar at the share done for a running job, and none for a job that counts nothing', async () => {
+        mockUseJobsList.mockReturnValue(
+          listData([
+            jobRow('streamBackfill', { state: FfiJobState.Running, done: 40, total: 200 }),
+            jobRow('cutover', { state: FfiJobState.Running }),
+          ])
+        );
         const tree = await render(<BackgroundJobsActivityBar />);
 
-        const ink = (id: string) =>
-          StyleSheet.flatten(
-            tree.getByTestId(`background-job-${id}-status`).findByType(Text).props.style
-          ).color;
-        const inks = ['detection', 'elevationBackfill', 'streamBackfill'].map(ink);
-        expect(new Set(inks).size).toBe(3);
+        expect(tree.getByTestId('background-job-streamBackfill-bar')).toBeTruthy();
+        expect(
+          StyleSheet.flatten(tree.getByTestId('background-job-streamBackfill-bar-fill').props.style)
+            .width
+        ).toBe('20%');
+        expect(tree.getByTestId('background-job-streamBackfill-detail')).toHaveTextContent(
+          '40 of 200'
+        );
+        expect(tree.queryByTestId('background-job-cutover-bar')).toBeNull();
+      });
+
+      it('names the reset time of a row waiting on the days request share', async () => {
+        const resetsAtMs = Date.now() + 3_600_000;
+        mockUseJobsList.mockReturnValue(
+          listData(
+            [
+              jobRow('streamBackfill', {
+                state: FfiJobState.Waiting,
+                owed: 12,
+                waitsOn: new FfiJobWait.DailyShare(),
+                untilMs: resetsAtMs,
+              }),
+            ],
+            { used: 100, perDay: 100, resetsAtMs }
+          )
+        );
+        const tree = await render(<BackgroundJobsActivityBar />);
+
         expect(tree.getByTestId('background-job-streamBackfill-status')).toHaveTextContent(
-          'Stopped early'
+          'Waiting'
+        );
+        expect(tree.getByTestId('background-job-streamBackfill-wait')).toHaveTextContent(
+          new RegExp(`resumes ${formatClockOrDate(resetsAtMs)}$`)
         );
       });
 
-      vaultIt('drops a finished job from the Now group', async () => {
-        mockUseBackgroundJobs.mockReturnValue([job('detection', { state: 'running' })]);
-        const tree = await render(<BackgroundJobsActivityBar />);
-        expect(tree.getByTestId('background-job-detection')).toBeTruthy();
-
-        mockUseBackgroundJobs.mockReturnValue([
-          job('detection', { state: 'complete', lastRun: finishedRun }),
-        ]);
-        await tree.rerender(<BackgroundJobsActivityBar />);
-        expect(tree.queryByTestId('background-job-detection')).toBeNull();
-      });
-
-      vaultIt('shows translated cutover and detection phases in the active locale', async () => {
-        await changeLanguage('de-DE');
-        mockUseBackgroundJobs.mockReturnValue([
-          job('cutover', { state: 'running', phase: 'draining' }),
-          job('detection', { state: 'running', phase: 'analyzing', percent: 40 }),
-        ]);
-        const tree = await render(<BackgroundJobsActivityBar />);
-
-        expect(tree.getByTestId('background-job-cutover-detail').props.children).toBe(
-          'Katalog vorbereiten'
-        );
-        expect(tree.getByTestId('background-job-detection-detail')).toHaveTextContent(
-          'Aktivitäten analysieren · 40 %'
-        );
-      });
-
-      vaultIt('shows an unknown engine phase without a translation', async () => {
-        mockUseBackgroundJobs.mockReturnValue([
-          job('cutover', { state: 'running', phase: 'new_phase' }),
-        ]);
-        const tree = await render(<BackgroundJobsActivityBar />);
-
-        expect(tree.getByTestId('background-job-cutover-detail').props.children).toBe('new_phase');
-      });
-
-      /**
-       * Scenario: the library owes more activities than the daily allowance draws in
-       * one day, so the download is paced on intervals.icu's caps and takes days.
-       *
-       * Expected behaviour: the resting row names the pacing beside its count and
-       * the days it takes, so the athlete is not left to read a slow count as a
-       * stuck app.
-       */
-      vaultIt(
-        'says a resting download is paced on intervals.icu caps, with the days it takes',
-        async () => {
-          mockUseBackgroundJobs.mockReturnValue([
-            job('streamBackfill', { remaining: 1400, pacedDays: 3 }),
-          ]);
-          const tree = await render(<BackgroundJobsActivityBar />);
-
-          expect(tree.getByTestId('background-job-streamBackfill-detail').props.children).toBe(
-            "1400 activities · At least 3 days to finish, because of intervals.icu's daily limit"
-          );
-        }
-      );
-
-      /**
-       * Scenario: the cut was promoted over the newest slice and older activities
-       * are still joining. The rebuild's own row is complete and owes nothing.
-       *
-       * Expected behaviour: the cutover row is listed with the history progress, in
-       * place of the waiting line, and the bar counts it as owed work.
-       */
-      vaultIt("shows a staged cut's history joining on the cutover row", async () => {
-        mockUseBackgroundJobs.mockReturnValue([
-          job('cutover', {
-            state: 'complete',
-            remaining: 0,
-            stagedHistory: { done: 412, total: 1840 },
-          }),
-        ]);
-        const tree = await render(<BackgroundJobsActivityBar />);
-
-        expect(tree.getByTestId('background-job-cutover-detail').props.children).toBe(
-          'Adding older activities: 412 of 1,840'
-        );
-      });
-
-      vaultIt('names no pacing for a queue the engine did not price in days', async () => {
-        mockUseBackgroundJobs.mockReturnValue([
-          job('streamBackfill', { remaining: 40, pacedDays: null }),
-        ]);
-        const tree = await render(<BackgroundJobsActivityBar />);
-
-        expect(tree.getByTestId('background-job-streamBackfill-detail').props.children).toBe(
-          '40 activities'
-        );
-      });
-
-      /**
-       * Scenario: the request budget holds the stream download with 1,200
-       * activities owed, and the engine says when it resumes. The pass that
-       * stopped recorded its run as deferred.
-       *
-       * Expected behaviour: the row counts what is owed and says when it resumes,
-       * and neither line reads as a finished run with some to retry.
-       */
-      it('shows what a waiting download owes and when it resumes', async () => {
-        const resumesAt = Date.now() + 15 * 60_000;
-        mockUseBackgroundJobs.mockReturnValue([
-          job('streamBackfill', {
-            state: 'waiting',
-            remaining: 1200,
-            resumesAt,
-            lastRun: {
-              finishedAt: Date.now() - 60_000,
-              outcome: 'deferred',
-              handled: 1240,
-              added: 0,
-              changed: 40,
-              retired: 0,
-              failed: 0,
-            },
-          }),
-        ]);
-        const tree = await render(<BackgroundJobsActivityBar />);
-
-        const detail = tree.getByTestId('background-job-streamBackfill-detail');
-        expect(detail).toHaveTextContent(
-          `1200 activities · Resumes ${formatClockOrDate(resumesAt)}`
-        );
-        expect(tree.queryByText(/some to retry/)).toBeNull();
-        expect(tree.getByTestId('background-job-streamBackfill-last-run')).toHaveTextContent(
-          /Waiting to resume/
-        );
-      });
-
-      vaultIt(
-        'says a waiting download is waiting once when it has no count or time to show',
-        async () => {
-          mockUseBackgroundJobs.mockReturnValue([
-            job('elevationBackfill', { state: 'waiting', remaining: null, resumesAt: null }),
-          ]);
-          const tree = await render(<BackgroundJobsActivityBar />);
-
-          expect(tree.queryAllByText('Waiting to resume')).toHaveLength(1);
-          expect(tree.queryByTestId('background-job-elevationBackfill-detail')).toBeNull();
-        }
-      );
-
-      vaultIt("says a running job's state once when it has no count or phase to show", async () => {
-        mockUseBackgroundJobs.mockReturnValue([job('detection', { state: 'running' })]);
-        const tree = await render(<BackgroundJobsActivityBar />);
-
-        expect(tree.queryAllByText('Running')).toHaveLength(1);
-        expect(tree.queryByTestId('background-job-detection-detail')).toBeNull();
-      });
-
-      vaultIt(
-        'says a paused download is paused, not finished, and still names what it owes',
-        async () => {
-          mockUseBackgroundJobs.mockReturnValue([
-            job('elevationBackfill', { state: 'paused', remaining: 4 }),
-          ]);
-          const tree = await render(<BackgroundJobsActivityBar />);
-
-          expect(tree.getByTestId('background-job-elevationBackfill-status')).toHaveTextContent(
-            'Paused until the app is next opened.'
-          );
-          expect(tree.queryAllByText('Finished')).toHaveLength(0);
-          expect(tree.queryAllByText('Paused until the app is next opened.')).toHaveLength(1);
-          expect(tree.getByTestId('background-job-elevationBackfill-detail')).toHaveTextContent(
-            '4 still to fetch'
-          );
-        }
-      );
-
-      vaultIt('says when a waiting download resumes in every locale', async () => {
-        await changeLanguage('de-DE');
-        const resumesAt = Date.now() + 15 * 60_000;
-        mockUseBackgroundJobs.mockReturnValue([
-          job('elevationBackfill', { state: 'waiting', remaining: 2500, resumesAt }),
-        ]);
-        const tree = await render(<BackgroundJobsActivityBar />);
-
-        const detail = tree.getByTestId('background-job-elevationBackfill-detail');
-        expect(detail).toHaveTextContent(new RegExp(formatClockOrDate(resumesAt)));
-        expect(detail).not.toHaveTextContent(/Resumes/);
-      });
-
-      describe('Retry now', () => {
-        beforeEach(() => mockRetryDownloadsNow.mockReset());
-
-        it('is offered on a waiting or partial download and calls the one engine command', async () => {
-          mockUseBackgroundJobs.mockReturnValue([
-            job('elevationBackfill', { state: 'waiting', remaining: 12 }),
-            job('streamBackfill', { state: 'partial', remaining: 3 }),
-          ]);
-          const tree = await render(<BackgroundJobsActivityBar />);
-
-          await fireEvent.press(tree.getByTestId('background-job-elevationBackfill-retry'));
-          expect(mockRetryDownloadsNow).toHaveBeenCalledTimes(1);
-          await fireEvent.press(tree.getByTestId('background-job-streamBackfill-retry'));
-          expect(mockRetryDownloadsNow).toHaveBeenCalledTimes(2);
-        });
-
-        vaultIt('is not offered on a running, finished or non-download row', async () => {
-          mockUseBackgroundJobs.mockReturnValue([
-            job('elevationBackfill', { state: 'running', remaining: 12 }),
-            job('streamBackfill', { state: 'complete', remaining: 3 }),
-            job('detection', { state: 'waiting', remaining: 4 }),
-            job('cutover', { state: 'idle', remaining: 1 }),
-          ]);
-          const tree = await render(<BackgroundJobsActivityBar />);
-
-          expect(tree.queryByTestId('background-job-elevationBackfill-retry')).toBeNull();
-          expect(tree.queryByTestId('background-job-streamBackfill-retry')).toBeNull();
-          expect(tree.queryByTestId('background-job-detection-retry')).toBeNull();
-          expect(tree.queryByTestId('background-job-cutover-retry')).toBeNull();
-        });
-
-        it('is disabled under a Retry-After, and says until when and whose ask it is', async () => {
-          const until = Date.now() + 20 * 60_000;
-          mockUseBackgroundJobs.mockReturnValue([
-            job('elevationBackfill', {
-              state: 'waiting',
-              remaining: 12,
-              resumesAt: until,
-              held: { until, cause: FfiHoldCause.Upstream },
+      it('names the job a row waits for by its title', async () => {
+        mockUseJobsList.mockReturnValue(
+          listData([
+            jobRow('cutover', {
+              state: FfiJobState.Waiting,
+              waitsOn: new FfiJobWait.AnotherJob({ job: 'detection' }),
             }),
-          ]);
-          const tree = await render(<BackgroundJobsActivityBar />);
+          ])
+        );
+        const tree = await render(<BackgroundJobsActivityBar />);
 
-          const retry = tree.getByTestId('background-job-elevationBackfill-retry');
-          expect(retry).toBeDisabled();
-          await fireEvent.press(retry);
-          expect(mockRetryDownloadsNow).not.toHaveBeenCalled();
-          const detail = tree.getByTestId('background-job-elevationBackfill-detail');
-          expect(detail).toHaveTextContent(
-            `12 still to fetch · intervals.icu asked for a wait until ${formatClockOrDate(until)}`
-          );
+        expect(tree.getByTestId('background-job-cutover-wait')).toHaveTextContent(
+          'Waiting for Finding sections'
+        );
+      });
+
+      it('draws a job the app does not know as a background job, and still opens it', async () => {
+        mockUseJobsList.mockReturnValue(
+          listData([jobRow('futureJobKind', { state: FfiJobState.Running })])
+        );
+        const tree = await render(<BackgroundJobsActivityBar />);
+
+        const row = tree.getByTestId('background-job-futureJobKind');
+        expect(row).toHaveTextContent(/^Background job/);
+        expect(row).not.toHaveTextContent('futureJobKind');
+        await fireEvent.press(row);
+        expect(mockNavigateTo).toHaveBeenCalledWith({
+          pathname: '/background-jobs/[job]',
+          params: { job: 'futureJobKind' },
         });
+      });
 
-        vaultIt(
-          'names the shared pool, not this install or intervals.icu, when the pool is holding back',
-          async () => {
-            const until = Date.now() + 5 * 60_000;
-            mockUseBackgroundJobs.mockReturnValue([
-              job('streamBackfill', {
-                state: 'partial',
-                remaining: 12,
-                held: { until, cause: FfiHoldCause.Pool },
-              }),
-            ]);
-            const tree = await render(<BackgroundJobsActivityBar />);
-
-            expect(tree.getByTestId('background-job-streamBackfill-retry')).toBeDisabled();
-            const detail = tree.getByTestId('background-job-streamBackfill-detail');
-            expect(detail).toHaveTextContent(
-              `12 activities · Catch-up paused so everyone's sync keeps going, back at ${formatClockOrDate(until)}`
-            );
-            expect(detail).not.toHaveTextContent(/Request limit/);
-            expect(detail).not.toHaveTextContent(/intervals\.icu asked/);
-          }
+      it('lists the jobs working now before the rest, the rest in the engine order', async () => {
+        mockUseJobsList.mockReturnValue(
+          listData([
+            jobRow('detection', { state: FfiJobState.Done }),
+            jobRow('elevationBackfill', { state: FfiJobState.Running, done: 1, total: 4 }),
+            jobRow('backup', { state: FfiJobState.Idle }),
+          ])
         );
+        const tree = await render(<BackgroundJobsActivityBar />);
 
-        vaultIt(
-          'names the request limit, not intervals.icu, when the install is the one holding back',
-          async () => {
-            const until = Date.now() + 5 * 60_000;
-            mockUseBackgroundJobs.mockReturnValue([
-              job('streamBackfill', {
-                state: 'partial',
-                remaining: 12,
-                held: { until, cause: FfiHoldCause.Budget },
-              }),
-            ]);
-            const tree = await render(<BackgroundJobsActivityBar />);
+        const order = testIDsInOrder(tree.toJSON()).filter((id) => /^background-job-\w+$/.test(id));
+        expect(order).toEqual([
+          'background-job-elevationBackfill',
+          'background-job-detection',
+          'background-job-backup',
+        ]);
+      });
 
-            expect(tree.getByTestId('background-job-streamBackfill-retry')).toBeDisabled();
-            const detail = tree.getByTestId('background-job-streamBackfill-detail');
-            expect(detail).toHaveTextContent(
-              `12 activities · Request limit reached, waiting until ${formatClockOrDate(until)}`
-            );
-            expect(detail).not.toHaveTextContent(/intervals\.icu asked/);
-          }
+      it('names a failed job and a held job by their state word', async () => {
+        mockUseJobsList.mockReturnValue(
+          listData([
+            jobRow('partRepair', { state: FfiJobState.Failed }),
+            jobRow('garminPull', { state: FfiJobState.Held, waitsOn: new FfiJobWait.Athlete() }),
+          ])
         );
+        const tree = await render(<BackgroundJobsActivityBar />);
+
+        expect(tree.getByTestId('background-job-partRepair-status')).toHaveTextContent('Failed');
+        expect(tree.getByTestId('background-job-garminPull-status')).toHaveTextContent('Held');
+        expect(tree.getByTestId('background-job-garminPull-wait')).toHaveTextContent(
+          'Waiting for you'
+        );
+      });
+
+      it('says how many activities have an error beside a failed state, and nothing for none', async () => {
+        mockUseJobsList.mockReturnValue(
+          listData([
+            jobRow('partRepair', { state: FfiJobState.Failed, failedActivities: 3 }),
+            jobRow('detection', { state: FfiJobState.Failed }),
+            jobRow('backup', { state: FfiJobState.Done }),
+          ])
+        );
+        const tree = await render(<BackgroundJobsActivityBar />);
+
+        expect(tree.getByTestId('background-job-partRepair-errors')).toHaveTextContent(
+          '3 with errors'
+        );
+        expect(tree.queryByTestId('background-job-detection-errors')).toBeNull();
+        expect(tree.queryByTestId('background-job-backup-errors')).toBeNull();
+      });
+
+      it('draws the dated history under the list, and a history line opens its job', async () => {
+        mockUseJobsList.mockReturnValue(
+          listData([jobRow('detection', { state: FfiJobState.Done })], undefined, [
+            entry(7, 'detection', { handled: 77, added: 3 }),
+          ])
+        );
+        const tree = await render(<BackgroundJobsActivityBar />);
+
+        expect(tree.getByTestId('background-history-7-line').props.children).toContain(
+          '77 activities'
+        );
+        await fireEvent.press(tree.getByTestId('background-history-7'));
+        expect(mockNavigateTo).toHaveBeenCalledWith({
+          pathname: '/background-jobs/[job]',
+          params: { job: 'detection' },
+        });
+      });
+
+      it('draws the offline row above the jobs', async () => {
+        mockUseNetwork.mockReturnValue({ isOnline: false, offlineIndicator: 'badge' });
+        mockUseJobsList.mockReturnValue(listData([jobRow('detection')]));
+        const tree = await render(<BackgroundJobsActivityBar />);
+
+        expect(tree.getByTestId('background-jobs-offline')).toHaveTextContent(/^Offline/);
+        expect(tree.getByTestId('background-job-detection')).toBeTruthy();
       });
     });
   });
@@ -647,9 +519,7 @@ describe('BackgroundJobsActivityBar', () => {
       beforeEach(async () => {
         await changeLanguage('en-GB');
         jest.useFakeTimers();
-        runs = [];
         history = [];
-        running = [];
         screenReads = 0;
         mockUseNetwork.mockReturnValue({ isOnline: true, offlineIndicator: 'none' });
         mockUseSyncHealth.mockReturnValue(IDLE_SYNC_HEALTH);
@@ -662,15 +532,6 @@ describe('BackgroundJobsActivityBar', () => {
       afterEach(() => {
         jest.useRealTimers();
         useAuthStore.setState({ isAuthenticated: false, isDemoMode: false });
-      });
-
-      it('draws a running sync under Now', async () => {
-        running = [{ job: 'sync', done: 3, total: 12 }];
-        const tree = await render(<BackgroundJobsActivityBar />);
-
-        expect(tree.getByTestId('background-run-sync')).toHaveTextContent(/^SyncRunning/);
-        expect(tree.getByTestId('background-run-sync-detail').props.children).toBe('3 of 12');
-        expect(tree.queryByTestId('background-jobs-empty')).toBeNull();
       });
 
       it('draws two runs of one job as two rows, newest first', async () => {
@@ -821,7 +682,7 @@ vaultDescribe('BackgroundJobsHeaderItem', () => {
     beforeEach(async () => {
       await changeLanguage('en-GB');
       mockNavigateTo.mockReset();
-      mockUseBackgroundJobs.mockReturnValue([job('detection')]);
+      mockRows([job('detection')]);
       mockUseNetwork.mockReturnValue({ isOnline: true, offlineIndicator: 'none' });
       mockUseSyncHealth.mockReturnValue(IDLE_SYNC_HEALTH);
       mockUseSyncStatus.mockReturnValue(null);
@@ -834,9 +695,9 @@ vaultDescribe('BackgroundJobsHeaderItem', () => {
     });
 
     it('turns a ring around the mark with the running count, and opens the jobs screen', async () => {
-      mockUseBackgroundJobs.mockReturnValue([
-        job('detection', { state: 'running' }),
-        job('cutover', { state: 'running' }),
+      mockRows([
+        job('detection', { state: FfiJobState.Running }),
+        job('cutover', { state: FfiJobState.Running }),
       ]);
       const tree = await render(<BackgroundJobsHeaderItem />);
 
@@ -857,6 +718,21 @@ vaultDescribe('BackgroundJobsHeaderItem', () => {
       expect(mockNavigateTo).toHaveBeenCalledWith('/background-jobs');
     });
 
+    it('grows the bar out of the mark with the notice motion, and fades it under reduce motion', async () => {
+      const tree = await render(<BackgroundJobsHeaderItem />);
+      await fireEvent.press(tree.getByTestId('background-jobs-header-item'));
+      const bar = tree.getByTestId('background-jobs-header-bar');
+      expect(bar.props.entering).toBe(motionPresets.notice.entering);
+      expect(bar.props.exiting).toBe(motionPresets.notice.exiting);
+      await fireEvent.press(tree.getByTestId('background-jobs-header-bar-close'));
+
+      mockUseReduceMotion.mockReturnValue(true);
+      await fireEvent.press(tree.getByTestId('background-jobs-header-item'));
+      const reduced = tree.getByTestId('background-jobs-header-bar');
+      expect(reduced.props.entering).toBe(motionPresets.noticeReduced.entering);
+      expect(reduced.props.exiting).toBe(motionPresets.noticeReduced.exiting);
+    });
+
     it('closes the bar from the cross and from a tap outside', async () => {
       const tree = await render(<BackgroundJobsHeaderItem />);
       await fireEvent.press(tree.getByTestId('background-jobs-header-item'));
@@ -870,7 +746,7 @@ vaultDescribe('BackgroundJobsHeaderItem', () => {
     });
 
     it('says one job in the singular', async () => {
-      mockUseBackgroundJobs.mockReturnValue([job('detection', { state: 'running' })]);
+      mockRows([job('detection', { state: FfiJobState.Running })]);
       const tree = await render(<BackgroundJobsHeaderItem />);
       expect(tree.getByTestId('background-jobs-header-item').props.accessibilityLabel).toBe(
         '1 background job running'
@@ -878,9 +754,10 @@ vaultDescribe('BackgroundJobsHeaderItem', () => {
     });
 
     it('marks a job that stopped early with the error state', async () => {
-      mockUseBackgroundJobs.mockReturnValue([
+      mockRows([
         job('detection', {
           lastRun: {
+            job: 'detection',
             finishedAt: 1,
             outcome: 'failed',
             handled: 1,
@@ -901,7 +778,7 @@ vaultDescribe('BackgroundJobsHeaderItem', () => {
     describe('while a sync runs', () => {
       beforeEach(() => {
         jest.useFakeTimers();
-        mockUseBackgroundJobs.mockReturnValue([job('detection')]);
+        mockRows([job('detection')]);
       });
 
       afterEach(() => {
@@ -954,9 +831,7 @@ vaultDescribe('BackgroundJobsHeaderItem', () => {
       });
 
       it('draws one ring for a running job, filled by its share', async () => {
-        mockUseBackgroundJobs.mockReturnValue([
-          job('detection', { state: 'running', percent: 60 }),
-        ]);
+        mockRows([job('detection', { state: FfiJobState.Running, done: 60, total: 100 })]);
         mockUseSyncStatus.mockReturnValue({ state: SyncState.Syncing });
         const tree = await render(<BackgroundJobsHeaderItem />);
         await act(() => {
@@ -968,13 +843,11 @@ vaultDescribe('BackgroundJobsHeaderItem', () => {
     });
 
     it('marks waiting jobs, and shows the plain icon when all are done', async () => {
-      mockUseBackgroundJobs.mockReturnValue([
-        job('streamBackfill', { state: 'waiting', remaining: 4 }),
-      ]);
+      mockRows([job('streamBackfill', { state: FfiJobState.Waiting, owed: 4 })]);
       const tree = await render(<BackgroundJobsHeaderItem />);
       expect(tree.getByTestId('background-jobs-header-waiting')).toBeTruthy();
 
-      mockUseBackgroundJobs.mockReturnValue([job('detection')]);
+      mockRows([job('detection')]);
       await tree.rerender(<BackgroundJobsHeaderItem />);
       expect(tree.queryByTestId('background-jobs-header-waiting')).toBeNull();
       expect(tree.queryByTestId('background-jobs-header-count')).toBeNull();
@@ -984,7 +857,7 @@ vaultDescribe('BackgroundJobsHeaderItem', () => {
     });
 
     it('shows offline over a running job, and names it', async () => {
-      mockUseBackgroundJobs.mockReturnValue([job('detection', { state: 'running' })]);
+      mockRows([job('detection', { state: FfiJobState.Running })]);
       mockUseNetwork.mockReturnValue({ isOnline: false, offlineIndicator: 'badge' });
       const tree = await render(<BackgroundJobsHeaderItem />);
       expect(ringColour(tree)).toBe(processColor(colors.warningFill));
@@ -1075,7 +948,7 @@ describe('BackgroundJobsHeaderItem as the notice anchor', () => {
   });
 
   beforeEach(() => {
-    mockUseBackgroundJobs.mockReturnValue([job('detection')]);
+    mockRows([job('detection')]);
     mockUseNetwork.mockReturnValue({ isOnline: true, offlineIndicator: 'none' });
     mockUseSyncHealth.mockReturnValue(IDLE_SYNC_HEALTH);
     mockUseSyncStatus.mockReturnValue(null);
@@ -1109,5 +982,572 @@ describe('BackgroundJobsHeaderItem as the notice anchor', () => {
     await tree.unmount();
     expect(useNoticeAnchor.getState().box).toBeNull();
     measure.mockRestore();
+  });
+});
+
+const getJobDetailData = jest.mocked(settings.getJobDetailData);
+
+function detail(over: Partial<FfiJobDetail> = {}): FfiJobDetail {
+  return {
+    row: {
+      job: 'elevationBackfill',
+      state: FfiJobState.Idle,
+      done: 0,
+      total: 0,
+      owed: 0,
+      waitsOn: new FfiJobWait.None(),
+      controls: [],
+      notStoppable: false,
+      failedActivities: 0,
+    },
+    progress: { done: 0, total: 0 },
+    limits: {},
+    runs: [],
+    failures: [],
+    routeMatchingOff: false,
+    ...over,
+  };
+}
+
+function runningDownload(): FfiJobDetail {
+  return detail({
+    row: {
+      job: 'elevationBackfill',
+      state: FfiJobState.Running,
+      done: 210,
+      total: 500,
+      owed: 290,
+      waitsOn: new FfiJobWait.None(),
+      controls: [],
+      notStoppable: false,
+      failedActivities: 0,
+    },
+    progress: {
+      done: 210,
+      total: 500,
+      percent: 42,
+      startedAt: 1_700_000_000_000,
+      current: { id: 'i-private-1', name: 'Morning Ride', startDate: '2026-03-14' },
+      ratePerMinute: 20,
+      secondsLeft: 480,
+    },
+  });
+}
+
+describe('BackgroundJobPage', () => {
+  beforeAll(async () => {
+    useVariant('veloqrs', 2);
+    useVariant('@/features/settings/hooks/useBackgroundJobs', 1);
+    useVariant('@/shared/native/engine', 0);
+    useVariant('@/features/routes', 0);
+    useVariant('@/shared/app/navigation', 1);
+    await initialiseI18n('en-GB');
+    await changeLanguage('en-GB');
+  });
+
+  beforeEach(() => {
+    mockNavigateTo.mockReset();
+    mockFocused = true;
+    getJobDetailData.mockReset();
+  });
+
+  it('shows a running download with its percentage, the activity in hand, the rate and the time left', async () => {
+    getJobDetailData.mockReturnValue(runningDownload());
+    const tree = await render(<BackgroundJobPage job="elevationBackfill" />);
+
+    expect(tree.getByTestId('background-job-percent')).toHaveTextContent('42%');
+    expect(tree.getByTestId('background-job-count')).toHaveTextContent(/210 of 500/);
+    const current = tree.getByTestId('background-job-current');
+    expect(current).toHaveTextContent(/Morning Ride/);
+    expect(current).toHaveTextContent(/2026/);
+    expect(tree.getByTestId('background-job-rate')).toHaveTextContent(/20 activities a minute/);
+    expect(tree.getByTestId('background-job-time-left')).toHaveTextContent(/about 8 minutes/);
+    expect(tree.queryByText(/i-private-1/)).toBeNull();
+  });
+
+  it('counts the time left in days when the engine says more than a day', async () => {
+    const data = runningDownload();
+    data.progress.secondsLeft = 3 * 86400;
+    getJobDetailData.mockReturnValue(data);
+    const tree = await render(<BackgroundJobPage job="elevationBackfill" />);
+
+    expect(tree.getByTestId('background-job-time-left')).toHaveTextContent(/about 3 days/);
+  });
+
+  it('draws no time left when the engine gives no estimate', async () => {
+    const data = runningDownload();
+    delete data.progress.secondsLeft;
+    delete data.progress.ratePerMinute;
+    getJobDetailData.mockReturnValue(data);
+    const tree = await render(<BackgroundJobPage job="elevationBackfill" />);
+
+    expect(tree.queryByTestId('background-job-time-left')).toBeNull();
+    expect(tree.queryByTestId('background-job-rate')).toBeNull();
+  });
+
+  it('says what a job is for and draws no empty sections when the read has nothing for it', async () => {
+    getJobDetailData.mockReturnValue(detail({ row: { ...detail().row, job: 'cutover' } }));
+    const tree = await render(<BackgroundJobPage job="cutover" />);
+
+    expect(tree.getByTestId('background-job-purpose')).toHaveTextContent(
+      'Rebuilds your sections after an update changed how they are found.'
+    );
+    expect(tree.queryByTestId('background-job-progress')).toBeNull();
+    expect(tree.queryByTestId('background-job-limits')).toBeNull();
+    expect(tree.queryByTestId('background-job-runs')).toBeNull();
+  });
+
+  it('says what the stored data update does, under the token the engine names it by', async () => {
+    getJobDetailData.mockReturnValue(detail({ row: { ...detail().row, job: 'rederive' } }));
+    const tree = await render(<BackgroundJobPage job="rederive" />);
+
+    expect(tree.getByTestId('background-job-purpose')).toHaveTextContent(
+      "Rebuilds each activity's stored data from its original file after an update. It uses no connection."
+    );
+  });
+
+  it('draws the generic page for a token the app does not know', async () => {
+    getJobDetailData.mockReturnValue(undefined);
+    const tree = await render(<BackgroundJobPage job="somethingNew" />);
+
+    expect(tree.getByTestId('background-job-empty')).toBeTruthy();
+    expect(tree.queryByTestId('background-job-progress')).toBeNull();
+  });
+
+  it('shows the day share, the hold and the job it waits behind, which opens that job', async () => {
+    const data = runningDownload();
+    data.limits = {
+      dailyShare: { used: 120, perDay: 300, resetsAtMs: 1_700_086_400_000 },
+      holdUntilMs: 1_700_003_600_000,
+      holdCause: 0,
+      waitsBehind: 'detection',
+    };
+    getJobDetailData.mockReturnValue(data);
+    const tree = await render(<BackgroundJobPage job="elevationBackfill" />);
+
+    expect(tree.getByTestId('background-job-share')).toHaveTextContent(/120 of 300/);
+    expect(tree.getByTestId('background-job-hold')).toBeTruthy();
+    const behind = tree.getByTestId('background-job-behind');
+    expect(behind).toHaveTextContent(/Finding sections/);
+    await fireEvent.press(behind);
+    expect(mockNavigateTo).toHaveBeenCalled();
+  });
+
+  it('states the bytes the stream download still owes on its own page', async () => {
+    getJobDetailData.mockReturnValue(
+      detail({
+        row: { ...detail().row, job: 'streamBackfill', owed: 120, total: 120 },
+        owedBytes: 2_500_000,
+      })
+    );
+    const tree = await render(<BackgroundJobPage job="streamBackfill" />);
+
+    expect(tree.getByTestId('background-job-owed')).toHaveTextContent(
+      `120 activities, ${formatFileSize(2_500_000)}`
+    );
+  });
+
+  it('states the Garmin pull stored rides, the month it reached and the rides given up on its page', async () => {
+    getJobDetailData.mockReturnValue(
+      detail({
+        row: { ...detail().row, job: 'garminPull' },
+        garminPull: {
+          phase: FfiGarminPullPhase.Idle,
+          stored: 812,
+          reachedMonth: '2026-03',
+          backfillDone: false,
+          givenUp: 2,
+        },
+      })
+    );
+    const tree = await render(<BackgroundJobPage job="garminPull" />);
+
+    const pull = tree.getByTestId('background-job-garmin-pull');
+    expect(pull).toHaveTextContent(/812 stored · back to March 2026 · 2 given up/);
+  });
+
+  it("stays away from the Garmin pull's page in a demo while Garmin's experimental switch is off", async () => {
+    useDebugStore.setState({ experimentalFeatures: {} });
+    useAuthStore.setState({ authMethod: 'demo', isDemoMode: true });
+    try {
+      getJobDetailData.mockReturnValue(
+        detail({
+          row: { ...detail().row, job: 'garminPull' },
+          garminPull: {
+            phase: FfiGarminPullPhase.Idle,
+            stored: 812,
+            backfillDone: false,
+            givenUp: 2,
+          },
+        })
+      );
+      const tree = await render(<BackgroundJobPage job="garminPull" />);
+
+      expect(tree.queryByTestId('background-job-garmin-pull')).toBeNull();
+    } finally {
+      useDebugStore.setState({ experimentalFeatures: { garminUpdate: true } });
+      useAuthStore.setState({ authMethod: null, isDemoMode: false });
+    }
+  });
+
+  it('says Route matching is off on the elevation download page, and only then', async () => {
+    getJobDetailData.mockReturnValue(detail({ routeMatchingOff: true }));
+    const off = await render(<BackgroundJobPage job="elevationBackfill" />);
+    expect(off.getByTestId('background-job-route-off')).toHaveTextContent(
+      'Elevation download stopped because Route matching is off.'
+    );
+
+    getJobDetailData.mockReturnValue(detail({ routeMatchingOff: false }));
+    const on = await render(<BackgroundJobPage job="elevationBackfill" />);
+    expect(on.queryByTestId('background-job-route-off')).toBeNull();
+  });
+
+  it('lists runs newest first with their duration, and none for a run with no start', async () => {
+    const entry = (id: number, finishedAt: number, startedAt?: number) => ({
+      run: {
+        id,
+        job: 'cutover',
+        ...(startedAt === undefined ? {} : { startedAt }),
+        finishedAt,
+        outcome: 'complete' as never,
+        handled: 12,
+        added: 0,
+        changed: 3,
+        retired: 0,
+        failed: 0,
+      },
+      ...(startedAt === undefined ? {} : { durationMs: finishedAt - startedAt }),
+    });
+    getJobDetailData.mockReturnValue(
+      detail({
+        row: { ...detail().row, job: 'cutover' },
+        runs: [entry(2, 1_700_000_200_000, 1_700_000_080_000), entry(1, 1_700_000_100_000)],
+      })
+    );
+    const tree = await render(<BackgroundJobPage job="cutover" />);
+
+    expect(tree.getByTestId('background-job-run-2-duration')).toHaveTextContent(/2:00/);
+    expect(tree.queryByTestId('background-job-run-1-duration')).toBeNull();
+    expect(tree.getByTestId('background-job-run-1')).toBeTruthy();
+  });
+
+  describe('controls', () => {
+    const jobCommand = jest.mocked(settings.jobCommand);
+    const HOLD_MS = 1_700_003_600_000;
+
+    function withControls(
+      job: string,
+      state: FfiJobState,
+      controls: FfiJobDetail['row']['controls'],
+      notStoppable = false
+    ): FfiJobDetail {
+      return detail({ row: { ...detail().row, job, state, controls, notStoppable } });
+    }
+
+    beforeEach(() => {
+      jobCommand.mockReset();
+    });
+
+    it('sends pause for a running download, and draws Resume and no Pause once the read says paused', async () => {
+      getJobDetailData.mockReturnValue(
+        withControls('elevationBackfill', FfiJobState.Running, [
+          { control: FfiJobControl.Pause, enabled: true },
+          { control: FfiJobControl.CancelRun, enabled: true },
+        ])
+      );
+      jobCommand.mockReturnValue(new FfiJobCommandOutcome.Done());
+      const tree = await render(<BackgroundJobPage job="elevationBackfill" />);
+
+      expect(tree.queryByTestId('background-job-control-resume')).toBeNull();
+      getJobDetailData.mockReturnValue(
+        withControls('elevationBackfill', FfiJobState.Paused, [
+          { control: FfiJobControl.Resume, enabled: true },
+        ])
+      );
+      await fireEvent.press(tree.getByTestId('background-job-control-pause'));
+
+      expect(jobCommand).toHaveBeenCalledTimes(1);
+      expect(jobCommand).toHaveBeenCalledWith('elevationBackfill', FfiJobControl.Pause);
+      expect(tree.getByTestId('background-job-control-resume')).toBeTruthy();
+      expect(tree.queryByTestId('background-job-control-pause')).toBeNull();
+    });
+
+    it('says what a control does to this job under it', async () => {
+      getJobDetailData.mockReturnValue(
+        withControls('elevationBackfill', FfiJobState.Running, [
+          { control: FfiJobControl.Pause, enabled: true },
+        ])
+      );
+      const tree = await render(<BackgroundJobPage job="elevationBackfill" />);
+
+      expect(tree.getByTestId('background-job-control-pause-effect')).toHaveTextContent(
+        /until the app is next opened/
+      );
+    });
+
+    it('draws a held run now disabled, with the time it waits until', async () => {
+      getJobDetailData.mockReturnValue(
+        withControls('elevationBackfill', FfiJobState.Waiting, [
+          {
+            control: FfiJobControl.RunNow,
+            enabled: false,
+            reason: new FfiControlReason.HeldUntil({ untilMs: HOLD_MS }),
+          },
+        ])
+      );
+      const tree = await render(<BackgroundJobPage job="elevationBackfill" />);
+
+      const button = tree.getByTestId('background-job-control-runNow');
+      expect(button).toBeDisabled();
+      expect(tree.getByTestId('background-job-control-runNow-reason')).toHaveTextContent(
+        `Waiting until ${formatClockOrDate(HOLD_MS)}`
+      );
+      await fireEvent.press(button);
+      expect(jobCommand).not.toHaveBeenCalled();
+    });
+
+    it('draws no Pause or Cancel for a job that cannot be stopped, and says why', async () => {
+      getJobDetailData.mockReturnValue(withControls('passRecount', FfiJobState.Running, [], true));
+      const tree = await render(<BackgroundJobPage job="passRecount" />);
+
+      expect(tree.queryByTestId('background-job-control-pause')).toBeNull();
+      expect(tree.queryByTestId('background-job-control-cancelRun')).toBeNull();
+      expect(tree.getByTestId('background-job-not-stoppable')).toHaveTextContent(
+        "This finishes on its own and can't be stopped part way, because every section is recounted under one rule."
+      );
+    });
+
+    describe('cancelling a run that discards its work', () => {
+      const alert = jest.spyOn(Alert, 'alert');
+
+      beforeEach(() => {
+        alert.mockReset();
+        getJobDetailData.mockReturnValue(
+          withControls('detection', FfiJobState.Running, [
+            { control: FfiJobControl.CancelRun, enabled: true },
+          ])
+        );
+        jobCommand.mockReturnValue(new FfiJobCommandOutcome.Done());
+      });
+
+      it('asks first and sends nothing when dismissed', async () => {
+        const tree = await render(<BackgroundJobPage job="detection" />);
+        await fireEvent.press(tree.getByTestId('background-job-control-cancelRun'));
+
+        expect(alert).toHaveBeenCalledTimes(1);
+        expect(jobCommand).not.toHaveBeenCalled();
+        const buttons = alert.mock.calls[0][2] ?? [];
+        await act(async () => buttons.find((b) => b.style === 'cancel')?.onPress?.());
+        expect(jobCommand).not.toHaveBeenCalled();
+      });
+
+      it('sends the cancel once the athlete confirms', async () => {
+        const tree = await render(<BackgroundJobPage job="detection" />);
+        await fireEvent.press(tree.getByTestId('background-job-control-cancelRun'));
+        const buttons = alert.mock.calls[0][2] ?? [];
+        await act(async () => buttons.find((b) => b.style !== 'cancel')?.onPress?.());
+
+        expect(jobCommand).toHaveBeenCalledWith('detection', FfiJobControl.CancelRun);
+      });
+    });
+
+    it('cancels an import on the tap, with no question', async () => {
+      const alert = jest.spyOn(Alert, 'alert').mockReset();
+      getJobDetailData.mockReturnValue(
+        withControls('collectionImport', FfiJobState.Running, [
+          { control: FfiJobControl.CancelRun, enabled: true },
+        ])
+      );
+      jobCommand.mockReturnValue(new FfiJobCommandOutcome.Done());
+      const tree = await render(<BackgroundJobPage job="collectionImport" />);
+      await fireEvent.press(tree.getByTestId('background-job-control-cancelRun'));
+
+      expect(alert).not.toHaveBeenCalled();
+      expect(jobCommand).toHaveBeenCalledWith('collectionImport', FfiJobControl.CancelRun);
+    });
+
+    it('draws a refused command in the inline notice and leaves the buttons as the read says', async () => {
+      getJobDetailData.mockReturnValue(
+        withControls('elevationBackfill', FfiJobState.Running, [
+          { control: FfiJobControl.Pause, enabled: true },
+        ])
+      );
+      jobCommand.mockReturnValue(
+        new FfiJobCommandOutcome.Refused({ reason: new FfiControlReason.Offline() })
+      );
+      const tree = await render(<BackgroundJobPage job="elevationBackfill" />);
+      await fireEvent.press(tree.getByTestId('background-job-control-pause'));
+
+      expect(tree.getByTestId('background-job-notice')).toHaveTextContent(/You're offline/);
+      expect(tree.getByTestId('background-job-control-pause')).toBeTruthy();
+      expect(tree.queryByTestId('background-job-control-resume')).toBeNull();
+    });
+  });
+
+  describe('tick', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('reads again each second while focused and running, and stops on blur', async () => {
+      getJobDetailData.mockReturnValue(runningDownload());
+      const tree = await render(<BackgroundJobPage job="elevationBackfill" />);
+      const initial = getJobDetailData.mock.calls.length;
+
+      await act(async () => {
+        jest.advanceTimersByTime(3000);
+      });
+      expect(getJobDetailData.mock.calls.length).toBeGreaterThan(initial);
+
+      mockFocused = false;
+      await tree.rerender(<BackgroundJobPage job="elevationBackfill" />);
+      const atBlur = getJobDetailData.mock.calls.length;
+      await act(async () => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(getJobDetailData.mock.calls.length).toBe(atBlur);
+    });
+
+    it('does not tick while the job rests', async () => {
+      getJobDetailData.mockReturnValue(detail());
+      await render(<BackgroundJobPage job="elevationBackfill" />);
+      const initial = getJobDetailData.mock.calls.length;
+      await act(async () => {
+        jest.advanceTimersByTime(5000);
+      });
+      expect(getJobDetailData.mock.calls.length).toBe(initial);
+    });
+  });
+
+  describe('errors', () => {
+    const failureActivities = jest.mocked(settings.getJobFailureActivities);
+    const jobCommand = jest.mocked(settings.jobCommand);
+
+    function withFailures(failures: FfiJobDetail['failures']): FfiJobDetail {
+      return detail({ failures });
+    }
+
+    function page(count: number, from = 0): FfiFailedActivity[] {
+      return Array.from({ length: count }, (_, i) => ({
+        activityId: `i-${from + i}`,
+        name: `Ride ${from + i}`,
+        startDateLocal: '2026-03-14T08:00:00',
+        sport: 'Ride',
+      }));
+    }
+
+    beforeEach(() => {
+      failureActivities.mockReset();
+      failureActivities.mockReturnValue([]);
+      jobCommand.mockReset();
+    });
+
+    it('draws a row a reason with its count, largest first, and none when no error stands', async () => {
+      getJobDetailData.mockReturnValue(
+        withFailures([
+          { reason: FfiJobFailureReason.NoTrack, activities: 3 },
+          { reason: FfiJobFailureReason.Offline, activities: 2 },
+        ])
+      );
+      const tree = await render(<BackgroundJobPage job="elevationBackfill" />);
+
+      const rows = tree.getAllByTestId(/^background-job-error-/);
+      expect(rows.map((row) => row.props.testID)).toEqual([
+        'background-job-error-noTrack',
+        'background-job-error-offline',
+      ]);
+      expect(rows[0]).toHaveTextContent(/No GPS track in the activity/);
+      expect(rows[0]).toHaveTextContent(/3/);
+      expect(rows[1]).toHaveTextContent(/No connection/);
+      expect(rows[1]).toHaveTextContent(/2/);
+
+      getJobDetailData.mockReturnValue(withFailures([]));
+      const empty = await render(<BackgroundJobPage job="elevationBackfill" />);
+      expect(empty.queryByTestId('background-job-errors')).toBeNull();
+      expect(empty.queryByText('Errors')).toBeNull();
+    });
+
+    it('opens the reason list on a press', async () => {
+      getJobDetailData.mockReturnValue(
+        withFailures([{ reason: FfiJobFailureReason.NoTrack, activities: 3 }])
+      );
+      const tree = await render(<BackgroundJobPage job="elevationBackfill" />);
+      await fireEvent.press(tree.getByTestId('background-job-error-noTrack'));
+
+      expect(mockNavigateTo).toHaveBeenCalledWith({
+        pathname: '/background-jobs/[job]/errors/[reason]',
+        params: { job: 'elevationBackfill', reason: 'noTrack' },
+      });
+    });
+
+    it('lists the activities of a reason and opens one', async () => {
+      failureActivities.mockReturnValue(page(3));
+      getJobDetailData.mockReturnValue(detail());
+      const tree = await render(<JobErrorActivities job="elevationBackfill" reason="noTrack" />);
+
+      expect(failureActivities).toHaveBeenCalledWith(
+        'elevationBackfill',
+        FfiJobFailureReason.NoTrack,
+        undefined,
+        50
+      );
+      expect(tree.getByTestId('job-error-activity-i-1')).toHaveTextContent(/Ride 1/);
+      await fireEvent.press(tree.getByTestId('job-error-activity-i-1'));
+      expect(mockNavigateTo).toHaveBeenCalledWith('/activity/i-1');
+    });
+
+    it('asks for the next page after the last row once, and stops on a short page', async () => {
+      failureActivities.mockReturnValueOnce(page(50)).mockReturnValueOnce(page(2, 50));
+      getJobDetailData.mockReturnValue(detail());
+      const tree = await render(<JobErrorActivities job="elevationBackfill" reason="noTrack" />);
+      const list = tree.getByTestId('job-error-activities');
+
+      await fireEvent(list, 'endReached');
+      expect(failureActivities).toHaveBeenCalledTimes(2);
+      expect(failureActivities).toHaveBeenLastCalledWith(
+        'elevationBackfill',
+        FfiJobFailureReason.NoTrack,
+        { startDateLocal: '2026-03-14T08:00:00', activityId: 'i-49' },
+        50
+      );
+      await fireEvent(list, 'endReached');
+      expect(failureActivities).toHaveBeenCalledTimes(2);
+    });
+
+    it('draws the other-cause sentence for a token it does not know', async () => {
+      failureActivities.mockReturnValue([]);
+      getJobDetailData.mockReturnValue(detail());
+      const tree = await render(
+        <JobErrorActivities job="elevationBackfill" reason="somethingNew" />
+      );
+
+      expect(tree.getByTestId('job-error-title')).toHaveTextContent('Something else went wrong');
+      expect(failureActivities).toHaveBeenCalledWith(
+        'elevationBackfill',
+        FfiJobFailureReason.Other,
+        undefined,
+        50
+      );
+    });
+
+    it('carries the retry button where the engine lists it', async () => {
+      failureActivities.mockReturnValue(page(1));
+      jobCommand.mockReturnValue(new FfiJobCommandOutcome.Done());
+      getJobDetailData.mockReturnValue(
+        detail({
+          row: {
+            ...detail().row,
+            job: 'garminPull',
+            controls: [{ control: FfiJobControl.RetryFailed, enabled: true }],
+          },
+        })
+      );
+      const tree = await render(<JobErrorActivities job="garminPull" reason="offline" />);
+      await fireEvent.press(tree.getByTestId('job-error-retry'));
+      expect(jobCommand).toHaveBeenCalledWith('garminPull', FfiJobControl.RetryFailed);
+
+      getJobDetailData.mockReturnValue(detail());
+      const none = await render(<JobErrorActivities job="elevationBackfill" reason="offline" />);
+      expect(none.queryByTestId('job-error-retry')).toBeNull();
+    });
   });
 });

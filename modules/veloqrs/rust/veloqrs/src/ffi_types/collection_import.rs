@@ -245,29 +245,6 @@ pub struct FfiImportScan {
     pub imported: bool,
 }
 
-/// One scanned entry, as the preview lists it.
-#[derive(Debug, Clone, PartialEq, Serialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
-pub struct FfiImportEntry {
-    /// The entry's place in the collection, from 0.
-    /// Unit: index.
-    pub index: u32,
-    /// The entry as the collection names it.
-    pub name: String,
-    /// Unit: byte.
-    pub size: Option<u32>,
-    /// The ride's start.
-    /// Unit: epoch_second.
-    pub start: Option<f64>,
-    pub sport: Option<String>,
-    /// The ride the file is held as, or the ride it enhances.
-    pub activity_id: Option<String>,
-    /// What the file would give the ride it enhances.
-    pub adds: Vec<FfiImportAddition>,
-    /// Why the file is not an activity or could not be read.
-    pub reason: Option<String>,
-}
-
 /// A sport among the entries of one class, with how many.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -361,91 +338,134 @@ pub struct FfiImportSummary {
     pub refusals: Vec<FfiImportRefusal>,
 }
 
-/// A scanned collection's totals, and one page of one class with the span of
-/// its starts and its sports.
-#[derive(Debug, Clone, PartialEq, Serialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
-pub struct FfiImportPreview {
-    /// Unit: identifier.
-    pub run_id: u32,
-    /// Whether the athlete has confirmed the import.
-    pub confirmed: bool,
-    pub totals: FfiImportTotals,
-    /// The class the page and the span are of.
-    pub kind: FfiImportClass,
-    /// The first start among the class's entries.
-    /// Unit: epoch_second.
-    pub first_start: Option<f64>,
-    /// The last start among the class's entries.
-    /// Unit: epoch_second.
-    pub last_start: Option<f64>,
-    /// The class's entries per sport, the commonest first.
-    pub sports: Vec<FfiImportSport>,
-    /// The page asked for, in the collection's order.
-    pub entries: Vec<FfiImportEntry>,
+/// The held ride `id`'s name, start, sport and length, `None` when it is not
+/// held. The one read of a held ride that an import list or result names.
+pub(crate) fn held_ride(
+    conn: &rusqlite::Connection,
+    id: &str,
+) -> rusqlite::Result<Option<FfiImportRide>> {
+    let found = conn
+        .prepare_cached(
+            "SELECT name, date, sport_type, distance, elapsed_time
+             FROM activity_metrics WHERE activity_id = ?1",
+        )?
+        .query_row([id], |row| {
+            Ok(FfiImportRide {
+                id: id.to_string(),
+                name: row.get(0)?,
+                start: row.get::<_, Option<i64>>(1)?.map(|at| at as f64),
+                sport: row.get(2)?,
+                distance: row.get(3)?,
+                elapsed: row.get::<_, Option<i64>>(4)?.map(|s| s as f64),
+            })
+        });
+    match found {
+        Ok(ride) => Ok(Some(ride)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
-impl FfiImportPreview {
-    /// The most entries one page of a preview carries.
-    pub(crate) const MAX_PAGE: u32 = 500;
+/// What a list of a scanned run's entries is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiImportFilterKind {
+    /// The entries that are rides the library does not hold.
+    New,
+    Enhances,
+    Held,
+    NotActivity,
+    Unsupported,
+    Unreadable,
+    /// The new entries that carry rivals: held rides each could also be.
+    PossibleDuplicates,
+}
 
-    /// The scanned import `run_id`'s totals by class, and the `limit` entries
-    /// of class `kind` from the `offset`th, at most [`Self::MAX_PAGE`]. `None`
-    /// when there is no such import or it could not be read.
-    pub(crate) fn read(
-        conn: &rusqlite::Connection,
-        run_id: i64,
-        kind: FfiImportClass,
-        offset: u32,
-        limit: u32,
-    ) -> Option<Self> {
-        crate::net::import::preview(conn, run_id, kind.into(), offset, limit.min(Self::MAX_PAGE))
-            .map_err(|e| log::warn!("veloqrs: [import] the preview was not read: {e}"))
-            .ok()?
-            .map(|preview| Self::of(preview, kind))
-    }
+/// Which entries of a scanned run a list shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiImportFilter {
+    pub kind: FfiImportFilterKind,
+    /// Narrows the entries to those the scan gave this reason, an empty one
+    /// for those it gave none. Absent for every reason.
+    pub reason: Option<String>,
+}
 
-    pub(crate) fn of(preview: crate::net::import::Preview, kind: FfiImportClass) -> Self {
-        use crate::persistence::import_runs::RunState;
-        let to_u32 = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
-        Self {
-            run_id: u32::try_from(preview.run.id).unwrap_or(u32::MAX),
-            confirmed: !matches!(preview.run.state, RunState::Scanning | RunState::Previewed),
-            totals: preview.counts.into(),
-            kind,
-            first_start: preview.span.first_start.map(|at| at as f64),
-            last_start: preview.span.last_start.map(|at| at as f64),
-            sports: preview
-                .span
-                .sports
-                .into_iter()
-                .map(|(sport, count)| FfiImportSport { sport, count })
-                .collect(),
-            entries: preview
-                .entries
-                .into_iter()
-                .map(|entry| FfiImportEntry {
-                    index: to_u32(entry.idx),
-                    name: entry.path,
-                    size: entry.size.map(to_u32),
-                    start: entry.facts.start_utc.map(|at| at as f64),
-                    sport: entry.facts.sport,
-                    activity_id: entry.activity_id,
-                    adds: entry
-                        .adds
-                        .iter()
-                        .filter_map(|token| match token.as_str() {
-                            "original" => Some(FfiImportAddition::Original),
-                            "track" => Some(FfiImportAddition::Track),
-                            "series" => Some(FfiImportAddition::Series),
-                            _ => None,
-                        })
-                        .collect(),
-                    reason: entry.reason,
-                })
-                .collect(),
-        }
-    }
+/// A ride the library holds, as an entry names the one it matches or could be.
+#[derive(Debug, Clone, PartialEq, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiImportRide {
+    pub id: String,
+    pub name: String,
+    /// Unit: epoch_second.
+    pub start: Option<f64>,
+    pub sport: String,
+    /// Unit: metre.
+    pub distance: Option<f64>,
+    /// Unit: second.
+    pub elapsed: Option<f64>,
+}
+
+/// One scanned entry of a list, with what a row of it shows.
+#[derive(Debug, Clone, PartialEq, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiImportListedEntry {
+    /// The entry's place in the collection, from 0.
+    /// Unit: index.
+    pub index: u32,
+    pub kind: FfiImportClass,
+    /// The last component of the entry's path.
+    pub name: String,
+    /// The entry as the collection names it.
+    pub path: String,
+    /// The ride's start by the clock on its wall.
+    /// Unit: epoch_second.
+    pub start_local: Option<f64>,
+    pub sport: Option<String>,
+    /// Unit: second.
+    pub elapsed: Option<f64>,
+    /// Unit: metre.
+    pub distance: Option<f64>,
+    /// What the file would give the ride it enhances.
+    pub adds: Vec<FfiImportAddition>,
+    /// Why the file is not an activity or could not be read.
+    pub reason: Option<String>,
+    /// The held ride the file is, or the one it enhances. Absent when that
+    /// ride has since been removed.
+    pub matched: Option<FfiImportRide>,
+    /// The held rides a new entry could also be, those still held.
+    pub rivals: Vec<FfiImportRide>,
+}
+
+/// How many entries of a list start in one calendar month.
+#[derive(Debug, Clone, PartialEq, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiImportCalendarMonth {
+    /// Unit: index.
+    pub year: u32,
+    /// From 1 for January.
+    /// Unit: index.
+    pub month: u32,
+    /// Unit: count.
+    pub count: u32,
+}
+
+/// One page of a list of a scanned run's entries.
+#[derive(Debug, Clone, PartialEq, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiImportEntriesPage {
+    /// Unit: identifier.
+    pub run_id: u32,
+    /// How many entries the filter holds.
+    /// Unit: count.
+    pub count: u32,
+    /// The filter's months by the ride's local start, newest first. Carried by
+    /// the first page only.
+    pub months: Vec<FfiImportCalendarMonth>,
+    /// The filter's entries with no start. Carried by the first page only.
+    /// Unit: count.
+    pub undated: u32,
+    pub entries: Vec<FfiImportListedEntry>,
 }
 
 /// Where a past import run stands.

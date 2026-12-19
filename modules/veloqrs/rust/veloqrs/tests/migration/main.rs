@@ -66,6 +66,7 @@ mod migration_ride_original_lost;
 mod migration_ride_part_derivation;
 mod migration_ride_part_looked;
 mod migration_wellness_hrv_method;
+mod migration_wellness_upstream_answer;
 
 mod migration_local_curves;
 

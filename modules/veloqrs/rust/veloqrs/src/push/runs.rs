@@ -110,6 +110,18 @@ pub fn record_posted_for(
     });
 }
 
+/// Write down the fitness step an entry announced, so no other activity
+/// announces it again.
+pub fn record_milestone_for(
+    install: u64,
+    activity_id: &str,
+    mark: &crate::notifications::MilestoneMark,
+) {
+    writing(install, activity_id, |engine| {
+        crate::notifications::record_milestone(&engine.db, mark)
+    });
+}
+
 /// The one take of the engine every run record goes through, against the
 /// library the run started in, with the failure logged rather than returned.
 fn writing<T>(
@@ -130,6 +142,19 @@ fn writing<T>(
     }
 }
 
+/// What a run does with its entry, given what the tray already holds for the
+/// ride.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Placement {
+    /// Put the entry in the tray.
+    Post,
+    /// The tray already holds this, or something this adds nothing to.
+    Withhold,
+    /// The tray holds a highlight the ride's analysis no longer supports: the
+    /// plain entry takes its place, and only while it is still there.
+    Replace,
+}
+
 /// Whether an entry is worth putting in the tray, given the newest entry a
 /// kept run already put there for the same ride.
 ///
@@ -137,31 +162,46 @@ fn writing<T>(
 /// minute apart and each is a run of its own, so the second run posts only
 /// when it has something the first did not: a highlight where the first had
 /// the plain entry, or a highlight that reads differently. A plain entry never
-/// follows another entry, and an identical one is never posted twice, which
-/// would sound the phone again and bring back an entry the athlete dismissed.
+/// follows another entry as a new alert, and an identical one is never posted
+/// twice, which would sound the phone again and bring back an entry the
+/// athlete dismissed. The one plain entry that does follow is the ladder
+/// finding nothing after a run posted a highlight: the highlight is a claim
+/// the event no longer supports, so the plain entry replaces it. A failed run
+/// or a missing string bundle knows nothing about the claim and withholds.
 ///
-/// `previous` is the outcome, title and body that run recorded, and
-/// `highlight` is whether this entry is the ladder's sentence rather than the
-/// plain one.
+/// `previous` is the outcome, title and body that run recorded, and `outcome`
+/// is how this run ended: [`PushRunOutcome::Posted`] for the ladder's
+/// sentence, anything else for the plain entry.
 pub fn posts_again(
     previous: Option<(&str, &str, &str)>,
     title: &str,
     body: &str,
-    highlight: bool,
-) -> bool {
-    match previous {
-        None => true,
-        Some(_) if !highlight => false,
-        Some((outcome, posted_title, posted_body)) => {
-            outcome != PushRunOutcome::Posted.as_str()
-                || posted_title != title
-                || posted_body != body
-        }
+    outcome: PushRunOutcome,
+) -> Placement {
+    let Some((previous_outcome, posted_title, posted_body)) = previous else {
+        return Placement::Post;
+    };
+    if outcome != PushRunOutcome::Posted {
+        let withdraws = outcome == PushRunOutcome::NothingWorthPosting
+            && previous_outcome == PushRunOutcome::Posted.as_str();
+        return if withdraws {
+            Placement::Replace
+        } else {
+            Placement::Withhold
+        };
+    }
+    if previous_outcome != PushRunOutcome::Posted.as_str()
+        || posted_title != title
+        || posted_body != body
+    {
+        Placement::Post
+    } else {
+        Placement::Withhold
     }
 }
 
 /// Record a run that answered with an entry, and say whether the handler
-/// should post it: [`posts_again`] against the runs kept for this ride.
+/// should post it or replace the tray's entry with it: [`posts_again`] against the runs kept for this ride.
 ///
 /// A run that posts nothing is recorded as [`PushRunOutcome::Unchanged`],
 /// keeping its detail. The read and the write share one take of the engine, so
@@ -175,11 +215,11 @@ pub fn settle_for(
     detail: Option<&str>,
     title: &str,
     body: &str,
-) -> bool {
+) -> Placement {
     writing(install, activity_id, |engine| {
         settle_on(engine, activity_id, outcome, detail, title, body)
     })
-    .unwrap_or(true)
+    .unwrap_or(Placement::Post)
 }
 
 /// [`settle_for`] on one engine, so the decision is testable without the
@@ -191,7 +231,7 @@ pub fn settle_on(
     detail: Option<&str>,
     title: &str,
     body: &str,
-) -> rusqlite::Result<bool> {
+) -> rusqlite::Result<Placement> {
     // One alert per Garmin ride, whichever route reached the phone first: a
     // ride announced under another of its rows is not announced again.
     if engine.ride_announced_elsewhere(activity_id)? {
@@ -202,18 +242,18 @@ pub fn settle_on(
             None,
             KEPT,
         )?;
-        return Ok(false);
+        return Ok(Placement::Withhold);
     }
     let previous = engine.last_posted_push(activity_id)?;
-    let posts = posts_again(
+    let placement = posts_again(
         previous
             .as_ref()
             .map(|(o, t, b)| (o.as_str(), t.as_str(), b.as_str())),
         title,
         body,
-        outcome == PushRunOutcome::Posted,
+        outcome,
     );
-    if posts {
+    if placement != Placement::Withhold {
         engine.record_push_run(
             activity_id,
             outcome.as_str(),
@@ -230,7 +270,7 @@ pub fn settle_on(
             KEPT,
         )?;
     }
-    Ok(posts)
+    Ok(placement)
 }
 
 /// Mark the entry the newest run recorded for `activity_id` as owed: put
@@ -418,7 +458,65 @@ mod tests {
         title: &str,
         body: &str,
     ) -> bool {
+        place(engine, activity_id, outcome, title, body) != Placement::Withhold
+    }
+
+    fn place(
+        engine: &mut PersistentEngine,
+        activity_id: &str,
+        outcome: PushRunOutcome,
+        title: &str,
+        body: &str,
+    ) -> Placement {
         settle_on(engine, activity_id, outcome, None, title, body).expect("the write")
+    }
+
+    /// Scenario: the uploaded event posts a highlight and the analysed event
+    /// finds nothing worth a sentence, so the tray holds a claim the event no
+    /// longer supports. A run that failed, or had no string bundle, knows
+    /// nothing about the claim.
+    ///
+    /// Expected behaviour: only the ladder finding nothing replaces the entry,
+    /// once; the plain entry is then what later runs compare against.
+    #[test]
+    fn a_plain_entry_replaces_a_highlight_only_when_the_ladder_found_nothing() {
+        let (_tmp, mut engine) = engine();
+        let highlight = |engine: &mut PersistentEngine, id| {
+            place(engine, id, PushRunOutcome::Posted, "New PR", "PR on Hill")
+        };
+
+        assert_eq!(highlight(&mut engine, "a1"), Placement::Post);
+        assert_eq!(
+            place(
+                &mut engine,
+                "a1",
+                PushRunOutcome::NothingWorthPosting,
+                "Activity Recorded",
+                "Ride"
+            ),
+            Placement::Replace
+        );
+        assert_eq!(
+            place(
+                &mut engine,
+                "a1",
+                PushRunOutcome::NothingWorthPosting,
+                "Activity Recorded",
+                "Ride"
+            ),
+            Placement::Withhold,
+            "the tray holds the plain entry now"
+        );
+        assert_eq!(highlight(&mut engine, "a1"), Placement::Post);
+
+        assert_eq!(highlight(&mut engine, "a2"), Placement::Post);
+        for outcome in [PushRunOutcome::Failed, PushRunOutcome::NoStringBundle] {
+            assert_eq!(
+                place(&mut engine, "a2", outcome, "Activity Recorded", ""),
+                Placement::Withhold,
+                "{outcome:?}"
+            );
+        }
     }
 
     /// Scenario: the uploaded event posts a highlight, the athlete dismisses
@@ -615,8 +713,8 @@ mod tests {
             "Ride",
         );
 
-        assert!(
-            !settle_on(
+        assert_eq!(
+            settle_on(
                 &mut engine,
                 "a1",
                 PushRunOutcome::Failed,
@@ -624,7 +722,8 @@ mod tests {
                 "Activity Recorded",
                 ""
             )
-            .expect("the write")
+            .expect("the write"),
+            Placement::Withhold
         );
 
         let runs = read_from(&engine.db).expect("the read");

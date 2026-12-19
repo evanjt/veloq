@@ -17,7 +17,7 @@ import { useElevationBackfill } from '@/features/routes/hooks/useElevationBackfi
 import { useTheme } from '@/shared/app';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import { useTranslation } from 'react-i18next';
-import { colors, darkColors, opacity, spacing } from '@/theme';
+import { colors, darkColors, opacity, spacing, themePalette, typography } from '@/theme';
 import {
   hidesBeyondDefault,
   rowProximity,
@@ -43,7 +43,16 @@ import {
 import { debug } from '@/shared/debug/debug';
 import { engineErrorKey } from '@/shared/native/engineError';
 import type { FrequentSection } from '@/types';
-import { sections, type FfiCatalogueEmptyReason, type SectionWithPolyline } from 'veloqrs';
+import {
+  sections,
+  type FfiCatalogueEmptyReason,
+  type SectionArea,
+  type SectionWithPolyline,
+} from 'veloqrs';
+import { Text } from 'react-native-paper';
+import { useSectionAreas, useSectionRowStyle } from '@/features/routes/hooks/useSectionAreas';
+import { groupByArea, ROW_STYLE_TEXT } from '@/features/routes/lib/sectionRowStyle';
+import type { SectionRowStyle } from '@/features/settings';
 import { convertSectionWithPolylineToApp } from '@/shared/ffi/sectionConversions';
 import { rowIsUnchanged } from '@/shared/ui/rowMemo';
 import { confirmAction, inform } from '@/shared/ui/dialog';
@@ -137,7 +146,22 @@ interface SectionsListProps {
 
 export type { SectionsSortOption };
 
+/** A region header between rows, drawn only under the grouped row style. */
+interface SectionListHeaderRow {
+  header: true;
+  id: string;
+  label: string;
+}
+
+type SectionListRow = FrequentSection | SectionListHeaderRow;
+
+function isHeaderRow(row: SectionListRow): row is SectionListHeaderRow {
+  return 'header' in row;
+}
+
 interface SectionListItemProps {
+  rowStyle?: SectionRowStyle | undefined;
+  area?: SectionArea | undefined;
   index: number;
   item: FrequentSection;
   isDark: boolean;
@@ -153,6 +177,8 @@ interface SectionListItemProps {
 
 export const SectionListItem = memo(
   function SectionListItem({
+    rowStyle,
+    area,
     index,
     item,
     isDark,
@@ -212,6 +238,8 @@ export const SectionListItem = memo(
             distanceFromUser={distanceFromUser}
             onPress={onPress}
             actions={rowActions}
+            rowStyle={rowStyle}
+            area={area}
           />
         </View>
       </Swipeable>
@@ -221,11 +249,11 @@ export const SectionListItem = memo(
     rowIsUnchanged(
       {
         record: prev.item,
-        extras: [prev.isDisabled, prev.isDark, prev.distanceFromUser],
+        extras: [prev.isDisabled, prev.isDark, prev.distanceFromUser, prev.rowStyle, prev.area],
       },
       {
         record: next.item,
-        extras: [next.isDisabled, next.isDark, next.distanceFromUser],
+        extras: [next.isDisabled, next.isDark, next.distanceFromUser, next.rowStyle, next.area],
       }
     )
 );
@@ -263,7 +291,7 @@ export const SectionsList = memo(function SectionsList({
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const { scrolled, onScroll } = useListScrolled();
-  const listRef = useRef<FlatList<FrequentSection>>(null);
+  const listRef = useRef<FlatList<SectionListRow>>(null);
   useScrollToTopOnReselect('/insights', listRef);
 
   // The engine ordered, searched, filtered and counted the catalogue before it
@@ -273,6 +301,33 @@ export const SectionsList = memo(function SectionsList({
   // The list record already carries its polyline, so a row needs no call of
   // its own.
   const regularSections = useMemo(() => pageRows(batchSections), [batchSections]);
+
+  const rowStyle = useSectionRowStyle();
+  const sectionIds = useMemo(() => regularSections.map((row) => row.id), [regularSections]);
+  const areas = useSectionAreas(sectionIds, rowStyle);
+  const listRows = useMemo<SectionListRow[]>(() => {
+    if (rowStyle !== 'grouped' || areas.size === 0) return regularSections;
+    // The first band leads, then the regions by traversals.
+    const band = regularSections.filter((row) => areas.get(row.id)?.inFirstBand);
+    const rest = regularSections.filter((row) => !areas.get(row.id)?.inFirstBand);
+    const { unplaced, groups } = groupByArea(rest, areas);
+    const rows: SectionListRow[] = [];
+    if (band.length > 0) {
+      rows.push({ header: true, id: 'band', label: ROW_STYLE_TEXT.firstBand }, ...band);
+    }
+    rows.push(...unplaced);
+    for (const group of groups) {
+      rows.push(
+        {
+          header: true,
+          id: `area-${group.rank}`,
+          label: ROW_STYLE_TEXT.areaHeader(group.label, group.sections),
+        },
+        ...group.items
+      );
+    }
+    return rows;
+  }, [rowStyle, areas, regularSections]);
 
   const { removeSection } = useSectionCommands();
   const detectionHold = useDetectionHold();
@@ -455,22 +510,42 @@ export const SectionsList = memo(function SectionsList({
   );
 
   const renderItem = useCallback(
-    ({ item, index }: { item: FrequentSection; index: number }) => (
-      <SectionListItem
-        item={item}
-        index={index}
-        isDark={isDark}
-        isDisabled={isSectionRetired(item)}
-        distanceFromUser={rowProximity(sortOption, item.nearbyDistanceMeters)}
-        onPress={handleSectionPress}
-        onSwipeableOpen={handleSwipeableOpen}
-        onDelete={handleDelete}
-        onToggleHide={handleToggleHide}
-        swipeableRefs={swipeableRefs}
-        t={t as unknown as (key: string) => string}
-      />
-    ),
-    [isDark, sortOption, handleSectionPress, handleSwipeableOpen, handleDelete, handleToggleHide, t]
+    ({ item, index }: { item: SectionListRow; index: number }) =>
+      isHeaderRow(item) ? (
+        <Text
+          testID={`sections-area-header-${item.id}`}
+          style={[styles.areaHeader, { color: themePalette(isDark).textSecondary }]}
+        >
+          {item.label}
+        </Text>
+      ) : (
+        <SectionListItem
+          rowStyle={rowStyle}
+          area={areas.get(item.id)}
+          item={item}
+          index={index}
+          isDark={isDark}
+          isDisabled={isSectionRetired(item)}
+          distanceFromUser={rowProximity(sortOption, item.nearbyDistanceMeters)}
+          onPress={handleSectionPress}
+          onSwipeableOpen={handleSwipeableOpen}
+          onDelete={handleDelete}
+          onToggleHide={handleToggleHide}
+          swipeableRefs={swipeableRefs}
+          t={t as unknown as (key: string) => string}
+        />
+      ),
+    [
+      rowStyle,
+      areas,
+      isDark,
+      sortOption,
+      handleSectionPress,
+      handleSwipeableOpen,
+      handleDelete,
+      handleToggleHide,
+      t,
+    ]
   );
 
   // Offered only once the ledger holds a retired section, and kept on an empty list since a
@@ -544,7 +619,7 @@ export const SectionsList = memo(function SectionsList({
         ref={listRef}
         testID={regularSections.length > 0 ? 'sections-list' : 'sections-list-empty'}
         style={styles.flatList}
-        data={regularSections}
+        data={listRows}
         keyExtractor={(item) => item.id}
         renderItem={renderItem}
         ItemSeparatorComponent={RowSeparator}
@@ -593,6 +668,12 @@ const styles = StyleSheet.create({
   },
   header: {
     marginBottom: 0,
+  },
+  areaHeader: {
+    ...typography.captionBold,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xs,
   },
   retiredLink: {
     alignSelf: 'center',

@@ -436,6 +436,51 @@ impl SettingsManager {
         with_reader(crate::persistence::screens::jobs_list_data)?
     }
 
+    /// Take one control on one job, from the controls its row offers: pause,
+    /// resume, run now, cancel the run, catch up faster or retry what it gave
+    /// up on. Refused with the row's reason, and nothing is called, when the
+    /// row does not offer it now. It sets a flag or starts a thread, so it
+    /// returns at once.
+    fn job_command(
+        &self,
+        job: crate::persistence::job_runs::BackgroundJob,
+        control: crate::persistence::job_registry::FfiJobControl,
+    ) -> Result<crate::persistence::job_registry::FfiJobCommandOutcome, VeloqError> {
+        with_reader(|conn| crate::persistence::job_registry::run_command(conn, job, control))?
+    }
+
+    /// One job's page: its row, its progress with the activity in hand and the
+    /// time left, what limits it and its last runs. Read on a tick while the
+    /// page is open.
+    fn job_detail_data(
+        &self,
+        job: crate::persistence::job_runs::BackgroundJob,
+    ) -> Result<crate::FfiJobDetail, VeloqError> {
+        with_reader(|conn| crate::persistence::screens::job_detail_data(conn, job))?
+    }
+
+    /// One page of the activities a job failed on for one reason, newest
+    /// first. `after` is the last row of the page before, `None` for the
+    /// first. A page holds at most 50.
+    fn job_failure_activities(
+        &self,
+        job: crate::persistence::job_runs::BackgroundJob,
+        reason: crate::persistence::job_failures::FfiJobFailureReason,
+        after: Option<crate::persistence::job_failures::FfiFailureCursor>,
+        limit: u32,
+    ) -> Result<Vec<crate::persistence::job_failures::FfiFailedActivity>, VeloqError> {
+        with_reader(move |conn| {
+            crate::persistence::job_failures::job_failure_activities(
+                conn,
+                job,
+                reason,
+                after.as_ref(),
+                limit,
+            )
+            .map_err(|error| VeloqError::database(error.to_string()))
+        })?
+    }
+
     /// What a trim at this home and radius would do to the stored library.
     ///
     /// The radius row shows a count rather than a number of metres, because

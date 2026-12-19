@@ -34,6 +34,7 @@ use super::ride_identity::{Existing, RideIdentity, existing_ride_for};
 use super::ride_sources::garmin_id_of;
 use super::ride_uploads;
 use super::{PersistentEngine, SourceKind};
+use crate::net::garmin::wire::ListedActivity;
 use crate::net::garmin_auto_swap::garmin_writes_chosen;
 use crate::net::intervals::wire::ActivityRecord;
 
@@ -142,6 +143,63 @@ fn resolve_original(garmin_id: i64, key: &str, pool: &[Candidate]) -> Matched {
         Matched::Nothing => resolve_by_ride(key, pool),
         named => named,
     }
+}
+
+/// The sport intervals.icu names a ride by, from the type key Garmin's list
+/// gives it. A key no arm names reads as `Other`, which matches any sport.
+fn sport_of_listed(type_key: &str) -> &'static str {
+    match type_key {
+        "cycling" | "road_biking" | "gravel_cycling" | "indoor_cycling" | "mountain_biking"
+        | "e_bike_fitness" | "e_bike_mountain" | "cyclocross" | "track_cycling" => "Ride",
+        "running" | "treadmill_running" | "track_running" | "trail_running" => "Run",
+        "lap_swimming" | "open_water_swimming" => "Swim",
+        "walking" => "Walk",
+        "hiking" => "Hike",
+        _ => "Other",
+    }
+}
+
+/// Whether intervals.icu serves, in full, the Garmin import that is the ride
+/// the list entry describes, found by start and sport as a Garmin original is
+/// linked to its copy. An import held back as a stub does not count, since the
+/// original is what fills it. This is how a ride whose import names a file
+/// instead of its Garmin id is recognised before it is downloaded.
+pub fn served_import_of_listed(conn: &Connection, listed: &ListedActivity) -> SqlResult<bool> {
+    let parse = |text: Option<&str>| {
+        chrono::NaiveDateTime::parse_from_str(text?, "%Y-%m-%d %H:%M:%S")
+            .ok()
+            .map(|t| t.and_utc().timestamp())
+    };
+    let start_utc = parse(listed.start_time_gmt.as_deref());
+    let Some(start_local) = parse(listed.start_time_local.as_deref()) else {
+        return Ok(false);
+    };
+    let identity = RideIdentity {
+        device_serial: None,
+        created_unix: None,
+        start_local,
+        start_utc,
+        sport: listed
+            .activity_type
+            .as_ref()
+            .map_or("Other", |t| sport_of_listed(&t.type_key))
+            .to_string(),
+        elapsed_secs: listed.elapsed_duration.map(|s| s.round() as i64),
+    };
+    let Existing::One(key) = existing_ride_for(conn, &identity)? else {
+        return Ok(false);
+    };
+    let raw: Option<String> = conn
+        .query_row(
+            "SELECT raw FROM activity_bodies b WHERE activity_id = ?1
+               AND NOT EXISTS (SELECT 1 FROM activity_held_back h WHERE h.activity_id = b.activity_id)",
+            params![key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(raw
+        .and_then(|raw| record_of(&raw))
+        .is_some_and(|r| r.source.as_deref() == Some("GARMIN_CONNECT")))
 }
 
 /// A stored Garmin original that no intervals.icu activity is linked to.

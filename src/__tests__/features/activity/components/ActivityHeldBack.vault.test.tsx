@@ -123,7 +123,7 @@ describe('the held-back notice connector action', () => {
 
     fireEvent.press(screen.getByTestId('activity-h1-held-back-connect-garmin'));
 
-    expect(navigateTo).toHaveBeenCalledWith('/sheets/add-source');
+    expect(navigateTo).toHaveBeenCalledWith('/garmin-connector');
     expect(screen.queryByText('activity.heldBack.detailGarmin')).toBeNull();
   });
 });

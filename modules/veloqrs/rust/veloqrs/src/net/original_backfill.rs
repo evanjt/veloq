@@ -67,6 +67,53 @@ pub(crate) fn running() -> bool {
     RUNNING.load(Ordering::SeqCst)
 }
 
+/// The setting that records the athlete's pause of this download. It is kept
+/// beside the series download's stop and is lifted by the athlete alone, so a
+/// launch does not start the pass again.
+pub const ORIGINALS_HOLD_KEY: &str = "__original_backfill_held";
+
+/// Set by a pause so the pass in flight ends at its next batch.
+static PAUSE_REQUESTED: AtomicBool = AtomicBool::new(false);
+
+/// Whether the athlete has paused this download.
+pub(crate) fn originals_paused(conn: &rusqlite::Connection) -> rusqlite::Result<bool> {
+    Ok(crate::persistence::settings::setting_from(conn, ORIGINALS_HOLD_KEY)?.is_some())
+}
+
+/// The permission the pass reads: the series download's stop, or this
+/// download's own pause.
+fn effective_permission(conn: &rusqlite::Connection) -> rusqlite::Result<SeriesPermission> {
+    let series = crate::net::stream_backfill::current_series_permission(conn)?;
+    Ok(if originals_paused(conn)? {
+        SeriesPermission::Held
+    } else {
+        series
+    })
+}
+
+/// Pause the download. The pass in flight ends at its next batch of
+/// [`BATCH`], and no launch or sync starts another until [`resume_originals`].
+pub fn pause_originals() {
+    PAUSE_REQUESTED.store(true, Ordering::SeqCst);
+    let recorded = crate::error::with_engine(|e| e.set_setting(ORIGINALS_HOLD_KEY, "held"));
+    if !matches!(recorded, Ok(Ok(()))) {
+        log::warn!(
+            "[Originals] the pause could not be recorded, so the next launch may start again"
+        );
+    }
+}
+
+/// Lift the pause and start the pass. Answers whether there was a pause.
+pub fn resume_originals() -> bool {
+    let was = crate::error::with_reader(originals_paused).is_ok_and(|held| held.unwrap_or(false));
+    let _ = crate::error::with_engine(|e| e.delete_setting(ORIGINALS_HOLD_KEY));
+    PAUSE_REQUESTED.store(false, Ordering::SeqCst);
+    if was {
+        autostart_original_backfill();
+    }
+    was
+}
+
 static REENCODING: AtomicBool = AtomicBool::new(false);
 
 /// Activities one re-encode batch holds the engine for.
@@ -196,6 +243,7 @@ enum Stopped {
     StorageFull,
     Superseded,
     NothingToWorkWith,
+    Paused,
 }
 
 /// Walk the queue in batches. Returns how many files were kept and how many
@@ -210,6 +258,9 @@ async fn drain(
     for (chunk, batch) in queue.chunks(BATCH).enumerate() {
         if chunk > 0 {
             crate::net::pacing::pause();
+        }
+        if PAUSE_REQUESTED.load(Ordering::SeqCst) {
+            return (total, Some(Stopped::Paused));
         }
         if crate::net::connectivity::is_offline() {
             return (total, Some(Stopped::Offline));
@@ -346,7 +397,7 @@ pub fn autostart_original_backfill() -> bool {
     let Ok(Ok((originals, climbs, permission))) = crate::error::with_reader(|conn| {
         let originals = usize::try_from(originals_owed_count(conn)?).unwrap_or(usize::MAX);
         let climbs = recorded_climbs::owed(conn)?;
-        let permission = crate::net::stream_backfill::current_series_permission(conn)?;
+        let permission = effective_permission(conn)?;
         Ok::<_, rusqlite::Error>((originals, climbs, permission))
     }) else {
         return false;
@@ -368,6 +419,9 @@ pub fn autostart_original_backfill() -> bool {
     }
     let install = engine_install();
     crate::threads::spawn_background("veloq-originals", move || {
+        let _mark = crate::persistence::job_now::begin(
+            crate::persistence::job_runs::BackgroundJob::OriginalFiles,
+        );
         run_pass(install, &session, whole, permission);
         RUNNING.store(false, Ordering::SeqCst);
     });

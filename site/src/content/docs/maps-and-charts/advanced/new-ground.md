@@ -38,4 +38,6 @@ Removing an activity clears them and starts again, since ground that only that a
 
 The activity's stats show **{{label activity.stats.newGround}}** as a percentage, rounded down, with **{{label activity.stats.newGroundTiles}}** and **{{label activity.stats.newGroundNewTiles}}** beneath it.
 
+{{walk activity-new-ground}}
+
 An activity with no stored track has no figure. One whose track cannot be read, or holds no valid point, has none either, and adds nothing to the ground later activities are compared against.

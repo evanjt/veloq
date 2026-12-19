@@ -119,6 +119,7 @@ jest.mock('expo-router', () =>
   require('../__shared__/moduleVariants').variants('expo-router', [
     () => ({
       ...jest.requireActual('expo-router'),
+      useIsFocused: () => true,
       Stack: require('../__shared__/nativeHeaderStandIn').Stack,
       router: { push: jest.fn(), setParams: jest.fn() },
       useLocalSearchParams: () => ({}),
@@ -126,12 +127,14 @@ jest.mock('expo-router', () =>
     () => jest.requireActual('expo-router'),
     () => ({
       ...jest.requireActual('expo-router'),
+      useIsFocused: () => true,
       Stack: require('../__shared__/nativeHeaderStandIn').Stack,
       router: { setParams: jest.fn() },
       useLocalSearchParams: () => ({}),
     }),
     () => ({
       ...jest.requireActual('expo-router'),
+      useIsFocused: () => true,
       Stack: require('../__shared__/nativeHeaderStandIn').Stack,
       router: {
         setParams: (next: Record<string, string | undefined>) => {
@@ -145,6 +148,7 @@ jest.mock('expo-router', () =>
     }),
     () => ({
       ...jest.requireActual('expo-router'),
+      useIsFocused: () => true,
       Stack: require('../__shared__/nativeHeaderStandIn').Stack,
       router: { push: jest.fn(), back: jest.fn() },
       useLocalSearchParams: () => ({}),

@@ -887,3 +887,54 @@ describe('landing gate Rust lane', () => {
     expect(`${result.stdout}${result.stderr}`).toContain('--- gate: rust-check failed');
   });
 });
+
+/**
+ * Scenario: a batch adds a link method, so the regeneration step rewrites the method table, and
+ * the docs facts hold the method count read from that table.
+ * Expected behaviour: the facts are rewritten after the method table, so the committed count
+ * matches the regenerated table.
+ */
+describe('link file regeneration refreshes the docs facts', () => {
+  it('runs the facts writer after the method table is regenerated', () => {
+    const root = mkdtempSync(join(tmpdir(), 'regenerate-facts-'));
+    roots.push(root);
+    cpSync(
+      join(ROOT, 'scripts/regenerate-link-files.mjs'),
+      join(root, 'scripts/regenerate-link-files.mjs'),
+      { recursive: true }
+    );
+    cpSync(join(ROOT, 'scripts/lib'), join(root, 'scripts/lib'), { recursive: true });
+    for (const dir of [
+      'web/connect',
+      'python/veloq/src/veloq',
+      'site/static/api',
+      'modules/veloqrs/rust/veloqrs/examples/link',
+    ]) {
+      mkdirSync(join(root, dir), { recursive: true });
+    }
+    const marker = join(root, 'facts-written.txt');
+    write(root, 'scripts/generate-link-schema.mjs', '');
+    write(root, 'scripts/build-api-reference.mjs', '');
+    // cargo prints a table with three methods and npm does nothing. npx accepts only the facts
+    // writer, and only once the table holds the three methods.
+    write(
+      root,
+      'bin/cargo',
+      `#!/bin/sh\ncase "$*" in *link_methods_json*) echo '{"methods":[1,2,3]}' ;; *) echo '{}' ;; esac\n`
+    );
+    write(root, 'bin/npm', '#!/bin/sh\nexit 0\n');
+    write(
+      root,
+      'bin/npx',
+      `#!/bin/sh\n[ "$*" = "tsx scripts/docs-facts.ts" ] || exit 2\ngrep -q '\\[1,2,3\\]' web/connect/methods.json || exit 3\ntouch ${marker}\n`
+    );
+    for (const tool of ['cargo', 'npm', 'npx']) chmodSync(join(root, 'bin', tool), 0o755);
+    const run = spawnSync('node', ['scripts/regenerate-link-files.mjs'], {
+      cwd: root,
+      env: { ...gitFreeEnv(), PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}` },
+      encoding: 'utf8',
+    });
+    expect(run.status).toBe(0);
+    expect(existsSync(marker)).toBe(true);
+  });
+});

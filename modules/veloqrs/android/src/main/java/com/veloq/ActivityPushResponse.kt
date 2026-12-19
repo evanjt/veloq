@@ -20,7 +20,21 @@ internal object ActivityPushResponse {
      * bring back an entry the athlete dismissed.
      */
     val posts: Boolean
-      get() = notification != null && !notification.optBoolean("repeat")
+      get() = notification != null && !notification.optBoolean("repeat") && !replaces
+
+    /**
+     * Rust marks the plain entry a replacement when the tray holds a highlight
+     * the event no longer supports. It stands in for that entry only.
+     */
+    val replaces: Boolean
+      get() = notification?.optBoolean("replace") == true
+
+    /**
+     * Whether the entry is posted, given whether the ride's entry is still in
+     * the tray. A replacement is not brought back after the athlete dismissed
+     * what it replaces.
+     */
+    fun postsWhen(inTray: () -> Boolean): Boolean = posts || (replaces && inTray())
   }
 
   sealed class Gate {

@@ -30,6 +30,8 @@ claims:
 
 Under {{label navigation.settings}}, {{label settings.maps}}, **{{label settings.defaultStyle}}** picks what a map draws: the light map, the dark map, satellite imagery, or **{{label settings.smartSatellite}}**. **{{label settings.customiseByActivity}}** lets one activity type use a different style or a different 3D setting from the rest.
 
+{{walk settings-maps}}
+
 ## What each style draws
 
 Light and Dark are the vector map: roads, water and labels drawn on the phone from tiles. {{label settings.satellite}} is aerial photography. **{{label settings.smartSatellite}}** is both: imagery where it is sharp, the vector map where it is not.

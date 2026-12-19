@@ -1,0 +1,189 @@
+import React from 'react';
+import { StyleSheet, View } from 'react-native';
+import { Text } from 'react-native-paper';
+import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import {
+  FfiControlReason_Tags,
+  FfiJobControl,
+  type FfiControlReason,
+  type FfiJobRow,
+} from 'veloqrs';
+
+import { useTheme } from '@/shared/app';
+import { Button, InlineNotice, SectionTitle } from '@/shared/ui';
+import { formatClockOrDate } from '@/shared/format/format';
+import { colors, darkColors, layout, spacing, typography } from '@/theme';
+
+/** The order the buttons are drawn in, whatever order the engine lists them. */
+const CONTROL_ORDER = [
+  FfiJobControl.Pause,
+  FfiJobControl.Resume,
+  FfiJobControl.RunNow,
+  FfiJobControl.CancelRun,
+  FfiJobControl.CatchUpFaster,
+  FfiJobControl.RetryFailed,
+] as const;
+
+const CONTROL_NAMES: Record<FfiJobControl, string> = {
+  [FfiJobControl.Pause]: 'pause',
+  [FfiJobControl.Resume]: 'resume',
+  [FfiJobControl.RunNow]: 'runNow',
+  [FfiJobControl.CancelRun]: 'cancelRun',
+  [FfiJobControl.CatchUpFaster]: 'catchUpFaster',
+  [FfiJobControl.RetryFailed]: 'retryFailed',
+};
+
+function controlLabel(t: TFunction, control: FfiJobControl): string {
+  switch (control) {
+    case FfiJobControl.Pause:
+      return t('backgroundJobs.controls.pause');
+    case FfiJobControl.Resume:
+      return t('backgroundJobs.controls.resume');
+    case FfiJobControl.RunNow:
+      return t('backgroundJobs.controls.runNow');
+    case FfiJobControl.CancelRun:
+      return t('backgroundJobs.controls.cancelRun');
+    case FfiJobControl.CatchUpFaster:
+      return t('backgroundJobs.controls.catchUpFaster');
+    default:
+      return t('backgroundJobs.controls.retryFailed');
+  }
+}
+
+/** One line saying what the control does to this job, where the job differs from the rest. */
+function effectLine(
+  t: TFunction,
+  job: string,
+  control: FfiJobControl,
+  perDay: number | undefined
+): string {
+  switch (control) {
+    case FfiJobControl.Pause:
+      return job === 'elevationBackfill'
+        ? t('backgroundJobs.controls.effect.pauseElevation')
+        : t('backgroundJobs.controls.effect.pause');
+    case FfiJobControl.Resume:
+      return t('backgroundJobs.controls.effect.resume');
+    case FfiJobControl.RunNow:
+      return t('backgroundJobs.controls.effect.runNow');
+    case FfiJobControl.CancelRun:
+      if (job === 'cutover') return t('backgroundJobs.controls.effect.cancelCutover');
+      if (job === 'collectionImport') return t('backgroundJobs.controls.effect.cancelImport');
+      if (job === 'detection') return t('backgroundJobs.controls.effect.cancelDetection');
+      if (job === 'backup') return t('backgroundJobs.controls.effect.cancelBackup');
+      return t('backgroundJobs.controls.effect.cancel');
+    case FfiJobControl.CatchUpFaster:
+      return perDay === undefined
+        ? t('backgroundJobs.controls.effect.catchUp')
+        : t('backgroundJobs.controls.effect.catchUpPace', { count: perDay });
+    default:
+      return t('backgroundJobs.controls.effect.retryFailed');
+  }
+}
+
+/** Why a control cannot be taken, or was refused, in the athlete's words. */
+export function controlReasonLine(t: TFunction, reason: FfiControlReason | undefined): string {
+  switch (reason?.tag) {
+    case FfiControlReason_Tags.HeldUntil:
+      return t('backgroundJobs.controls.reason.heldUntil', {
+        time: formatClockOrDate(reason.inner.untilMs),
+      });
+    case FfiControlReason_Tags.NothingOwed:
+      return t('backgroundJobs.controls.reason.nothingOwed');
+    case FfiControlReason_Tags.AlreadyRunning:
+      return t('backgroundJobs.controls.reason.alreadyRunning');
+    case FfiControlReason_Tags.Offline:
+      return t('backgroundJobs.controls.reason.offline');
+    case FfiControlReason_Tags.NotStoppable:
+      return t('backgroundJobs.controls.reason.notStoppable');
+    default:
+      return t('backgroundJobs.controls.reason.notOffered');
+  }
+}
+
+/** The sentence saying why a job offers no pause or cancel. */
+function notStoppableLine(t: TFunction, job: string): string {
+  return job === 'passRecount'
+    ? t('backgroundJobs.controls.notStoppable.passRecount')
+    : t('backgroundJobs.controls.notStoppable.default');
+}
+
+export interface JobControlsProps {
+  row: FfiJobRow;
+  /** The day's request share this job draws on, for the pace "Catch up faster" names. */
+  perDay?: number | undefined;
+  /** A refused command's reason, drawn in the notice; `null` when there is none. */
+  refused: FfiControlReason | null;
+  onControl: (control: FfiJobControl) => void;
+  onDismissRefusal: () => void;
+}
+
+/** What the engine lists for one job, drawn as it lists it and nothing more. */
+export function JobControls({
+  row,
+  perDay,
+  refused,
+  onControl,
+  onDismissRefusal,
+}: JobControlsProps) {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const secondary = { color: (isDark ? darkColors : colors).textSecondary };
+  const listed = CONTROL_ORDER.flatMap((control) => {
+    const state = row.controls.find((candidate) => candidate.control === control);
+    return state ? [state] : [];
+  });
+  if (listed.length === 0 && !row.notStoppable && refused === null) return null;
+
+  return (
+    <View testID="background-job-controls" style={styles.section}>
+      <SectionTitle level="section">{t('backgroundJobs.controls.title')}</SectionTitle>
+      {refused !== null ? (
+        <InlineNotice
+          testID="background-job-notice"
+          tone="warning"
+          icon="alert-outline"
+          title={t('backgroundJobs.controls.refused')}
+          detail={controlReasonLine(t, refused)}
+          onDismiss={onDismissRefusal}
+        />
+      ) : null}
+      {listed.map((state) => {
+        const name = CONTROL_NAMES[state.control];
+        const id = `background-job-control-${name}`;
+        return (
+          <View key={name} style={styles.control}>
+            <Button
+              testID={id}
+              label={controlLabel(t, state.control)}
+              variant={state.control === FfiJobControl.CancelRun ? 'secondary' : 'primary'}
+              size="sm"
+              disabled={!state.enabled}
+              onPress={() => onControl(state.control)}
+            />
+            {!state.enabled ? (
+              <Text style={[styles.detail, secondary]} testID={`${id}-reason`}>
+                {controlReasonLine(t, state.reason)}
+              </Text>
+            ) : null}
+            <Text style={[styles.detail, secondary]} testID={`${id}-effect`}>
+              {effectLine(t, row.job, state.control, perDay)}
+            </Text>
+          </View>
+        );
+      })}
+      {row.notStoppable ? (
+        <Text style={[styles.detail, secondary]} testID="background-job-not-stoppable">
+          {notStoppableLine(t, row.job)}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  section: { marginHorizontal: layout.screenPadding, marginTop: spacing.md },
+  control: { marginTop: spacing.sm, alignItems: 'flex-start' },
+  detail: { ...typography.caption, marginTop: spacing.xs },
+});

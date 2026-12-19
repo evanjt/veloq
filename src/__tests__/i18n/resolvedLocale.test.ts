@@ -164,8 +164,6 @@ const cases = DESTRUCTIVE_MESSAGES.flatMap((message) =>
 
 const PLACEHOLDERSElevationBackfillStrings: Record<string, string[]> = {
   elevationBackfillProgress: ['{{completed}}', '{{total}}'],
-  elevationBackfillRetrying_one: ['{{count}}'],
-  elevationBackfillRetrying_other: ['{{count}}'],
 };
 
 const localesElevationBackfillStrings = fs
@@ -807,7 +805,6 @@ const PLACEHOLDERSStreamBackfillStrings: Record<string, string[]> = {
   streamBackfillOwed_other: ['{{count}}'],
   streamBackfillOwedSized_one: ['{{count}}', '{{size}}'],
   streamBackfillOwedSized_other: ['{{count}}', '{{size}}'],
-  streamBackfillProgress: ['{{completed}}', '{{total}}'],
 };
 
 const localesStreamBackfillStrings = fs
@@ -1393,13 +1390,10 @@ describe('destructive confirmations name what they delete', () => {
 });
 
 /**
- * The elevation backfill status line ships thirteen strings: seven of status,
- * four that say why the download is happening and what waits on it, and two
- * for the pause control and the paused state. Every
- * locale needs a real translation with the interpolation placeholders intact,
- * otherwise the line reads as English or renders a raw `{{count}}`. The retry
- * line counts activity tracks, so it is pluralised rather than one sentence for
- * every count.
+ * The elevation backfill progress count is drawn on the sections list and the
+ * background job page. Every locale needs a real translation with its
+ * interpolation placeholders intact, otherwise the line reads as English or
+ * renders a raw `{{completed}}`.
  */
 
 describe('elevation backfill strings', () => {

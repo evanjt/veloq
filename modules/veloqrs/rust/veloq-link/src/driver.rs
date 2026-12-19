@@ -25,7 +25,7 @@ use crate::digest::Sha256Stream;
 use crate::request::{EXPORT_READ_BYTES, Farewell};
 use crate::transfer::{
     ExportProgress, Exported, Imported, Span, confirm_import, file_error, held_digests, hex,
-    import_id, import_preview, import_settled, read_export_in, ready_export, send_archive,
+    import_id, import_settled, import_summary, read_export_in, ready_export, send_archive,
     sha256_of, whole,
 };
 
@@ -139,7 +139,7 @@ pub struct Driven {
     /// The phone's last `import.status`, once the import is no longer running.
     /// An import the athlete did not confirm ends at its scan.
     pub status: Value,
-    /// The scan's preview, as `import.preview` answered it.
+    /// The scan's preview, as `import.summary` answered it.
     pub preview: Value,
     /// Whether the athlete confirmed the preview, so the rides were stored.
     pub confirmed: bool,
@@ -259,7 +259,7 @@ impl<C: Connector> Driver<C> {
                     });
                 }
                 if decided.is_none() {
-                    let preview = import_preview(connection, id, wait)?;
+                    let preview = import_summary(connection, id, wait)?;
                     decided = Some((preview.clone(), confirm(&preview)));
                 }
                 let Some((preview, confirmed)) = decided.clone() else {

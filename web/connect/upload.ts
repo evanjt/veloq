@@ -364,7 +364,7 @@ export async function importArchive(host: ImportHost, file: File): Promise<void>
       size: file.size,
       done: 0,
       phase: 'hashing',
-      preview: null,
+      summary: null,
       job: null,
       error: null,
       ...host.upload(),
@@ -462,12 +462,7 @@ export async function importArchive(host: ImportHost, file: File): Promise<void>
             show({ phase: cancelled ? 'cancelled' : importEndPhase(scanned), job: scanned });
             return;
           }
-          const { preview } = await asking.ask('import.preview', {
-            importId: id,
-            kind: 'new',
-            offset: 0,
-            limit: 0,
-          });
+          const { summary } = await asking.ask('import.summary', { importId: id });
           // The answer is awaited from before the preview is drawn, so a confirm made the
           // moment it shows is not lost.
           let answer: (confirm: boolean) => void = () => undefined;
@@ -475,7 +470,7 @@ export async function importArchive(host: ImportHost, file: File): Promise<void>
             answer = resolve;
           });
           decide = answer;
-          show({ phase: 'previewed', preview, importId: id });
+          show({ phase: 'previewed', summary, importId: id });
           if (cancelled) answer(false);
           decision = await answered;
           decide = null;

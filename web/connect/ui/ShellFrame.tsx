@@ -19,6 +19,7 @@ export function ShellFrame(props: {
   return (
     <AppShell
       id="shell"
+      data-testid="connect-frame"
       header={{ height: 'var(--web-layout-topbar)' }}
       {...(props.navbar
         ? {

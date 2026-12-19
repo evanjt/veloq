@@ -38,6 +38,11 @@ jest.mock('@/shared/app/historyRange', () => ({
 
 let mockDark = false;
 const mockWellnessLinksShown = jest.fn(() => false);
+jest.mock('@/features/routes/hooks/useSectionAreas', () => ({
+  useSectionRowStyle: () => 'today',
+  useSectionAreas: () => new Map(),
+}));
+
 jest.mock('@/features/routes/hooks/useWellnessLinksShown', () => ({
   useWellnessLinksShown: () => mockWellnessLinksShown(),
 }));

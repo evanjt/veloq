@@ -273,6 +273,62 @@ describe('sectionRowRecordMark', () => {
     });
   });
 
+  describe('the developer row style for a section with no typed name', () => {
+    const area = {
+      sectionId: 's1',
+      areaRank: 0,
+      areaName: 'Harrow Vale',
+      areaTraversals: 40,
+      areaSections: 5,
+      inFirstBand: false,
+      hasTypedName: false,
+    };
+    const handle = { ...BASE, name: 'Section 33', klass: 'descent', distanceMeters: 1400 };
+
+    vaultIt('reads kind and length as the title and the handle as the tag under cues', async () => {
+      await render(<SectionRow section={handle} rowStyle="cues" area={area} />);
+
+      expect(screen.getByText(/descent$/)).toBeTruthy();
+      expect(screen.getByTestId('section-row-s1-tag').props.children).toBe('Section 33');
+      expect(screen.getByTestId('section-row-s1').props.accessibilityLabel).toContain('Section 33');
+    });
+
+    vaultIt('keeps the handle as the title and adds the area under context', async () => {
+      await render(
+        <SectionRow
+          section={{ ...handle, lastAttempt: 1_700_000_000 }}
+          rowStyle="context"
+          area={area}
+        />
+      );
+
+      expect(screen.getByText('Section 33')).toBeTruthy();
+      expect(screen.getByTestId('section-row-s1-context').props.children).toContain('Harrow Vale');
+      expect(screen.queryByTestId('section-row-s1-tag')).toBeNull();
+    });
+
+    vaultIt('keeps a typed name as the title under every style', async () => {
+      for (const rowStyle of ['today', 'context', 'cues', 'grouped'] as const) {
+        await render(
+          <SectionRow
+            section={{ ...handle, name: 'Hill Road' }}
+            rowStyle={rowStyle}
+            area={{ ...area, hasTypedName: true }}
+          />
+        );
+        expect(screen.getByText('Hill Road')).toBeTruthy();
+        expect(screen.queryByTestId('section-row-s1-tag')).toBeNull();
+      }
+    });
+
+    vaultIt("draws today's row when the engine has not read the area", async () => {
+      await render(<SectionRow section={handle} rowStyle="cues" />);
+
+      expect(screen.getByText('Section 33')).toBeTruthy();
+      expect(screen.queryByTestId('section-row-s1-tag')).toBeNull();
+    });
+  });
+
   describe('the sections list row shows the engine trend verdict', () => {
     vaultIt.each([
       [1, 'sections.trendingFaster'],

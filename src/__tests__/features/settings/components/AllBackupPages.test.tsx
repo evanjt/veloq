@@ -32,6 +32,7 @@ import {
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { router } from 'expo-router';
 import { inform, confirmAction } from '@/shared/ui/dialog';
+import { jobPath } from '@/features/settings/components/BackgroundJobsActivityBar';
 
 /**
  * Which page of the backup screen to render: the summary, or one page behind a
@@ -984,6 +985,21 @@ describe('BackupSection', () => {
         expect(screen.getByTestId('backup-catch-up-days')).toHaveTextContent(
           'backup.catchUpDays:{"count":3}'
         );
+      });
+
+      it('links to the pages of the two jobs that fetch what is owed', async () => {
+        mockScreen.mockReturnValue({
+          notRestored: 0,
+          namesNotRestored: 0,
+          destinations: [],
+          catchUp,
+        });
+        await render(<BackupSection part="all" />);
+
+        void fireEvent.press(screen.getByTestId('backup-catch-up-job-rederive'));
+        expect(mockPush).toHaveBeenLastCalledWith(jobPath('rederive'));
+        void fireEvent.press(screen.getByTestId('backup-catch-up-job-originalFiles'));
+        expect(mockPush).toHaveBeenLastCalledWith(jobPath('originalFiles'));
       });
 
       it('asks the engine for the faster pace and reads the figures again', async () => {

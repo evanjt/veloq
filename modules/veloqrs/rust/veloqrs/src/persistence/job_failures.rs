@@ -1,0 +1,383 @@
+//! What failed in a job, read by reason.
+//!
+//! The engine keeps a job's failures in several stores with no common shape:
+//! the attempt store holds a refusal token and the error text per job key, a
+//! track refused for good sits on its census row, and an activity the server
+//! holds no file for sits in `original_absent`. A Garmin ride given up sits in
+//! the pull's skipped setting and a file an import could not read on its run's
+//! entries; neither has an activity row, so a page names them by Garmin id and
+//! by file path. A job names the stores it owns
+//! in [`stores_of`], an exhaustive match, so a job added without an answer
+//! does not compile. [`reason_of`] maps what a store holds to one closed
+//! [`FfiJobFailureReason`], so free text never crosses to the app.
+//!
+//! An error shown is one still standing. The attempt store forgets a key when
+//! its work lands, so a failure that later succeeds is in no group.
+
+use std::collections::BTreeSet;
+
+use rusqlite::{Connection, Result as SqlResult, params};
+
+use super::job_runs::BackgroundJob;
+
+/// Why work failed, in terms the athlete can act on or understand.
+///
+/// The declared order breaks a tie between two reasons of one count.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiJobFailureReason {
+    /// The device had no network, or the request timed out.
+    Offline,
+    /// intervals.icu answered with an error or asked the engine to slow down.
+    ServerRefused,
+    /// intervals.icu rejected the credentials.
+    SignInExpired,
+    /// The server no longer has the activity, or holds no file for it.
+    NotFound,
+    /// The activity has no recorded track.
+    NoTrack,
+    /// The activity's track is too short to store.
+    TooShort,
+    /// A file or response could not be read.
+    UnreadableFile,
+    /// The device has no space left.
+    StorageFull,
+    /// A cause no other reason names.
+    Other,
+}
+
+/// One reason and how many activities it affects.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiJobFailureCount {
+    pub reason: FfiJobFailureReason,
+    /// Unit: count.
+    pub activities: u32,
+}
+
+/// An activity a job failed on.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiFailedActivity {
+    pub activity_id: String,
+    /// Empty when no body is stored.
+    pub name: String,
+    /// The local start, empty when none is stored.
+    pub start_date_local: String,
+    /// Empty when none is stored.
+    pub sport: String,
+}
+
+/// The last row of a page: the next page starts after it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiFailureCursor {
+    pub start_date_local: String,
+    pub activity_id: String,
+}
+
+/// Rows in one page of failed activities.
+pub const FAILURE_PAGE: u32 = 50;
+
+/// A place a job's failures are kept.
+enum Store {
+    /// Attempt-store rows whose key starts with one of these kinds.
+    Attempts(&'static [&'static str]),
+    /// Tracks refused for good, kept on the census row.
+    CensusRefusals,
+    /// Activities the server holds no original file for.
+    OriginalAbsent,
+    /// Garmin rides whose original failed on every pass the pull allows.
+    GarminGivenUp,
+    /// Files of a collection import that did not become a ride.
+    ImportedFiles,
+}
+
+/// What a failure is about. Only an activity has a row to read a name from.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Subject {
+    Activity(String),
+    /// A collection entry, by its path.
+    File(String),
+    /// A Garmin ride that has no row, by Garmin's id.
+    Ride(String),
+}
+
+/// The stores each job owns. A job with none has no failures to list.
+fn stores_of(job: BackgroundJob) -> &'static [Store] {
+    match job {
+        BackgroundJob::Sync => &[
+            Store::Attempts(&["gps_track", "detail", "intervals"]),
+            Store::CensusRefusals,
+        ],
+        BackgroundJob::StreamBackfill => &[Store::Attempts(&["streams"])],
+        BackgroundJob::OriginalFiles => &[Store::OriginalAbsent],
+        BackgroundJob::GarminPull => &[Store::GarminGivenUp],
+        BackgroundJob::CollectionImport => &[Store::ImportedFiles],
+        BackgroundJob::Detection
+        | BackgroundJob::ElevationBackfill
+        | BackgroundJob::Cutover
+        | BackgroundJob::PassRecount
+        | BackgroundJob::LibraryCheck
+        | BackgroundJob::PartRepair
+        | BackgroundJob::TemperatureBackfill
+        | BackgroundJob::PartRederive
+        | BackgroundJob::Backup
+        | BackgroundJob::TrackDownload
+        | BackgroundJob::ActivityRefetch
+        | BackgroundJob::RecordingUpload
+        | BackgroundJob::HeatmapTiles
+        | BackgroundJob::NewGround
+        | BackgroundJob::OfflineMap
+        | BackgroundJob::RouteGrouping
+        | BackgroundJob::GpxExport => &[],
+    }
+}
+
+/// The reason an attempt-store row reads as. `refusal` is the start verdict's
+/// name and `error` the text the failing call returned.
+pub(crate) fn reason_of(refusal: Option<&str>, error: Option<&str>) -> FfiJobFailureReason {
+    use FfiJobFailureReason as R;
+    let text = error.unwrap_or_default().to_ascii_lowercase();
+    let has = |needles: &[&str]| needles.iter().any(|needle| text.contains(needle));
+    if has(&["unauthorized", "(401)"]) {
+        R::SignInExpired
+    } else if has(&["storage is full", "no space"]) {
+        R::StorageFull
+    } else if has(&["http 404", "not found"]) {
+        R::NotFound
+    } else if has(&["rate limited", "http 4", "http 5"]) {
+        R::ServerRefused
+    } else if has(&["file error", "decode error"]) {
+        R::UnreadableFile
+    } else if has(&["transport error", "timed out"]) || refusal == Some("Offline") {
+        R::Offline
+    } else {
+        R::Other
+    }
+}
+
+/// The reason an import file's recorded text reads as. The text is the
+/// import's own, so what it says about decoding or reading is named here and
+/// the rest goes through the attempt store's rules.
+fn import_reason_of(text: &str) -> FfiJobFailureReason {
+    let lower = text.to_ascii_lowercase();
+    if lower.contains("did not decode")
+        || lower.contains("changed since")
+        || lower.contains("not an activity")
+        || lower.contains("a route")
+    {
+        FfiJobFailureReason::UnreadableFile
+    } else {
+        reason_of(None, Some(text))
+    }
+}
+
+/// Every (subject, reason) a job's stores hold, each pair once.
+fn standing(
+    conn: &Connection,
+    job: BackgroundJob,
+) -> SqlResult<BTreeSet<(Subject, FfiJobFailureReason)>> {
+    let mut found = BTreeSet::new();
+    for store in stores_of(job) {
+        match store {
+            Store::Attempts(kinds) => {
+                let mut stmt = conn.prepare(
+                    "SELECT key, last_refusal, last_error FROM job_attempts WHERE attempts > 0",
+                )?;
+                let rows = stmt.query_map([], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<String>>(1)?,
+                        row.get::<_, Option<String>>(2)?,
+                    ))
+                })?;
+                for row in rows {
+                    let (key, refusal, error) = row?;
+                    let mut parts = key.split(':');
+                    let (Some(kind), Some(activity)) = (parts.next(), parts.next()) else {
+                        continue;
+                    };
+                    if kinds.contains(&kind) {
+                        found.insert((
+                            Subject::Activity(activity.to_string()),
+                            reason_of(refusal.as_deref(), error.as_deref()),
+                        ));
+                    }
+                }
+            }
+            Store::CensusRefusals => {
+                let mut stmt = conn.prepare(&format!(
+                    "SELECT c.intervals_id, c.track_refusal FROM activity_census c WHERE {}",
+                    super::activity::CENSUS_TRACK_REFUSED
+                ))?;
+                let rows = stmt.query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
+                for row in rows {
+                    let (id, kind) = row?;
+                    let reason = match kind.as_str() {
+                        "too_short" => FfiJobFailureReason::TooShort,
+                        _ => FfiJobFailureReason::NoTrack,
+                    };
+                    found.insert((Subject::Activity(id), reason));
+                }
+            }
+            Store::OriginalAbsent => {
+                let mut stmt = conn.prepare("SELECT activity_id FROM original_absent")?;
+                for id in stmt.query_map([], |row| row.get::<_, String>(0))? {
+                    found.insert((Subject::Activity(id?), FfiJobFailureReason::NotFound));
+                }
+            }
+            Store::GarminGivenUp => {
+                let text = super::settings::setting_from(conn, crate::net::garmin::pull::SKIPPED)?
+                    .unwrap_or_default();
+                for (id, passes) in crate::net::garmin::pull::parse_skipped(&text) {
+                    if passes >= crate::net::garmin::pull::SKIPS_TO_GIVE_UP {
+                        // The pull keeps a count and no cause, so no reason is known.
+                        found.insert((Subject::Ride(id.to_string()), FfiJobFailureReason::Other));
+                    }
+                }
+            }
+            Store::ImportedFiles => {
+                let mut stmt = conn.prepare(
+                    "SELECT e.path, COALESCE(e.reason, '') FROM import_entries e
+                     WHERE e.outcome = 'unreadable'
+                       AND NOT EXISTS (
+                           SELECT 1 FROM import_entries later
+                           WHERE later.path = e.path AND later.run_id > e.run_id
+                             AND later.outcome IN ('stored', 'ambiguous', 'linked', 'held'))",
+                )?;
+                let rows = stmt.query_map([], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
+                for row in rows {
+                    let (path, text) = row?;
+                    found.insert((Subject::File(path), import_reason_of(&text)));
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// A job's standing failures, each reason with the activities it affects,
+/// largest first. At most one row per reason.
+pub fn job_failures(conn: &Connection, job: BackgroundJob) -> SqlResult<Vec<FfiJobFailureCount>> {
+    let mut by_reason = std::collections::BTreeMap::<FfiJobFailureReason, u32>::new();
+    for (_, reason) in standing(conn, job)? {
+        *by_reason.entry(reason).or_default() += 1;
+    }
+    let mut counts: Vec<FfiJobFailureCount> = by_reason
+        .into_iter()
+        .map(|(reason, activities)| FfiJobFailureCount { reason, activities })
+        .collect();
+    counts.sort_by_key(|count| std::cmp::Reverse(count.activities));
+    Ok(counts)
+}
+
+/// How many activities a job has a standing failure for, each once.
+pub fn failed_activities(conn: &Connection, job: BackgroundJob) -> SqlResult<u32> {
+    let subjects: BTreeSet<Subject> = standing(conn, job)?
+        .into_iter()
+        .map(|(subject, _)| subject)
+        .collect();
+    Ok(u32::try_from(subjects.len()).unwrap_or(u32::MAX))
+}
+
+/// A page of failures that have no activity row: the file's name for an
+/// import file and Garmin's id for a ride. The key is kept in `activity_id`
+/// and the start is empty, so the page orders by key, largest first, and the
+/// cursor carries the last key.
+fn page_of_subjects(
+    mut subjects: Vec<Subject>,
+    after: Option<&FfiFailureCursor>,
+    limit: u32,
+) -> Vec<FfiFailedActivity> {
+    let key_of = |subject: &Subject| match subject {
+        Subject::File(key) | Subject::Ride(key) | Subject::Activity(key) => key.clone(),
+    };
+    subjects.sort_by_key(|subject| std::cmp::Reverse(key_of(subject)));
+    subjects
+        .iter()
+        .filter(|subject| after.is_none_or(|cursor| key_of(subject) < cursor.activity_id))
+        .take(limit.min(FAILURE_PAGE) as usize)
+        .map(|subject| FfiFailedActivity {
+            activity_id: key_of(subject),
+            name: match subject {
+                Subject::File(path) => path.rsplit(['/', '\\']).next().unwrap_or(path).to_string(),
+                Subject::Ride(_) | Subject::Activity(_) => String::new(),
+            },
+            start_date_local: String::new(),
+            sport: String::new(),
+        })
+        .collect()
+}
+
+/// The activities under one reason, newest start first with the id breaking a
+/// tie, one page after `after`. `limit` is capped at [`FAILURE_PAGE`].
+pub fn job_failure_activities(
+    conn: &Connection,
+    job: BackgroundJob,
+    reason: FfiJobFailureReason,
+    after: Option<&FfiFailureCursor>,
+    limit: u32,
+) -> SqlResult<Vec<FfiFailedActivity>> {
+    let mut ids: Vec<String> = Vec::new();
+    let mut others: Vec<Subject> = Vec::new();
+    for (subject, found) in standing(conn, job)? {
+        if found != reason {
+            continue;
+        }
+        match subject {
+            Subject::Activity(id) => ids.push(id),
+            other => others.push(other),
+        }
+    }
+    if !others.is_empty() {
+        return Ok(page_of_subjects(others, after, limit));
+    }
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids = serde_json::to_string(&ids).unwrap_or_else(|_| "[]".to_string());
+    let (after_start, after_id) = after.map_or((None, None), |cursor| {
+        (
+            Some(cursor.start_date_local.as_str()),
+            Some(cursor.activity_id.as_str()),
+        )
+    });
+    let mut stmt = conn.prepare(
+        "SELECT id, name, start, sport FROM (
+             SELECT t.value AS id,
+                    COALESCE((SELECT json_extract(b.raw, '$.name') FROM activity_bodies b
+                              WHERE b.activity_id = t.value AND json_valid(b.raw)), '') AS name,
+                    COALESCE((SELECT json_extract(b.raw, '$.start_date_local') FROM activity_bodies b
+                              WHERE b.activity_id = t.value AND json_valid(b.raw)),
+                             (SELECT c.start_date_local FROM activity_census c
+                              WHERE c.intervals_id = t.value LIMIT 1), '') AS start,
+                    COALESCE((SELECT json_extract(b.raw, '$.type') FROM activity_bodies b
+                              WHERE b.activity_id = t.value AND json_valid(b.raw)), '') AS sport
+             FROM json_each(?1) t
+         )
+         WHERE ?2 IS NULL OR start < ?2 OR (start = ?2 AND id < ?3)
+         ORDER BY start DESC, id DESC
+         LIMIT ?4",
+    )?;
+    stmt.query_map(
+        params![ids, after_start, after_id, limit.min(FAILURE_PAGE)],
+        |row| {
+            Ok(FfiFailedActivity {
+                activity_id: row.get(0)?,
+                name: row.get(1)?,
+                start_date_local: row.get(2)?,
+                sport: row.get(3)?,
+            })
+        },
+    )?
+    .collect()
+}
+
+#[cfg(test)]
+#[path = "tests/job_failures.rs"]
+mod tests;

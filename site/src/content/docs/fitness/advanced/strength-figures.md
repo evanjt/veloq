@@ -34,6 +34,8 @@ The Strength tab on Insights counts sets. This page says what a set is worth, an
 
 Strength is a tab on Insights, **{{label insights.strength}}**. It appears once your library holds strength sets, or knows of strength activities whose files are still to come.
 
+{{walk insights-strength}}
+
 ## Where sets come from
 
 A strength activity's file lists its sets. A session you recorded in Veloq lists them too. Only active sets count: rests, warm-ups and cool-downs do not.

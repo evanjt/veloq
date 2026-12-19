@@ -239,6 +239,7 @@ fn run_pass(install: u64) {
         else {
             return;
         };
+        let started_at = super::attempts::now_ms();
         let measured = match crate::error::with_reader(measure_library) {
             Ok(Ok(measured)) => measured,
             Ok(Err(error)) => {
@@ -248,7 +249,11 @@ fn run_pass(install: u64) {
             Err(_) => return,
         };
         match with_persistent_engine_for(install, |engine| {
-            store(&engine.db, &engine.new_ground, measured_at, &measured)
+            let stored = store(&engine.db, &engine.new_ground, measured_at, &measured);
+            if matches!(stored, Ok(true)) {
+                record_run(&engine.db, started_at, measured.len());
+            }
+            stored
         }) {
             // The feed and the detail read the values with the highlights, and
             // the pass lands after they first read, so they are asked to read
@@ -269,6 +274,26 @@ fn run_pass(install: u64) {
             Ok(Err(_)) => return,
         }
     }
+}
+
+/// Record a stored measurement of `handled` activities as the job's last run.
+fn record_run(conn: &Connection, started_at: i64, handled: usize) {
+    use super::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
+    let handled = u32::try_from(handled).unwrap_or(u32::MAX);
+    record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::NewGround,
+            finished_at: crate::WholeNumber(super::attempts::now_ms()),
+            outcome: RunOutcome::Complete,
+            handled,
+            added: 0,
+            changed: handled,
+            retired: 0,
+            failed: 0,
+        },
+        Some(started_at),
+    );
 }
 
 /// Start a pass on a thread of its own when rows are owed. The count reads
@@ -297,6 +322,11 @@ pub fn start_pass() {
             }
         }
     });
+}
+
+/// Whether a pass is measuring the library now.
+pub(crate) fn running() -> bool {
+    RUNNING.load(Ordering::SeqCst)
 }
 
 fn owed() -> bool {

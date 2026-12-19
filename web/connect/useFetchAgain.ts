@@ -14,6 +14,21 @@ import { useQueries, useWrite } from './useRead';
 /** How often the job's progress is read while it runs. */
 const FETCH_POLL_MS = 1000;
 
+/** Polls that find the job neither running nor ended before the run is given up as never started. */
+const IDLE_POLLS = 5;
+
+type Queries = ReturnType<typeof useQueries>;
+
+/** The fetch-again job's row of the jobs list, `null` when the read fails or the row is absent. */
+async function readRow(queries: Queries) {
+  try {
+    const jobs = await queries.ask('status.jobsList', { unused: null });
+    return jobs.rows.find((row) => row.job === 'activityRefetch') ?? null;
+  } catch {
+    return null;
+  }
+}
+
 type Running = { done: number; total: number };
 
 export function useFetchAgain<Row extends Marked & { id: string }>(
@@ -38,6 +53,7 @@ export function useFetchAgain<Row extends Marked & { id: string }>(
     live.current = true;
     setRunning({ done: 0, total: ids.length });
     try {
+      const baseline = (await readRow(queries))?.lastRun?.finishedAt;
       try {
         await write.run('activity.readyMany', { activityIds: ids });
       } catch {
@@ -45,20 +61,27 @@ export function useFetchAgain<Row extends Marked & { id: string }>(
         return;
       }
       let last = { done: 0, failed: 0, left: ids.length };
+      let idle = 0;
       for (;;) {
         await new Promise((resolve) => setTimeout(resolve, FETCH_POLL_MS));
-        let progress: { running: boolean; done: number; failed: number; left: number } | null;
-        try {
-          const jobs = await queries.ask('status.backgroundJobs', { unused: null });
-          progress = jobs.readyMany;
-        } catch {
+        const row = await readRow(queries);
+        if (!row) continue;
+        if (row.state === 'running') {
+          idle = 0;
+          setRunning({ done: row.done, total: ids.length });
           continue;
         }
-        if (progress) {
-          last = progress;
-          setRunning({ done: progress.done + progress.failed, total: ids.length });
+        const run = row.lastRun;
+        if (run && run.finishedAt !== baseline) {
+          last = {
+            done: run.changed,
+            failed: run.failed,
+            left: Math.max(ids.length - run.handled, 0),
+          };
+          break;
         }
-        if (!progress || !progress.running) break;
+        idle += 1;
+        if (idle >= IDLE_POLLS) break;
       }
       toast(
         t(last.left > 0 ? 'connectPage.fetchAgain.stopped' : 'connectPage.fetchAgain.summary', last)

@@ -162,6 +162,17 @@ pub(crate) fn start_if_due(conn: &Connection, db_path: &str) {
     if db_path == ":memory:" || !check_due(conn, crate::persistence::attempts::now_ms()) {
         return;
     }
+    spawn_check(db_path);
+}
+
+/// Start a check now on a thread of its own, due or not.
+pub(crate) fn start_now(db_path: &str) {
+    if db_path != ":memory:" {
+        spawn_check(db_path);
+    }
+}
+
+fn spawn_check(db_path: &str) {
     let path = db_path.to_string();
     crate::threads::spawn_background("veloq-libcheck", move || {
         std::thread::sleep(LAUNCH_SETTLE);

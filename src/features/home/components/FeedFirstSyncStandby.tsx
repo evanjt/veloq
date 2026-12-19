@@ -30,6 +30,7 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { formatSyncProgressParts } from '@/shared/format/syncProgress';
 import { useSyncStatus } from '@/shared/native/useSyncStatus';
+import { useGarminOffer } from '@/features/settings';
 import type { SyncStatus } from 'veloqrs';
 import { progressValue } from '@/shared/ui/ProgressRow';
 import { SectionTitle } from '@/shared/ui/SectionTitle';
@@ -62,6 +63,7 @@ export function FeedFirstSyncStandby() {
   const line = hasStep ? formatSyncProgressParts(status, t) : null;
   useAnnounceOnAppear(line?.label ?? null);
 
+  const { offer: garminOffer } = useGarminOffer();
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
@@ -77,6 +79,11 @@ export function FeedFirstSyncStandby() {
       <Text style={[styles.body, { color: textSecondary }]} testID="feed-first-sync-body">
         {t('feed.firstSyncBody')}
       </Text>
+      {garminOffer?.kind === 'usesGarmin' ? (
+        <Text style={[styles.body, { color: textSecondary }]} testID="feed-first-sync-garmin">
+          {t('garmin.standbyBody')}
+        </Text>
+      ) : null}
       {line ? (
         <Text
           style={[styles.step, { color: textSecondary }]}

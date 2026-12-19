@@ -1162,6 +1162,7 @@ fn run_queue(install: u64, session: &LiveSource) -> (BackfillRun, bool) {
     BACKFILL.completed.store(0, Ordering::Relaxed);
     BACKFILL.failed.store(0, Ordering::Relaxed);
     set_phase(BACKFILL_PHASE_FETCHING);
+    let _mark = crate::persistence::job_now::begin(BackgroundJob::ElevationBackfill);
     log::warn!("[Elevation] backfill starting over {} tracks", queue.len());
 
     let _suspend = suspend_detection();
@@ -1582,6 +1583,9 @@ fn drain_queue_asking(
         // nothing before it to wait behind.
         if chunk > 0 {
             crate::net::pacing::pause();
+        }
+        if let Some((id, _)) = batch.first() {
+            crate::persistence::job_now::set_current(BackgroundJob::ElevationBackfill, id);
         }
         if engine_install() != install {
             return Walk {

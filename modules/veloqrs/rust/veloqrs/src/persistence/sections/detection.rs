@@ -635,7 +635,8 @@ fn replay_off_lock(
                 .db
                 .query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))
                 .ok()?;
-            let snapshot = match IdentityReplaySnapshot::capture(engine) {
+            let pool = update.map(|u| &u.pool);
+            let snapshot = match IdentityReplaySnapshot::capture(engine, pool) {
                 Ok(snapshot) => snapshot,
                 Err(error) => {
                     log::warn!("veloqrs: [detection] replay snapshot unreadable: {error}");
@@ -1511,6 +1512,7 @@ impl PersistentEngine {
                     worker_checkpoint.put(CacheUpdate {
                         cache: cache.checkpoint(),
                         folded_ids: folded_after.clone(),
+                        pool: HashSet::new(),
                         checkpoint: true,
                         boundaries: Vec::new(),
                     });
@@ -1567,6 +1569,7 @@ impl PersistentEngine {
                 let update = CacheUpdate {
                     cache,
                     folded_ids: folded_after,
+                    pool: activity_ids.iter().cloned().collect(),
                     checkpoint: false,
                     boundaries: fold.boundaries,
                 };
@@ -1880,7 +1883,9 @@ impl PersistentEngine {
             .as_ref()
             .map(|u| u.boundaries.clone())
             .unwrap_or_default();
+        self.apply_pool = update.as_ref().map(|u| u.pool.clone());
         let saved = self.apply_sections_save_ranked(sections, rank, prepared);
+        self.apply_pool = None;
         self.boundary_records.clear();
         match saved {
             Ok(counts) => {
@@ -2570,6 +2575,7 @@ mod tests {
             slot.put(CacheUpdate {
                 cache: SectionEvidenceCache::new(),
                 folded_ids: HashSet::from([format!("a{i}")]),
+                pool: HashSet::new(),
                 checkpoint: true,
                 boundaries: Vec::new(),
             });

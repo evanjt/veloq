@@ -17,6 +17,7 @@ import { act, render, screen } from '@testing-library/react-native';
 import { FfiSyncStep } from 'veloqrs';
 
 import { FeedFirstSyncStandby } from '@/features/home/components/FeedFirstSyncStandby';
+import type { GarminOffer } from '@/features/settings/lib/garmin/garminOffer';
 
 const en = resolvedLocale('en-AU');
 
@@ -37,6 +38,11 @@ jest.mock('@/shared/native/useSyncStatus', () => ({
   useSyncStatus: () => mockStatus,
 }));
 
+let mockGarminOffer: GarminOffer | null = null;
+jest.mock('@/features/settings', () => ({
+  useGarminOffer: () => ({ offer: mockGarminOffer, decline: jest.fn() }),
+}));
+
 const LOCALES = path.join(__dirname, '../../../../i18n/locales');
 const KEYS = ['feed.firstSyncTitle', 'feed.firstSyncBody'];
 
@@ -50,6 +56,21 @@ function lookup(bundle: Record<string, unknown>, key: string): unknown {
 describe('the first-sync standby', () => {
   beforeEach(() => {
     mockStatus = { state: 1, completed: 0, total: 0 };
+    mockGarminOffer = null;
+  });
+
+  vaultIt('names the Garmin key line when intervals.icu syncs Garmin', async () => {
+    mockGarminOffer = { kind: 'usesGarmin' };
+    await render(<FeedFirstSyncStandby />);
+
+    expect(screen.getByTestId('feed-first-sync-garmin').props.children).toBe('garmin.standbyBody');
+  });
+
+  vaultIt('says nothing about Garmin when no key is needed', async () => {
+    mockGarminOffer = { kind: 'linkInIntervals' };
+    await render(<FeedFirstSyncStandby />);
+
+    expect(screen.queryByTestId('feed-first-sync-garmin')).toBeNull();
   });
 
   vaultIt('says what is happening rather than that there is nothing', async () => {

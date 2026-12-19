@@ -408,6 +408,30 @@ let failing = new Set<string>();
 
 let progress = { running: true, done: 0, failed: 0, left: 2 };
 
+const refetchRow = () => {
+  const handled = progress.done + progress.failed;
+  const base = { job: 'activityRefetch', owed: 0, waitsOn: { tag: 'None' }, controls: [] };
+  if (progress.running) {
+    return { ...base, state: 'running', done: handled, total: handled + progress.left };
+  }
+  return {
+    ...base,
+    state: 'done',
+    done: 0,
+    total: 0,
+    lastRun: {
+      job: 'activityRefetch',
+      finishedAt: 1,
+      outcome: progress.left > 0 ? 'stopped' : progress.failed > 0 ? 'partial' : 'complete',
+      handled,
+      added: 0,
+      changed: progress.done,
+      retired: 0,
+      failed: progress.failed,
+    },
+  };
+};
+
 const handlerConnectFeedAttention = (method: string, params: object) => {
   if (method === 'feed.page') {
     return {
@@ -423,7 +447,7 @@ const handlerConnectFeedAttention = (method: string, params: object) => {
   }
   if (method === 'activity.readyMany') return { ok: true };
   if (method === 'activity.stopReadyMany') return { ok: true };
-  if (method === 'status.backgroundJobs') return { runs: [], readyMany: progress };
+  if (method === 'status.jobsList') return { ...(results[method] as object), rows: [refetchRow()] };
   if (method in results) return results[method];
   void params;
   throw new Error(`unexpected read ${method}`);

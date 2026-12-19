@@ -52,7 +52,8 @@ pub(crate) fn stamp_point_gaps(points: &mut [crate::FfiSectionChartPoint], sport
     }
 }
 
-/// Each step's gain on the step before as a pace difference.
+/// Each step's gain as a pace difference: on the step before, and on the
+/// record's own step over the best other outing.
 pub(crate) fn stamp_step_gains(steps: &mut [crate::FfiRecordStep], sport: Option<&str>) {
     let Some(sport) = sport else {
         return;

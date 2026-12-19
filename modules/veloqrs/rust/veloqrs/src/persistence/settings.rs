@@ -63,6 +63,12 @@ pub mod settings_keys {
     /// JSON owned by `fitness::bests_seen`. Device-local: a backup does not
     /// carry it and `clear` removes it.
     pub const BEST_EFFORTS_SEEN: &str = "__best_efforts_seen";
+    /// Prefix of one key per sport family (`cycling`, `run`, `swim`), valued
+    /// `<day the step began>|<activity that announced it>`. A fitness
+    /// milestone is announced once; the step stays pending until an activity
+    /// carries it. Device-local: a backup does not carry it and `clear`
+    /// removes it.
+    pub const FITNESS_MILESTONE_ANNOUNCED_PREFIX: &str = "__fitness_milestone_announced:";
     /// Minimum match percentage threshold (f64 stored as decimal string).
     pub const MATCH_MIN_MATCH_PCT: &str = "__match_min_match_pct";
     /// Endpoint distance threshold in metres (f64 stored as decimal string).

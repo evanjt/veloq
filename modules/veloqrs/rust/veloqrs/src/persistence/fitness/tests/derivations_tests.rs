@@ -2749,6 +2749,55 @@ fn test_route_highlights_give_an_outside_band_attempt_no_gap() {
     }
 }
 
+/// The highlights of the last attempt in a series of moving times, one a
+/// day over the same distance.
+fn last_highlight(times: &[u32]) -> crate::FfiActivityRouteHighlight {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let ids: Vec<String> = (0..times.len()).map(|n| format!("a{n}")).collect();
+    engine
+        .set_activity_metrics(
+            ids.iter()
+                .zip(times)
+                .enumerate()
+                .map(|(n, (id, t))| ride(id, 1_700_000_000 + n as i64 * 86_400, *t))
+                .collect(),
+        )
+        .unwrap();
+    let members: Vec<&str> = ids.iter().map(String::as_str).collect();
+    seed_group(&engine, "g1", &members);
+    engine.load_groups().unwrap();
+    engine.load_activity_matches().unwrap();
+    let last = ids.last().unwrap().clone();
+    super::pooled::route_highlights(&engine.db, &[last])
+        .pop()
+        .unwrap()
+}
+
+/// Scenario: early attempts were slow and the recent ones are level. The
+/// newest is quicker than the all-time average speed but no quicker than the
+/// recent attempts.
+///
+/// Expected behaviour: the trend reads the median windows the route
+/// insights read, so it is neutral.
+#[test]
+fn test_route_highlights_trend_is_the_median_window_verdict() {
+    let highlight = last_highlight(&[1300, 1000, 1000, 1000, 1000, 1000]);
+    assert_eq!(highlight.trend, 0);
+    assert_eq!(highlight.trend_seconds, None);
+}
+
+/// Scenario: the three newest attempts are 40 s quicker than the three
+/// before them.
+///
+/// Expected behaviour: the trend is faster, and its size is the change
+/// between the two window medians, not the gap to the best attempt.
+#[test]
+fn test_route_highlights_trend_size_is_the_median_change() {
+    let highlight = last_highlight(&[1000, 1000, 1000, 1000, 960, 960]);
+    assert_eq!(highlight.trend, 1);
+    assert_eq!(highlight.trend_seconds, Some(-40.0));
+}
+
 #[test]
 fn test_route_highlights_compares_efforts_within_one_sport() {
     let mut engine = PersistentEngine::in_memory().unwrap();

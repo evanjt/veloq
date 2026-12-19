@@ -115,7 +115,7 @@ pub(crate) fn announce_pulled_ride(install: u64, key: &str, name: &str) -> bool 
         detail.as_deref(),
         &entry.title,
         &entry.body,
-    );
+    ) == runs::Placement::Post;
     if posts {
         // Recorded owed until the app confirms it presented the entry: a
         // presentation that fails, or a process that dies first, leaves the

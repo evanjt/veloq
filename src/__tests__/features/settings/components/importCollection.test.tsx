@@ -1,15 +1,29 @@
-import { act, renderHook, fireEvent, render, screen, within } from '@testing-library/react-native';
+import {
+  act,
+  renderHook,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react-native';
 import { router } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
-import { Platform } from 'react-native';
-import { settings } from 'veloqrs';
+import * as Clipboard from 'expo-clipboard';
+import { Platform, ScrollView } from 'react-native';
+import { settings, sync } from 'veloqrs';
 import {
+  FfiImportAddition,
   FfiImportOrigin,
   FfiImportPhase,
   FfiImportClass,
+  FfiImportFilterKind,
   FfiImportRunState,
+  type FfiImportResult,
+  type FfiImportEntriesPage,
+  type FfiImportListedEntry,
   type FfiImportHistoryRun,
 } from 'veloqrs';
 import { useImportCollection } from '@/features/settings/hooks/useImportCollection';
@@ -17,15 +31,17 @@ import { importPickedArchive } from '@/features/settings/lib/backup/backup';
 import {
   cancelCollectionImport,
   confirmCollectionImport,
-  readImportPreview,
+  readImportEntriesPage,
   readImportSummary,
   readImportProgress,
+  readImportResult,
   scanCollectionImport,
   dropCollectionScan,
   readImportHistory,
 } from '@/shared/native/collectionImport';
 import React from 'react';
 import { ImportCollection } from '@/features/settings/components/ImportCollection';
+import { ImportEntries } from '@/features/settings/components/ImportEntries';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { releaseScan, scanInHand } from '@/features/settings/lib/scanInHand';
 import { stagedPick, installImportModule } from '@/__tests__/__shared__/importModule';
@@ -128,8 +144,9 @@ jest.mock('@/shared/native/collectionImport', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/native/collectionImport', [
     () => ({
       scanCollectionImport: jest.fn(),
-      readImportPreview: jest.fn(),
+      readImportEntriesPage: jest.fn(),
       readImportSummary: jest.fn(),
+      readImportResult: jest.fn(),
       confirmCollectionImport: jest.fn(() => true),
       cancelCollectionImport: jest.fn(),
       importReadsName: jest.fn((name: string) => /\.(fit|gpx|tcx|zip|gz)$/i.test(name)),
@@ -140,8 +157,8 @@ jest.mock('@/shared/native/collectionImport', () =>
     () => jest.requireActual('@/shared/native/collectionImport'),
     () => ({
       scanCollectionImport: jest.fn(),
-      readImportPreview: jest.fn(),
       readImportSummary: jest.fn(),
+      readImportResult: jest.fn(),
       confirmCollectionImport: jest.fn(() => true),
       cancelCollectionImport: jest.fn(),
       importReadsName: jest.fn(() => true),
@@ -151,6 +168,11 @@ jest.mock('@/shared/native/collectionImport', () =>
     }),
   ])
 );
+
+jest.mock('expo-clipboard', () => ({
+  ...jest.requireActual('expo-clipboard'),
+  setStringAsync: jest.fn(async () => true),
+}));
 
 jest.mock('react-i18next', () =>
   require('@/__tests__/__shared__/moduleVariants').variants(
@@ -195,7 +217,7 @@ const scan = scanCollectionImport as jest.Mock;
 
 const confirmImport = confirmCollectionImport as jest.Mock;
 
-const pages = readImportPreview as jest.Mock;
+const pages = readImportEntriesPage as jest.Mock;
 
 const summaryRead = readImportSummary as jest.Mock;
 
@@ -1175,97 +1197,174 @@ describe('importCollection', () => {
       });
     });
 
-    describe('import counts', () => {
-      const empty = {
-        seen: 0,
-        stored: 0,
-        alreadyStored: 0,
-        linked: 0,
-        ambiguous: 0,
+    describe('the result', () => {
+      const finished = {
+        ...empty,
+        phase: FfiImportPhase.Done,
+        seen: 1125,
+        stored: 700,
+        linked: 20,
+        ambiguous: 2,
+        alreadyStored: 25,
         notActivity: 0,
-        failed: 0,
+        failed: 403,
         otherFormat: 0,
         skipped: 0,
-        current: undefined,
-        halt: undefined,
         failures: [],
       };
+      const result = (extra: Partial<FfiImportResult> = {}): FfiImportResult => ({
+        runId: 4,
+        state: FfiImportRunState.Done,
+        stored: 700,
+        firstStart: Date.UTC(2021, 0, 5) / 1000,
+        lastStart: Date.UTC(2024, 10, 20) / 1000,
+        distance: 51_200_000,
+        elapsed: 7_200_000,
+        sports: [{ sport: 'Ride', count: 700 }],
+        linked: 20,
+        held: 5,
+        possibleDuplicates: 2,
+        failed: 403,
+        failures: [
+          { reason: 'truncated record', count: 400, names: ['a.fit', 'b.fit', 'c.fit'] },
+          { reason: 'no position data', count: 3, names: ['d.fit'] },
+        ],
+        skipped: 0,
+        ...extra,
+      });
+      const finishedRun = [{ ...confirmed, runId: 4 }];
 
-      function showProgress(progress: object, running = false) {
-        (useImportCollection as jest.Mock).mockReturnValue({
-          progress,
-          running,
-          history: [],
-          refused: false,
-          pickFiles: jest.fn(),
-          pickArchive: jest.fn(),
-          pickFolder: jest.fn(),
-          cancel: jest.fn(),
-        });
-        return render(<ImportCollection isDark={false} />);
+      function showResult(read: FfiImportResult | undefined, progress: object = finished) {
+        (sync.importResult as jest.Mock).mockReturnValue(read);
+        return show({ progress, history: finishedRun });
       }
 
-      vaultIt(
-        'shows one stored-of-seen line and no row for the zero counts after a clean import',
-        () => {
-          showProgress({ ...empty, phase: FfiImportPhase.Done, seen: 5, stored: 5 });
-
-          expect(screen.getByTestId('import-collection-summary')).toHaveTextContent(
-            'importCollection.storedOfSeen:{"stored":5,"seen":5}'
-          );
-          expect(screen.queryByTestId('import-collection-seen')).toBeNull();
-          expect(screen.queryByTestId('import-collection-stored')).toBeNull();
-          expect(screen.queryByTestId('import-collection-alreadyStored')).toBeNull();
-          expect(screen.queryByTestId('import-collection-failed')).toBeNull();
-          expect(screen.queryByTestId('import-collection-otherFormat')).toBeNull();
-        }
-      );
-
-      vaultIt('shows only the non-zero already-stored and another-format rows', () => {
-        showProgress({
-          ...empty,
-          phase: FfiImportPhase.Done,
-          seen: 4,
-          stored: 2,
-          alreadyStored: 2,
-          otherFormat: 0,
-        });
-
-        expect(screen.getByTestId('import-collection-alreadyStored')).toHaveTextContent(/2$/);
-        expect(screen.queryByTestId('import-collection-otherFormat')).toBeNull();
-      });
-
-      vaultIt('counts one failure once, in the failures heading', () => {
-        showProgress({
-          ...empty,
-          phase: FfiImportPhase.Done,
-          seen: 5,
-          stored: 4,
-          failed: 1,
-          failures: [{ name: 'd.fit', key: 'k', reason: 'truncated record' }],
-        });
-
-        expect(screen.queryByTestId('import-collection-failed')).toBeNull();
-        expect(screen.queryByText('importCollection.failed')).toBeNull();
-        expect(screen.getByTestId('import-collection-failures')).toBeTruthy();
-        expect(screen.getByText('importCollection.failedHeading:{"failed":1}')).toBeTruthy();
-      });
-
-      vaultIt('keeps the Failed row while the job runs, before any failures list shows', () => {
-        showProgress(
-          {
-            ...empty,
-            phase: FfiImportPhase.Running,
-            seen: 3,
-            stored: 1,
-            failed: 2,
-            current: 'c.fit',
-          },
-          true
+      it('reads the result of the run just finished and heads it with the rides added and their span', () => {
+        showResult(result());
+        expect(sync.importResult).toHaveBeenCalledWith(4);
+        const headline = screen.getByTestId('import-collection-result-headline');
+        expect(headline).toHaveTextContent(/^700/);
+        expect(screen.getByTestId('import-collection-result-range')).toHaveTextContent(
+          /"first":.*2021.*"last":.*2024/
         );
+        expect(screen.getByTestId('import-collection-result-sports')).toHaveTextContent(/Ride 700/);
+      });
 
-        expect(screen.getByTestId('import-collection-failed')).toHaveTextContent(/2$/);
+      it('lists the failures as one row per reason, not one line per file', () => {
+        showResult(result());
+        const rows = screen.getAllByTestId(/^import-collection-failure-\d+$/);
+        expect(rows).toHaveLength(2);
+        expect(rows[0]).toHaveTextContent(/truncated record/);
+        expect(rows[0]).toHaveTextContent(/400/);
+        expect(rows[1]).toHaveTextContent(/3$/);
+        expect(screen.queryByText(/a\.fit/)).toBeNull();
         expect(screen.queryByTestId('import-collection-failures')).toBeNull();
+      });
+
+      it('names the possible duplicates, and opens them in the entry list', () => {
+        showResult(result());
+        const row = screen.getByTestId('import-collection-result-possibleDuplicates');
+        expect(row).toHaveTextContent(/2$/);
+        fireEvent.press(row);
+        expect(router.push).toHaveBeenCalledWith({
+          pathname: '/import-entries',
+          params: { runId: '4', filter: 'possibleDuplicates' },
+        });
+      });
+
+      it('opens the filled-in and the already-held rides in the entry list', () => {
+        showResult(result());
+        fireEvent.press(screen.getByTestId('import-collection-result-linked'));
+        expect(router.push).toHaveBeenLastCalledWith({
+          pathname: '/import-entries',
+          params: { runId: '4', filter: 'enhances' },
+        });
+        fireEvent.press(screen.getByTestId('import-collection-result-held'));
+        expect(router.push).toHaveBeenLastCalledWith({
+          pathname: '/import-entries',
+          params: { runId: '4', filter: 'held' },
+        });
+      });
+
+      it('opens the feed narrowed to the run from the rides added', () => {
+        showResult(result());
+        fireEvent.press(screen.getByTestId('import-collection-result-feed'));
+        expect(router.navigate).toHaveBeenCalledWith({
+          pathname: '/',
+          params: { importRun: '4' },
+        });
+      });
+
+      it('opens the entry list on the reason of the failure row pressed', () => {
+        showResult(result());
+        fireEvent.press(screen.getByTestId('import-collection-failure-1'));
+        expect(router.push).toHaveBeenCalledWith({
+          pathname: '/import-entries',
+          params: {
+            runId: '4',
+            filter: 'refused',
+            reason: 'no position data',
+            kind: String(FfiImportClass.Unreadable),
+          },
+        });
+      });
+
+      it('has no feed row and no counts row when the run stored nothing', () => {
+        showResult(
+          result({
+            stored: 0,
+            linked: 0,
+            held: 0,
+            possibleDuplicates: 0,
+            failed: 0,
+            failures: [],
+            sports: [],
+          })
+        );
+        expect(screen.queryByTestId('import-collection-result-feed')).toBeNull();
+        expect(screen.queryByTestId('import-collection-result-linked')).toBeNull();
+        expect(screen.queryByTestId('import-collection-result-possibleDuplicates')).toBeNull();
+        expect(screen.queryByTestId(/^import-collection-failure-/)).toBeNull();
+      });
+
+      it('says a cancelled run stopped above the headline', () => {
+        showResult(result({ state: FfiImportRunState.Stopped }), {
+          ...finished,
+          phase: FfiImportPhase.Cancelled,
+        });
+        expect(screen.getByTestId('import-collection-stopped')).toHaveTextContent(
+          'importCollection.cancelledTitle'
+        );
+        expect(screen.getByTestId('import-collection-result-headline')).toHaveTextContent(/^700/);
+      });
+
+      it('copies the failure reasons and their counts', async () => {
+        showResult(result());
+        fireEvent.press(screen.getByTestId('import-collection-failures-copy'));
+        await waitFor(() =>
+          expect(Clipboard.setStringAsync).toHaveBeenCalledWith(
+            'truncated record: 400\nno position data: 3'
+          )
+        );
+      });
+
+      it('keeps the stored-of-seen line when the engine holds no result for the run', () => {
+        showResult(undefined, { ...finished, failed: 0 });
+        expect(screen.getByTestId('import-collection-summary')).toHaveTextContent(
+          'importCollection.storedOfSeen:{"stored":700,"seen":1125}'
+        );
+        expect(screen.queryByTestId('import-collection-result-feed')).toBeNull();
+      });
+
+      it('draws a running job as a bar over its entries seen, with the entry in hand', () => {
+        show({
+          running: true,
+          progress: { ...finished, phase: FfiImportPhase.Running, total: 1125, current: 'c.fit' },
+        });
+        expect(screen.getByTestId('import-collection-run-bar')).toBeTruthy();
+        expect(screen.getByTestId('import-collection-current')).toHaveTextContent(/c\.fit/);
+        expect(screen.queryByTestId('import-collection-failed')).toBeNull();
+        expect(screen.getByTestId('import-collection-cancel')).toBeTruthy();
       });
     });
   });
@@ -1309,6 +1408,36 @@ describe('ImportCollectionHistory', () => {
     expect(dropCollectionScan).toHaveBeenCalledWith(2);
     expect(screen.queryByTestId('import-collection-history-2')).toBeNull();
     expect(screen.getByTestId('import-collection-history-1')).toBeTruthy();
+  });
+
+  it('opens the result of a confirmed run pressed in the history, and not that of a scan never imported', () => {
+    history.mockReturnValue([dismissed, confirmed]);
+    (readImportResult as jest.Mock).mockReturnValue({
+      runId: 1,
+      state: FfiImportRunState.Done,
+      stored: 3,
+      distance: 0,
+      elapsed: 0,
+      sports: [],
+      linked: 0,
+      held: 1,
+      possibleDuplicates: 0,
+      failed: 0,
+      failures: [],
+      skipped: 0,
+    });
+    render(<ImportCollection isDark={false} />);
+
+    fireEvent.press(screen.getByTestId('import-collection-history-2'));
+    expect(readImportResult).not.toHaveBeenCalled();
+
+    fireEvent.press(screen.getByTestId('import-collection-history-1'));
+    expect(readImportResult).toHaveBeenCalledWith(1);
+    expect(screen.getByTestId('import-collection-result-headline')).toHaveTextContent(/^3/);
+    expect(screen.queryByTestId('import-collection-history')).toBeNull();
+
+    fireEvent.press(screen.getByTestId('import-collection-done'));
+    expect(screen.getByTestId('import-collection-history')).toBeTruthy();
   });
 
   it('shows no history list when no run was made', () => {
@@ -1569,5 +1698,315 @@ describe('preparing a pick', () => {
 
     expect(screen.getByTestId('import-collection-preview')).toBeTruthy();
     expect(summaryRead).toHaveBeenCalledWith(7);
+  });
+});
+
+const readPage = readImportEntriesPage as jest.Mock;
+
+const PER_MONTH = 100;
+const MONTHS = 30;
+const TOTAL = PER_MONTH * MONTHS;
+
+/** Thirty months of rides from December 2024 back, a hundred in each. */
+function ride(index: number): FfiImportListedEntry {
+  const back = Math.floor(index / PER_MONTH);
+  const start = Date.UTC(2024, 11 - back, 15, 7, 30) / 1000 - (index % PER_MONTH) * 60;
+  return {
+    index,
+    kind: FfiImportClass.New,
+    name: `activities/${10234000 + index}.fit.gz`,
+    path: `activities/${10234000 + index}.fit.gz`,
+    startLocal: start,
+    sport: 'Ride',
+    elapsed: 3600,
+    distance: 25_000,
+    adds: [],
+    rivals: [],
+  };
+}
+
+function newMonths() {
+  return Array.from({ length: MONTHS }, (_, back) => {
+    const when = new Date(Date.UTC(2024, 11 - back, 1));
+    return { year: when.getUTCFullYear(), month: when.getUTCMonth() + 1, count: PER_MONTH };
+  });
+}
+
+function pageOfNewRides(offset: number, limit: number): FfiImportEntriesPage {
+  const end = Math.min(offset + limit, TOTAL);
+  return {
+    runId: 7,
+    count: TOTAL,
+    months: offset === 0 ? newMonths() : [],
+    undated: 0,
+    entries: Array.from({ length: Math.max(end - offset, 0) }, (_, i) => ride(offset + i)),
+  };
+}
+
+describe('ImportEntries', () => {
+  beforeAll(() => {
+    useVariant('@/shared/native/collectionImport', 0);
+  });
+
+  beforeEach(() => {
+    readPage.mockReset();
+  });
+
+  it('reads one page, mounts a window of rows and groups them under months newest first', () => {
+    readPage.mockImplementation((_run, _filter, offset, limit) => pageOfNewRides(offset, limit));
+    render(<ImportEntries isDark={false} runId={7} filter="new" />);
+
+    expect(readPage).toHaveBeenCalledTimes(1);
+    expect(readPage).toHaveBeenCalledWith(7, { kind: FfiImportFilterKind.New }, 0, 200);
+
+    const rows = screen.getAllByTestId(/^import-entries-row-\d+$/);
+    expect(rows.length).toBeGreaterThan(0);
+    expect(rows.length).toBeLessThan(60);
+
+    const headers = screen.getAllByTestId(/^import-entries-month-/);
+    expect(headers[0]).toHaveTextContent(/Dec 2024/);
+    expect(headers[0]).toHaveTextContent(/100/);
+    if (headers.length > 1) expect(headers[1]).toHaveTextContent(/Nov 2024/);
+  });
+
+  it('shows a ride as its date, sport and distance with the file name beneath', () => {
+    readPage.mockImplementation((_run, _filter, offset, limit) => pageOfNewRides(offset, limit));
+    render(<ImportEntries isDark={false} runId={7} filter="new" />);
+
+    const title = screen.getByTestId('import-entries-row-title-0');
+    expect(title).toHaveTextContent(/Ride/);
+    expect(title).toHaveTextContent(/15/);
+    expect(title).not.toHaveTextContent(/fit\.gz/);
+    expect(screen.getByTestId('import-entries-row-length-0')).toHaveTextContent(/15\.5 mi/);
+    expect(screen.getByTestId('import-entries-row-name-0')).toHaveTextContent(
+      /activities\/10234000\.fit\.gz/
+    );
+  });
+
+  it('requests later pages as the list scrolls, never the same page twice', async () => {
+    readPage.mockImplementation((_run, _filter, offset, limit) => pageOfNewRides(offset, limit));
+    render(<ImportEntries isDark={false} runId={7} filter="new" />);
+
+    const view = screen.UNSAFE_getByType(ScrollView);
+    act(() => {
+      view.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 800 } } });
+      view.props.onContentSizeChange(400, 193_920);
+    });
+    const scrollTo = (y: number) =>
+      act(() => {
+        view.props.onScroll({
+          timeStamp: 1000 + y,
+          nativeEvent: {
+            contentOffset: { x: 0, y },
+            contentSize: { width: 400, height: 193_920 },
+            layoutMeasurement: { width: 400, height: 800 },
+          },
+        });
+      });
+    scrollTo(100_000);
+    scrollTo(100_000);
+    scrollTo(193_000);
+
+    await waitFor(() => expect(screen.queryByTestId('import-entries-row-2999')).toBeTruthy());
+    const offsets: number[] = readPage.mock.calls.map((call) => call[2]);
+    expect(offsets[0]).toBe(0);
+    expect(new Set(offsets).size).toBe(offsets.length);
+    expect(Math.max(...offsets)).toBe(2800);
+    expect(offsets.every((offset) => offset % 200 === 0)).toBe(true);
+  });
+
+  it('lists a refusal reason with each file name and the reason, in place of a ride', () => {
+    readPage.mockReturnValue({
+      runId: 7,
+      count: 2,
+      months: [],
+      undated: 2,
+      entries: [
+        {
+          index: 0,
+          kind: FfiImportClass.NotActivity,
+          name: 'notes/readme.txt',
+          path: 'notes/readme.txt',
+          adds: [],
+          reason: 'Not an activity file',
+          rivals: [],
+        },
+        {
+          index: 1,
+          kind: FfiImportClass.NotActivity,
+          name: 'notes/todo.txt',
+          path: 'notes/todo.txt',
+          adds: [],
+          reason: 'Not an activity file',
+          rivals: [],
+        },
+      ],
+    } satisfies FfiImportEntriesPage);
+    render(
+      <ImportEntries
+        isDark={false}
+        runId={7}
+        filter="refused"
+        refusalKind={FfiImportClass.NotActivity}
+        reason="Not an activity file"
+      />
+    );
+
+    expect(readPage).toHaveBeenCalledWith(
+      7,
+      { kind: FfiImportFilterKind.NotActivity, reason: 'Not an activity file' },
+      0,
+      200
+    );
+    expect(screen.getByTestId('import-entries-row-title-0')).toHaveTextContent(/readme\.txt/);
+    expect(screen.getByTestId('import-entries-row-name-0')).toHaveTextContent(
+      /Not an activity file/
+    );
+    expect(screen.getByTestId('import-entries-row-title-1')).toHaveTextContent(/todo\.txt/);
+    expect(screen.getByTestId('import-entries-undated')).toBeTruthy();
+  });
+
+  describe('pairs', () => {
+    const HELD_RIDE = {
+      id: 'i501',
+      name: 'Morning loop',
+      start: Date.UTC(2024, 5, 3, 6, 0) / 1000,
+      sport: 'Ride',
+    };
+    const STORED_RIDE = {
+      id: 'i600',
+      name: 'Lunch ride (file)',
+      start: Date.UTC(2024, 5, 3, 12, 0) / 1000,
+      sport: 'Ride',
+      distance: 25_000,
+      elapsed: 3600,
+    };
+
+    function pairPage(entries: FfiImportListedEntry[]): FfiImportEntriesPage {
+      return { runId: 7, count: entries.length, months: [], undated: entries.length, entries };
+    }
+
+    function pairEntry(over: Partial<FfiImportListedEntry>): FfiImportListedEntry {
+      return { ...ride(0), kind: FfiImportClass.Enhances, ...over };
+    }
+
+    it('sets the file ride beside the held ride it fills in, with what it adds as chips', () => {
+      readPage.mockReturnValue(
+        pairPage([
+          pairEntry({
+            adds: [FfiImportAddition.Track, FfiImportAddition.Series],
+            matched: HELD_RIDE,
+          }),
+        ])
+      );
+      render(<ImportEntries isDark={false} runId={7} filter="enhances" />);
+
+      expect(screen.getByTestId('import-entries-row-title-0')).toHaveTextContent(/Ride/);
+      expect(screen.getByTestId('import-entries-matched-0')).toHaveTextContent(/Morning loop/);
+      expect(screen.getByTestId('import-entries-matched-0')).toHaveTextContent(/Ride/);
+      expect(screen.getByTestId('import-entries-add-0-track')).toBeTruthy();
+      expect(screen.getByTestId('import-entries-add-0-series')).toBeTruthy();
+      expect(screen.queryByTestId('import-entries-add-0-original')).toBeNull();
+      expect(screen.queryByTestId('import-entries-nothing-new-0')).toBeNull();
+    });
+
+    it('opens the held ride on its activity screen when pressed', () => {
+      readPage.mockReturnValue(pairPage([pairEntry({ matched: HELD_RIDE })]));
+      render(<ImportEntries isDark={false} runId={7} filter="enhances" />);
+
+      fireEvent.press(screen.getByTestId('import-entries-matched-0'));
+      expect(router.push).toHaveBeenCalledWith('/activity/i501');
+    });
+
+    it('lists every rival under a possible duplicate and opens each one pressed', () => {
+      readPage.mockReturnValue(
+        pairPage([
+          pairEntry({
+            kind: FfiImportClass.New,
+            rivals: [HELD_RIDE, { ...HELD_RIDE, id: 'i502', name: 'Evening spin' }],
+          }),
+        ])
+      );
+      render(<ImportEntries isDark={false} runId={7} filter="possibleDuplicates" />);
+
+      expect(screen.getByTestId('import-entries-rival-0-i501')).toHaveTextContent(/Morning loop/);
+      expect(screen.getByTestId('import-entries-rival-0-i502')).toHaveTextContent(/Evening spin/);
+      fireEvent.press(screen.getByTestId('import-entries-rival-0-i502'));
+      expect(router.push).toHaveBeenCalledWith('/activity/i502');
+    });
+
+    it('names the stored ride with its length above each rival once the import has stored it', () => {
+      readPage.mockReturnValue(
+        pairPage([
+          pairEntry({
+            kind: FfiImportClass.New,
+            matched: STORED_RIDE,
+            rivals: [HELD_RIDE, { ...HELD_RIDE, id: 'i502', name: 'Evening spin' }],
+          }),
+        ])
+      );
+      render(<ImportEntries isDark={false} runId={7} filter="possibleDuplicates" />);
+
+      const stored = screen.getByTestId('import-entries-matched-0');
+      expect(stored).toHaveTextContent(/Lunch ride \(file\)/);
+      expect(stored).toHaveTextContent(/15\.5 mi/);
+      expect(screen.getByTestId('import-entries-rival-0-i501')).toHaveTextContent(/Morning loop/);
+      expect(screen.getByTestId('import-entries-rival-0-i502')).toHaveTextContent(/Evening spin/);
+      expect(screen.queryByTestId('import-entries-row-title-0')).toBeNull();
+      expect(screen.queryByTestId('import-entries-nothing-new-0')).toBeNull();
+    });
+
+    it('opens the stored ride and each rival on its own activity screen when pressed', () => {
+      readPage.mockReturnValue(
+        pairPage([
+          pairEntry({
+            kind: FfiImportClass.New,
+            matched: STORED_RIDE,
+            rivals: [HELD_RIDE],
+          }),
+        ])
+      );
+      render(<ImportEntries isDark={false} runId={7} filter="possibleDuplicates" />);
+
+      fireEvent.press(screen.getByTestId('import-entries-matched-0'));
+      expect(router.push).toHaveBeenLastCalledWith('/activity/i600');
+      fireEvent.press(screen.getByTestId('import-entries-rival-0-i501'));
+      expect(router.push).toHaveBeenLastCalledWith('/activity/i501');
+    });
+
+    it('renders the empty line, not a spinner, when a possible duplicates answer holds nothing', () => {
+      readPage.mockReturnValue(pairPage([]));
+      render(<ImportEntries isDark={false} runId={7} filter="possibleDuplicates" />);
+
+      expect(screen.getByTestId('import-entries-empty')).toBeTruthy();
+      expect(screen.queryByTestId('import-entries-list')).toBeNull();
+    });
+
+    it('says nothing is new for a held file, with no chips', () => {
+      readPage.mockReturnValue(
+        pairPage([pairEntry({ kind: FfiImportClass.Held, matched: HELD_RIDE })])
+      );
+      render(<ImportEntries isDark={false} runId={7} filter="held" />);
+
+      expect(screen.getByTestId('import-entries-nothing-new-0')).toBeTruthy();
+      expect(screen.queryByTestId(/^import-entries-add-0-/)).toBeNull();
+      expect(screen.getByTestId('import-entries-matched-0')).toHaveTextContent(/Morning loop/);
+    });
+
+    it('shows the file side alone when the engine left the matched ride out', () => {
+      readPage.mockReturnValue(pairPage([pairEntry({ kind: FfiImportClass.Held })]));
+      render(<ImportEntries isDark={false} runId={7} filter="held" />);
+
+      expect(screen.getByTestId('import-entries-row-title-0')).toHaveTextContent(/Ride/);
+      expect(screen.queryByTestId('import-entries-matched-0')).toBeNull();
+    });
+  });
+
+  it('opens at the first month of a year when one is named', () => {
+    readPage.mockImplementation((_run, _filter, offset, limit) => pageOfNewRides(offset, limit));
+    render(<ImportEntries isDark={false} runId={7} filter="new" year={2023} />);
+
+    const headers = screen.getAllByTestId(/^import-entries-month-/);
+    expect(headers[0]).toHaveTextContent(/Dec 2023/);
   });
 });

@@ -263,11 +263,14 @@ pub struct FfiRecordStep {
     /// Metres per second.
     /// Unit: metre_per_second.
     pub speed: f64,
-    /// Seconds faster than the step before. `None` on the first step.
+    /// Seconds faster than the step before. The record's own step is measured
+    /// against the best other outing instead. `None` on the first step unless
+    /// that step is the record.
     /// Unit: second.
     pub improvement_secs: Option<f64>,
-    /// Metres per second faster than the step before. `None` on the first
-    /// step.
+    /// Metres per second faster than the step before, with the record's own
+    /// step measured against the best other outing as `improvement_secs` is.
+    /// `None` on the first step unless that step is the record.
     /// Unit: metre_per_second.
     pub improvement_speed: Option<f64>,
     /// `improvement_speed` as a difference in pace, in both unit systems.

@@ -166,7 +166,6 @@
     "unitsImperial": "Imperial",
     "storageBackups": "Respaldos y copias",
     "groupKeeps": "Biblioteca y respaldo",
-    "elevationBackfillRunning": "Agregando altitud a los recorridos de actividad",
     "elevationBackfillWhyTitle": "Agregar altitud",
     "previewFailed": "No se pudo completar la vista previa.",
     "previewCurrentFailed": "No se pudieron leer los tramos actuales de esta zona.",
@@ -207,8 +206,6 @@
     "unavailable": "Sección no disponible"
   },
   "backgroundJobs": {
-    "detection": "Detección de secciones",
-    "cutover": "Reconstrucción de secciones",
     "lastRunSections_one": "{{count}} sección",
     "lastRunSections_many": "{{count}} de secciones",
     "lastRunSections_other": "{{count}} secciones"

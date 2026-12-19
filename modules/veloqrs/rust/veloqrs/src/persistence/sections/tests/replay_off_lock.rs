@@ -128,7 +128,7 @@ fn test_replay_snapshot_matches_locked_lifecycle() {
         .expect("replay");
     assert!(!locked.events.is_empty(), "the lifecycle fired no events");
 
-    let snapshot = IdentityReplaySnapshot::capture(&engine).expect("snapshot");
+    let snapshot = IdentityReplaySnapshot::capture(&engine, None).expect("snapshot");
     let (off_lock_identity, off_lock) = snapshot.replay(&engine.db, replay(), &[]);
     assert_eq!(
         normalised(off_lock_identity, off_lock),
@@ -151,7 +151,7 @@ fn test_replay_snapshot_runs_while_engine_lock_is_held() {
                 .add_activity(id.into(), line(latitude), "Ride".into())
                 .expect("activity");
         }
-        IdentityReplaySnapshot::capture(engine).expect("snapshot")
+        IdentityReplaySnapshot::capture(engine, None).expect("snapshot")
     })
     .expect("engine");
     let path = dir.path().join("replay-lock.db");

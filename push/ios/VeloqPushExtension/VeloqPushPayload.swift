@@ -20,7 +20,7 @@ struct VeloqPushPayload {
   /// unchanged. That is a wellness event, a payload with no activity id, or
   /// anything whose shape the extension does not recognise.
   init?(userInfo: [AnyHashable: Any]) {
-    let data = (userInfo["body"] as? [String: Any]) ?? Self.rootFields(userInfo)
+    let data = Self.payloadFields(userInfo)
     guard
       let eventType = data["event_type"] as? String,
       Self.enrichable.contains(eventType),
@@ -47,7 +47,7 @@ struct VeloqPushPayload {
   /// The wake id of a visible link wake, which the engine answers a browser's
   /// name for, and nil for any other push.
   static func visibleLinkWakeId(userInfo: [AnyHashable: Any]) -> String? {
-    let data = (userInfo["body"] as? [String: Any]) ?? rootFields(userInfo)
+    let data = payloadFields(userInfo)
     guard
       data["event_type"] as? String == "LINK_WAKE",
       let wake = data["wake"] as? String,
@@ -55,6 +55,18 @@ struct VeloqPushPayload {
       data["kind"] as? String == "visible"
     else { return nil }
     return wake
+  }
+
+  /// The activity a push names, from the same fields the initialiser reads, nil
+  /// when it names none. Used to match the tray's entries against a ride.
+  static func activityId(userInfo: [AnyHashable: Any]) -> String? {
+    (payloadFields(userInfo)["activity_id"] as? String)?.trimmingCharacters(
+      in: .whitespacesAndNewlines)
+  }
+
+  /// The payload's fields: the nested `body` when it has one, else the root.
+  private static func payloadFields(_ userInfo: [AnyHashable: Any]) -> [String: Any] {
+    (userInfo["body"] as? [String: Any]) ?? rootFields(userInfo)
   }
 
   private static func rootFields(_ userInfo: [AnyHashable: Any]) -> [String: Any] {

@@ -33,10 +33,10 @@ import {
   FfiRemoteSearchStatus,
   type FfiImportProgress,
   FfiImportPhase,
-  type FfiImportClass,
   type FfiImportOrigin,
   type FfiImportHistoryRun,
-  type FfiImportPreview,
+  type FfiImportEntriesPage,
+  type FfiImportFilter,
   type FfiImportOutcomeFilter,
   type FfiImportResult,
   type FfiImportResultEntry,
@@ -165,21 +165,6 @@ export async function scanImport(
   return host.timedAsync('scanImport', () => host.engine.sync().scanImport(path, origin));
 }
 
-/** A scanned import's totals and one page of one class, with its span and sports. Nothing
- *  while the engine is closed or when there is no such import. */
-export function importPreview(
-  host: DelegateHost,
-  runId: number,
-  kind: FfiImportClass,
-  offset: number,
-  limit: number
-): FfiImportPreview | undefined {
-  if (!host.ready) return undefined;
-  return host.timed('importPreview', () =>
-    host.engine.sync().importPreview(runId, kind, offset, limit)
-  );
-}
-
 /** What importing a scanned run would do, in one read. Nothing while the engine is closed or when
  *  there is no such run. */
 export function importSummary(host: DelegateHost, runId: number): FfiImportSummary | undefined {
@@ -206,6 +191,22 @@ export function importResultPage(
   if (!host.ready) return [];
   return host.timed('importResultPage', () =>
     host.engine.sync().importResultPage(runId, filter, reason, offset, limit)
+  );
+}
+
+/** One page of the entries a scanned run holds under a filter, newest start first, with the
+ *  filter's count and, on the first page, its months. Nothing while the engine is closed or when
+ *  there is no such run. */
+export function importEntriesPage(
+  host: DelegateHost,
+  runId: number,
+  filter: FfiImportFilter,
+  offset: number,
+  limit: number
+): FfiImportEntriesPage | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('importEntriesPage', () =>
+    host.engine.sync().importEntriesPage(runId, filter, offset, limit)
   );
 }
 

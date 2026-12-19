@@ -103,6 +103,7 @@ jest.mock('expo-router', () =>
     () => jest.requireActual('expo-router'),
     () => ({
       ...jest.requireActual('expo-router'),
+      useIsFocused: () => true,
       router: {
         push: (...a: unknown[]) => mockPush(...a),
         canGoBack: () => true,
@@ -112,6 +113,7 @@ jest.mock('expo-router', () =>
     }),
     () => ({
       ...jest.requireActual('expo-router'),
+      useIsFocused: () => true,
       router: { push: jest.fn(), canGoBack: () => true, back: jest.fn() },
       useLocalSearchParams: () => ({}),
     }),

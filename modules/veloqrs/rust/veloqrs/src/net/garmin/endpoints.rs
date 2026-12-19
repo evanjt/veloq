@@ -2,8 +2,8 @@
 //! here, and every request goes through the transport from here.
 
 use super::wire::{
-    DailySummaries, DailySummary, HrvAnswer, HrvSummary, ListedActivity, MaxMetDay, SleepSummary,
-    WeightAnswer, WeightSummary,
+    DailySummaries, DailySummary, HrvAnswer, HrvSummary, Kept, ListedActivity, MaxMetDay,
+    SleepSummary, WeightAnswer, WeightSummary,
 };
 use crate::net::governor::Dispatch;
 use crate::net::transport::{NetError, Transport};
@@ -82,7 +82,7 @@ pub async fn fetch_daily_summaries(
     start: &str,
     end: &str,
     dispatch: impl Into<Dispatch>,
-) -> Result<Vec<DailySummary>, NetError> {
+) -> Result<Vec<Kept<DailySummary>>, NetError> {
     let dispatch = dispatch.into();
     let mut days = Vec::new();
     for (from, to) in split_range(start, end, LONG_RANGE_DAYS) {
@@ -104,7 +104,7 @@ pub async fn fetch_hrv(
     start: &str,
     end: &str,
     dispatch: impl Into<Dispatch>,
-) -> Result<Vec<HrvSummary>, NetError> {
+) -> Result<Vec<Kept<HrvSummary>>, NetError> {
     let dispatch = dispatch.into();
     let mut days = Vec::new();
     for (from, to) in split_range(start, end, LONG_RANGE_DAYS) {
@@ -121,11 +121,11 @@ pub async fn fetch_sleep(
     start: &str,
     end: &str,
     dispatch: impl Into<Dispatch>,
-) -> Result<Vec<SleepSummary>, NetError> {
+) -> Result<Vec<Kept<SleepSummary>>, NetError> {
     let dispatch = dispatch.into();
     let mut days = Vec::new();
     for (from, to) in split_range(start, end, SLEEP_RANGE_DAYS) {
-        let answer: Vec<SleepSummary> = get_or_empty(
+        let answer: Vec<Kept<SleepSummary>> = get_or_empty(
             t,
             SLEEP_PATH,
             &[("startDate", &from), ("endDate", &to)],
@@ -143,7 +143,7 @@ pub async fn fetch_weight(
     start: &str,
     end: &str,
     dispatch: impl Into<Dispatch>,
-) -> Result<Vec<WeightSummary>, NetError> {
+) -> Result<Vec<Kept<WeightSummary>>, NetError> {
     let dispatch = dispatch.into();
     let mut days = Vec::new();
     for (from, to) in split_range(start, end, LONG_RANGE_DAYS) {
@@ -165,11 +165,11 @@ pub async fn fetch_maxmet(
     start: &str,
     end: &str,
     dispatch: impl Into<Dispatch>,
-) -> Result<Vec<MaxMetDay>, NetError> {
+) -> Result<Vec<Kept<MaxMetDay>>, NetError> {
     let dispatch = dispatch.into();
     let mut days = Vec::new();
     for (from, to) in split_range(start, end, LONG_RANGE_DAYS) {
-        let answer: Vec<MaxMetDay> =
+        let answer: Vec<Kept<MaxMetDay>> =
             get_or_empty(t, &maxmet_path(&from, &to), &[], dispatch).await?;
         days.extend(answer);
     }

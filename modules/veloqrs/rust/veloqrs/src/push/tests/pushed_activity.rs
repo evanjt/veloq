@@ -123,6 +123,10 @@ fn shapes() -> Vec<Shape> {
 }
 
 fn detail_body(shape: &Shape, sync_date: &str) -> String {
+    detail_body_moving(shape, sync_date, 3600)
+}
+
+fn detail_body_moving(shape: &Shape, sync_date: &str, moving_time: u32) -> String {
     json!({
         "id": shape.id,
         "icu_athlete_id": ATHLETE,
@@ -131,7 +135,7 @@ fn detail_body(shape: &Shape, sync_date: &str) -> String {
         "start_date_local": START,
         "created": "2026-09-17T09:00:00Z",
         "icu_sync_date": sync_date,
-        "moving_time": 3600,
+        "moving_time": moving_time,
         "elapsed_time": 3700,
         "distance": 30000.5,
         "stream_types": shape.stream_types,
@@ -164,7 +168,16 @@ fn census_entry(shape: &Shape, sync_date: &str) -> crate::net::types::ActivityCe
 }
 
 fn serve<'a>(server: &'a MockServer, shape: &Shape, sync_date: &str) -> Vec<httpmock::Mock<'a>> {
-    let detail = detail_body(shape, sync_date);
+    serve_moving(server, shape, sync_date, 3600)
+}
+
+fn serve_moving<'a>(
+    server: &'a MockServer,
+    shape: &Shape,
+    sync_date: &str,
+    moving_time: u32,
+) -> Vec<httpmock::Mock<'a>> {
+    let detail = detail_body_moving(shape, sync_date, moving_time);
     let mut mocks = vec![server.mock(|when, then| {
         when.method(GET).path(format!("/activity/{}", shape.id));
         then.status(200).body(detail.clone());
@@ -760,7 +773,76 @@ fn a_new_ride_faster_than_every_earlier_one_on_its_route_is_announced_as_a_route
     let sentence = run
         .map_err(|quiet| quiet.outcome)
         .expect("a sentence")
-        .json(false);
+        .json(crate::push::runs::Placement::Post);
     assert!(sentence.contains("Route PR"), "{sentence}");
+    crate::net::sync::clear_test_credentials();
+}
+
+/// Scenario: the uploaded event posts the route PR sentence for a ride at
+/// 3600 s over a route of 4000, 4100 and 4200 s. The analysed event then
+/// stores the same ride at 4500 s, slower than every earlier ride, so the
+/// ladder has nothing to say.
+///
+/// Expected behaviour: the second answer is the plain entry marked to replace
+/// the tray's entry, not a repeat, and the run is recorded with the plain
+/// entry so a third run compares against what the tray holds.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_later_run_that_no_longer_supports_the_claim_replaces_the_entry() {
+    let _guard = serial_global_state();
+    let _tmp = signed_in_library("pushed-claim-withdrawn.db");
+    grouped_route_of_three();
+    crate::persistence::with_persistent_engine(|engine| {
+        engine
+            .set_setting("veloq-notification-preferences", r#"{"enabled":true}"#)
+            .expect("the write");
+    })
+    .expect("the engine");
+    let server = MockServer::start();
+    let _base = crate::net::sync::test_base_url(server.base_url());
+    let shape = Shape {
+        label: "a ride over the route",
+        id: "i804",
+        sport: "Ride",
+        stream_types: vec!["time", "latlng", "altitude", "distance"],
+        streams: Some(track_streams(30, &[])),
+        intervals: Some(no_intervals()),
+    };
+    let read = |json: &str| serde_json::from_str::<Value>(json).expect("json");
+
+    let served = serve_moving(&server, &shape, "2026-09-17T09:05:00Z", 3600);
+    let first = activity_push_json(shape.id, ATHLETE)
+        .expect("an answer")
+        .expect("an entry");
+    for mut mock in served {
+        mock.delete();
+    }
+    let _served = serve_moving(&server, &shape, "2026-09-17T09:06:00Z", 4500);
+    let second = activity_push_json(shape.id, ATHLETE)
+        .expect("an answer")
+        .expect("an entry");
+
+    assert!(first.contains("Route PR"), "{first}");
+    let second = read(&second);
+    assert!(
+        !second["title"].as_str().unwrap().contains("PR"),
+        "{second}"
+    );
+    assert_eq!(second["replace"], true, "{second}");
+    assert_eq!(second.get("repeat"), None, "{second}");
+    let held = crate::persistence::with_persistent_engine(|engine| {
+        engine.last_posted_push(shape.id).expect("the read")
+    })
+    .expect("the engine")
+    .expect("a recorded entry");
+    assert_eq!(held.1, second["title"].as_str().unwrap());
+
+    let third = read(
+        &activity_push_json(shape.id, ATHLETE)
+            .expect("an answer")
+            .expect("an entry"),
+    );
+    assert_eq!(third["repeat"], true, "{third}");
+    assert_eq!(third.get("replace"), None, "{third}");
     crate::net::sync::clear_test_credentials();
 }

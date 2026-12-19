@@ -37,7 +37,7 @@
 //! never re-emits, and never collides on `UNIQUE sections.id` with, a section the
 //! user has frozen. That is what flips accept/trim/merge survival by construction.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -346,6 +346,12 @@ struct ReplayContext {
     kept_lines: Vec<(String, Vec<GpsPoint>)>,
     /// The pooled activity ids.
     pool: BTreeSet<String>,
+    /// The pooled ids a step may count as arrived: those the detect being
+    /// replayed read into its pool, or every pooled id for a replay that is
+    /// not a detect's. A ride stored while the detect ran is not in its batch,
+    /// so counting it seen would leave the run that does fold it with nothing
+    /// arriving, and its portions would never join the sections it rides.
+    arrivable: BTreeSet<String>,
     /// Member sports for the pooled relabel, when sports are pooled.
     sports: Option<HashMap<String, String>>,
 }
@@ -366,9 +372,14 @@ pub(crate) struct IdentityReplaySnapshot {
 }
 
 impl IdentityReplaySnapshot {
-    pub(crate) fn capture(engine: &PersistentEngine) -> SqlResult<Self> {
+    /// `run_pool` is the pool of the detect whose batch will be replayed, when
+    /// the replay is a detect's.
+    pub(crate) fn capture(
+        engine: &PersistentEngine,
+        run_pool: Option<&HashSet<String>>,
+    ) -> SqlResult<Self> {
         Ok(Self {
-            context: ReplayContext::capture(engine)?,
+            context: ReplayContext::capture(engine, run_pool)?,
             metadata: engine.activity_metadata.clone(),
             section_ids: engine.sections.iter().map(|s| s.id.clone()).collect(),
             identity: engine.identity.replay_origin(),
@@ -1595,7 +1606,7 @@ impl PersistentEngine {
         identity: &mut SectionIdentity,
         replay: SectionReplay<K>,
     ) -> SqlResult<ReplayApplied> {
-        let context = ReplayContext::capture(self)?;
+        let context = ReplayContext::capture(self, self.apply_pool.as_ref())?;
         let section_ids = self.sections.iter().map(|s| s.id.clone()).collect();
         Ok(ReplaySource::replay(
             identity,
@@ -1612,7 +1623,7 @@ impl PersistentEngine {
 }
 
 impl ReplayContext {
-    fn capture(engine: &PersistentEngine) -> SqlResult<Self> {
+    fn capture(engine: &PersistentEngine, run_pool: Option<&HashSet<String>>) -> SqlResult<Self> {
         let config = engine.section_config.clone();
         let (intent_grounds, intent_ids) = engine.durable_intent_rows();
         let sports = config.pool_sports.then(|| {
@@ -1635,6 +1646,15 @@ impl ReplayContext {
             .map(|s| (s.id.clone(), s.polyline.clone()))
             .collect();
         stored_ids.extend(kept);
+        let pool: BTreeSet<String> = engine.activity_metadata.keys().cloned().collect();
+        let arrivable = match run_pool {
+            Some(run_pool) => pool
+                .iter()
+                .filter(|id| run_pool.contains(*id))
+                .cloned()
+                .collect(),
+            None => pool.clone(),
+        };
         Ok(Self {
             config,
             intent_grounds,
@@ -1643,7 +1663,8 @@ impl ReplayContext {
             stored_ids,
             superseded_ids,
             kept_lines,
-            pool: engine.activity_metadata.keys().cloned().collect(),
+            pool,
+            arrivable,
             sports,
         })
     }
@@ -1717,7 +1738,7 @@ impl ReplaySource<'_> {
             // arrives. Once the download has ended, a step that brings a ride
             // of another lets go of what the restore never brought back, then
             // steps as any, with every ride held meanwhile arriving together.
-            if arrivals_of(arrival, &ctx.pool, &identity.seen).is_empty()
+            if arrivals_of(arrival, &ctx.arrivable, &identity.seen).is_empty()
                 || identity.ingest.as_ref().is_some_and(|i| i.downloading)
             {
                 return false;
@@ -1848,7 +1869,7 @@ impl ReplaySource<'_> {
         };
         // What arrived this step. A change that fires now was around these
         // and around whatever arrived while it was pending.
-        let arrivals = arrivals_of(arrival, &ctx.pool, &identity.seen);
+        let arrivals = arrivals_of(arrival, &ctx.arrivable, &identity.seen);
         // The arrivals' tracks, for the credit below and the fold. Read up
         // front so the reconcile below borrows nothing from `self`.
         let new_tracks: BTreeMap<String, Vec<GpsPoint>> = arrivals
