@@ -1,27 +1,36 @@
 // Banners render above the Stack and the topmost owns the top safe-area padding. When a banner shows, screens must exclude the top edge to avoid
 // double padding. This context tracks banner state and exposes the right edges.
 
-import React, { createContext, useContext, useMemo, ReactNode } from 'react';
-import { Platform, useWindowDimensions } from 'react-native';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  ReactNode,
+} from 'react';
+import {
+  I18nManager,
+  Platform,
+  View,
+  useWindowDimensions,
+  type LayoutChangeEvent,
+  type ViewInstance,
+} from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { Edge, EdgeInsets } from 'react-native-safe-area-context';
 
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useSyncHealth } from '@/shared/native/useSyncHealth';
 import { useEngineStatus } from '@/shared/native/engineStatus';
-import { spacing } from '@/theme';
-import {
-  pickTopBanner,
-  padsStatusBar,
-  stackHeight,
-  useTopBannerHeights,
-  type ShownBanner,
-  type TopBanner,
-} from './topBanner';
+import { pickTopBanner, padsStatusBar, type ShownBanner, type TopBanner } from './topBanner';
 
 import { useNetwork } from './NetworkContext';
 import { useRemoteLinkStatus } from './remoteLinkStatus';
-import { stackHeaderOptions, type SheetWindow } from './screenHeaders';
+import { headerRowAnchor, useNoticeAnchor } from './noticeAnchor';
+import { nativeHeaderBarHeight, stackHeaderOptions, type SheetWindow } from './screenHeaders';
 import { useTheme } from './useTheme';
 
 interface TopSafeAreaContextValue {
@@ -123,39 +132,6 @@ export function useBannerTopPadding(self: ShownBanner): number {
   return useBannerPadsStatusBar(self) ? insets.top : 0;
 }
 
-/**
- * Where each status pill in the floating stack starts, given the pills' drawn
- * heights from the top down: the first below every banner in the top slot, so it
- * never covers one, or under the inset when the slot is empty, and each after it
- * below the one above. The stack floats over the header a screen draws rather
- * than below it, and passes touches through, so the header's buttons stay
- * pressable beneath it.
- */
-export function useFloatingPillTops(heights: readonly number[]): number[] {
-  const insets = useSafeAreaInsets();
-  const slot = useTopBannerHeights((s) => stackHeight(s.heights));
-  return pillStack(insets.top, slot, heights);
-}
-
-/** The first pill's top from the status-bar inset and the banner slot's height. */
-export function floatingPillTop(inset: number, slot: number): number {
-  return Math.max(inset, slot) + spacing.xs;
-}
-
-/**
- * One top per pill, `spacing.xs` apart, each starting below the whole height of
- * the pill above it, so no two pills overlap however tall their text wraps.
- */
-export function pillStack(inset: number, slot: number, heights: readonly number[]): number[] {
-  const tops: number[] = [];
-  let next = floatingPillTop(inset, slot);
-  for (const height of heights) {
-    tops.push(next);
-    next += height + spacing.xs;
-  }
-  return tops;
-}
-
 export function useScreenSafeAreaEdges(): Edge[] {
   const { screenEdges } = useTopSafeArea();
   return screenEdges;
@@ -164,23 +140,64 @@ export function useScreenSafeAreaEdges(): Edge[] {
 /** The device's own insets, which a view covering the whole window clears, set beneath the slot. */
 const WindowInsetsContext = createContext<EdgeInsets | null>(null);
 
+const stackHostStyle = { flex: 1 };
+
 /**
  * The insets the stack is laid out in. A banner in the top slot pads the status bar and pushes
  * the stack down beneath it, so beneath a filled slot the status bar is already cleared and the
  * stack sees no top inset: every native header starts flush under the banner and no screen pads
  * the status bar a second time. A view that covers the whole window, as a modal does, reads the
  * device's insets back through `WindowInsets`.
+ *
+ * The stack's own view is measured in the window, and the header row it starts is published as
+ * the notice's fallback box for a screen with no jobs mark, so the notice sits where the header
+ * draws whether or not a banner fills the slot.
  */
 export function BeneathTopSlot({ children }: { children: ReactNode }) {
   const { hasTopBanner } = useTopSafeArea();
   const device = useSafeAreaInsets();
+  const { width: barWidth } = useWindowDimensions();
   const beneath = useMemo(
     () => (hasTopBanner ? { ...device, top: 0 } : device),
     [hasTopBanner, device]
   );
+  const stackRef = useRef<ViewInstance>(null);
+  // Null until the window has answered, so a filled slot publishes no header row
+  // before the stack's place is known rather than one beneath the banner.
+  const [stackTop, setStackTop] = useState<number | null>(null);
+  const measureStack = useCallback(() => {
+    stackRef.current?.measureInWindow((_x, y) => setStackTop(y));
+  }, []);
+
+  useEffect(() => {
+    measureStack();
+  }, [measureStack, hasTopBanner, barWidth, device.top]);
+
+  useEffect(() => {
+    const placed =
+      hasTopBanner && stackTop === null
+        ? null
+        : headerRowAnchor({
+            barWidth,
+            rtl: I18nManager.isRTL,
+            hasTopBanner,
+            stackTop: stackTop ?? 0,
+            deviceTop: device.top,
+            headerHeight: nativeHeaderBarHeight(Platform.OS),
+          });
+    useNoticeAnchor.getState().publishHeader(placed);
+  }, [barWidth, hasTopBanner, stackTop, device.top]);
+
+  useEffect(() => () => useNoticeAnchor.getState().publishHeader(null), []);
+
+  const onLayout = (_event: LayoutChangeEvent) => measureStack();
   return (
     <WindowInsetsContext.Provider value={device}>
-      <SafeAreaInsetsContext.Provider value={beneath}>{children}</SafeAreaInsetsContext.Provider>
+      <SafeAreaInsetsContext.Provider value={beneath}>
+        <View ref={stackRef} style={stackHostStyle} onLayout={onLayout}>
+          {children}
+        </View>
+      </SafeAreaInsetsContext.Provider>
     </WindowInsetsContext.Provider>
   );
 }

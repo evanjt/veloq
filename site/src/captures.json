@@ -1,4 +1,62 @@
 {
+  "connect-detection-lab": {
+    "sha": "d2d7ee9b70",
+    "build": "headless",
+    "theme": "light",
+    "walk": {
+      "connect": "detection-lab",
+      "crop": "detection-lab"
+    },
+    "sources": {
+      "web/connect/pages/DetectionLab.tsx": "3b8c7f980bd8120e8b46d46beda00830774dbb07"
+    },
+    "bounds": {
+      "left": 248,
+      "top": 64,
+      "right": 1424,
+      "bottom": 884
+    },
+    "picture": "site/src/assets/walks/connect-detection-lab.png",
+    "dark": {
+      "picture": "site/src/assets/walks/connect-detection-lab--dark.png",
+      "build": "headless",
+      "bounds": {
+        "left": 248,
+        "top": 64,
+        "right": 1424,
+        "bottom": 884
+      }
+    }
+  },
+  "connect-fitness": {
+    "sha": "d2d7ee9b70",
+    "build": "headless",
+    "theme": "light",
+    "walk": {
+      "connect": "fitness",
+      "crop": "fitness-overview"
+    },
+    "sources": {
+      "web/connect/pages/FitnessPane.tsx": "41bfab7f4ddad142100bcaeca42a79d57aaaca12"
+    },
+    "bounds": {
+      "left": 248,
+      "top": 134,
+      "right": 1409,
+      "bottom": 2352
+    },
+    "picture": "site/src/assets/walks/connect-fitness.png",
+    "dark": {
+      "picture": "site/src/assets/walks/connect-fitness--dark.png",
+      "build": "headless",
+      "bounds": {
+        "left": 248,
+        "top": 134,
+        "right": 1409,
+        "bottom": 2352
+      }
+    }
+  },
   "detection-preview": {
     "sha": "a9d0dc33d9",
     "build": "a9d0dc33d9+26f9bb31",

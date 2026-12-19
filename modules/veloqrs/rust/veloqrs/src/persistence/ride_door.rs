@@ -399,6 +399,7 @@ pub fn find(conn: &Connection, reference: &RideRef) -> SqlResult<Placed> {
             .sport
             .clone()
             .unwrap_or_else(|| "Other".to_string()),
+        elapsed_secs: None,
     });
     let Some(first) = reference.holders.first() else {
         return place_by_identity(conn, identity.as_ref());

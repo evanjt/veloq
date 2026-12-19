@@ -17,10 +17,14 @@
 //! original holds it: [`temperature`] reads such an original once and adds the
 //! series and the average, and nothing else.
 //!
+//! A part stored under an older derivation version is written again by
+//! [`rederive`] from the kept original or the series as served.
+//!
 //! The pass is resumable: a batch asks for the keys after a cursor, so a key
 //! that fails is passed over within a run and met again by the next one.
 
-mod temperature;
+pub(crate) mod rederive;
+pub(crate) mod temperature;
 
 use crate::net::garmin::ingest::{IngestError, Ingested, Kept, finish_batch, settle};
 use crate::persistence::originals::original_of;
@@ -163,7 +167,11 @@ fn source_of(conn: &rusqlite::Connection, key: &str) -> SourceKind {
 /// Prepare the bytes of a kept original of `format`. It stands alone, so no
 /// collection index names it. A health session is parsed as a session, never
 /// by the FIT decoder.
-fn prepare_kept(key: &str, format: &str, bytes: &[u8]) -> Result<super::Prepared, IngestError> {
+pub(crate) fn prepare_kept(
+    key: &str,
+    format: &str,
+    bytes: &[u8],
+) -> Result<super::Prepared, IngestError> {
     if format == "health" {
         let session: crate::persistence::health_session::HealthSession =
             serde_json::from_slice(bytes).map_err(|e| IngestError::Storage(e.to_string()))?;
@@ -331,6 +339,7 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
     FfiStartOutcome::Started
 }
 
+pub use rederive::start_pass as start_rederive_pass;
 pub use temperature::start_backfill as start_temperature_backfill;
 
 #[cfg(test)]

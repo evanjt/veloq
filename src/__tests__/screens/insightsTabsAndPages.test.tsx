@@ -456,7 +456,7 @@ describe('insightsTabsAndPages', () => {
       }
     );
 
-    it('carries the jobs mark in the title bar, before the beta marker and the about button', async () => {
+    it('carries the jobs mark at the far right of the title bar, after the beta marker and the about button', async () => {
       Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
       mockParams.current = { tab: 'routes' };
       await render(<InsightsScreen />);
@@ -465,10 +465,10 @@ describe('insightsTabsAndPages', () => {
         .findAll((node) => typeof node.props.testID === 'string' && typeof node.type === 'string')
         .map((node) => node.props.testID as string);
       expect(ids).toContain('background-jobs-header-item');
-      expect(ids.indexOf('background-jobs-header-item')).toBeLessThan(
+      expect(ids.indexOf('background-jobs-header-item')).toBeGreaterThan(
         ids.indexOf('insights-beta-marker')
       );
-      expect(ids.indexOf('background-jobs-header-item')).toBeLessThan(
+      expect(ids.indexOf('background-jobs-header-item')).toBeGreaterThan(
         ids.indexOf('insights-about-button')
       );
     });

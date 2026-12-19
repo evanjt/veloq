@@ -956,11 +956,37 @@ const CONTRACTS: Contract[] = [
     },
     b: { file: `${TILE_ANDROID}/VeloqImportModule.kt`, has: 'Name("VeloqImport")' },
   },
-  {
-    agree: 'the import module defines keepRunning, which the import service bridge calls',
-    a: { file: `${TILE_ANDROID}/VeloqImportModule.kt`, has: 'Function("keepRunning")' },
-    b: { file: 'src/shared/native/importService.ts', has: "('VeloqImport')?.keepRunning(" },
-  },
+  ...[
+    ['keepRunning', 'keepRunning(importNoticeTexts(), preparing)'],
+    ['releasePreparing', 'releasePreparing()'],
+    ['stage', 'module.stage(sources, dir)'],
+    ['stageProgress', 'stageProgress()'],
+    ['cancelStage', 'cancelStage()'],
+  ].flatMap(([name, call]) => [
+    {
+      agree: `the Android import module defines ${name}, which the import bridge calls`,
+      a: { file: `${TILE_ANDROID}/VeloqImportModule.kt`, has: `Function("${name}")` },
+      b: { file: 'src/shared/native/importService.ts', has: call },
+    },
+    {
+      agree: `the iOS import module defines ${name}, which the import bridge calls`,
+      a: { file: 'modules/veloq-widget/ios/VeloqImportModule.swift', has: `Function("${name}")` },
+      b: { file: 'src/shared/native/importService.ts', has: call },
+    },
+  ]),
+  ...[
+    ['Android', `${TILE_ANDROID}/VeloqImportModule.kt`],
+    ['iOS', 'modules/veloq-widget/ios/VeloqImportModule.swift'],
+  ].map(([platform, file]) => ({
+    agree: `the ${platform} copy rejects a cancel with the code the import bridge reads`,
+    a: { file, has: '"ERR_IMPORT_STAGE_CANCELLED"' },
+    b: { file: 'src/shared/native/importService.ts', has: "'ERR_IMPORT_STAGE_CANCELLED'" },
+  })),
+  ...['copying', 'scanning', 'scanCounts', 'scanSeen'].map((text) => ({
+    agree: `the import service draws the ${text} text the import bridge hands it`,
+    a: { file: `${TILE_ANDROID}/ImportService.kt`, has: `extra("${text}")` },
+    b: { file: 'src/shared/native/importService.ts', has: `${text}: i18n.t(` },
+  })),
   {
     agree: 'the import service reads the phases the engine writes into its job read',
     a: { file: `${TILE_ANDROID}/ImportService.kt`, has: 'phase == "done" || phase == "stopped"' },
@@ -968,6 +994,16 @@ const CONTRACTS: Contract[] = [
       file: `${RUST}/net/import/mod.rs`,
       has: /State::Done => "done",[\s\S]*?State::Stopped\(_\) => "stopped",/,
     },
+  },
+  {
+    agree: 'the import service and task stay through the scanning phase the engine writes',
+    a: { file: `${TILE_ANDROID}/ImportService.kt`, has: 'phase == "scanning"' },
+    b: { file: `${RUST}/net/import/mod.rs`, has: 'State::Scanning => "scanning",' },
+  },
+  {
+    agree: 'the iOS import task stays through the scanning phase the engine writes',
+    a: { file: 'modules/veloq-widget/ios/VeloqImportTask.swift', has: 'phase == "scanning"' },
+    b: { file: `${RUST}/net/import/mod.rs`, has: 'State::Scanning => "scanning",' },
   },
   {
     agree:

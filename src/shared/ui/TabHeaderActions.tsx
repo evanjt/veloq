@@ -4,15 +4,15 @@ import { BackgroundJobsHeaderItem } from '@/features/settings/components/Backgro
 import { Stack } from './Stack';
 
 /**
- * The trailing actions of a tab's title bar. The jobs mark is always the
- * leftmost, so it sits in the same place on every tab; the tab's own actions
- * follow it.
+ * The trailing actions of a tab's title bar. The jobs mark is always the last,
+ * at the far right, so it sits in the same place on every tab as the action
+ * pressed least; the tab's own actions come before it.
  */
 export function TabHeaderActions({ children }: { children?: React.ReactNode }) {
   return (
     <Stack row gap="xs">
-      <BackgroundJobsHeaderItem />
       {children}
+      <BackgroundJobsHeaderItem />
     </Stack>
   );
 }

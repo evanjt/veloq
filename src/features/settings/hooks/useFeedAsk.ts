@@ -24,7 +24,6 @@ import { useNotificationPrompt } from '../stores/NotificationPromptStore';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
 import { useUsesGarmin } from './useGarminOffer';
 import { useDaysOfUse, useLaunchSurfaces, useQuietPeriod } from './useLaunchSurfaces';
-import { useStreamBackfill } from './useStreamBackfill';
 
 /** The feed's tour offer, or null where it has nothing to offer. */
 export function useTourOffer(): TourOffer | null {
@@ -106,10 +105,8 @@ export function useSupportEligible(): boolean {
  */
 export function useFeedAsk(garmin: boolean): LaunchAsk | null {
   const setAskEligible = useWhatsNewStore((s) => s.setAskEligible);
-  const { awaitingConsent } = useStreamBackfill();
   const eligible: Record<Exclude<LaunchAsk, 'restore'>, boolean> = {
     sectionsChanged: useSectionsChangedEligible(),
-    seriesConsent: awaitingConsent,
     tourOffer: useTourOffer() !== null,
     notifications: useNotificationsEligible(),
     garmin,

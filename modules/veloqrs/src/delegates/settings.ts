@@ -28,6 +28,7 @@ import type {
   FfiExperimentalExamples,
   FfiRecordScreenData,
   FfiBackgroundJobsData,
+  FfiJobsListData,
   FfiProfileField,
   FfiProfileFieldEntry,
   FfiThresholdField,
@@ -373,6 +374,16 @@ export function getExperimentalExamples(host: DelegateHost): FfiExperimentalExam
 export function getBackgroundJobsData(host: DelegateHost): FfiBackgroundJobsData | undefined {
   if (!host.ready) return undefined;
   return host.timed('getBackgroundJobsData', () => host.engine.settings().backgroundJobsData());
+}
+
+/**
+ * Every engine job as one row, with the day's request share and the newest
+ * past runs. Read when a job settles or activities land, never on the
+ * progress poll.
+ */
+export function getJobsListData(host: DelegateHost): FfiJobsListData | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getJobsListData', () => host.engine.settings().jobsListData());
 }
 
 /**

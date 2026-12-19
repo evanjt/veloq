@@ -31,19 +31,12 @@
 export type LaunchModal = 'libraryRebuilt';
 
 export type LaunchAsk =
-  | 'restore'
-  | 'sectionsChanged'
-  | 'seriesConsent'
-  | 'tourOffer'
-  | 'notifications'
-  | 'garmin'
-  | 'support';
+  'restore' | 'sectionsChanged' | 'tourOffer' | 'notifications' | 'garmin' | 'support';
 
 /** The order a session after the quiet period picks its one ask in. */
 const ASK_ORDER: readonly LaunchAsk[] = [
   'restore',
   'sectionsChanged',
-  'seriesConsent',
   'tourOffer',
   'notifications',
   'garmin',

@@ -533,6 +533,11 @@ impl OriginalSource for NoSource {
 
 static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// Whether a repair pass is working the owed parts now.
+pub(crate) fn running() -> bool {
+    RUNNING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 /// The install the app has started its owed work on, `u64::MAX` before it
 /// has. A reader's note starts the pass only on that install, so a library
 /// opened for anything short of the app's own start, a test's or a scratch

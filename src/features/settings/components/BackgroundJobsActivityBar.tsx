@@ -50,6 +50,7 @@ const RUN_TITLE_KEYS = {
   libraryCheck: 'backgroundJobs.libraryCheck',
   partRepair: 'backgroundJobs.partRepair',
   temperatureBackfill: 'backgroundJobs.temperatureBackfill',
+  partRederive: 'backgroundJobs.partRederive',
 } as const;
 
 function runTitle(t: TFunction, job: string): string {

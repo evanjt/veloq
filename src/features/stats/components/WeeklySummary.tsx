@@ -4,7 +4,7 @@ import { useMetricSystem } from '@/shared/app';
 import { formatPercent } from '@/shared/format';
 import type { ParseKeys, TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { layout, typography, spacing } from '@/theme';
+import { spacing } from '@/theme';
 import { glyphMove, verdictRung, type TrendMetric } from '@/shared/format/trend';
 import { spokenVerdict } from '@/shared/format/spoken';
 import { RangeCoverage } from 'veloqrs';
@@ -31,8 +31,6 @@ import {
   ErrorState,
   PeriodPicker,
   type PeriodPickerOption,
-  Shimmer,
-  SkeletonGroup,
   StatTile,
   type StatTileDelta,
 } from '@/shared/ui';
@@ -126,31 +124,6 @@ function statDelta(stat: SummaryStat, move: StatMove | null): StatTileDelta | un
   };
 }
 
-/** The four-cell stats grid while its totals load, each cell the size of the stat it becomes. */
-function StatsGridSkeleton() {
-  return (
-    <SkeletonGroup testID="weekly-summary-skeleton">
-      <View style={styles.statsGrid} testID="weekly-summary-skeleton-stats">
-        {[0, 1, 2, 3].map((cell) => (
-          <View key={cell} testID="weekly-summary-skeleton-cell" style={styles.statItem}>
-            <Shimmer
-              width="60%"
-              height={typography.statsValue.lineHeight}
-              borderRadius={layout.borderRadiusXs}
-            />
-            <Shimmer
-              width="40%"
-              height={typography.label.lineHeight}
-              borderRadius={layout.borderRadiusXs}
-              style={styles.statLabelPlaceholder}
-            />
-          </View>
-        ))}
-      </View>
-    </SkeletonGroup>
-  );
-}
-
 interface WeeklySummaryProps {
   /** The card's part of the fitness screen read, which the screen makes once. */
   training: TrainingCardsRead;
@@ -170,7 +143,7 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
   // Every range's two windows, totals and moves come from the fitness screen
   // read, judged once by the engine, so a tap between ranges reads nothing
   // and the week says what the home card says.
-  const { data, isPending, error: readError, retry } = training;
+  const { data, error: readError, retry } = training;
   const comparison = data.comparisons?.[timeRange] ?? null;
   const currentStats = comparison?.current ?? NO_TOTALS;
 
@@ -182,10 +155,6 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
     () => getTimeRangeLabel(timeRange, t, comparison),
     [timeRange, t, comparison]
   );
-
-  // The engine read settles in a tick; once it has, the empty-state branch
-  // handles a period with nothing in it rather than spinning indefinitely.
-  const isLoading = isPending;
 
   const header = (
     <View style={styles.header}>
@@ -207,7 +176,7 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
   );
 
   // Show empty state if no activities in current period
-  if (readError != null || (!isLoading && currentStats.count === 0)) {
+  if (readError != null || currentStats.count === 0) {
     return (
       <View style={styles.container} testID="weekly-summary">
         {header}
@@ -244,37 +213,27 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
       {header}
 
       <View testID="weekly-summary-body" style={{ minHeight: bodyHeight }} onLayout={onBodyLayout}>
-        {isLoading ? (
-          <StatsGridSkeleton />
-        ) : (
-          <>
-            {/* Stats grid */}
-            <View style={styles.statsGrid} testID="weekly-summary-stats">
-              {(
-                [
-                  ['count', String(currentStats.count), t('stats.activities')],
-                  ['duration', formatDurationHuman(currentStats.duration), t('activity.duration')],
-                  [
-                    'distance',
-                    formatDistance(currentStats.distance, isMetric),
-                    t('activity.distance'),
-                  ],
-                  ['tss', formatLoad(currentStats.tss), t('metrics.load')],
-                ] as const
-              ).map(([stat, value, label]) => (
-                <View key={stat} testID={`weekly-summary-cell-${stat}`} style={styles.statItem}>
-                  <StatTile
-                    testID={`weekly-summary-${stat}`}
-                    size="md"
-                    label={label}
-                    value={value}
-                    delta={statDelta(stat, comparison?.moves[stat] ?? null)}
-                  />
-                </View>
-              ))}
+        {/* Stats grid */}
+        <View style={styles.statsGrid} testID="weekly-summary-stats">
+          {(
+            [
+              ['count', String(currentStats.count), t('stats.activities')],
+              ['duration', formatDurationHuman(currentStats.duration), t('activity.duration')],
+              ['distance', formatDistance(currentStats.distance, isMetric), t('activity.distance')],
+              ['tss', formatLoad(currentStats.tss), t('metrics.load')],
+            ] as const
+          ).map(([stat, value, label]) => (
+            <View key={stat} testID={`weekly-summary-cell-${stat}`} style={styles.statItem}>
+              <StatTile
+                testID={`weekly-summary-${stat}`}
+                size="md"
+                label={label}
+                value={value}
+                delta={statDelta(stat, comparison?.moves[stat] ?? null)}
+              />
             </View>
-          </>
-        )}
+          ))}
+        </View>
       </View>
     </View>
   );
@@ -294,8 +253,5 @@ const styles = StyleSheet.create({
   statItem: {
     width: '50%',
     paddingHorizontal: spacing.xs,
-  },
-  statLabelPlaceholder: {
-    marginTop: spacing.xxs,
   },
 });

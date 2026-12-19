@@ -37,6 +37,7 @@ const FILTER: FeedFilter = {
   distance: null,
   duration: null,
   labels: new Set(),
+  importRun: null,
 };
 
 const row = (id: string, name: string) => ({

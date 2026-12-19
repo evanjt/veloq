@@ -7,3 +7,8 @@ import { sync } from 'veloqrs';
 export function setBackfillCapLifted(lifted: boolean): void {
   sync.setBackfillCapLifted(lifted);
 }
+
+/** Draws an upgrade's catch-up at the install's own daily share, or puts the slower pace back. */
+export function setCatchUpFaster(faster: boolean): void {
+  sync.setCatchUpFaster(faster);
+}

@@ -6,6 +6,7 @@ use std::io::Write;
 use std::ops::ControlFlow;
 use std::path::Path;
 
+use veloq_import::TextFault;
 use veloq_import::walk::{self, Entry};
 
 /// A ride recorded by the app, kept as hex text in the engine's fixtures.
@@ -198,8 +199,41 @@ fn a_text_ride_decodes_by_its_root_element() {
         .expect("a GPX root is a text ride")
         .expect_err("a broken document does not decode");
     assert!(
-        broken.starts_with("the gpx file did not decode: "),
+        matches!(&broken, TextFault::Failed(reason) if reason.starts_with("the gpx file did not decode: ")),
         "{broken}"
+    );
+}
+
+/// Scenario: a GPX of route points only, a TCX course whose trackpoints carry
+/// no time, and a GPX with no points at all.
+///
+/// Expected behaviour: the route and the course are refused as no recording,
+/// naming their format; the document with no points is a failure, as a broken
+/// document is.
+#[test]
+fn a_route_or_course_without_timed_points_is_refused_as_no_recording() {
+    let route = br#"<?xml version="1.0"?><gpx version="1.1" xmlns="http://www.topografix.com/GPX/1/1"><rte><rtept lat="46.0" lon="7.0"/><rtept lat="46.1" lon="7.1"/></rte></gpx>"#;
+    let course = br#"<?xml version="1.0"?><TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Courses><Course><Name>Loop</Name><Track><Trackpoint><Position><LatitudeDegrees>47.0</LatitudeDegrees><LongitudeDegrees>8.0</LongitudeDegrees></Position></Trackpoint></Track></Course></Courses></TrainingCenterDatabase>"#;
+
+    let refused = veloq_import::read_text_ride(route)
+        .expect("a GPX is a text ride")
+        .err()
+        .expect("a route has no recording");
+    assert_eq!(refused, TextFault::NoRecording { format: "gpx" });
+
+    let refused = veloq_import::read_text_ride(course)
+        .expect("a TCX is a text ride")
+        .err()
+        .expect("a course has no recording");
+    assert_eq!(refused, TextFault::NoRecording { format: "tcx" });
+
+    let empty = veloq_import::read_text_ride(b"<gpx/>")
+        .expect("a GPX root is a text ride")
+        .err()
+        .expect("a document with no points has no recording");
+    assert!(
+        matches!(&empty, TextFault::Failed(reason) if reason == "the gpx file did not decode: the GPX holds no track points"),
+        "{empty:?}"
     );
 }
 

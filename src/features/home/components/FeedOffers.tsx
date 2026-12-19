@@ -14,7 +14,6 @@ import {
   RestoreOfferCard,
   RestoredPacksCard,
   SectionsChangedCard,
-  StreamConsentCard,
   TourOfferCard,
   WhatsNewCard,
   useFeedAsk,
@@ -33,7 +32,6 @@ export function FeedOffers() {
       {/* What a restore found is not an ask. The restore offer draws it while it holds the slot. */}
       {ask === 'restore' ? <RestoreOfferCard /> : <RestoredPacksCard />}
       {ask === 'sectionsChanged' ? <SectionsChangedCard /> : null}
-      {ask === 'seriesConsent' ? <StreamConsentCard /> : null}
       {ask === 'tourOffer' ? <TourOfferCard /> : null}
       {ask === 'notifications' ? <NotificationsCard /> : null}
       {ask === 'garmin' ? <GarminOfferCard offer={garmin.offer} decline={garmin.decline} /> : null}

@@ -714,6 +714,14 @@ export function stackHeaderOptions(os: string, isDark: boolean, topSlotFilled = 
 }
 
 /**
+ * The height of the native stack header's bar, beneath the status bar inset. A notice with no
+ * mark in front centres on half of it, so it sits in the header's row.
+ */
+export function nativeHeaderBarHeight(os: string): number {
+  return os === 'android' ? 56 : 44;
+}
+
+/**
  * The back-gesture options of a root stack screen. iOS 26 and later pops a pushed screen with a
  * drag that starts anywhere on it, which on a screen whose whole content is a map takes every
  * quick rightward pan. A map-hero screen turns that off and keeps the system's edge swipe, so the

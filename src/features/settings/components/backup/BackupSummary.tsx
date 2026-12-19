@@ -16,6 +16,7 @@ import { settingsStyles } from '../settingsStyles';
 import { RecoveryKeyRow } from '../RecoveryKeyRow';
 import { BackupStatusLine } from '../BackupStatusLine';
 import { CarrierFailure } from './CarrierFailure';
+import { CatchUpSection } from './CatchUpSection';
 import { describeBackupRun } from './describeBackupRun';
 import { backupStyles as styles } from './backupStyles';
 import {
@@ -168,6 +169,8 @@ export function BackupSummaryView({
           <RecoveryKeyRow status={run.keyStatus} />
         </RowGroup>
       </SettingsCard>
+
+      <CatchUpSection catchUp={backupStatus?.catchUp} onFaster={destinations.onCatchUpFaster} />
 
       <SettingsCard>
         <RowGroup>

@@ -26,6 +26,7 @@ import { offerRestorePrompt } from '@/features/settings/lib/backup/restorePrompt
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { initialiseI18n } from '@/i18n';
 import { SyncPill } from '@/shared/ui/SyncPill';
+import { formatDateSpan } from '@/shared/format/format';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
 jest.mock('@/shared/app/NetworkContext', () => ({
@@ -63,6 +64,7 @@ jest.mock('react-i18next', () =>
       `feed.emptyLibrary.pausedBody:${v?.source}`,
     'feed.emptyLibrary.emptyBodyHealth': (v: { source?: string }) =>
       `feed.emptyLibrary.emptyBodyHealth:${v?.source}`,
+    'feed.filter.importRun': (v: { date?: string }) => `feed.filter.importRun:${v?.date}`,
   })
 );
 
@@ -94,12 +96,20 @@ jest.mock('expo-router', () =>
       useIsFocused: () => mockFocused,
       Stack: require('../__shared__/nativeHeaderStandIn').Stack,
     }),
+    () => ({
+      ...jest.requireActual('expo-router'),
+      useIsFocused: () => true,
+      Stack: require('../__shared__/nativeHeaderStandIn').Stack,
+      useLocalSearchParams: () => mockRouteParams,
+      useRouter: () => ({ setParams: mockSetRouteParams, push: jest.fn(), back: jest.fn() }),
+    }),
   ])
 );
 
 jest.mock('@/shared/app/TopSafeAreaContext', () => ({
   useTopSafeArea: () => ({ screenEdges: [] }),
   useScreenSafeAreaEdges: () => [],
+  useWindowInsets: () => ({ top: 40, bottom: 0, left: 0, right: 0 }),
 }));
 
 jest.mock('veloqrs', () =>
@@ -349,22 +359,6 @@ jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () =>
   )
 );
 
-jest.mock('@/features/settings/components/StreamConsentCard', () =>
-  require('../__shared__/moduleVariants').variants(
-    '@/features/settings/components/StreamConsentCard',
-    [
-      () => jest.requireActual('@/features/settings/components/StreamConsentCard'),
-      () => ({
-        StreamConsentCard: () => {
-          const { View: Pinned } = jest.requireActual('react-native');
-          return <Pinned testID="stand-in-stream-consent-card" />;
-        },
-      }),
-    ],
-    1
-  )
-);
-
 jest.mock('@/shared/storage/platformRecord', () =>
   require('../__shared__/moduleVariants').variants(
     '@/shared/storage/platformRecord',
@@ -596,6 +590,16 @@ function renderFeedFeedRestoreOffer() {
 
 let mockFocused = true;
 
+let mockRouteParams: Record<string, string | undefined> = {};
+
+const mockSetRouteParams = jest.fn();
+
+const mockSearchFeedCards = jest.fn((_query: { filters?: { importRun?: number } }) => ({
+  cards: [],
+  matchedCount: 0,
+  hasMore: false,
+}));
+
 let mockActivities: { id: string }[] = [];
 
 async function renderFeedDuringFirstSync() {
@@ -640,7 +644,6 @@ describe('feedEmptyLibraryCause', () => {
     useVariant('@/features/maps/components/TerrainSnapshotWebView', 0);
     useVariant('@/features/maps/lib/storage/terrainPreviewCache', 0);
     useVariant('react-native/Libraries/Utilities/useWindowDimensions', 0);
-    useVariant('@/features/settings/components/StreamConsentCard', 0);
     useVariant('@/shared/storage/platformRecord', 0);
     useVariant('@/features/settings/lib/autobackup/webdavConfig', 0);
     useVariant('@/features/settings/lib/autobackup/backends', 0);
@@ -795,7 +798,6 @@ describe('feedErrorState', () => {
     useVariant('@/features/maps/components/TerrainSnapshotWebView', 0);
     useVariant('@/features/maps/lib/storage/terrainPreviewCache', 0);
     useVariant('react-native/Libraries/Utilities/useWindowDimensions', 0);
-    useVariant('@/features/settings/components/StreamConsentCard', 0);
     useVariant('@/shared/storage/platformRecord', 0);
     useVariant('@/features/settings/lib/autobackup/webdavConfig', 0);
     useVariant('@/features/settings/lib/autobackup/backends', 0);
@@ -847,7 +849,6 @@ describe('feedFailedEngine', () => {
     useVariant('@/features/maps/components/TerrainSnapshotWebView', 0);
     useVariant('@/features/maps/lib/storage/terrainPreviewCache', 0);
     useVariant('react-native/Libraries/Utilities/useWindowDimensions', 0);
-    useVariant('@/features/settings/components/StreamConsentCard', 0);
     useVariant('@/shared/storage/platformRecord', 0);
     useVariant('@/features/settings/lib/autobackup/webdavConfig', 0);
     useVariant('@/features/settings/lib/autobackup/backends', 0);
@@ -904,7 +905,6 @@ describe('feedPinnedCardGap', () => {
     useVariant('@/features/maps/components/TerrainSnapshotWebView', 0);
     useVariant('@/features/maps/lib/storage/terrainPreviewCache', 0);
     useVariant('react-native/Libraries/Utilities/useWindowDimensions', 1);
-    useVariant('@/features/settings/components/StreamConsentCard', 1);
     useVariant('@/shared/storage/platformRecord', 0);
     useVariant('@/features/settings/lib/autobackup/webdavConfig', 0);
     useVariant('@/features/settings/lib/autobackup/backends', 0);
@@ -943,7 +943,7 @@ describe('feedPinnedCardGap', () => {
       await renderFeedFeedPinnedCardGap();
       const cards = screen.getByTestId('home-head-cards');
       expect(StyleSheet.flatten(cards.props.style).paddingHorizontal).toBe(CARD_MARGIN);
-      for (const card of ['stand-in-stream-consent-card', 'stand-in-pending-uploads-card']) {
+      for (const card of ['stand-in-pending-uploads-card']) {
         expect(within(cards).getByTestId(card)).toBeTruthy();
       }
     });
@@ -970,11 +970,11 @@ describe('feedPinnedCardGap', () => {
       expect(screen.queryByTestId('home-filter-panel')).toBeNull();
     });
 
-    it('carries the jobs mark in the title bar, before the filter button', async () => {
+    it('carries the jobs mark in the title bar, at the far right after the filter button', async () => {
       await renderFeedFeedPinnedCardGap(fontScale);
       const order = drawOrder();
       expect(order).toContain('background-jobs-header-item');
-      expect(order.indexOf('background-jobs-header-item')).toBeLessThan(
+      expect(order.indexOf('background-jobs-header-item')).toBeGreaterThan(
         order.indexOf('home-filter-button')
       );
     });
@@ -1057,6 +1057,112 @@ describe('feedPinnedCardGap', () => {
   });
 });
 
+describe('feedImportRun', () => {
+  beforeAll(() => {
+    useVariant('@/shared/app/navigation', 1);
+    useVariant('@/shared/native/syncRefresh', 1);
+    useVariant('expo-router', 4);
+    useVariant('veloqrs', 0);
+    useVariant('@/shared/native/engine', 0);
+    useVariant('@/features/activity/hooks', 0);
+    useVariant('@/features/home', 0);
+    useVariant('@/features/recording', 0);
+    useVariant('@/features/maps/components/TerrainSnapshotWebView', 0);
+    useVariant('@/features/maps/lib/storage/terrainPreviewCache', 0);
+    useVariant('react-native/Libraries/Utilities/useWindowDimensions', 0);
+    useVariant('@/shared/storage/platformRecord', 0);
+    useVariant('@/features/settings/lib/autobackup/webdavConfig', 0);
+    useVariant('@/features/settings/lib/autobackup/backends', 0);
+    useVariant('@/features/settings/hooks/useBackup', 0);
+    useVariant('@/features/settings/components/WebdavConfigForm', 0);
+  });
+
+  /**
+   * Scenario: a link from an import result opens the feed with its route naming
+   * the import run, and the athlete clears that narrowing from its chip.
+   *
+   * Expected behaviour: the feed reads the engine over the whole library with that
+   * run, names it in a chip by the day the import began, and the route parameter
+   * is spent so a return to the feed does not narrow it again. The chip's cross
+   * clears that run alone and the engine read drops it.
+   */
+
+  const IMPORT_DAY = formatDateSpan('2026-03-04', null);
+  const importHistory = [
+    {
+      runId: 7,
+      startedAt: new Date(2026, 2, 4, 12).getTime() / 1000,
+      confirmed: true,
+      state: 0,
+      origin: 0,
+      scanned: {},
+      outcomes: {},
+    },
+  ];
+
+  function renderImportRunFeed() {
+    (getEngine as jest.Mock).mockReturnValue({
+      getActivityHighlightsBundle: () => ({ indicators: [], routeHighlights: [], newGround: [] }),
+      getFeedFilterBounds: () => undefined,
+      getLibrarySources: () => [],
+      getLibraryState: () => ({ running: false, failed: [], capabilities: [] }),
+      getSyncStatus: () => ({ state: 0, inFlight: 0, completed: 0, total: 0 }),
+      getSetting: () => undefined,
+      importHistory: () => importHistory,
+      searchFeedCards: mockSearchFeedCards,
+      subscribe: () => () => {},
+    });
+    useAuthStore.setState({ isAuthenticated: true, athleteId: 'i1' });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={client}>
+        <FeedScreen />
+      </QueryClientProvider>
+    );
+  }
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.clearAllMocks();
+    mockRouteParams = { importRun: '7' };
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    mockRouteParams = {};
+  });
+
+  it('opens narrowed to the run the route names, and reads the engine with it', async () => {
+    await renderImportRunFeed();
+
+    expect(mockSearchFeedCards).toHaveBeenLastCalledWith(
+      expect.objectContaining({ filters: expect.objectContaining({ importRun: 7 }) })
+    );
+    expect(screen.getByText(`feed.filter.importRun:${IMPORT_DAY}`)).toBeTruthy();
+    expect(mockSetRouteParams).toHaveBeenCalledWith({ importRun: undefined });
+  });
+
+  it('is cleared with the other filters from the empty filtered feed', async () => {
+    await renderImportRunFeed();
+
+    fireEvent.press(screen.getByTestId('home-clear-filters'));
+
+    expect(screen.queryByTestId('home-filter-chip-import')).toBeNull();
+  });
+
+  it('clears the run alone from its chip, and the engine read drops it', async () => {
+    await renderImportRunFeed();
+
+    const readsBefore = mockSearchFeedCards.mock.calls.length;
+    fireEvent.press(screen.getByTestId('home-filter-chip-import-clear'));
+
+    expect(screen.queryByTestId('home-filter-chip-import')).toBeNull();
+    for (const [query] of mockSearchFeedCards.mock.calls.slice(readsBefore)) {
+      expect(query.filters?.importRun).toBeUndefined();
+    }
+  });
+});
+
 describe('feedSnapshotPoolDefer', () => {
   beforeAll(() => {
     useVariant('@/shared/app/navigation', 1);
@@ -1070,7 +1176,6 @@ describe('feedSnapshotPoolDefer', () => {
     useVariant('@/features/maps/components/TerrainSnapshotWebView', 1);
     useVariant('@/features/maps/lib/storage/terrainPreviewCache', 1);
     useVariant('react-native/Libraries/Utilities/useWindowDimensions', 0);
-    useVariant('@/features/settings/components/StreamConsentCard', 0);
     useVariant('@/shared/storage/platformRecord', 0);
     useVariant('@/features/settings/lib/autobackup/webdavConfig', 0);
     useVariant('@/features/settings/lib/autobackup/backends', 0);
@@ -1155,7 +1260,6 @@ describe('feedRestoreOffer', () => {
     useVariant('@/features/maps/components/TerrainSnapshotWebView', 0);
     useVariant('@/features/maps/lib/storage/terrainPreviewCache', 0);
     useVariant('react-native/Libraries/Utilities/useWindowDimensions', 0);
-    useVariant('@/features/settings/components/StreamConsentCard', 0);
     useVariant('@/shared/storage/platformRecord', 1);
     useVariant('@/features/settings/lib/autobackup/webdavConfig', 1);
     useVariant('@/features/settings/lib/autobackup/backends', 1);
@@ -1253,7 +1357,6 @@ vaultDescribe('feedFirstSyncOneIndicator', () => {
     useVariant('@/features/maps/components/TerrainSnapshotWebView', 0);
     useVariant('@/features/maps/lib/storage/terrainPreviewCache', 0);
     useVariant('react-native/Libraries/Utilities/useWindowDimensions', 0);
-    useVariant('@/features/settings/components/StreamConsentCard', 0);
     useVariant('@/shared/storage/platformRecord', 0);
     useVariant('@/features/settings/lib/autobackup/webdavConfig', 0);
     useVariant('@/features/settings/lib/autobackup/backends', 0);

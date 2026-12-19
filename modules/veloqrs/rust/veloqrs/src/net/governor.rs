@@ -274,6 +274,11 @@ pub const BACKFILL_ALLOWANCE: Allowance = Allowance {
 /// figure for that day alone and never applies again.
 pub const UPGRADE_DAY_BACKFILL_SHARE: u32 = 1_500;
 
+/// The backfill's day figure on the days after an upgrade's cutover day,
+/// while the athlete has not asked for the catch-up faster. Asked faster, the
+/// install's own [`BACKFILL_ALLOWANCE`] applies.
+pub const UPGRADE_CATCH_UP_PER_DAY: u32 = 100;
+
 /// The backfill's window while its day cap is lifted: below the 2,500 requests
 /// in fifteen minutes a personal key allows, so the sync and the athlete's own
 /// reads keep room beside it.
@@ -392,6 +397,9 @@ pub struct StoredBudget {
     /// Whether the athlete lifted the backfill's day cap. It is written from
     /// outside the budget, so the stored value is the one that holds.
     pub backfill_cap_lifted: bool,
+    /// Whether the athlete asked for an upgrade's catch-up at the install's
+    /// own daily share rather than [`UPGRADE_CATCH_UP_PER_DAY`].
+    pub catch_up_faster: bool,
 }
 
 /// Where the budget's state outlives the process. Read before every
@@ -604,6 +612,9 @@ pub struct Budget {
     last_pair: Option<(RateWindows, DateTime<Utc>)>,
     /// The stored switch that lifts the backfill's day cap.
     backfill_cap_lifted: bool,
+    /// The stored switch that returns an upgrade's catch-up to the install's
+    /// own daily share.
+    catch_up_faster: bool,
     /// Whether the held credential is a personal key. The switch lifts nothing
     /// on any other sign-in, since the shared pool of the OAuth application
     /// is not the athlete's to spend.
@@ -638,6 +649,7 @@ impl Budget {
             last_pair: None,
             upgrade_day: None,
             backfill_cap_lifted: false,
+            catch_up_faster: false,
             key_session: false,
         }
     }
@@ -645,6 +657,12 @@ impl Budget {
     /// Set the stored switch that lifts the backfill's day cap.
     pub fn set_backfill_cap_lifted(&mut self, lifted: bool) {
         self.backfill_cap_lifted = lifted;
+    }
+
+    /// Set the stored switch that returns an upgrade's catch-up to the
+    /// install's own daily share.
+    pub fn set_catch_up_faster(&mut self, faster: bool) {
+        self.catch_up_faster = faster;
     }
 
     /// Say whether the held credential is a personal key.
@@ -668,6 +686,14 @@ impl Budget {
             Allowance {
                 per_fifteen_minutes: Some(LIFTED_BACKFILL_PER_FIFTEEN_MINUTES),
                 per_day: None,
+            }
+        } else if self.upgrade_day.is_some() && !self.catch_up_faster {
+            Allowance {
+                per_day: self
+                    .backfill_allowance
+                    .per_day
+                    .map(|per_day| per_day.min(UPGRADE_CATCH_UP_PER_DAY)),
+                ..self.backfill_allowance
             }
         } else {
             self.backfill_allowance
@@ -957,6 +983,7 @@ impl Budget {
             ladder_step: self.ladder_step,
             upgrade_day: self.upgrade_day,
             backfill_cap_lifted: self.backfill_cap_lifted,
+            catch_up_faster: self.catch_up_faster,
         }
     }
 
@@ -993,6 +1020,7 @@ impl Budget {
         }
         self.ladder_step = self.ladder_step.max(stored.ladder_step);
         self.backfill_cap_lifted = stored.backfill_cap_lifted;
+        self.catch_up_faster = stored.catch_up_faster;
         self.upgrade_day = match (self.upgrade_day, stored.upgrade_day) {
             (Some(held), Some(kept)) => Some(held.min(kept)),
             (held, kept) => held.or(kept),
@@ -1579,6 +1607,18 @@ impl Governor {
         self.with_budget_state(now, |budget| budget.set_backfill_cap_lifted(lifted))
     }
 
+    /// Set or clear the stored switch that returns an upgrade's catch-up to the
+    /// install's own daily share, at `now`. `None` on a pacing-only governor.
+    pub fn set_catch_up_faster(&self, now: DateTime<Utc>, faster: bool) -> Option<()> {
+        self.with_budget_state(now, |budget| budget.set_catch_up_faster(faster))
+    }
+
+    /// Whether the catch-up is asked faster, as every process sees it.
+    pub fn catch_up_faster(&self, now: DateTime<Utc>) -> bool {
+        self.with_budget_state(now, |budget| budget.catch_up_faster)
+            .unwrap_or(false)
+    }
+
     /// The backfill's allowance on an ordinary day at `now`, as every process
     /// sees it. `None` on a pacing-only governor.
     pub fn backfill_allowance(&self, now: DateTime<Utc>) -> Option<Allowance> {
@@ -1855,12 +1895,74 @@ mod tests {
         assert_eq!(budget.snapshot(now).backfill.per_day, Some(1_500));
 
         let next = at("2026-03-05T10:00:00Z");
+        admit_n(
+            &mut budget,
+            Intent::Backfill,
+            UPGRADE_CATCH_UP_PER_DAY,
+            next,
+        );
+        assert!(matches!(
+            budget.admit(Intent::Backfill, next),
+            Admission::Deferred { .. }
+        ));
+        assert_eq!(
+            budget.snapshot(next).backfill.per_day,
+            Some(UPGRADE_CATCH_UP_PER_DAY)
+        );
+    }
+
+    /// Scenario: an install that has run its upgrade day, on the day after it.
+    ///
+    /// Expected behaviour: the catch-up draws 100 a day until the athlete asks
+    /// for it faster, which returns the install's own 800. An install that never
+    /// had an upgrade day keeps 800 either way.
+    #[test]
+    fn the_catch_up_after_the_upgrade_day_draws_a_hundred_a_day_until_asked_faster() {
+        let next = at("2026-03-05T10:00:00Z");
+        let mut budget = Budget::new(0);
+        budget.mark_upgrade_day(at("2026-03-04T10:00:00Z"));
+        assert_eq!(budget.snapshot(next).backfill.per_day, Some(100));
+
+        budget.set_catch_up_faster(true);
+        assert_eq!(budget.snapshot(next).backfill.per_day, Some(800));
         admit_n(&mut budget, Intent::Backfill, 800, next);
         assert!(matches!(
             budget.admit(Intent::Backfill, next),
             Admission::Deferred { .. }
         ));
-        assert_eq!(budget.snapshot(next).backfill.per_day, Some(800));
+
+        let mut fresh = Budget::new(0);
+        assert_eq!(
+            fresh.snapshot(next).backfill.per_day,
+            Some(800),
+            "a first sign-in's download is not an upgrade's catch-up"
+        );
+    }
+
+    /// Expected behaviour: a personal key's lifted cap still wins over the
+    /// catch-up pace, and the faster switch survives the stored round trip.
+    #[test]
+    fn the_faster_switch_is_stored_and_a_lifted_cap_overrides_the_pace() {
+        let now = at("2026-03-05T10:00:00Z");
+        let store = Arc::new(MemoryStore::default());
+        let gov = Governor::new(1000, Box::new(NoopPolicy)).with_budget(
+            Budget::new(0),
+            Some(store.clone()),
+            no_jitter,
+        );
+        gov.mark_upgrade_day(at("2026-03-04T10:00:00Z"));
+        assert!(!gov.catch_up_faster(now));
+        gov.set_catch_up_faster(now, true);
+        assert_eq!(store.get().map(|s| s.catch_up_faster), Some(true));
+        assert!(gov.catch_up_faster(now));
+        gov.set_catch_up_faster(now, false);
+        assert_eq!(store.get().map(|s| s.catch_up_faster), Some(false));
+
+        let mut budget = Budget::new(0);
+        budget.mark_upgrade_day(at("2026-03-04T10:00:00Z"));
+        budget.set_backfill_cap_lifted(true);
+        budget.set_key_session(true);
+        assert_eq!(budget.snapshot(now).backfill.per_day, None);
     }
 
     /// Expected behaviour: only the first mark counts, so the share applies to
@@ -1873,7 +1975,12 @@ mod tests {
         budget.mark_upgrade_day(first);
         let later = at("2026-03-06T10:00:00Z");
         budget.mark_upgrade_day(later);
-        admit_n(&mut budget, Intent::Backfill, 800, later);
+        admit_n(
+            &mut budget,
+            Intent::Backfill,
+            UPGRADE_CATCH_UP_PER_DAY,
+            later,
+        );
         assert!(matches!(
             budget.admit(Intent::Backfill, later),
             Admission::Deferred { .. }
@@ -2814,6 +2921,7 @@ mod tests {
             asked_until: None,
             upgrade_day: None,
             backfill_cap_lifted: false,
+            catch_up_faster: false,
         };
         let mut budget = Budget::new(0);
         budget.adopt(&stored, now);
@@ -2857,6 +2965,7 @@ mod tests {
             asked_until: None,
             upgrade_day: None,
             backfill_cap_lifted: false,
+            catch_up_faster: false,
         };
         let mut budget = Budget::new(0);
         budget.adopt(&stored, now);

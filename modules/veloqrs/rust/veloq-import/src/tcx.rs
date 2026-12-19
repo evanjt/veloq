@@ -7,6 +7,7 @@
 //! when it is Running or Biking: the format's third value, Other, names none.
 
 use super::xml_ride::{self, Item, Point};
+use crate::TextFault;
 use crate::fit::FitActivity;
 
 fn sport_of(name: &str) -> Option<u8> {
@@ -17,7 +18,7 @@ fn sport_of(name: &str) -> Option<u8> {
     }
 }
 
-pub(crate) fn parse(bytes: &[u8]) -> Result<FitActivity, String> {
+pub(crate) fn parse(bytes: &[u8]) -> Result<FitActivity, TextFault> {
     let mut points = Vec::new();
     let mut current: Option<Point> = None;
     let mut position: (Option<f64>, Option<f64>) = (None, None);
@@ -62,9 +63,12 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<FitActivity, String> {
             }
             _ => {}
         }
-    })?;
+    })
+    .map_err(TextFault::Failed)?;
     if points.is_empty() {
-        return Err("the TCX holds no trackpoints".to_string());
+        return Err(TextFault::Failed(
+            "the TCX holds no trackpoints".to_string(),
+        ));
     }
-    xml_ride::activity(points, sport)
+    xml_ride::activity(points, sport, "tcx")
 }

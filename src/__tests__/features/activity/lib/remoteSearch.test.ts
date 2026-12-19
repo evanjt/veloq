@@ -24,6 +24,7 @@ const NONE: FeedFilter = {
   distance: null,
   duration: null,
   labels: new Set(),
+  importRun: null,
 };
 
 const settled = {
@@ -61,6 +62,12 @@ describe('shouldOfferRemoteSearch', () => {
     const size = { ...NONE, distance: { low: 1000, high: 5000 } };
     expect(shouldOfferRemoteSearch({ filter: sport, ...settled })).toBe(false);
     expect(shouldOfferRemoteSearch({ filter: size, ...settled })).toBe(false);
+  });
+
+  it('offers nothing within an import run, since the account holds rides the run did not store', () => {
+    const named = { ...NONE, searchText: 'ferry', importRun: 7 };
+    expect(canSearchAccount(named)).toBe(false);
+    expect(shouldOfferRemoteSearch({ filter: named, ...settled })).toBe(false);
   });
 
   it('offers nothing with no filter or a blank name', () => {

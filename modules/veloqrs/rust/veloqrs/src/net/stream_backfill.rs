@@ -93,10 +93,6 @@ pub const STREAM_PHASE_COMPLETE: crate::ffi::FfiStreamBackfillPhase =
 /// unchanged, so the next pass asks about them.
 pub const STREAM_PHASE_PARTIAL: crate::ffi::FfiStreamBackfillPhase =
     crate::ffi::FfiStreamBackfillPhase::Partial;
-/// The queue is past the large-download threshold and the athlete has not said
-/// yes, so nothing is fetched.
-pub const STREAM_PHASE_AWAITING_CONSENT: crate::ffi::FfiStreamBackfillPhase =
-    crate::ffi::FfiStreamBackfillPhase::AwaitingConsent;
 /// The athlete stopped it.
 pub const STREAM_PHASE_STOPPED: crate::ffi::FfiStreamBackfillPhase =
     crate::ffi::FfiStreamBackfillPhase::Stopped;
@@ -114,8 +110,9 @@ pub const STREAM_PHASE_FAILED: crate::ffi::FfiStreamBackfillPhase =
 pub const STREAM_PHASE_WAITING: crate::ffi::FfiStreamBackfillPhase =
     crate::ffi::FfiStreamBackfillPhase::Waiting;
 
-/// Activities owed at or below which the automatic start needs no answer. The
-/// same figure as the history slider's large-download threshold.
+/// Series owed past which the elevation pass runs ahead of the series pass,
+/// which then waits for it. The same figure as the history slider's
+/// large-download threshold.
 pub const STREAM_CONSENT_THRESHOLD: u32 = 500;
 
 /// Bytes on the wire, with gzip, per sample of each requested series an
@@ -132,10 +129,6 @@ pub const WIRE_BYTES_PER_SERIES_SAMPLE: f64 = 2.75;
 /// activity whose body says nothing about its series, measured against the
 /// live API with gzip (20.5, rounded up).
 pub const WIRE_BYTES_PER_MOVING_SECOND: u64 = 21;
-
-/// The settings row holding a recorded yes, so later automatic starts skip the
-/// ask.
-pub const STREAM_CONSENT_KEY: &str = "__stream_backfill_consent";
 
 /// The settings row holding the athlete's stop. The automatic start stays quiet
 /// while it is present. A row of its own, so a stop after a yes leaves the yes
@@ -289,16 +282,10 @@ pub fn stream_backfill_progress() -> StreamBackfillSnapshot {
 /// so the automatic start leaves the queue alone across launches until the
 /// athlete says yes.
 ///
-/// Stopping a pass the engine is holding for the athlete's answer is the no:
-/// nothing is fetched, the phase reads stopped, and the automatic start stays
-/// quiet until the athlete says yes.
 pub fn stop_stream_backfill() {
     BACKFILL.cancelled.store(true, Ordering::SeqCst);
     if BACKFILL.running.load(Ordering::SeqCst) {
         hold_autostart();
-    } else if stream_backfill_progress().phase == STREAM_PHASE_AWAITING_CONSENT {
-        hold_autostart();
-        set_phase(STREAM_PHASE_STOPPED);
     }
 }
 
@@ -341,15 +328,11 @@ struct AutostartInputs {
     /// run on their own.
     detection_enabled: bool,
     stopped_by_athlete: bool,
-    /// The athlete has said yes to a large download.
-    consented: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum AutostartVerdict {
     Start,
-    /// The queue is past the large-download threshold and nothing says yes.
-    AwaitingConsent,
     NotOwed,
     /// The elevation backfill or the cutover still has work that will run.
     Deferred,
@@ -363,43 +346,28 @@ enum AutostartVerdict {
 pub(crate) enum SeriesPermission {
     /// The athlete stopped the stream pass and has not said yes since.
     Held,
-    /// The owed queue is past the large-download threshold and nothing says
-    /// yes.
-    AwaitingConsent,
     Granted,
 }
 
-/// The one decision on whether the owed downloads may start: the series the
-/// stream pass owes and the original files the originals pass owes are asked
-/// about once, and either queue past the threshold asks. The stream pass's
-/// automatic start reads it, and so do the originals pass and the elevation
-/// pass, which asks a track for its series too only when this grants it.
-pub(crate) fn series_permission(
-    series_owed: u64,
-    originals_owed: u64,
-    stopped_by_athlete: bool,
-    consented: bool,
-) -> SeriesPermission {
-    let threshold = STREAM_CONSENT_THRESHOLD as u64;
+/// The one decision on whether the owed downloads may start: only the
+/// athlete's stop holds them. The stream pass's automatic start reads it, and
+/// so do the originals pass and the elevation pass, which asks a track for its
+/// series too only when this grants it. How fast they draw is the governor's
+/// pace, not a question.
+pub(crate) fn series_permission(stopped_by_athlete: bool) -> SeriesPermission {
     if stopped_by_athlete {
         SeriesPermission::Held
-    } else if (series_owed > threshold || originals_owed > threshold) && !consented {
-        SeriesPermission::AwaitingConsent
     } else {
         SeriesPermission::Granted
     }
 }
 
-/// The ask comes before the deferral, so a library past the threshold is
-/// asked while the elevation pass still runs, and a yes reaches the tracks
-/// that pass has not reached yet.
 fn autostart_verdict(i: AutostartInputs) -> AutostartVerdict {
     if i.owed == 0 && i.originals_owed == 0 {
         return AutostartVerdict::NotOwed;
     }
-    match series_permission(i.owed, i.originals_owed, i.stopped_by_athlete, i.consented) {
+    match series_permission(i.stopped_by_athlete) {
         SeriesPermission::Held => AutostartVerdict::Held,
-        SeriesPermission::AwaitingConsent => AutostartVerdict::AwaitingConsent,
         // Only original files are owed and they may come: the originals pass
         // starts them, with nothing for this pass to do.
         SeriesPermission::Granted if i.owed == 0 => AutostartVerdict::NotOwed,
@@ -421,20 +389,11 @@ fn autostart_verdict(i: AutostartInputs) -> AutostartVerdict {
     }
 }
 
-/// The permission as it stands now, read from the owed queue, the recorded
-/// answer and the athlete's stop.
+/// The permission as it stands now, read from the athlete's stop.
 pub(crate) fn current_series_permission(
     conn: &rusqlite::Connection,
 ) -> rusqlite::Result<SeriesPermission> {
-    let cover = owed_cover(conn)?;
-    let consented = crate::persistence::settings::setting_from(conn, STREAM_CONSENT_KEY)?
-        .is_some_and(|v| v == "yes");
-    Ok(series_permission(
-        cover.series,
-        cover.originals,
-        autostart_held(conn)?,
-        consented,
-    ))
+    Ok(series_permission(autostart_held(conn)?))
 }
 
 /// Drop everything the process holds in memory, as a relaunch does.
@@ -456,47 +415,28 @@ pub(crate) fn hold_autostart_for_test() {
 /// that cares can read it; the others ignore it.
 pub fn autostart_stream_backfill() -> Option<FfiStartOutcome> {
     let inputs = crate::error::with_reader(|conn| {
-        let (_, bytes) = queue_estimate(conn)?;
         let cover = owed_cover(conn)?;
         let elevation_owed =
             crate::net::elevation_backfill::pooled_elevation_backfill_remaining(conn)?;
-        let consented = crate::persistence::settings::setting_from(conn, STREAM_CONSENT_KEY)?
-            .is_some_and(|v| v == "yes");
         let detection_enabled = crate::persistence::settings::detection_enabled_from(conn);
         let held = autostart_held(conn)?;
-        Ok::<_, rusqlite::Error>((
-            cover,
-            bytes,
-            elevation_owed,
-            consented,
-            detection_enabled,
-            held,
-        ))
+        Ok::<_, rusqlite::Error>((cover, elevation_owed, detection_enabled, held))
     })
     .ok()?
     .ok()?;
     let verdict = autostart_verdict(AutostartInputs {
         owed: inputs.0.series,
         originals_owed: inputs.0.originals,
-        elevation_owed: inputs.2,
+        elevation_owed: inputs.1,
         cutover_pending: crate::persistence::cutover::cutover_pending(),
         cutover_running: crate::persistence::cutover::cutover_running(),
-        detection_enabled: inputs.4,
-        stopped_by_athlete: inputs.5,
-        consented: inputs.3,
+        detection_enabled: inputs.2,
+        stopped_by_athlete: inputs.3,
     });
     if !BACKFILL.running.load(Ordering::SeqCst) {
         let phase = stream_backfill_progress().phase;
-        let waiting = phase == STREAM_PHASE_AWAITING_CONSENT || phase == STREAM_PHASE_DEFERRED;
+        let waiting = phase == STREAM_PHASE_DEFERRED;
         match verdict {
-            AutostartVerdict::AwaitingConsent => {
-                BACKFILL.estimate_requests.store(
-                    inputs.0.covered.try_into().unwrap_or(u32::MAX),
-                    Ordering::Relaxed,
-                );
-                BACKFILL.estimate_bytes.store(inputs.1, Ordering::Relaxed);
-                set_phase(STREAM_PHASE_AWAITING_CONSENT);
-            }
             // Said rather than left idle, so the row can offer the pass by
             // hand instead of sitting on an owed count with no action. A
             // finished pass's own phase stays, since it says how that pass
@@ -532,7 +472,7 @@ pub fn autostart_stream_backfill() -> Option<FfiStartOutcome> {
 /// another reason, or none at all, is left to the starts that already decide
 /// for it, and the first push of an online state, which is no edge from
 /// offline, finds no such pass. The start is the same decision every other
-/// caller takes, so consent, the athlete's stop and a cutover still hold it.
+/// caller takes, so the athlete's stop and a cutover still hold it.
 pub(crate) fn reconnected() -> Option<FfiStartOutcome> {
     if !BACKFILL.stopped_offline.load(Ordering::SeqCst) {
         return None;
@@ -540,18 +480,13 @@ pub(crate) fn reconnected() -> Option<FfiStartOutcome> {
     autostart_stream_backfill()
 }
 
-/// Record the athlete's yes to a large download and start the pass. Later
-/// automatic starts skip the ask.
+/// Start the pass by the athlete's hand, lifting a stop they gave earlier.
 ///
-/// The ask is shown while the elevation pass still runs. A yes given then is
-/// recorded and answered `Held`: that pass asks each track it has not reached
-/// for its series too, and the automatic start after it takes what is left,
-/// so starting here would ask for the same tracks twice.
+/// While the elevation pass still has tracks owed the answer is `Held`: that
+/// pass asks each track it has not reached for its series too, and the
+/// automatic start after it takes what is left, so starting here would ask for
+/// the same tracks twice.
 pub fn consent_stream_backfill() -> FfiStartOutcome {
-    let recorded = crate::error::with_engine(|e| e.set_setting(STREAM_CONSENT_KEY, "yes"));
-    if !matches!(recorded, Ok(Ok(()))) {
-        return FfiStartOutcome::NotReady;
-    }
     release_autostart_hold();
     let elevation_owed = crate::error::with_reader(
         crate::net::elevation_backfill::pooled_elevation_backfill_remaining,
@@ -559,18 +494,12 @@ pub fn consent_stream_backfill() -> FfiStartOutcome {
     let busy =
         matches!(elevation_owed, Ok(Ok(n)) if n > 0) || crate::persistence::cutover::cutover_held();
     if busy && !BACKFILL.running.load(Ordering::SeqCst) {
-        if stream_backfill_progress().phase == STREAM_PHASE_AWAITING_CONSENT {
-            set_phase(STREAM_PHASE_IDLE);
-        }
         return FfiStartOutcome::Held;
     }
     match start_stream_backfill() {
         // Only original files are owed: the yes starts their pass, and the
         // ask is over either way.
         FfiStartOutcome::NotOwed => {
-            if stream_backfill_progress().phase == STREAM_PHASE_AWAITING_CONSENT {
-                set_phase(STREAM_PHASE_IDLE);
-            }
             if crate::net::original_backfill::autostart_original_backfill() {
                 FfiStartOutcome::Started
             } else {
@@ -1395,7 +1324,6 @@ mod tests {
             cutover_running: false,
             detection_enabled: true,
             stopped_by_athlete: false,
-            consented: false,
         };
         assert_eq!(autostart_verdict(idle), AutostartVerdict::Start);
         assert_eq!(
@@ -1450,16 +1378,8 @@ mod tests {
             cutover_running: false,
             detection_enabled: false,
             stopped_by_athlete: false,
-            consented: false,
         };
         assert_eq!(autostart_verdict(off), AutostartVerdict::Start);
-        assert_eq!(
-            autostart_verdict(AutostartInputs {
-                owed: STREAM_CONSENT_THRESHOLD as u64 + 1,
-                ..off
-            }),
-            AutostartVerdict::AwaitingConsent
-        );
         assert_eq!(
             autostart_verdict(AutostartInputs {
                 stopped_by_athlete: true,
@@ -1491,41 +1411,23 @@ mod tests {
         );
     }
 
-    /// Scenario: a library upgrades with more activities owing series than the
-    /// large-download threshold.
+    /// Scenario: the owed queue is past the old large-download threshold.
     ///
-    /// Expected behaviour: at the threshold the pass starts; one past it the
-    /// start holds for the athlete's answer. A recorded yes starts at any
-    /// size, and a stop still outranks the ask. Other work in flight does
-    /// not: the ask comes first, so a yes reaches the elevation pass while it
-    /// still has tracks to ask for their series, and a yes still waits for
-    /// that work before the pass itself starts.
+    /// Expected behaviour: the pass starts with no ask, at any size. The
+    /// governor's pace limits what it draws; a stop still holds it, and other
+    /// work in flight still defers it.
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_queue_past_the_large_download_threshold_asks_before_it_starts() {
-        let at = AutostartInputs {
-            owed: STREAM_CONSENT_THRESHOLD as u64,
+    fn a_queue_past_the_old_large_download_threshold_starts_without_asking() {
+        let past = AutostartInputs {
+            owed: 10 * STREAM_CONSENT_THRESHOLD as u64,
             originals_owed: 0,
             elevation_owed: 0,
             cutover_pending: false,
             cutover_running: false,
             detection_enabled: true,
             stopped_by_athlete: false,
-            consented: false,
         };
-        assert_eq!(autostart_verdict(at), AutostartVerdict::Start);
-        let past = AutostartInputs {
-            owed: STREAM_CONSENT_THRESHOLD as u64 + 1,
-            ..at
-        };
-        assert_eq!(autostart_verdict(past), AutostartVerdict::AwaitingConsent);
-        assert_eq!(
-            autostart_verdict(AutostartInputs {
-                consented: true,
-                ..past
-            }),
-            AutostartVerdict::Start
-        );
+        assert_eq!(autostart_verdict(past), AutostartVerdict::Start);
         assert_eq!(
             autostart_verdict(AutostartInputs {
                 stopped_by_athlete: true,
@@ -1536,14 +1438,6 @@ mod tests {
         assert_eq!(
             autostart_verdict(AutostartInputs {
                 elevation_owed: 1,
-                ..past
-            }),
-            AutostartVerdict::AwaitingConsent
-        );
-        assert_eq!(
-            autostart_verdict(AutostartInputs {
-                elevation_owed: 1,
-                consented: true,
                 ..past
             }),
             AutostartVerdict::Deferred
@@ -1567,7 +1461,6 @@ mod tests {
             cutover_running: false,
             detection_enabled: true,
             stopped_by_athlete: false,
-            consented: false,
         };
         assert_eq!(autostart_verdict(upgraded), AutostartVerdict::Start);
         assert_eq!(
@@ -1601,26 +1494,11 @@ mod tests {
     /// Scenario: the stream pass and the elevation pass both read whether the
     /// owed series may be downloaded.
     ///
-    /// Expected behaviour: one answer for both. A stop holds it at any size,
-    /// past the threshold it waits for a yes, and at or under it, or with a
-    /// yes, it is granted.
+    /// Expected behaviour: one answer for both, the athlete's stop alone.
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_series_permission_is_the_athletes_answers_alone() {
-        let threshold = STREAM_CONSENT_THRESHOLD as u64;
-        assert_eq!(series_permission(1, 0, true, true), SeriesPermission::Held);
-        assert_eq!(
-            series_permission(threshold + 1, 0, false, false),
-            SeriesPermission::AwaitingConsent
-        );
-        assert_eq!(
-            series_permission(threshold, 0, false, false),
-            SeriesPermission::Granted
-        );
-        assert_eq!(
-            series_permission(threshold + 1, 0, false, true),
-            SeriesPermission::Granted
-        );
+    fn the_series_permission_is_the_athletes_stop_alone() {
+        assert_eq!(series_permission(true), SeriesPermission::Held);
+        assert_eq!(series_permission(false), SeriesPermission::Granted);
     }
 
     /// Scenario: the card shows the size of the download it asks about.
@@ -1643,77 +1521,29 @@ mod tests {
         assert_eq!(estimate_bytes(u64::MAX, u64::MAX), u64::MAX);
     }
 
-    /// Scenario: the series are in, or fewer than the threshold are owed, and
-    /// the original files still owed are what is large.
+    /// Scenario: no series are owed and a large number of original files are.
     ///
-    /// Expected behaviour: the one permission asks for a yes when either queue
-    /// is past the threshold, grants at the threshold, and the stop and a
-    /// recorded yes answer it as they do for series.
+    /// Expected behaviour: the automatic start asks nothing and leaves the
+    /// originals to their own pass; the stop holds it.
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_permission_asks_when_either_queue_is_past_the_threshold() {
-        let threshold = STREAM_CONSENT_THRESHOLD as u64;
-        assert_eq!(
-            series_permission(0, threshold + 1, false, false),
-            SeriesPermission::AwaitingConsent
-        );
-        assert_eq!(
-            series_permission(0, threshold, false, false),
-            SeriesPermission::Granted
-        );
-        assert_eq!(
-            series_permission(0, threshold + 1, false, true),
-            SeriesPermission::Granted
-        );
-        assert_eq!(
-            series_permission(0, threshold + 1, true, true),
-            SeriesPermission::Held
-        );
-        assert_eq!(
-            series_permission(threshold, threshold, false, false),
-            SeriesPermission::Granted
-        );
-    }
-
-    /// Scenario: no series are owed and the originals owed pass the threshold.
-    ///
-    /// Expected behaviour: the automatic start asks; with a yes it has no
-    /// series to start and leaves the originals to their own pass; with the
-    /// stop it holds.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn originals_alone_past_the_threshold_raise_the_ask() {
+    fn originals_alone_past_the_old_threshold_start_without_asking() {
         let inputs = AutostartInputs {
             owed: 0,
-            originals_owed: STREAM_CONSENT_THRESHOLD as u64 + 1,
+            originals_owed: 10 * STREAM_CONSENT_THRESHOLD as u64,
             elevation_owed: 0,
             cutover_pending: false,
             cutover_running: false,
             detection_enabled: true,
             stopped_by_athlete: false,
-            consented: false,
         };
-        assert_eq!(autostart_verdict(inputs), AutostartVerdict::AwaitingConsent);
-        assert_eq!(
-            autostart_verdict(AutostartInputs {
-                consented: true,
-                ..inputs
-            }),
-            AutostartVerdict::NotOwed
-        );
+        assert_eq!(autostart_verdict(inputs), AutostartVerdict::NotOwed);
         assert_eq!(
             autostart_verdict(AutostartInputs {
                 stopped_by_athlete: true,
                 ..inputs
             }),
             AutostartVerdict::Held
-        );
-        assert_eq!(
-            autostart_verdict(AutostartInputs {
-                originals_owed: 0,
-                ..inputs
-            }),
-            AutostartVerdict::NotOwed
         );
     }
 
@@ -1792,25 +1622,6 @@ mod tests {
             .expect("hold")
     }
 
-    /// Scenario: the athlete answers the ask.
-    ///
-    /// Expected behaviour: a stop while the pass is held holds the automatic
-    /// start until a yes and reads as stopped, not as still asking.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn stopping_a_held_pass_is_the_no_and_holds_the_automatic_start() {
-        let _serial = crate::test_globals::serial_global_state();
-        let _tmp = crate::test_globals::seeded_global_engine();
-        release_autostart_hold();
-        set_phase(STREAM_PHASE_AWAITING_CONSENT);
-        stop_stream_backfill();
-        assert!(held());
-        assert_eq!(stream_backfill_progress().phase, STREAM_PHASE_STOPPED);
-        release_autostart_hold();
-        BACKFILL.cancelled.store(false, Ordering::SeqCst);
-        set_phase(STREAM_PHASE_IDLE);
-    }
-
     /// Scenario: a sync settles on an upgraded library that owes series and
     /// elevation, first with Route Matching on and then with it off.
     ///
@@ -1852,14 +1663,14 @@ mod tests {
         assert_eq!(stream_backfill_progress().phase, STREAM_PHASE_IDLE);
     }
 
-    /// Scenario: the athlete answers Not now to the ask, the app is closed,
-    /// and the next launch's first sync settles. Then the athlete says yes.
+    /// Scenario: the athlete stops the pass, the app is closed, and the next
+    /// launch's first sync settles. Then the athlete starts it by hand.
     ///
     /// Expected behaviour: the no outlives the process, so the automatic start
-    /// stays quiet and does not ask again; a yes lifts it.
+    /// stays quiet; starting it by hand lifts it.
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn not_now_survives_a_relaunch_until_a_yes() {
+    fn a_stop_survives_a_relaunch_until_the_athlete_starts_it() {
         let _serial = crate::test_globals::serial_global_state();
         let _tmp = crate::test_globals::seeded_global_engine();
         crate::net::connectivity::reset();
@@ -1870,8 +1681,7 @@ mod tests {
                 .expect("permission")
         };
 
-        set_phase(STREAM_PHASE_AWAITING_CONSENT);
-        stop_stream_backfill();
+        hold_autostart();
         forget_process_state_for_test();
 
         assert_eq!(permission(), SeriesPermission::Held);
@@ -1883,18 +1693,17 @@ mod tests {
         set_phase(STREAM_PHASE_IDLE);
     }
 
-    /// Scenario: the athlete says yes to the ask while the elevation pass
+    /// Scenario: the athlete starts the pass by hand while the elevation pass
     /// still has tracks owed.
     ///
-    /// Expected behaviour: the yes is recorded for later automatic starts, the
-    /// ask is cleared, and no second pass starts beside the elevation one.
+    /// Expected behaviour: the stop is lifted and no second pass starts beside
+    /// the elevation one.
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_yes_given_while_elevation_is_owed_is_recorded_and_starts_nothing() {
+    fn a_hand_start_while_elevation_is_owed_lifts_the_stop_and_starts_nothing() {
         let _serial = crate::test_globals::serial_global_state();
         let _tmp = crate::test_globals::seeded_global_engine();
-        release_autostart_hold();
-        set_phase(STREAM_PHASE_AWAITING_CONSENT);
+        hold_autostart();
         let elevation_owed = crate::error::with_reader(
             crate::net::elevation_backfill::pooled_elevation_backfill_remaining,
         )
@@ -1904,13 +1713,7 @@ mod tests {
 
         assert_eq!(consent_stream_backfill(), FfiStartOutcome::Held);
 
-        let consent = crate::error::with_reader(|conn| {
-            crate::persistence::settings::setting_from(conn, STREAM_CONSENT_KEY)
-        })
-        .expect("reader")
-        .expect("setting");
-        assert_eq!(consent.as_deref(), Some("yes"));
-        assert_eq!(stream_backfill_progress().phase, STREAM_PHASE_IDLE);
+        assert!(!held());
         assert!(!BACKFILL.running.load(Ordering::SeqCst));
     }
 

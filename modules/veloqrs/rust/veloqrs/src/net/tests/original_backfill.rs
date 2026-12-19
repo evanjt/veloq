@@ -7,6 +7,7 @@
 //! stays owed.
 
 use super::*;
+use crate::net::stream_backfill::series_permission;
 use crate::persistence::PersistentEngine;
 use crate::persistence::originals::{keep_original, original_of, stored_original_of};
 use crate::persistence::recorded_climbs;
@@ -165,47 +166,21 @@ fn a_file_is_labelled_by_its_own_bytes() {
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_originals_pass_starts_only_when_the_one_permission_grants_it() {
-    use crate::net::stream_backfill::{STREAM_CONSENT_THRESHOLD, series_permission};
-    let threshold = STREAM_CONSENT_THRESHOLD as u64;
-    let permission =
-        |owed: u64, consented: bool, held: bool| series_permission(0, owed, held, consented);
-    let may = |owed: usize, consented: bool, held: bool, running: bool| {
-        should_autostart(owed, permission(owed as u64, consented, held), running)
+fn the_originals_pass_starts_at_any_size_and_only_the_stop_holds_it() {
+    let may = |owed: usize, held: bool, running: bool| {
+        should_autostart(owed, series_permission(held), running)
     };
-    assert!(may(ORIGINAL_CONSENT_THRESHOLD, false, false, false));
-    assert!(!may(ORIGINAL_CONSENT_THRESHOLD + 1, false, false, false));
-    assert!(may(ORIGINAL_CONSENT_THRESHOLD + 1, true, false, false));
-    assert!(!may(0, true, false, false));
-    assert!(!may(5, true, false, true));
-    assert_eq!(
-        permission(threshold + 1, false, false),
-        SeriesPermission::AwaitingConsent
-    );
+    assert!(may(10_000, false, false));
+    assert!(!may(0, false, false));
+    assert!(!may(5, false, true));
+    assert!(!may(1, true, false));
+    assert!(!may(10_000, true, false));
 }
 
 #[test]
-fn the_athletes_stop_holds_the_originals_pass_even_after_a_yes() {
-    assert!(!should_autostart(
-        ORIGINAL_CONSENT_THRESHOLD + 1,
-        SeriesPermission::Held,
-        false
-    ));
-    assert!(!should_autostart(1, SeriesPermission::Held, false));
-}
-
-#[test]
-fn a_few_climb_files_go_ahead_of_an_ask_but_never_past_the_stop() {
-    assert!(climbs_may_start(3, SeriesPermission::AwaitingConsent));
-    assert!(!climbs_may_start(
-        ORIGINAL_CONSENT_THRESHOLD + 1,
-        SeriesPermission::AwaitingConsent
-    ));
-    assert!(climbs_may_start(
-        ORIGINAL_CONSENT_THRESHOLD + 1,
-        SeriesPermission::Granted
-    ));
+fn the_climb_files_are_asked_for_at_any_size_but_never_past_the_stop() {
+    assert!(climbs_may_start(3, SeriesPermission::Granted));
+    assert!(climbs_may_start(10_000, SeriesPermission::Granted));
     assert!(!climbs_may_start(3, SeriesPermission::Held));
     assert!(!climbs_may_start(0, SeriesPermission::Granted));
 }

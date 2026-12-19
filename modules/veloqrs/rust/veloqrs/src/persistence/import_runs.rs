@@ -13,6 +13,7 @@
 //! digest alone says whether a file is known.
 
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
+use std::collections::HashSet;
 
 /// Where an import came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -457,16 +458,15 @@ pub fn run(conn: &Connection, run_id: i64) -> SqlResult<Option<Run>> {
 }
 
 /// A run a job was walking when the process ended, which no later job has
-/// taken up: the latest run still marked running that names where its
-/// collection was read, with the origin it came through. A scan the process
-/// ended inside is not one: it never reached its preview, so nothing was
-/// asked to be stored.
+/// taken up: the latest run still marked running, or a scan still marked
+/// scanning, that names where its collection was read, with the origin it
+/// came through.
 pub fn left_running(conn: &Connection) -> SqlResult<Option<(Run, Origin)>> {
     let run = conn
         .query_row(
             &format!(
                 "SELECT {RUN_COLUMNS} FROM import_runs
-                 WHERE state = 'running' AND path IS NOT NULL
+                 WHERE state IN ('running', 'scanning') AND path IS NOT NULL
                  ORDER BY id DESC LIMIT 1"
             ),
             [],
@@ -474,6 +474,16 @@ pub fn left_running(conn: &Connection) -> SqlResult<Option<(Run, Origin)>> {
         )
         .optional()?;
     Ok(run.and_then(|run| Origin::from_token(&run.origin).map(|origin| (run, origin))))
+}
+
+/// The digests of the files run `run_id`'s scan has read, so a resumed scan
+/// still classes a repeated file as held.
+pub fn scanned_digests(conn: &Connection, run_id: i64) -> SqlResult<HashSet<String>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT sha256 FROM import_entries WHERE run_id = ?1 AND sha256 IS NOT NULL",
+    )?;
+    stmt.query_map([run_id], |row| row.get::<_, String>(0))?
+        .collect()
 }
 
 /// The run started last, `None` when no import has run.
@@ -752,6 +762,8 @@ pub fn record_scanned(
         entry.facts.distance_m,
         rivals,
     ])?;
+    conn.prepare_cached("UPDATE import_runs SET next_entry = ?2 WHERE id = ?1")?
+        .execute(params![run_id, signed(entry.idx.saturating_add(1))])?;
     let Some(sha256) = &entry.sha256 else {
         return Ok(());
     };

@@ -18,6 +18,7 @@ import {
   cancelCollectionImport,
   confirmCollectionImport,
   readImportPreview,
+  readImportSummary,
   readImportProgress,
   scanCollectionImport,
   dropCollectionScan,
@@ -26,6 +27,8 @@ import {
 import React from 'react';
 import { ImportCollection } from '@/features/settings/components/ImportCollection';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { releaseScan, scanInHand } from '@/features/settings/lib/scanInHand';
+import { stagedPick, installImportModule } from '@/__tests__/__shared__/importModule';
 
 jest.mock('expo-document-picker', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('expo-document-picker', [
@@ -126,6 +129,7 @@ jest.mock('@/shared/native/collectionImport', () =>
     () => ({
       scanCollectionImport: jest.fn(),
       readImportPreview: jest.fn(),
+      readImportSummary: jest.fn(),
       confirmCollectionImport: jest.fn(() => true),
       cancelCollectionImport: jest.fn(),
       importReadsName: jest.fn((name: string) => /\.(fit|gpx|tcx|zip|gz)$/i.test(name)),
@@ -137,6 +141,7 @@ jest.mock('@/shared/native/collectionImport', () =>
     () => ({
       scanCollectionImport: jest.fn(),
       readImportPreview: jest.fn(),
+      readImportSummary: jest.fn(),
       confirmCollectionImport: jest.fn(() => true),
       cancelCollectionImport: jest.fn(),
       importReadsName: jest.fn(() => true),
@@ -173,6 +178,15 @@ jest.mock('@/features/settings/hooks/useImportCollection', () =>
 
 let mockTree: Record<string, string[]> = {};
 
+const mockNative = installImportModule();
+
+afterEach(() => {
+  const hand = scanInHand();
+  if (hand) releaseScan(hand);
+});
+
+const staged = stagedPick;
+
 let mockSizes: Record<string, number> = {};
 
 const picker = DocumentPicker.getDocumentAsync as jest.Mock;
@@ -181,7 +195,9 @@ const scan = scanCollectionImport as jest.Mock;
 
 const confirmImport = confirmCollectionImport as jest.Mock;
 
-const preview = readImportPreview as jest.Mock;
+const pages = readImportPreview as jest.Mock;
+
+const summaryRead = readImportSummary as jest.Mock;
 
 const scanned = {
   runId: 3,
@@ -192,8 +208,6 @@ const scanned = {
 const importArchive = importPickedArchive as jest.Mock;
 
 const read = readImportProgress as jest.Mock;
-
-const move = FileSystem.moveAsync as jest.Mock;
 
 const del = FileSystem.deleteAsync as jest.Mock;
 
@@ -228,13 +242,28 @@ const exportZip = {
 
 const totals = { new: 2, enhances: 0, held: 1, notActivity: 0, unsupported: 0, unreadable: 0 };
 
+/** The engine's summary of a run: its totals and nothing else drawn on it. */
+function summaryOf(runId: number, runTotals: typeof totals, extra: object = {}) {
+  return {
+    runId,
+    confirmed: false,
+    totals: runTotals,
+    possibleDuplicates: 0,
+    distance: 0,
+    elapsed: 0,
+    sports: [],
+    years: [],
+    undated: { new: 0, enhances: 0, held: 0 },
+    refusals: [],
+    ...extra,
+  };
+}
+
 function show(state: object) {
   const actions = {
     pickFiles: jest.fn(),
     pickArchive: jest.fn(),
     pickFolder: jest.fn(),
-    showClass: jest.fn(),
-    morePreview: jest.fn(),
     confirm: jest.fn(),
     dismiss: jest.fn(),
     cancel: jest.fn(),
@@ -337,7 +366,7 @@ describe('importCollection', () => {
           : scanned
       );
       confirmImport.mockReturnValue(true);
-      preview.mockReturnValue({ entries: [], sports: [] });
+      summaryRead.mockImplementation((runId: number) => summaryOf(runId, scanned.totals));
       read.mockReturnValue({ ...empty, phase: FfiImportPhase.Idle });
       importArchive.mockResolvedValue({
         form: 1,
@@ -364,11 +393,15 @@ describe('importCollection', () => {
         await result.current.pickFiles();
       });
 
-      expect(picker).toHaveBeenCalledWith(expect.objectContaining({ multiple: true, type: '*/*' }));
+      expect(picker).toHaveBeenCalledWith(
+        expect.objectContaining({ multiple: true, type: '*/*', copyToCacheDirectory: false })
+      );
       expect(scan).toHaveBeenCalledTimes(1);
       expect(confirmImport).not.toHaveBeenCalled();
-      const dir = scan.mock.calls[0][0] as string;
-      expect(move.mock.calls.map(([m]) => m.to)).toEqual([`${dir}/a.fit`, `${dir}/b.fit`]);
+      const { dir, sources } = staged();
+      expect(scan.mock.calls[0][0]).toBe(dir);
+      expect(dir.startsWith('file:///cache/collection-imports/')).toBe(true);
+      expect(sources.map((source) => source.name)).toEqual(['a.fit', 'b.fit']);
     });
 
     it('calls nothing when the picker is cancelled', async () => {
@@ -378,7 +411,8 @@ describe('importCollection', () => {
         await result.current.pickFiles();
       });
       expect(scan).not.toHaveBeenCalled();
-      expect(move).not.toHaveBeenCalled();
+      expect(mockNative.stage).not.toHaveBeenCalled();
+      expect(mockNative.keepRunning).not.toHaveBeenCalled();
       expect(result.current.progress).toBeUndefined();
     });
 
@@ -395,7 +429,8 @@ describe('importCollection', () => {
       await act(async () => {
         await result.current.pickArchive();
       });
-      expect(importArchive).toHaveBeenCalledWith('file:///cache/DocumentPicker/z9/all.zip');
+      const { dir } = staged();
+      expect(importArchive).toHaveBeenCalledWith(`${dir}/all.zip`);
       expect(result.current.progress?.current).toBe('c.fit');
       expect(del).not.toHaveBeenCalled();
 
@@ -408,9 +443,7 @@ describe('importCollection', () => {
       expect(result.current.progress?.failures).toEqual([
         { name: 'd.fit', key: 'k', reason: 'truncated record' },
       ]);
-      expect(del).toHaveBeenCalledWith('file:///cache/DocumentPicker/z9/all.zip', {
-        idempotent: true,
-      });
+      expect(del).toHaveBeenCalledWith(dir, { idempotent: true });
       read.mockClear();
       await act(async () => {
         jest.advanceTimersByTime(3000);
@@ -469,6 +502,21 @@ describe('importCollection', () => {
       expect(result.current.running).toBe(false);
     });
 
+    it('opens the preview from one summary read and reads no page of entries', async () => {
+      picker.mockResolvedValue({
+        canceled: false,
+        assets: [{ uri: 'file:///cache/DocumentPicker/a1/a.fit', name: 'a.fit' }],
+      });
+      const { result } = await renderHook(() => useImportCollection());
+      await act(async () => {
+        await result.current.pickFiles();
+      });
+      expect(summaryRead).toHaveBeenCalledTimes(1);
+      expect(summaryRead).toHaveBeenCalledWith(3);
+      expect(pages).not.toHaveBeenCalled();
+      expect(result.current.preview?.totals).toEqual(scanned.totals);
+    });
+
     it('keeps the preview and says so when the engine refuses to store', async () => {
       confirmImport.mockReturnValue(false);
       picker.mockResolvedValue({
@@ -502,7 +550,8 @@ describe('importCollection', () => {
         await result.current.pickArchive();
       });
 
-      expect(importArchive).toHaveBeenCalledWith('file:///cache/DocumentPicker/e1/export.zip');
+      const { dir } = staged();
+      expect(importArchive).toHaveBeenCalledWith(`${dir}/export.zip`);
       expect(confirmImport).not.toHaveBeenCalled();
       expect(result.current.running).toBe(false);
       expect(result.current.progress).toMatchObject({
@@ -513,9 +562,7 @@ describe('importCollection', () => {
         failed: 1,
       });
       expect(result.current.recordPlaced).toBe(12);
-      expect(del).toHaveBeenCalledWith('file:///cache/DocumentPicker/e1/export.zip', {
-        idempotent: true,
-      });
+      expect(del).toHaveBeenCalledWith(dir, { idempotent: true });
     });
 
     it('reports a refused archive and deletes the copy', async () => {
@@ -549,6 +596,81 @@ describe('importCollection', () => {
       expect(result.current.progress?.phase).toBe(FfiImportPhase.Running);
     });
 
+    describe('a scan reads its entries', () => {
+      const scanningAt = (seen: number, total?: number) => ({
+        ...empty,
+        phase: FfiImportPhase.Scanning,
+        seen,
+        total,
+      });
+
+      it('reports the entries read, and of the total, while the scan call is pending', async () => {
+        let finish: (value: typeof scanned) => void = () => {};
+        scan.mockImplementation(() => new Promise<typeof scanned>((resolve) => (finish = resolve)));
+        picker.mockResolvedValue({
+          canceled: false,
+          assets: [{ uri: 'file:///cache/DocumentPicker/s1/s.fit', name: 's.fit' }],
+        });
+        const { result } = await renderHook(() => useImportCollection());
+        read.mockReturnValue(scanningAt(40, 300));
+        let picking: Promise<void> = Promise.resolve();
+        await act(async () => {
+          picking = result.current.pickFiles();
+          for (let turn = 0; turn < 20 && scan.mock.calls.length === 0; turn++) {
+            await Promise.resolve();
+          }
+        });
+        await act(async () => {
+          jest.advanceTimersByTime(1000);
+        });
+        expect(scan).toHaveBeenCalledTimes(1);
+        expect(result.current.scanning).toBe(true);
+        expect(result.current.scanRead).toEqual({ seen: 40, total: 300 });
+
+        read.mockReturnValue(scanningAt(120));
+        await act(async () => {
+          jest.advanceTimersByTime(1000);
+        });
+        expect(result.current.scanRead).toEqual({ seen: 120, total: undefined });
+
+        await act(async () => {
+          finish(scanned);
+          await picking;
+        });
+        expect(result.current.scanning).toBe(false);
+        expect(result.current.scanRead).toBeUndefined();
+      });
+
+      it('takes up a scan the engine resumed at launch and opens its preview when it ends', async () => {
+        read.mockReturnValue(scanningAt(7, 20));
+        const { result } = await renderHook(() => useImportCollection());
+        expect(result.current.scanning).toBe(true);
+        expect(result.current.scanRead).toEqual({ seen: 7, total: 20 });
+
+        read.mockReturnValue({ ...empty, phase: FfiImportPhase.Idle });
+        (readImportHistory as jest.Mock).mockReturnValue([
+          { runId: 3, state: FfiImportRunState.Previewed, label: 'ride.zip' },
+        ]);
+        await act(async () => {
+          jest.advanceTimersByTime(1000);
+        });
+        expect(result.current.scanning).toBe(false);
+        expect(result.current.preview?.runId).toBe(3);
+        (readImportHistory as jest.Mock).mockReturnValue([]);
+      });
+
+      it('settles on the pick state when the resumed scan ends with no preview', async () => {
+        read.mockReturnValue(scanningAt(7));
+        const { result } = await renderHook(() => useImportCollection());
+        read.mockReturnValue({ ...empty, phase: FfiImportPhase.Idle });
+        await act(async () => {
+          jest.advanceTimersByTime(1000);
+        });
+        expect(result.current.scanning).toBe(false);
+        expect(result.current.preview).toBeUndefined();
+      });
+    });
+
     it('says another import is running when the archive started no job', async () => {
       importArchive.mockResolvedValue({
         form: 1,
@@ -569,7 +691,7 @@ describe('importCollection', () => {
 
     describe('a folder picked on iOS', () => {
       const pick = Directory.pickDirectoryAsync as jest.Mock;
-      const copy = FileSystem.copyAsync as jest.Mock;
+      const copy = mockNative.stage;
       const root =
         'file:///private/var/mobile/Containers/Shared/AppGroup/X/File%20Provider%20Storage/Watch/';
       const originalOS = Platform.OS;
@@ -598,13 +720,17 @@ describe('importCollection', () => {
         expect(scan).toHaveBeenCalledTimes(1);
         const [dir, origin] = scan.mock.calls[0] as [string, FfiImportOrigin];
         expect(origin).toBe(FfiImportOrigin.Folder);
-        expect(copy.mock.calls.map(([c]) => c)).toEqual([
-          { from: `${root}Activity/2026-12-01.fit`, to: `${dir}/Activity/2026-12-01.fit` },
-          {
-            from: `${root}Activity/Laps/2026-12-02.FIT.gz`,
-            to: `${dir}/Activity/Laps/2026-12-02.FIT.gz`,
-          },
-        ]);
+        expect(staged()).toEqual({
+          dir,
+          sources: [
+            { uri: `${root}Activity/2026-12-01.fit`, name: 'Activity/2026-12-01.fit', size: 1024 },
+            {
+              uri: `${root}Activity/Laps/2026-12-02.FIT.gz`,
+              name: 'Activity/Laps/2026-12-02.FIT.gz',
+              size: 1024,
+            },
+          ],
+        });
         expect(confirmImport).not.toHaveBeenCalled();
         expect(result.current.preview).toBeDefined();
         expect(result.current.scanning).toBe(false);
@@ -661,8 +787,7 @@ describe('importCollection', () => {
         readDirectoryAsync: jest.Mock;
       };
       const info = FileSystem.getInfoAsync as jest.Mock;
-      const copy = FileSystem.copyAsync as jest.Mock;
-      const makeDir = FileSystem.makeDirectoryAsync as jest.Mock;
+      const copy = mockNative.stage;
       const tree = 'content://watch/tree/root';
       const child = (path: string) => `${tree}/document/root%2F${encodeURIComponent(path)}`;
 
@@ -695,12 +820,12 @@ describe('importCollection', () => {
         });
 
         expect(scan).toHaveBeenCalledTimes(1);
-        const dir = scan.mock.calls[0][0] as string;
-        expect(copy.mock.calls.map(([c]) => c.to)).toEqual([
-          `${dir}/Activity/2026-12-01.fit`,
-          `${dir}/Activity/2026-12-02.fit`,
+        const { dir, sources } = staged();
+        expect(scan.mock.calls[0][0]).toBe(dir);
+        expect(sources.map((source) => source.name)).toEqual([
+          'Activity/2026-12-01.fit',
+          'Activity/2026-12-02.fit',
         ]);
-        expect(makeDir).toHaveBeenCalledWith(`${dir}/Activity`, { intermediates: true });
       });
 
       it('starts nothing when the tree holds no file the engine reads', async () => {
@@ -722,8 +847,7 @@ describe('importCollection', () => {
         await act(async () => {
           await result.current.pickFolder();
         });
-        const dir = scan.mock.calls[0][0] as string;
-        expect(copy.mock.calls.map(([c]) => c.to)).toEqual([`${dir}/Watch/Activity/ride.gpx`]);
+        expect(staged().sources.map((source) => source.name)).toEqual(['Watch/Activity/ride.gpx']);
         expect(result.current.noFiles).toBe(false);
       });
 
@@ -836,24 +960,89 @@ describe('importCollection', () => {
 
     it('shows the totals by class and stores only when Import is pressed', () => {
       const actions = show({
-        preview: {
-          runId: 4,
-          totals,
-          kind: FfiImportClass.New,
-          sports: [{ sport: 'Ride', count: 2 }],
-          entries: [{ index: 0, name: 'a.fit', sport: 'Ride' }],
-          hasMore: false,
-        },
+        preview: summaryOf(4, totals, { sports: [{ sport: 'Ride', count: 2 }] }),
       });
       expect(screen.getByTestId('import-collection-class-new')).toHaveTextContent(/2$/);
       expect(screen.getByTestId('import-collection-class-held')).toHaveTextContent(/1$/);
       expect(screen.queryByTestId('import-collection-class-unreadable')).toBeNull();
       expect(actions.confirm).not.toHaveBeenCalled();
 
-      fireEvent.press(screen.getByTestId('import-collection-class-held'));
-      expect(actions.showClass).toHaveBeenCalledWith(FfiImportClass.Held);
       fireEvent.press(screen.getByTestId('import-collection-confirm'));
       expect(actions.confirm).toHaveBeenCalledTimes(1);
+    });
+
+    describe('the summary preview', () => {
+      const years = [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024].map((year, i) => ({
+        year,
+        counts: { new: 100 + i, enhances: i === 8 ? 37 : 0, held: 20 + i },
+        months: [],
+      }));
+      const summary = summaryOf(
+        4,
+        { new: 1204, enhances: 37, held: 212, notActivity: 0, unsupported: 1, unreadable: 2 },
+        {
+          possibleDuplicates: 3,
+          firstStart: Date.UTC(2016, 0, 5) / 1000,
+          lastStart: Date.UTC(2024, 10, 20) / 1000,
+          distance: 51_200_000,
+          elapsed: 7_200_000,
+          sports: [
+            { sport: 'Ride', count: 1000 },
+            { sport: 'Run', count: 204 },
+          ],
+          years,
+          refusals: [
+            { kind: FfiImportClass.Unreadable, reason: 'truncated record', count: 2, names: [] },
+            { kind: FfiImportClass.Unsupported, reason: 'a map file', count: 1, names: [] },
+          ],
+        }
+      );
+
+      it('draws the headline, a bar per year newest first, the class rows and the refusals', () => {
+        show({ preview: summary });
+        expect(screen.getByTestId('import-collection-headline')).toHaveTextContent(/^1,204/);
+        const bars = screen.getAllByTestId(/^import-collection-year-\d+$/);
+        expect(bars.map((bar) => bar.props.testID)).toEqual(
+          [2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016].map(
+            (year) => `import-collection-year-${year}`
+          )
+        );
+        expect(bars[0]?.props.accessibilityLabel).toContain('"year":"2024"');
+        expect(bars[0]?.props.accessibilityLabel).toContain('"enhances":37');
+        expect(screen.getByTestId('import-collection-class-possibleDuplicates')).toHaveTextContent(
+          /3$/
+        );
+        expect(screen.getAllByTestId(/^import-collection-refusal-/)).toHaveLength(2);
+        expect(screen.queryByTestId('import-collection-class-notActivity')).toBeNull();
+        expect(screen.queryByText(/\.fit/)).toBeNull();
+      });
+
+      it('opens the entry list on the class pressed', () => {
+        show({ preview: summary });
+        fireEvent.press(screen.getByTestId('import-collection-class-enhances'));
+        expect(router.push).toHaveBeenCalledWith({
+          pathname: '/import-entries',
+          params: { runId: '4', filter: 'enhances' },
+        });
+      });
+
+      it('opens the entry list at the first month of the year pressed', () => {
+        show({ preview: summary });
+        fireEvent.press(screen.getByTestId('import-collection-year-2021'));
+        expect(router.push).toHaveBeenCalledWith({
+          pathname: '/import-entries',
+          params: { runId: '4', filter: 'new', year: '2021' },
+        });
+      });
+
+      it('disables Import when nothing is new or fills in', () => {
+        show({
+          preview: summaryOf(4, { ...none, held: 5 }),
+        });
+        expect(screen.getByTestId('import-collection-confirm')).toBeDisabled();
+        expect(screen.queryByTestId('import-collection-headline')).toBeNull();
+        expect(screen.queryByTestId('import-collection-class-new')).toBeNull();
+      });
     });
 
     it('says so when the folder picked holds no file the engine reads', () => {
@@ -865,6 +1054,20 @@ describe('importCollection', () => {
       show({ scanning: true });
       expect(screen.getByTestId('import-collection-scanning')).toBeTruthy();
       expect(screen.queryByTestId('import-collection-files')).toBeNull();
+    });
+
+    it('names the entries read of the total while a scan runs', () => {
+      show({ scanning: true, scanRead: { seen: 40, total: 300 } });
+      expect(screen.getByTestId('import-collection-scan-counts')).toHaveTextContent(
+        'importCollection.scanningOf:{"seen":40,"total":300}'
+      );
+    });
+
+    it('names the entries read when the scan has no total yet', () => {
+      show({ scanning: true, scanRead: { seen: 40 } });
+      expect(screen.getByTestId('import-collection-scan-counts')).toHaveTextContent(
+        'importCollection.scanningSeen:{"seen":40}'
+      );
     });
 
     it('shows stored of the total while a job runs', () => {
@@ -891,14 +1094,7 @@ describe('importCollection', () => {
     });
 
     describe('one state at a time', () => {
-      const previewed = {
-        runId: 4,
-        totals,
-        kind: FfiImportClass.New,
-        sports: [],
-        entries: [{ index: 0, name: 'a.fit', sport: 'Ride' }],
-        hasMore: false,
-      };
+      const previewed = summaryOf(4, totals);
       const pickIds = [
         'import-collection-files',
         'import-collection-archive',
@@ -917,7 +1113,7 @@ describe('importCollection', () => {
         expect(within(bar).getByTestId('import-collection-discard')).toBeTruthy();
         const body = screen.getByTestId('import-collection-body');
         expect(within(body).queryByTestId('import-collection-confirm')).toBeNull();
-        expect(within(body).getByTestId('import-collection-entries')).toBeTruthy();
+        expect(within(body).getByTestId('import-collection-preview')).toBeTruthy();
       });
 
       it('holds Cancel in the pinned bar and no pick button while a job runs', () => {
@@ -1119,5 +1315,259 @@ describe('ImportCollectionHistory', () => {
     history.mockReturnValue([]);
     render(<ImportCollection isDark={false} />);
     expect(screen.queryByTestId('import-collection-history')).toBeNull();
+  });
+});
+
+describe('preparing a pick', () => {
+  beforeAll(() => {
+    useVariant('expo-document-picker', 0);
+    useVariant('expo-file-system/legacy', 0);
+    useVariant('expo-file-system', 0);
+    useVariant('@/features/settings/lib/backup/backup', 0);
+    useVariant('@/shared/native/collectionImport', 0);
+    useVariant('react-i18next', 1);
+    useVariant('@/features/settings/hooks/useImportCollection', 0);
+  });
+
+  /**
+   * Scenario: the athlete picks a collection large enough that copying it onto the phone and
+   * scanning it take a while, and may leave the screen or the app while it runs.
+   *
+   * Expected behaviour: the service is held before the copy begins; the screen draws the copy by
+   * its bytes and then the scan by its entries read of the total, each with a Cancel; cancelling
+   * the copy deletes the staged directory and returns to the pick state; a screen opened while a
+   * scan runs draws it with no pick, and opens its preview when it ends.
+   */
+
+  const historyMock = readImportHistory as jest.Mock;
+  const scanningAt = (seen: number, total?: number) => ({
+    ...empty,
+    phase: FfiImportPhase.Scanning,
+    seen,
+    total,
+  });
+
+  /** A promise and the hands that settle it. */
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T>((yes, no) => {
+      resolve = yes;
+      reject = no;
+    });
+    return { promise, resolve, reject };
+  }
+
+  async function flush() {
+    await act(async () => {
+      for (let i = 0; i < 20; i += 1) await Promise.resolve();
+    });
+  }
+
+  async function pickTwoFiles() {
+    picker.mockResolvedValue({
+      canceled: false,
+      assets: [
+        { uri: 'content://provider/document/a.fit', name: 'a.fit', size: 60 },
+        { uri: 'content://provider/document/b.fit', name: 'b.fit', size: 40 },
+      ],
+    });
+    render(<ImportCollection isDark={false} />);
+    fireEvent.press(screen.getByTestId('import-collection-files'));
+    await flush();
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    read.mockReturnValue({ ...empty, phase: FfiImportPhase.Idle });
+    historyMock.mockReturnValue([]);
+    summaryRead.mockImplementation((runId: number) => summaryOf(runId, totals));
+    scan.mockResolvedValue(scanned);
+  });
+
+  afterEach(() => jest.useRealTimers());
+
+  it('holds the service before the copy and draws the copy by its bytes, with a Cancel', async () => {
+    const copying = deferred<void>();
+    mockNative.stage.mockImplementation(() => copying.promise);
+    mockNative.stageProgress.mockReturnValue({
+      bytes: 40,
+      totalBytes: 100,
+      files: 1,
+      totalFiles: 2,
+    });
+
+    await pickTwoFiles();
+
+    expect(mockNative.keepRunning).toHaveBeenCalledWith(expect.anything(), true);
+    expect(mockNative.keepRunning.mock.invocationCallOrder[0]).toBeLessThan(
+      mockNative.stage.mock.invocationCallOrder[0]!
+    );
+    expect(staged().sources).toEqual([
+      { uri: 'content://provider/document/a.fit', name: 'a.fit', size: 60 },
+      { uri: 'content://provider/document/b.fit', name: 'b.fit', size: 40 },
+    ]);
+    expect(screen.getByTestId('import-collection-copy-bar').props.accessibilityValue).toEqual({
+      min: 0,
+      max: 100,
+      now: 40,
+    });
+    expect(screen.getByTestId('import-collection-copy-files')).toHaveTextContent(
+      'importCollection.filesOfTotal:{"files":1,"total":2}'
+    );
+    expect(
+      within(screen.getByTestId('import-collection-actions')).getByTestId(
+        'import-collection-prepare-cancel'
+      )
+    ).toBeTruthy();
+    expect(screen.queryByTestId('import-collection-files')).toBeNull();
+    expect(scan).not.toHaveBeenCalled();
+    expect(mockNative.releasePreparing).not.toHaveBeenCalled();
+
+    copying.resolve();
+    await flush();
+  });
+
+  it("draws the scan by its entries read of the total, then lets the service's hold go", async () => {
+    const scanDone = deferred<typeof scanned>();
+    scan.mockImplementation(() => scanDone.promise);
+
+    await pickTwoFiles();
+    expect(scan).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('import-collection-scan-bar')).toBeTruthy();
+
+    read.mockReturnValue(scanningAt(120, 300));
+    await act(async () => {
+      jest.advanceTimersByTime(250);
+    });
+
+    expect(screen.getByTestId('import-collection-scan-bar').props.accessibilityValue).toEqual({
+      min: 0,
+      max: 300,
+      now: 120,
+    });
+    expect(screen.getByTestId('import-collection-scan-counts')).toHaveTextContent(
+      'importCollection.scanningOf:{"seen":120,"total":300}'
+    );
+    expect(screen.getByTestId('import-collection-prepare-cancel')).toBeTruthy();
+    expect(mockNative.releasePreparing).not.toHaveBeenCalled();
+
+    read.mockReturnValue({ ...empty, phase: FfiImportPhase.Idle });
+    scanDone.resolve(scanned);
+    await flush();
+
+    expect(screen.getByTestId('import-collection-preview')).toBeTruthy();
+    expect(mockNative.releasePreparing).toHaveBeenCalledTimes(1);
+  });
+
+  it('counts the entries read alone while the collection has not said its total', async () => {
+    scan.mockImplementation(() => deferred<typeof scanned>().promise);
+    await pickTwoFiles();
+
+    read.mockReturnValue(scanningAt(42));
+    await act(async () => {
+      jest.advanceTimersByTime(250);
+    });
+
+    expect(screen.getByTestId('import-collection-scan-counts')).toHaveTextContent(
+      'importCollection.scanningSeen:{"seen":42}'
+    );
+  });
+
+  it('deletes the staged copy and returns to the pick state when the copy is cancelled', async () => {
+    const copying = deferred<void>();
+    mockNative.stage.mockImplementation(() => copying.promise);
+    mockNative.stageProgress.mockReturnValue({
+      bytes: 40,
+      totalBytes: 100,
+      files: 1,
+      totalFiles: 2,
+    });
+    mockNative.cancelStage.mockImplementation(() =>
+      copying.reject(Object.assign(new Error('cancelled'), { code: 'ERR_IMPORT_STAGE_CANCELLED' }))
+    );
+    await pickTwoFiles();
+    const { dir } = staged();
+
+    fireEvent.press(screen.getByTestId('import-collection-prepare-cancel'));
+    mockNative.stageProgress.mockReturnValue(null);
+    await flush();
+
+    expect(mockNative.cancelStage).toHaveBeenCalledTimes(1);
+    expect(del).toHaveBeenCalledWith(dir, { idempotent: true });
+    expect(scan).not.toHaveBeenCalled();
+    expect(screen.getByTestId('import-collection-files')).toBeTruthy();
+    expect(screen.queryByTestId('import-collection-failure')).toBeNull();
+    expect(mockNative.releasePreparing).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops a scan on Cancel, drops its run and deletes the staged copy', async () => {
+    const scanDone = deferred<typeof scanned>();
+    scan.mockImplementation(() => scanDone.promise);
+    await pickTwoFiles();
+    const { dir } = staged();
+
+    fireEvent.press(screen.getByTestId('import-collection-prepare-cancel'));
+    expect(cancelCollectionImport).toHaveBeenCalledTimes(1);
+    scanDone.resolve(scanned);
+    await flush();
+
+    expect(dropCollectionScan).toHaveBeenCalledWith(scanned.runId);
+    expect(del).toHaveBeenCalledWith(dir, { idempotent: true });
+    expect(screen.queryByTestId('import-collection-preview')).toBeNull();
+    expect(screen.getByTestId('import-collection-files')).toBeTruthy();
+  });
+
+  it('joins a copy in hand when the screen is opened again, and opens its preview there', async () => {
+    const copying = deferred<void>();
+    mockNative.stage.mockImplementation(() => copying.promise);
+    mockNative.stageProgress.mockReturnValue({
+      bytes: 40,
+      totalBytes: 100,
+      files: 1,
+      totalFiles: 2,
+    });
+    await pickTwoFiles();
+    screen.unmount();
+
+    render(<ImportCollection isDark={false} />);
+    expect(screen.getByTestId('import-collection-copy-bar').props.accessibilityValue.now).toBe(40);
+    expect(screen.queryByTestId('import-collection-files')).toBeNull();
+
+    mockNative.stageProgress.mockReturnValue(null);
+    copying.resolve();
+    await flush();
+
+    expect(screen.getByTestId('import-collection-preview')).toBeTruthy();
+    const { dir } = staged();
+    fireEvent.press(screen.getByTestId('import-collection-discard'));
+    await flush();
+    expect(del).toHaveBeenCalledWith(dir, { idempotent: true });
+  });
+
+  it('draws a scan the engine reports on opening, with no pick, and opens its preview at the end', async () => {
+    read.mockReturnValue(scanningAt(120, 300));
+    historyMock.mockReturnValue([{ ...dismissed, runId: 7, state: FfiImportRunState.Scanning }]);
+
+    render(<ImportCollection isDark={false} />);
+
+    expect(screen.getByTestId('import-collection-scan-bar').props.accessibilityValue).toEqual({
+      min: 0,
+      max: 300,
+      now: 120,
+    });
+    expect(screen.queryByTestId('import-collection-files')).toBeNull();
+    expect(picker).not.toHaveBeenCalled();
+
+    read.mockReturnValue({ ...empty, phase: FfiImportPhase.Idle });
+    historyMock.mockReturnValue([{ ...dismissed, runId: 7, state: FfiImportRunState.Previewed }]);
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+    await flush();
+
+    expect(screen.getByTestId('import-collection-preview')).toBeTruthy();
+    expect(summaryRead).toHaveBeenCalledWith(7);
   });
 });

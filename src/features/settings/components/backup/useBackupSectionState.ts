@@ -36,6 +36,7 @@ import {
 } from '@/features/settings/lib/backup/backup';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { setBackupScope } from '@/features/settings/lib/autobackup/backupScopes';
+import { setCatchUpFaster } from '@/features/settings/lib/backfillCap';
 import { useHasWellnessSource } from '@/features/wellness';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import {
@@ -205,6 +206,7 @@ export function useBackupDestinations(backingUp: boolean) {
   const [icloudOn, setIcloudOn] = useState(() => isIcloudSwitchOn());
   // Moves when the athlete turns a scope on or off, which changes what the engine reads back.
   const [scopeGeneration, setScopeGeneration] = useState(0);
+  const [catchUpGeneration, setCatchUpGeneration] = useState(0);
   // Moves when a sign-in clears a carrier's failure or pays a copy it was owed,
   // which no backup on this screen did.
   const [carrierGeneration, setCarrierGeneration] = useState(0);
@@ -214,7 +216,15 @@ export function useBackupDestinations(backingUp: boolean) {
   // are taken on.
   const readBackupState = useEngineRead(
     [],
-    [backingUp, carrierGeneration, scopeGeneration, webdavSet, folderName, driveAccount]
+    [
+      backingUp,
+      carrierGeneration,
+      scopeGeneration,
+      catchUpGeneration,
+      webdavSet,
+      folderName,
+      driveAccount,
+    ]
   );
   const openSheet = useSheetOpener();
   // A failure the user has to act on survives leaving the screen, so an
@@ -336,6 +346,12 @@ export function useBackupDestinations(backingUp: boolean) {
   const icloudListed = isIcloudSupported();
   const metadataOnly = !scopes.activity && !scopes.wellness;
 
+  // The catch-up's pace is the engine's; the page asks for the faster one and reads the figures again.
+  const handleCatchUpFaster = useCallback(() => {
+    setCatchUpFaster(true);
+    setCatchUpGeneration((generation) => generation + 1);
+  }, []);
+
   // iCloud Drive takes names, sections and settings only, so a scope turned on stops its backups.
   // The athlete is asked once, before the choice is saved.
   const handleScopeChange = useCallback(
@@ -383,6 +399,7 @@ export function useBackupDestinations(backingUp: boolean) {
     carrierFailures,
     backupStatus,
     destinationStamps,
+    onCatchUpFaster: handleCatchUpFaster,
     handlers: {
       folderChoose: () => void handleChooseFolder(),
       folderChange: () => void handleChooseFolder(),

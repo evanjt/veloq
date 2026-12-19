@@ -428,6 +428,14 @@ impl SettingsManager {
         with_reader(crate::persistence::screens::background_jobs_data)?
     }
 
+    /// Every engine job as one row: what it is doing, what it owes, what it
+    /// waits on and its last run, with the day's request share and the newest
+    /// past runs. Read when a job settles or activities land rather than on
+    /// the progress poll.
+    fn jobs_list_data(&self) -> Result<crate::FfiJobsListData, VeloqError> {
+        with_reader(crate::persistence::screens::jobs_list_data)?
+    }
+
     /// What a trim at this home and radius would do to the stored library.
     ///
     /// The radius row shows a count rather than a number of metres, because

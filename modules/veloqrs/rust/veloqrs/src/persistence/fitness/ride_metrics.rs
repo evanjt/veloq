@@ -771,6 +771,15 @@ impl PersistentEngine {
 
         let scored_value = scored_body(body.clone(), &metrics, judged.ftp, judged.ftp_estimated);
         if scored_value == body && ours {
+            // The current scoring gives what is stored, so the figures stand
+            // under the current version.
+            if ride_parts::is_below_current(&self.db, id, Part::Figures)?
+                || ride_parts::is_below_current(&self.db, id, Part::Zones)?
+            {
+                crate::persistence::in_write_txn(&self.db, || {
+                    mark_figures(&self.db, id, Some(Origin::Veloq))
+                })?;
+            }
             return Ok(false);
         }
         let scored = scored_value.to_string();

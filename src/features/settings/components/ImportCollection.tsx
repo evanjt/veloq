@@ -1,31 +1,46 @@
 /**
  * The collection import screen: choose files, an archive or a folder, read what the
- * pick holds in a preview (the totals by class, a page of each class, Import and Discard), then
+ * pick holds in a preview (the engine's summary of what importing it would do, Import and Discard), then
  * follow the job's total, counts, the entry in hand and, at the end, each file that failed and
- * why. A cancel keeps what is stored. The screen is in one of five states at a time, and every
+ * why. A cancel keeps what is stored. Between the pick and the preview, a bar follows the copy of
+ * the pick onto the phone by its bytes and then the scan by its entries read, with a Cancel that
+ * deletes the copy. The screen is in one of five states at a time, and every
  * state but the first pins its primary action in a bar under the scrolling body.
  */
 
 import React from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import {
-  FfiImportClass,
   FfiImportHalt_Tags,
   FfiImportPhase,
   FfiImportRunState,
   type FfiImportHistoryRun,
+  type FfiImportPeriod,
   type FfiImportProgress,
 } from 'veloqrs';
 
-import { formatFullDate } from '@/shared/format/format';
+import {
+  formatDistance,
+  formatDuration,
+  formatFileSize,
+  formatFullDate,
+} from '@/shared/format/format';
+import { formatDecimal } from '@/shared/format/number';
+import { useMetricSystem } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
-import { Button, NavRow, Row, ScreenScrollView } from '@/shared/ui';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { routeFromData } from '@/shared/app/entryRoutes';
+import { Button, NavRow, ProgressRow, Row, ScreenScrollView } from '@/shared/ui';
+import { colors, darkColors, layout, sequentialRamp, spacing, typography } from '@/theme';
 import { settingsStyles } from './settingsStyles';
 
-import { useImportCollection, type ImportPreview } from '../hooks/useImportCollection';
+import {
+  useImportCollection,
+  type ImportPreview,
+  type ScanRead,
+} from '../hooks/useImportCollection';
+import type { StageProgress } from '@/shared/native/importService';
 
 interface ImportCollectionProps {
   isDark: boolean;
@@ -60,15 +75,6 @@ function titleKey(progress: FfiImportProgress) {
   }
 }
 
-const CLASS_LABELS = [
-  [FfiImportClass.New, 'importCollection.classNew', 'new'],
-  [FfiImportClass.Enhances, 'importCollection.classEnhances', 'enhances'],
-  [FfiImportClass.Held, 'importCollection.alreadyStored', 'held'],
-  [FfiImportClass.NotActivity, 'importCollection.classNotActivity', 'notActivity'],
-  [FfiImportClass.Unsupported, 'importCollection.classUnsupported', 'unsupported'],
-  [FfiImportClass.Unreadable, 'importCollection.classUnreadable', 'unreadable'],
-] as const;
-
 function shortDate(unix: number): string {
   return formatFullDate(new Date(unix * 1000)); // true-instant: a scanned file's start is stored as UTC
 }
@@ -79,6 +85,8 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
     progress,
     running,
     scanning,
+    copy,
+    scanRead,
     refused,
     lowSpace,
     noFiles,
@@ -92,12 +100,11 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
     keptFolder,
     keptFolderGone,
     importAgain,
-    showClass,
-    morePreview,
     confirm,
     dismiss,
     dropRun,
     cancel,
+    cancelPrepare,
     finish,
   } = useImportCollection(runId);
   const state = importState({ preview, scanning, running, progress });
@@ -164,7 +171,7 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
         : undefined;
   const header =
     state === 'preparing'
-      ? t('importCollection.scanning')
+      ? t(copy ? 'importCollection.copying' : 'importCollection.scanning')
       : state === 'preview'
         ? (runLabel ?? t('importCollection.previewTitle'))
         : (runLabel ?? (progress ? t(titleKey(progress)) : ''));
@@ -246,18 +253,10 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
           </>
         ) : null}
         {state === 'preparing' ? (
-          <Text testID="import-collection-scanning" style={[styles.line, secondary]}>
-            {t('importCollection.scanning')}
-          </Text>
+          <PreparingPanel copy={copy} scan={scanRead} secondary={secondary} />
         ) : null}
         {state === 'preview' && preview ? (
-          <PreviewPanel
-            preview={preview}
-            secondary={secondary}
-            text={text}
-            showClass={showClass}
-            more={morePreview}
-          />
+          <PreviewPanel preview={preview} secondary={secondary} text={text} isDark={isDark} />
         ) : null}
         {state === 'preview' && refused ? (
           <Text testID="import-collection-refused" style={[styles.line, secondary]}>
@@ -340,6 +339,16 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
           />
         </ActionBar>
       ) : null}
+      {state === 'preparing' ? (
+        <ActionBar>
+          <Button
+            testID="import-collection-prepare-cancel"
+            label={t('common.cancel')}
+            onPress={cancelPrepare}
+            variant="secondary"
+          />
+        </ActionBar>
+      ) : null}
       {state === 'running' ? (
         <ActionBar>
           <Button
@@ -364,6 +373,74 @@ function ActionBar({ children }: { children: React.ReactNode }) {
   return (
     <View testID="import-collection-actions" style={styles.actions}>
       {children}
+    </View>
+  );
+}
+
+interface PreparingPanelProps {
+  copy: StageProgress | undefined;
+  scan: ScanRead | undefined;
+  secondary: object;
+}
+
+/**
+ * The copy's bar by bytes, with the files copied of those found for more than one, while the pick
+ * is copied; then the scan's bar by entries read of the total, or the count alone while the
+ * collection has not said its total.
+ */
+function PreparingPanel({ copy, scan, secondary }: PreparingPanelProps) {
+  const { t } = useTranslation();
+  if (copy) {
+    return (
+      <View style={styles.preparing}>
+        <ProgressRow
+          label={t('importCollection.copying')}
+          done={copy.bytes}
+          total={copy.totalBytes}
+          indeterminate={copy.totalBytes <= 0}
+          counts={
+            copy.totalBytes > 0
+              ? t('importCollection.copiedOfSize', {
+                  copied: formatFileSize(copy.bytes),
+                  size: formatFileSize(copy.totalBytes),
+                })
+              : formatFileSize(copy.bytes)
+          }
+          labelTestID="import-collection-copying"
+          barTestID="import-collection-copy-bar"
+          countsTestID="import-collection-copy-counts"
+        >
+          {copy.totalFiles > 1 ? (
+            <Text testID="import-collection-copy-files" style={[styles.detail, secondary]}>
+              {t('importCollection.filesOfTotal', {
+                files: copy.files,
+                total: copy.totalFiles,
+              })}
+            </Text>
+          ) : null}
+        </ProgressRow>
+      </View>
+    );
+  }
+  const total = scan?.total ?? 0;
+  return (
+    <View style={styles.preparing}>
+      <ProgressRow
+        label={t('importCollection.scanning')}
+        done={scan?.seen ?? 0}
+        total={total}
+        indeterminate={total <= 0}
+        counts={
+          scan === undefined
+            ? undefined
+            : total > 0
+              ? t('importCollection.scanningOf', { seen: scan.seen, total })
+              : t('importCollection.scanningSeen', { seen: scan.seen })
+        }
+        labelTestID="import-collection-scanning"
+        barTestID="import-collection-scan-bar"
+        countsTestID="import-collection-scan-counts"
+      />
     </View>
   );
 }
@@ -419,58 +496,163 @@ interface PreviewPanelProps {
   preview: ImportPreview;
   secondary: object;
   text: object | undefined;
-  showClass: (kind: FfiImportClass) => void;
-  more: () => void;
+  isDark: boolean;
 }
 
-function PreviewPanel({ preview, secondary, text, showClass, more }: PreviewPanelProps) {
+/** The entry list's filters a count on the preview opens. */
+type EntryFilter = 'new' | 'possibleDuplicates' | 'enhances' | 'held' | 'refused';
+
+function openEntries(
+  runId: number,
+  filter: EntryFilter,
+  extra: { year?: number | undefined; reason?: string } = {}
+) {
+  const params: Record<string, string> = { runId: String(runId), filter };
+  if (extra.year !== undefined) params.year = String(extra.year);
+  if (extra.reason !== undefined) params.reason = extra.reason;
+  navigateTo(routeFromData({ pathname: '/import-entries', params }));
+}
+
+function periodTotal(counts: FfiImportPeriod): number {
+  return counts.new + counts.enhances + counts.held;
+}
+
+function PreviewPanel({ preview, secondary, text, isDark }: PreviewPanelProps) {
   const { t } = useTranslation();
+  const isMetric = useMetricSystem();
+  const ramp = isDark ? sequentialRamp.dark : sequentialRamp.light;
+  const fills = { new: ramp[4], enhances: ramp[2], held: ramp[1] };
+  const { totals } = preview;
+  const rows: { filter: EntryFilter; label: string; count: number }[] = [
+    { filter: 'new', label: t('importCollection.classNew'), count: totals.new },
+    {
+      filter: 'possibleDuplicates',
+      label: t('importCollection.possibleDuplicates'),
+      count: preview.possibleDuplicates,
+    },
+    { filter: 'enhances', label: t('importCollection.classEnhances'), count: totals.enhances },
+    { filter: 'held', label: t('importCollection.alreadyStored'), count: totals.held },
+  ];
+  // Newest year first, and a period with no dated start last.
+  const bars = [
+    ...[...preview.years]
+      .sort((a, b) => b.year - a.year)
+      .map((y) => ({
+        key: String(y.year),
+        year: y.year as number | undefined,
+        title: String(y.year),
+        counts: y.counts,
+      })),
+    ...(periodTotal(preview.undated) > 0
+      ? [
+          {
+            key: 'undated',
+            year: undefined as number | undefined,
+            title: t('importCollection.undated'),
+            counts: preview.undated,
+          },
+        ]
+      : []),
+  ];
+  const widest = Math.max(1, ...bars.map((bar) => periodTotal(bar.counts)));
+
   return (
     <View testID="import-collection-preview">
-      <Text style={[styles.title, text]}>{t('importCollection.previewTitle')}</Text>
-      {CLASS_LABELS.map(([kind, label, field]) => {
-        const count = preview.totals[field];
-        if (count === 0) return null;
+      {totals.new > 0 ? (
+        <View testID="import-collection-headline" style={styles.headline}>
+          <Text style={[styles.headlineCount, text]}>{formatDecimal(totals.new, 0)}</Text>
+          <Text style={[styles.line, secondary]}>{t('importCollection.headlineNew')}</Text>
+          {preview.firstStart !== undefined && preview.lastStart !== undefined ? (
+            <Text testID="import-collection-range" style={[styles.line, secondary]}>
+              {t('importCollection.range', {
+                first: shortDate(preview.firstStart),
+                last: shortDate(preview.lastStart),
+              })}
+            </Text>
+          ) : null}
+          {preview.distance > 0 || preview.elapsed > 0 ? (
+            <Text testID="import-collection-totals" style={[styles.line, secondary]}>
+              {t('importCollection.headlineTotals', {
+                distance: formatDistance(preview.distance, isMetric),
+                time: formatDuration(preview.elapsed),
+              })}
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
+      {bars.map((bar) => {
+        const total = periodTotal(bar.counts);
+        const press = () => openEntries(preview.runId, 'new', { year: bar.year });
         return (
-          <NavRow
-            key={field}
-            testID={`import-collection-class-${field}`}
-            title={t(label)}
-            subtitle={String(count)}
-            onPress={() => showClass(kind)}
-          />
+          <Pressable
+            key={bar.key}
+            testID={
+              bar.year === undefined
+                ? 'import-collection-undated'
+                : `import-collection-year-${bar.year}`
+            }
+            accessibilityRole="button"
+            accessibilityLabel={t('importCollection.yearCounts', {
+              year: bar.title,
+              new: bar.counts.new,
+              enhances: bar.counts.enhances,
+              held: bar.counts.held,
+            })}
+            onPress={press}
+            style={styles.barRow}
+          >
+            <Text style={[styles.barYear, secondary]}>{bar.title}</Text>
+            <View style={styles.barTrack}>
+              <View style={[styles.barStack, { width: `${(total / widest) * 100}%` }]}>
+                {(['new', 'enhances', 'held'] as const).map((kind) =>
+                  bar.counts[kind] > 0 ? (
+                    <View
+                      key={kind}
+                      style={{ flex: bar.counts[kind], backgroundColor: fills[kind] }}
+                    />
+                  ) : null
+                )}
+              </View>
+            </View>
+            <Text style={[styles.value, text]}>{formatDecimal(total, 0)}</Text>
+          </Pressable>
         );
       })}
-      {preview.firstStart !== undefined && preview.lastStart !== undefined ? (
-        <Text testID="import-collection-range" style={[styles.line, secondary]}>
-          {t('importCollection.range', {
-            first: shortDate(preview.firstStart),
-            last: shortDate(preview.lastStart),
-          })}
-        </Text>
+      {rows.map(({ filter, label, count }) =>
+        count === 0 ? null : (
+          <NavRow
+            key={filter}
+            testID={`import-collection-class-${filter}`}
+            title={label}
+            subtitle={String(count)}
+            onPress={() => openEntries(preview.runId, filter)}
+          />
+        )
+      )}
+      {preview.refusals.length > 0 ? (
+        <View testID="import-collection-refusals">
+          <Text style={[styles.title, text]}>{t('importCollection.refusedTitle')}</Text>
+          {preview.refusals.map((refusal, index) => (
+            <NavRow
+              key={`${refusal.kind}-${refusal.reason}`}
+              testID={`import-collection-refusal-${index}`}
+              title={refusal.reason}
+              subtitle={String(refusal.count)}
+              onPress={() => openEntries(preview.runId, 'refused', { reason: refusal.reason })}
+            />
+          ))}
+        </View>
       ) : null}
       {preview.sports.length > 0 ? (
-        <Text testID="import-collection-sports" style={[styles.line, secondary]}>
-          {t('importCollection.sports', {
-            sports: preview.sports.map((s) => `${s.sport} ${s.count}`).join(', '),
-          })}
-        </Text>
-      ) : null}
-      <View testID="import-collection-entries">
-        {preview.entries.map((entry) => (
-          <Text key={entry.index} style={[styles.line, secondary]}>
-            {entry.name}
-            {entry.sport ? `, ${entry.sport}` : ''}
-          </Text>
-        ))}
-      </View>
-      {preview.hasMore ? (
-        <Button
-          testID="import-collection-more"
-          label={t('importCollection.showMore')}
-          onPress={more}
-          variant="ghost"
-        />
+        <View testID="import-collection-sports" style={styles.chips}>
+          {preview.sports.map((sport) => (
+            <View key={sport.sport} style={styles.chip}>
+              <Text style={[styles.chipText, secondary]}>
+                {sport.sport} {formatDecimal(sport.count, 0)}
+              </Text>
+            </View>
+          ))}
+        </View>
       ) : null}
     </View>
   );
@@ -487,6 +669,38 @@ const styles = StyleSheet.create({
   label: { ...typography.bodySmall, flex: 1 },
   value: { ...typography.bodySmallBold },
   line: { ...typography.bodySmall, paddingHorizontal: spacing.md, paddingTop: spacing.xs },
+  headline: { paddingBottom: spacing.sm },
+  headlineCount: {
+    ...typography.screenTitle,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+  },
+  barRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  barYear: { ...typography.bodySmall, width: spacing.xxl + spacing.md },
+  barTrack: { flex: 1, flexDirection: 'row' },
+  barStack: {
+    flexDirection: 'row',
+    height: spacing.md,
+    borderRadius: layout.borderRadiusXs,
+    overflow: 'hidden',
+  },
+  chips: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.md,
+  },
+  chip: { paddingHorizontal: spacing.sm, paddingVertical: spacing.xs },
+  chipText: { ...typography.bodySmall },
+  preparing: { paddingHorizontal: spacing.md, paddingTop: spacing.md },
+  detail: { ...typography.bodySmall },
   textLight: { color: colors.textOnFill },
   textSecondary: { color: colors.textSecondary },
   textSecondaryDark: { color: darkColors.textSecondary },

@@ -101,6 +101,7 @@ pub use export::{ExportPrivacyPreview, GeoJsonFeature, SuggestedHome, write_geoj
 pub(crate) mod fitness;
 pub mod import_runs;
 pub(crate) mod indicators;
+pub mod job_registry;
 pub mod job_runs;
 pub(crate) mod kept_ids;
 pub use library::sources as library_sources;
@@ -111,6 +112,7 @@ pub mod memory;
 pub mod open_run;
 pub use activity::{edits as activity_edits, labels as activity_labels, lines as activity_lines};
 pub(crate) use memory::release_connection_memory;
+pub mod derivation;
 pub mod health_notice;
 pub(crate) mod health_session;
 pub(crate) mod line_simplify;

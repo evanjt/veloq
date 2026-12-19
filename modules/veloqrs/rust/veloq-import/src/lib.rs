@@ -18,14 +18,37 @@ mod xml_ride;
 
 use fit::FitActivity;
 
+/// Why a GPX or TCX document is not a ride.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TextFault {
+    /// The document parses and holds route, way or track points, none of them
+    /// timed: a planned route or a course, which is not a recording.
+    NoRecording { format: &'static str },
+    /// The document does not parse, or holds no points at all, or its timed
+    /// points cannot be a ride.
+    Failed(String),
+}
+
+impl std::fmt::Display for TextFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TextFault::NoRecording { format } => {
+                write!(f, "the {format} holds no timed recording")
+            }
+            TextFault::Failed(reason) => f.write_str(reason),
+        }
+    }
+}
+
 /// A GPX or TCX file decoded, with the format it is, or `None` when the head of
 /// `bytes` opens neither document, which a FIT does not.
 ///
 /// # Errors
 ///
-/// The inner result fails when the document does not decode or holds no timed
-/// point, naming the format.
-pub fn read_text_ride(bytes: &[u8]) -> Option<Result<(FitActivity, &'static str), String>> {
+/// The inner result fails with [`TextFault::NoRecording`] when the document
+/// holds points and none of them is timed, and with [`TextFault::Failed`]
+/// when it does not decode or holds no points, naming the format.
+pub fn read_text_ride(bytes: &[u8]) -> Option<Result<(FitActivity, &'static str), TextFault>> {
     if !walk::has_xml_ride_root(bytes) {
         return None;
     }
@@ -38,7 +61,12 @@ pub fn read_text_ride(bytes: &[u8]) -> Option<Result<(FitActivity, &'static str)
     Some(
         decoded
             .map(|activity| (activity, format))
-            .map_err(|reason| format!("the {format} file did not decode: {reason}")),
+            .map_err(|fault| match fault {
+                TextFault::Failed(reason) => {
+                    TextFault::Failed(format!("the {format} file did not decode: {reason}"))
+                }
+                recording @ TextFault::NoRecording { .. } => recording,
+            }),
     )
 }
 

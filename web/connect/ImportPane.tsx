@@ -2,19 +2,18 @@
 // and wait in a queue counted and sized until Start. One file goes to the phone as it is; several go
 // as one stored zip, so the phone sees one import. Their bytes are drawn as sent against their
 // size, what the phone's scan found is counted by class and imported only on the athlete's
-// confirmation, and what the import made of each file ends in one table: each activity stored,
-// with a link to it, each stored beside a possible duplicate, and each file that failed with the
-// phone's reason. The table sorts by start, name or outcome, and one link opens the activity list
-// on the rides the import added. A link that dropped mid-send reads as resumed, because the session carries on
+// confirmation, and what the import did is read from the phone's result: the rides added, the
+// possible duplicates and the failed files by reason, each opening its entries a page at a time,
+// and one link opens the activity list on the rides the import added. A link that dropped mid-send reads as resumed, because the session carries on
 // from the phone's byte count. A browser linked without the import right is told so before it
 // queues anything.
 
 import type { ParseKeys } from 'i18next';
-import { Fragment, useState, type DragEvent } from 'react';
+import { useState, type DragEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AWAY_KEY } from './connection';
-import { dayText, megabytes } from './format';
+import { megabytes } from './format';
 import {
   BundleTooLarge,
   READABLE_ACCEPT,
@@ -34,30 +33,18 @@ import {
   setImportQueue,
   useImportQueue,
 } from './importQueue';
-import {
-  DEFAULT_RESULT_SORT,
-  RESULT_FILTERS,
-  failuresText,
-  outcomeCounts,
-  nextResultSort,
-  noRoomFree,
-  resultRows,
-  rowsShown,
-  sortedRows,
-  type ImportOutcome,
-  type ResultFilter,
-  type ResultRow,
-  type ResultSort,
-  type ResultSortKey,
-} from './importResult';
-import { useSportName } from './names';
-import { write } from './router';
+import { noRoomFree } from './importResult';
+import { ImportResultPanel } from './ImportResultPanel';
+import { ImportPreviewPanel } from './ImportPreviewPanel';
 import { StrengthImport } from './StrengthImport';
-import type { ImportPreview, Upload } from './session';
+import type { Upload } from './session';
 import { uploadTextKey } from './trayRows';
-import { Badge, Button, FilePicker, SegmentedControl, type BadgeTone } from './ui';
+import { Button, FilePicker } from './ui';
 
 const TRANSFER_PHASES: readonly Upload['phase'][] = ['hashing', 'sending', 'waiting'];
+
+/** The phases after the import ran, when the phone can say what it did. */
+const SETTLED_PHASES: readonly Upload['phase'][] = ['finished', 'stopped', 'cancelled'];
 
 const STOPPABLE_PHASES: readonly Upload['phase'][] = [
   'hashing',
@@ -68,40 +55,11 @@ const STOPPABLE_PHASES: readonly Upload['phase'][] = [
   'importing',
 ];
 
-/** Each class the phone's scan counts, in the order the preview lists them. */
-const PREVIEW_CLASSES = [
-  ['new', 'connectPage.import.classNew'],
-  ['enhances', 'connectPage.import.classEnhances'],
-  ['held', 'connectPage.import.classHeld'],
-  ['notActivity', 'connectPage.import.classNotActivity'],
-  ['unsupported', 'connectPage.import.classUnsupported'],
-  ['unreadable', 'connectPage.import.classUnreadable'],
-] as const satisfies readonly (readonly [keyof ImportPreview['totals'], ParseKeys])[];
-
 /** The linked devices, where a browser's rights are given again. */
 const DEVICES_HREF = '#/settings/linked-devices';
 
 /** The queued files listed by name; the rest are counted under the list. */
 const QUEUE_LISTED = 50;
-
-const OUTCOME_KEY = {
-  stored: 'connectPage.import.outcomeStored',
-  duplicate: 'connectPage.import.outcomeDuplicate',
-  failed: 'connectPage.import.outcomeFailed',
-} as const satisfies Record<ImportOutcome, ParseKeys>;
-
-const FILTER_KEY = {
-  all: 'connectPage.import.filterAll',
-  stored: 'connectPage.import.outcomeStored',
-  duplicate: 'connectPage.import.outcomeDuplicate',
-  failed: 'connectPage.import.outcomeFailed',
-} as const satisfies Record<ResultFilter, ParseKeys>;
-
-const OUTCOME_TONE = {
-  stored: 'good',
-  duplicate: 'warning',
-  failed: 'bad',
-} as const satisfies Record<ImportOutcome, BadgeTone>;
 
 /** Why the queue cannot be sent as it stands, or null when it can. */
 type Refusal = 'refusedType' | 'loneTrack' | 'tooLarge' | 'strengthApart';
@@ -288,15 +246,8 @@ export function ImportPane({
               {job.current ? ` · ${job.current}` : null}
             </p>
           ) : null}
-          {preview ? (
-            <dl id="import-preview">
-              {PREVIEW_CLASSES.map(([kind, label]) => (
-                <Fragment key={kind}>
-                  <dt>{t(label)}</dt>
-                  <dd id={`import-preview-${kind}`}>{preview.totals[kind]}</dd>
-                </Fragment>
-              ))}
-            </dl>
+          {preview && upload.importId !== undefined ? (
+            <ImportPreviewPanel importId={upload.importId} />
           ) : null}
           {preview ? (
             <Button id="import-confirm" onClick={confirmImport}>
@@ -318,7 +269,9 @@ export function ImportPane({
               <dd>{job.failed}</dd>
             </dl>
           ) : null}
-          {job ? <ResultTable job={job} /> : null}
+          {job && upload.importId !== undefined && SETTLED_PHASES.includes(upload.phase) ? (
+            <ImportResultPanel importId={upload.importId} />
+          ) : null}
         </div>
       ) : null}
     </section>
@@ -403,153 +356,5 @@ function QueueList({
         </p>
       ) : null}
     </div>
-  );
-}
-
-const SORT_COLUMNS = [
-  ['name', 'connectPage.import.columnFile'],
-  ['date', 'connectPage.import.columnStart'],
-  ['outcome', 'connectPage.import.columnOutcome'],
-] as const satisfies readonly (readonly [ResultSortKey, ParseKeys])[];
-
-const ariaSort = (sort: ResultSort, key: ResultSortKey) =>
-  sort.key !== key ? 'none' : sort.dir === 'asc' ? 'ascending' : 'descending';
-
-/** What the import made of each file, sorted and filtered, with the failures to copy. */
-function ResultTable({ job }: { job: NonNullable<Upload['job']> }) {
-  const { t } = useTranslation();
-  const [filter, setFilter] = useState<ResultFilter>('all');
-  const [sort, setSort] = useState<ResultSort>(DEFAULT_RESULT_SORT);
-  const rows = resultRows(job);
-  if (rows.length === 0) return null;
-  const counts = outcomeCounts(rows);
-  const shown = sortedRows(rowsShown(rows, filter), sort);
-  return (
-    <div id="import-result">
-      {job.runId !== null && job.stored > 0 ? (
-        <a
-          id="import-open-added"
-          href={write({
-            screen: 'activities',
-            id: null,
-            query: [['importRun', String(job.runId)]],
-          })}
-        >
-          {t('connectPage.import.openAdded', { count: job.stored })}
-        </a>
-      ) : null}
-      <SegmentedControl
-        id="import-filter"
-        label={t('connectPage.import.filterLabel')}
-        hideLabel
-        value={filter}
-        options={RESULT_FILTERS.map((value) => ({
-          value,
-          label: `${t(FILTER_KEY[value])} ${counts[value]}`,
-        }))}
-        onChange={setFilter}
-      />
-      {job.failures.length > 0 ? (
-        <Button
-          id="import-copy-failures"
-          variant="secondary"
-          onClick={() => void globalThis.navigator?.clipboard?.writeText(failuresText(job))}
-        >
-          {t('connectPage.import.copyFailures', { count: job.failures.length })}
-        </Button>
-      ) : null}
-      {job.failures.length > 0 ? (
-        <aside id="import-failed-panel">
-          <h3>{t('connectPage.import.outcomeFailed')}</h3>
-          <ul>
-            {job.failures.map((failure) => (
-              <li key={failure.name}>
-                <span className="import-failed-name">{failure.name}</span>
-                <span className="import-failed-why">{failure.reason}</span>
-              </li>
-            ))}
-          </ul>
-        </aside>
-      ) : null}
-      <table id="import-result-table">
-        <thead>
-          <tr>
-            {SORT_COLUMNS.slice(0, 2).map(([key, label]) => (
-              <SortHeader key={key} id={key} label={t(label)} sort={sort} onSort={setSort} />
-            ))}
-            <th scope="col">{t('connectPage.import.columnSport')}</th>
-            <SortHeader
-              id="outcome"
-              label={t('connectPage.import.columnOutcome')}
-              sort={sort}
-              onSort={setSort}
-            />
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((row) => (
-            <ResultLine key={row.outcome === 'failed' ? `failed:${row.name}` : row.id} row={row} />
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-/** A column header that sorts the table by its column when pressed. */
-function SortHeader({
-  id,
-  label,
-  sort,
-  onSort,
-}: {
-  id: ResultSortKey;
-  label: string;
-  sort: ResultSort;
-  onSort: (next: ResultSort) => void;
-}) {
-  return (
-    <th scope="col" aria-sort={ariaSort(sort, id)}>
-      <Button
-        id={`import-sort-${id}`}
-        variant="ghost"
-        size="sm"
-        onClick={() => onSort(nextResultSort(sort, id))}
-      >
-        {label}
-      </Button>
-    </th>
-  );
-}
-
-function ResultLine({ row }: { row: ResultRow }) {
-  const { t } = useTranslation();
-  const sportName = useSportName();
-  if (row.outcome === 'failed') {
-    return (
-      <tr className="import-failed">
-        <td>{row.name}</td>
-        <td />
-        <td />
-        <td>
-          <Badge tone={OUTCOME_TONE.failed}>{t(OUTCOME_KEY.failed)}</Badge>{' '}
-          <span className="import-reason">{row.reason}</span>
-        </td>
-      </tr>
-    );
-  }
-  return (
-    <tr className={`import-${row.outcome}`}>
-      <td>
-        <a className="import-activity" href={write({ screen: 'activity', id: row.id, query: [] })}>
-          {row.name}
-        </a>
-      </td>
-      <td>{dayText(row.date)}</td>
-      <td>{sportName(row.sportType)}</td>
-      <td>
-        <Badge tone={OUTCOME_TONE[row.outcome]}>{t(OUTCOME_KEY[row.outcome])}</Badge>
-      </td>
-    </tr>
   );
 }

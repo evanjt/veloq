@@ -134,6 +134,8 @@ pub enum Halt {
 pub enum State {
     #[default]
     Idle,
+    /// A scan is reading a collection and storing nothing.
+    Scanning,
     Running,
     Done,
     Stopped(Halt),
@@ -150,8 +152,41 @@ static SNAPSHOT: Mutex<Option<Snapshot>> = Mutex::new(None);
 static CANCEL: AtomicBool = AtomicBool::new(false);
 static CANCEL_SCAN: AtomicBool = AtomicBool::new(false);
 
+/// The job's state as this process last published it, with no read of the
+/// run's counts. `None` before any job or scan has run.
+pub(crate) fn published() -> Option<Snapshot> {
+    SNAPSHOT.lock_recover().clone()
+}
+
 fn publish(snapshot: Snapshot) {
     *SNAPSHOT.lock_recover() = Some(snapshot);
+}
+
+/// Show a scan's reading as the job's state, unless an import job is running,
+/// whose own state stands.
+fn publish_scan(reading: &scan::Reading) {
+    let mut held = SNAPSHOT.lock_recover();
+    if held.as_ref().is_some_and(|s| s.state == State::Running) {
+        return;
+    }
+    *held = Some(Snapshot {
+        state: State::Scanning,
+        progress: Progress {
+            run_id: Some(reading.run_id),
+            total: reading.total,
+            seen: reading.read,
+            current: reading.current.clone(),
+            ..Progress::default()
+        },
+    });
+}
+
+/// A scan has ended: the job reads idle again, unless it has since moved on.
+fn settle_scan() {
+    let mut held = SNAPSHOT.lock_recover();
+    if held.as_ref().is_some_and(|s| s.state == State::Scanning) {
+        *held = Some(Snapshot::default());
+    }
 }
 
 /// The one place the job takes the engine's write lock: for a file's row and
@@ -169,6 +204,9 @@ pub fn progress_now() -> Snapshot {
     let Some(mut snapshot) = SNAPSHOT.lock_recover().clone() else {
         return Snapshot::default();
     };
+    if snapshot.state == State::Scanning {
+        return snapshot;
+    }
     if let Some(run_id) = snapshot.progress.run_id {
         let read = crate::error::with_reader(|conn| progress_of_run(conn, run_id));
         if let Ok(Ok(Some(progress))) = read {
@@ -179,13 +217,15 @@ pub fn progress_now() -> Snapshot {
 }
 
 /// The job as the Android service's notification reads it, one JSON object:
-/// `phase` (`idle`, `running`, `done`, `cancelled` or `stopped`), the entries
-/// `seen`, the `total` once the walk has reached the end (else null), and the
+/// `phase` (`idle`, `scanning`, `running`, `done`, `cancelled` or `stopped`),
+/// the entries `seen`, the `total` once the walk has reached the end, or while
+/// a scan runs when the collection says it up front (else null), and the
 /// rides `stored`, the files `held` already and those `failed`. The service
 /// runs with no JavaScript, so the counts reach it in one read.
 pub(crate) fn notice_json(snapshot: &Snapshot) -> String {
     let phase = match &snapshot.state {
         State::Idle => "idle",
+        State::Scanning => "scanning",
         State::Running => "running",
         State::Done => "done",
         State::Stopped(Halt::Cancelled) => "cancelled",
@@ -287,7 +327,8 @@ pub(crate) struct TakenUp {
 }
 
 /// Go on with the run a job was walking when the process ended, on a thread of
-/// its own, as a launch does once the library is open. A scanned run stores
+/// its own, as a launch does once the library is open. A run left scanning is
+/// scanned on from its next entry and ends previewed; a scanned run stores
 /// what its scan classed and has not stored yet, as its confirm did; any other
 /// run walks its collection from its next entry. Returns where its collection
 /// sits when a job started.
@@ -312,8 +353,23 @@ pub fn resume_left_running(install: u64) -> Option<PathBuf> {
     }
     let path = PathBuf::from(run.path.as_deref()?);
     if !path.exists() {
-        stop_run(install, run.id, "files gone");
+        if run.state == RunState::Scanning {
+            scan::forget(install, run.id);
+        } else {
+            stop_run(install, run.id, "files gone");
+        }
         return None;
+    }
+    if run.state == RunState::Scanning {
+        let run_id = run.id;
+        let scan_path = path.clone();
+        crate::threads::spawn_named("veloq-scan", move || {
+            CANCEL_SCAN.store(false, Ordering::SeqCst);
+            let _ = resume_scan(install, run_id, &scan_path, &mut |_| {
+                ControlFlow::Continue(())
+            });
+        });
+        return Some(path);
     }
     if run.scanned {
         return confirm(install, run.id).then_some(path);
@@ -323,6 +379,25 @@ pub fn resume_left_running(install: u64) -> Option<PathBuf> {
         digest: run.collection_digest,
     };
     begin(install, path.clone(), origin, Some(taken)).then_some(path)
+}
+
+/// Go on with the scan `run_id` a process ended inside, on the calling thread:
+/// from its next entry when its collection at `path` is the one it began, else
+/// the run is removed. `observe` hears each entry as the scan records it, and
+/// breaking leaves the run as it stands.
+pub(crate) fn resume_scan(
+    install: u64,
+    run_id: i64,
+    path: &Path,
+    observe: &mut dyn FnMut(&scan::Reading) -> ControlFlow<()>,
+) -> Result<Scan, Halt> {
+    let mut seen = |reading: &scan::Reading| {
+        publish_scan(reading);
+        observe(reading)
+    };
+    let scanned = scan::resume(install, run_id, path, &CANCEL_SCAN, &mut seen);
+    settle_scan();
+    scanned
 }
 
 /// Mark run `run_id` stopped for `reason`, with no entry read.
@@ -426,8 +501,26 @@ pub struct Scanned {
 /// is stored at once: one ride needs no preview. Anything else waits for
 /// [`confirm`].
 pub fn scan_collection(install: u64, path: &Path, origin: Origin) -> Result<Scanned, Halt> {
+    scan_collection_observed(install, path, origin, &mut |_| ControlFlow::Continue(()))
+}
+
+/// [`scan_collection`] that tells `observe` where the scan stands after each
+/// entry. Breaking stops the scan and keeps its run, as a process ending
+/// would.
+pub(crate) fn scan_collection_observed(
+    install: u64,
+    path: &Path,
+    origin: Origin,
+    observe: &mut dyn FnMut(&scan::Reading) -> ControlFlow<()>,
+) -> Result<Scanned, Halt> {
     CANCEL_SCAN.store(false, Ordering::SeqCst);
-    let scan = scan::scan(install, path, origin, &CANCEL_SCAN)?;
+    let mut seen = |reading: &scan::Reading| {
+        publish_scan(reading);
+        observe(reading)
+    };
+    let scanned = scan::scan(install, path, origin, &CANCEL_SCAN, &mut seen);
+    settle_scan();
+    let scan = scanned?;
     let single_new = scan.counts.total() == 1 && scan.counts.new == 1;
     let imported = matches!(origin, Origin::Opened | Origin::Share)
         && single_new
@@ -968,6 +1061,9 @@ fn settle_entry(
     batch.push(record, decoded);
 }
 
+/// The reason a GPX or TCX with no timed recording is counted under.
+pub(super) const ROUTE_REASON: &str = "the file is a route, not an activity";
+
 /// Decode `bytes` as the format they are: a GPX or TCX by the root element at
 /// their head, else a FIT.
 ///
@@ -978,14 +1074,26 @@ fn prepare_any(
     bytes: &[u8],
     index: &sidecar::Index,
 ) -> Result<Prepared, IngestError> {
-    let Some(text) = veloq_import::read_text_ride(bytes) else {
+    prepare_decoded(key, name, veloq_import::read_text_ride(bytes), bytes, index)
+}
+
+/// [`prepare_any`] with the text decode of `bytes` already read, so a caller
+/// that has classed the file by it decodes it once.
+fn prepare_decoded(
+    key: &str,
+    name: &str,
+    text: Option<Result<(veloq_import::fit::FitActivity, &'static str), veloq_import::TextFault>>,
+    bytes: &[u8],
+    index: &sidecar::Index,
+) -> Result<Prepared, IngestError> {
+    let Some(text) = text else {
         let listing = index.for_file(name).or_else(|| {
             let start = crate::fit::peek(bytes).ok()?.start_unix?;
             index.for_start(start)
         });
         return prepare_file_listed(key, bytes, listing.map(listed).as_ref());
     };
-    let (activity, format) = text.map_err(IngestError::Storage)?;
+    let (activity, format) = text.map_err(|fault| IngestError::Storage(fault.to_string()))?;
     let listing = index
         .for_file(name)
         .or_else(|| index.for_start(activity.start_unix));
@@ -1070,9 +1178,18 @@ fn read_file(
         record.facts.file_type = Some(crate::fit::file_type_name(kind));
         return (record, None);
     }
+    let text = veloq_import::read_text_ride(&bytes);
+    if let Some(Err(veloq_import::TextFault::NoRecording { format })) = &text {
+        progress.not_activity += 1;
+        record.outcome = Outcome::NotActivity;
+        record.activity_id = None;
+        record.reason = Some(ROUTE_REASON.to_string());
+        record.facts.file_type = Some((*format).to_string());
+        return (record, None);
+    }
     // The decode runs before the engine is taken, so the lock is held for the
     // writes alone.
-    let prepared = prepare_any(&key, &record.path, &bytes, index);
+    let prepared = prepare_decoded(&key, &record.path, text, &bytes, index);
     if let Ok(prepared) = &prepared {
         record.facts = facts_of(prepared);
     }

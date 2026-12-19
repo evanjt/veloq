@@ -1,6 +1,6 @@
 import { useTabFirstFrame } from '@/shared/debug/tabSwitchTiming';
 import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
-import { Stack, useIsFocused } from 'expo-router';
+import { Stack, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import type { SearchBarCommands } from 'react-native-screens';
 import {
   View,
@@ -78,6 +78,7 @@ import {
   FeedFilterPanel,
   FeedRemoteSearch,
   clampNumericRange,
+  importRunFromParam,
   measureBounds,
   shouldOfferRemoteSearch,
   isFeedFiltered,
@@ -144,6 +145,21 @@ function FeedScreenContent() {
   const [pickedDistance, setDistanceRange] = useState<NumericRange | null>(null);
   const [pickedDuration, setDurationRange] = useState<NumericRange | null>(null);
   const [selectedLabels, setSelectedLabels] = useState<ReadonlySet<string>>(new Set());
+  const [importRun, setImportRun] = useState<number | null>(null);
+  // A link from an import result names its run in the route. The run narrows the feed once, when
+  // the parameter changes to it, and the parameter is then spent, so returning to the feed later
+  // does not narrow it again.
+  const routeParams = useLocalSearchParams<{ importRun?: string }>();
+  const { setParams } = useRouter();
+  const linkedRun = importRunFromParam(routeParams.importRun);
+  const [seenLink, setSeenLink] = useState<number | null>(null);
+  if (linkedRun !== seenLink) {
+    setSeenLink(linkedRun);
+    if (linkedRun !== null) setImportRun(linkedRun);
+  }
+  useEffect(() => {
+    if (linkedRun !== null) setParams({ importRun: undefined });
+  }, [linkedRun, setParams]);
   // The panel opens from the search field and the header's filter button, and shuts once the
   // keyboard goes or the list is dragged.
   const [panelOpen, setPanelOpen] = useState(false);
@@ -301,12 +317,26 @@ function FeedScreenContent() {
       distance: distanceRange,
       duration: durationRange,
       labels: selectedLabels,
+      importRun,
     }),
-    [searchQuery, selectedTypeGroups, feedRange, distanceRange, durationRange, selectedLabels]
+    [
+      searchQuery,
+      selectedTypeGroups,
+      feedRange,
+      distanceRange,
+      durationRange,
+      selectedLabels,
+      importRun,
+    ]
   );
   const size = useMemo(
-    () => ({ distance: distanceRange, duration: durationRange, labels: selectedLabels }),
-    [distanceRange, durationRange, selectedLabels]
+    () => ({
+      distance: distanceRange,
+      duration: durationRange,
+      labels: selectedLabels,
+      importRun,
+    }),
+    [distanceRange, durationRange, selectedLabels, importRun]
   );
   const searching = isFeedSearch(filter);
   const filtered = isFeedFiltered(filter);
@@ -323,11 +353,13 @@ function FeedScreenContent() {
     setDistanceRange(null);
     setDurationRange(null);
     setSelectedLabels(new Set());
+    setImportRun(null);
   }, []);
   const clearName = useCallback(() => {
     searchBarRef.current?.clearText();
     setSearchQuery('');
   }, []);
+  const clearImport = useCallback(() => setImportRun(null), []);
   const filterChips = useFeedFilterChips(filter);
   const { data: libraryLabels } = useLibraryLabels();
   const openPanel = useCallback(() => setPanelOpen(true), []);
@@ -760,6 +792,7 @@ function FeedScreenContent() {
         libraryLabels={libraryLabels}
         onToggleLabel={selectLabel}
         onClearName={clearName}
+        onClearImport={clearImport}
       />
       <FlatList
         ref={listRef}

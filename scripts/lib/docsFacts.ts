@@ -243,6 +243,124 @@ export function rustLiteralIn(fn: string, needle: RegExp): TextReader {
   };
 }
 
+/**
+ * The numbers of a Rust constant array, each multiplied by `times`. An item that is not a number
+ * (the name of another constant, such as a zone's open top) is left out.
+ */
+export function rustNumberList(name: string, times = 1): TextReader {
+  return {
+    symbol: name,
+    read(text) {
+      const found = new RegExp(`const\\s+${name}\\s*:[^=]+=\\s*\\[([^\\]]*)\\]`).exec(text);
+      const items = found?.[1];
+      if (items === undefined) throw new Error(`no const array ${name}`);
+      return items
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => /^-?\d[\d_]*(?:\.\d+)?(?:_?(?:[iu](?:8|16|32|64)|f32|f64))?$/.test(item))
+        .map((item) => Number(((evalRustExpr(item) as number) * times).toPrecision(12)));
+    },
+  };
+}
+
+/** A numeric property `name: 25,` of a TypeScript object literal, times `times`. */
+export function tsNumberProperty(name: string, times = 1): TextReader {
+  return {
+    symbol: name,
+    read(text) {
+      const found = new RegExp(`\\b${name}:\\s*(-?\\d+(?:\\.\\d+)?),`).exec(text);
+      const value = found?.[1];
+      if (value === undefined) throw new Error(`no property ${name}`);
+      return Number((Number(value) * times).toPrecision(12));
+    },
+  };
+}
+
+/** A TypeScript `const NAME = expr;`, typed or not, at any visibility, with literals alone. */
+export function tsConst(name: string): TextReader {
+  return {
+    symbol: name,
+    read(text) {
+      const found = new RegExp(
+        `^\\s*(?:export\\s+)?const\\s+${name}\\s*(?::[^=]+)?=\\s*([^;]+);`,
+        'm'
+      ).exec(text);
+      const expr = found?.[1];
+      if (expr === undefined) throw new Error(`no const ${name}`);
+      return evalRustExpr(expr);
+    },
+  };
+}
+
+/** The numeric entries of a TypeScript object constant, each times `times`. */
+export function tsNumberObject(name: string, times = 1): TextReader {
+  return {
+    symbol: name,
+    read(text) {
+      const found = new RegExp(`const\\s+${name}\\b[^=]*=\\s*\\{([^}]*)\\}`).exec(text);
+      const body = found?.[1];
+      if (body === undefined) throw new Error(`no object ${name}`);
+      const out: Record<string, number> = {};
+      for (const [, key = '', value = ''] of body.matchAll(/(\w+)\s*:\s*(-?\d[\d_]*(?:\.\d+)?)/g)) {
+        out[key] = Number((Number(value.replace(/_/g, '')) * times).toPrecision(12));
+      }
+      return out;
+    },
+  };
+}
+
+/** The numbers of a TypeScript array constant, each times `times`. */
+export function tsNumberList(name: string, times = 1): TextReader {
+  return {
+    symbol: name,
+    read(text) {
+      const found = new RegExp(`const\\s+${name}\\b[^=]*=\\s*\\[([^\\]]*)\\]`).exec(text);
+      const items = found?.[1];
+      if (items === undefined) throw new Error(`no list ${name}`);
+      return items
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => /^-?\d[\d_]*(?:\.\d+)?$/.test(item))
+        .map((item) => Number((Number(item.replace(/_/g, '')) * times).toPrecision(12)));
+    },
+  };
+}
+
+/** The ends of a Rust `const NAME: RangeInclusive<T> = a..=b;`. */
+export function rustRange(name: string): TextReader {
+  return {
+    symbol: name,
+    read(text) {
+      const found = new RegExp(
+        `const\\s+${name}\\s*:[^=]+=\\s*(-?[\\d_.]+)\\s*\\.\\.=\\s*(-?[\\d_.]+)\\s*;`
+      ).exec(text);
+      if (!found) throw new Error(`no range ${name}`);
+      return { min: Number(found[1]!.replace(/_/g, '')), max: Number(found[2]!.replace(/_/g, '')) };
+    },
+  };
+}
+
+/** The fitness and fatigue days an athlete with none set gets, as a `(u32, u32)` pair. */
+const fitnessDays: TextReader = {
+  symbol: 'DEFAULT_FITNESS_DAYS',
+  read(text) {
+    const found = /const\s+DEFAULT_FITNESS_DAYS\s*:[^=]+=\s*\((\d+)\s*,\s*(\d+)\)/.exec(text);
+    if (!found) throw new Error('no const DEFAULT_FITNESS_DAYS');
+    return { fitness: Number(found[1]), fatigue: Number(found[2]) };
+  },
+};
+
+/** The four form zone edges, named for the zone that starts at or below each. */
+const formEdges: TextReader = {
+  symbol: 'FORM_ZONE_BOUNDS',
+  read(text) {
+    const list = rustNumberList('FORM_ZONE_BOUNDS').read(text, () => '') as number[];
+    if (list.length !== 4) throw new Error('FORM_ZONE_BOUNDS is not four edges');
+    const [highRisk, optimal, greyZone, fresh] = list as [number, number, number, number];
+    return { highRisk, optimal, greyZone, fresh };
+  },
+};
+
 /** A value out of a JSON file. */
 export function jsonValue(symbol: string, read: (json: unknown) => unknown): TextReader {
   return {
@@ -330,6 +448,8 @@ const SECTIONS = `${RUST}/tracematch/src/sections/mod.rs`;
 const UNIFIED = `${RUST}/tracematch/src/sections/unified.rs`;
 const MATCHING_RS = `${RUST}/tracematch/src/matching.rs`;
 const EDITING = `${ENGINE}/persistence/sections/editing.rs`;
+const GPS_CONFIG = 'src/features/recording/lib/gpsConfig.ts';
+const RECORDING_PREFERENCES = 'src/features/recording/stores/RecordingPreferencesStore.ts';
 const DETECTION_PARAMS = 'src/features/routes/lib/detectionParams.ts';
 
 /**
@@ -398,6 +518,29 @@ export const FACTS: FactSpec[] = [
   textFact('link.idleDays', `${LINK}/pairing.rs`, rustConst('LINK_TTL_SECS'), {
     times: 1 / 86_400,
   }),
+  textFact(
+    'link.exploreMostActivities',
+    `${ENGINE}/persistence/fitness/activity_columns.rs`,
+    rustConst('MAX_ROWS')
+  ),
+  textFact(
+    'connect.port',
+    'modules/veloqrs/rust/veloq-cli/src/serve.rs',
+    rustConst('DEFAULT_PORT')
+  ),
+  textFact('link.oldestProtocol', `${LINK}/request.rs`, rustConst('MIN_PROTOCOL_VERSION')),
+  textFact('link.asksOutstanding', `${LINK}/request.rs`, rustConst('MAX_OUTSTANDING')),
+  textFact('link.pageRows', `${ENGINE}/remote/protocol/params.rs`, rustConst('MAX_PAGE')),
+  textFact('dash.copyAnswers', 'modules/veloqrs/rust/veloq-cli/src/copy.rs', rustConst('MOST')),
+  textFact(
+    'agent.activities',
+    'modules/veloqrs/rust/veloq-link-client/src/tools.rs',
+    rustConst('MAX_ACTIVITIES')
+  ),
+  textFact('link.curveWindows', `${ENGINE}/remote/curve_set.rs`, rustConst('MAX_WINDOWS')),
+  textFact('link.chordSeconds', 'web/connect/palette.ts', tsConst('CHORD_WINDOW_MS'), {
+    times: 1 / 1000,
+  }),
   textFact('import.exportMaxGiB', `${ENGINE}/remote/import.rs`, rustConst('MAX_BYTES'), {
     times: 1 / 2 ** 30,
   }),
@@ -426,6 +569,53 @@ export const FACTS: FactSpec[] = [
     'rides.sameStartSeconds',
     `${ENGINE}/persistence/ride_identity.rs`,
     rustConst('START_TOLERANCE_SECS')
+  ),
+
+  // How each source brings rides and days in.
+  textFact('sync.activityDays', `${ENGINE}/net/sync/steps.rs`, rustConst('ACTIVITY_DAYS')),
+  textFact('sync.wellnessDays', `${ENGINE}/net/sync/steps.rs`, rustConst('WELLNESS_DAYS')),
+  textFact(
+    'sync.wellnessRefreshDays',
+    `${ENGINE}/net/sync/bodies.rs`,
+    rustConst('WELLNESS_REFRESH_DAYS')
+  ),
+  textFact('garmin.overlapDays', `${ENGINE}/net/garmin/pull.rs`, rustConst('OVERLAP_DAYS')),
+  textFact(
+    'garmin.firstWindowDays',
+    `${ENGINE}/net/garmin/pull.rs`,
+    rustConst('FIRST_WINDOW_DAYS')
+  ),
+  textFact(
+    'garmin.wellnessTrailingDays',
+    `${ENGINE}/net/garmin/pull.rs`,
+    rustConst('WELLNESS_TRAILING_DAYS')
+  ),
+  textFact('garmin.skipsToGiveUp', `${ENGINE}/net/garmin/pull.rs`, rustConst('SKIPS_TO_GIVE_UP')),
+
+  // Maps and charts.
+  moduleFact(
+    'maps.smartReliefMetres',
+    'src/features/maps/lib/cameraAngle.ts',
+    tsExport('SMART_3D_MIN_RELIEF_M')
+  ),
+  moduleFact(
+    'maps.tileBudgetDefaultMb',
+    'src/features/maps/lib/tileCacheBudget.ts',
+    tsExport('DEFAULT_TILE_CACHE_BUDGET_MB')
+  ),
+  moduleFact(
+    'maps.tileBudgetChoicesMb',
+    'src/features/maps/lib/tileCacheBudget.ts',
+    tsExport('TILE_CACHE_BUDGET_CHOICES_MB')
+  ),
+  textFact('maps.groundSeedMb', `${ENGINE}/basemap/preseed.rs`, rustConst('GROUND_BUDGET_BYTES'), {
+    times: 1 / 2 ** 20,
+  }),
+  textFact('maps.newGroundZoom', `${ENGINE}/persistence/new_ground.rs`, rustConst('GROUND_ZOOM')),
+  textFact(
+    'zones.defaultMaxHr',
+    `${ENGINE}/persistence/screens/zones.rs`,
+    rustConst('DEFAULT_MAX_HR')
   ),
 
   // Routes and sections.
@@ -535,6 +725,482 @@ export const FACTS: FactSpec[] = [
     'sections.correlationMinPairs',
     `${ENGINE}/persistence/sections/correlations.rs`,
     rustConst('MIN_PAIRS')
+  ),
+
+  // Fitness science.
+  textFact(
+    'rideScore.holdSeconds',
+    `${ENGINE}/persistence/fitness/ride_metrics.rs`,
+    rustConst('MAX_HOLD_SECONDS')
+  ),
+  textFact(
+    'rideScore.rollingSeconds',
+    `${ENGINE}/persistence/fitness/ride_metrics.rs`,
+    rustConst('ROLLING_WINDOW')
+  ),
+  textFact(
+    'rideScore.heartRateSteepness',
+    `${ENGINE}/persistence/fitness/ride_metrics.rs`,
+    rustConst('HR_LOAD_STEEPNESS')
+  ),
+  textFact(
+    'rideScore.zoneSlots',
+    `${ENGINE}/persistence/fitness/ride_metrics.rs`,
+    rustConst('ZONE_SLOTS')
+  ),
+  textFact(
+    'rideScore.pageSize',
+    `${ENGINE}/persistence/fitness/ride_metrics.rs`,
+    rustConst('PAGE')
+  ),
+  textFact('fitness.defaultDays', `${ENGINE}/persistence/screens/zones.rs`, fitnessDays),
+  textFact(
+    'fitness.rampDays',
+    `${ENGINE}/persistence/fitness/fitness_series.rs`,
+    rustConst('RAMP_DAYS')
+  ),
+  textFact('form.edges', `${ENGINE}/form.rs`, formEdges),
+  textFact(
+    'curves.fitFromSeconds',
+    `${ENGINE}/persistence/fitness/curves_local.rs`,
+    rustConst('FIT_FROM_S')
+  ),
+  textFact(
+    'curves.fitToSeconds',
+    `${ENGINE}/persistence/fitness/curves_local.rs`,
+    rustConst('FIT_TO_S')
+  ),
+  textFact(
+    'curves.eftpWindowDays',
+    `${ENGINE}/persistence/fitness/curves_local.rs`,
+    rustConst('EFTP_WINDOW_DAYS')
+  ),
+  textFact(
+    'curves.eftpFallbackPercent',
+    `${ENGINE}/persistence/fitness/curves_local.rs`,
+    rustConst('EFTP_FRACTION'),
+    { times: 100 }
+  ),
+  textFact(
+    'curves.maxRideHours',
+    `${ENGINE}/persistence/fitness/curves_local.rs`,
+    rustConst('MAX_RIDE_S'),
+    { times: 1 / 3600 }
+  ),
+  textFact(
+    'thresholds.assumedRestingHr',
+    `${ENGINE}/persistence/fitness/sport_settings.rs`,
+    rustConst('ASSUMED_RESTING_HR')
+  ),
+  textFact(
+    'thresholds.implausiblePeakHr',
+    `${ENGINE}/persistence/fitness/sport_settings.rs`,
+    rustConst('MAX_PLAUSIBLE_PEAK_HR')
+  ),
+  textFact(
+    'thresholds.thresholdHrPercentOfMax',
+    `${ENGINE}/persistence/fitness/sport_settings.rs`,
+    rustConst('THRESHOLD_HR_SHARE_OF_MAX'),
+    { times: 100 }
+  ),
+  textFact(
+    'thresholds.assumedMaxHr',
+    `${ENGINE}/persistence/screens/zones.rs`,
+    rustConst('DEFAULT_MAX_HR')
+  ),
+  textFact(
+    'zones.power',
+    `${ENGINE}/persistence/fitness/zone_settings.rs`,
+    rustNumberList('DEFAULT_POWER_ZONE_PERCENTS')
+  ),
+  textFact(
+    'zones.pace',
+    `${ENGINE}/persistence/fitness/zone_settings.rs`,
+    rustNumberList('DEFAULT_PACE_ZONE_PERCENTS')
+  ),
+  textFact(
+    'zones.heartRate',
+    `${ENGINE}/persistence/screens/zones.rs`,
+    rustNumberList('DEFAULT_HR_ZONE_UPPER_FRACTIONS', 100)
+  ),
+  textFact(
+    'zones.mostEdges',
+    `${ENGINE}/persistence/fitness/zone_settings.rs`,
+    rustConst('MOST_ZONES')
+  ),
+  textFact(
+    'insights.asked',
+    'src/features/insights/lib/insightsAsk.json',
+    jsonValue('limits', (json) => (isRecord(json) ? json.limits : undefined))
+  ),
+  textFact(
+    'insights.priorityStep',
+    'src/features/insights/lib/config.ts',
+    tsNumberProperty('priorityStep')
+  ),
+  textFact(
+    'insights.confidenceWeight',
+    'src/features/insights/lib/config.ts',
+    tsNumberProperty('confidenceWeight')
+  ),
+  textFact(
+    'insights.rankingWeight',
+    'src/features/insights/lib/config.ts',
+    tsNumberProperty('rankingWeight')
+  ),
+  textFact(
+    'insights.temporalSelfBonus',
+    'src/features/insights/lib/config.ts',
+    tsNumberProperty('temporalSelfBonus')
+  ),
+  textFact(
+    'insights.maxTotal',
+    'src/features/insights/lib/config.ts',
+    tsNumberProperty('maxTotal')
+  ),
+  textFact(
+    'insights.maxPerCategory',
+    'src/features/insights/lib/config.ts',
+    tsNumberProperty('maxPerCategory')
+  ),
+  textFact(
+    'insights.sectionStories',
+    'src/features/insights/lib/config.ts',
+    tsNumberProperty('sectionStories')
+  ),
+  textFact(
+    'insights.volumeChangePercent',
+    'src/features/insights/lib/config.ts',
+    tsNumberProperty('volumeChangePct', 100)
+  ),
+  textFact(
+    'insights.ftpRiseWatts',
+    'src/features/insights/lib/config.ts',
+    tsNumberProperty('minFtpChangeWatts')
+  ),
+  textFact(
+    'insights.ftpFallWatts',
+    'src/features/insights/lib/config.ts',
+    tsNumberProperty('minFtpDeclineWatts')
+  ),
+  textFact(
+    'insights.paceFallPercent',
+    'src/features/insights/lib/config.ts',
+    tsNumberProperty('minPaceDeclinePercent')
+  ),
+  textFact(
+    'insights.signalFloor',
+    'src/features/insights/lib/config.ts',
+    tsNumberProperty('signalFloorDelta')
+  ),
+  textFact(
+    'insights.signalCeiling',
+    'src/features/insights/lib/config.ts',
+    tsNumberProperty('signalCeilingDelta')
+  ),
+  textFact(
+    'insights.strengthMinSets',
+    'src/features/insights/lib/config.ts',
+    tsNumberProperty('strength_min_sets')
+  ),
+  textFact(
+    'curves.durations',
+    `${ENGINE}/persistence/fitness/curves_local.rs`,
+    rustNumberList('POWER_DURATIONS')
+  ),
+  textFact(
+    'curves.distances',
+    `${ENGINE}/persistence/fitness/curves_local.rs`,
+    rustNumberList('PACE_DISTANCES')
+  ),
+  textFact(
+    'thresholds.paceEstimateDays',
+    `${ENGINE}/persistence/fitness/curves_local/daily.rs`,
+    rustConst('PACE_ESTIMATE_DAYS')
+  ),
+  textFact(
+    'insights.efficiencyDirectionEfforts',
+    `${ENGINE}/persistence/fitness/derivations.rs`,
+    rustConst('MIN_EFFICIENCY_DIRECTION_EFFORTS')
+  ),
+  textFact(
+    'insights.efficiencyChangePercent',
+    `${ENGINE}/persistence/fitness/derivations.rs`,
+    rustConst('MIN_EFFICIENCY_CHANGE'),
+    { times: 100 }
+  ),
+  textFact(
+    'fitness.mostDays',
+    `${ENGINE}/persistence/fitness/sport_settings.rs`,
+    rustConst('MAX_DAYS')
+  ),
+  textFact(
+    'strength.minBalanceSets',
+    `${ENGINE}/strength/aggregate.rs`,
+    rustConst('MIN_BALANCE_SIGNAL')
+  ),
+  textFact('strength.watchRatio', `${ENGINE}/strength/aggregate.rs`, rustConst('WATCH_RATIO')),
+  textFact(
+    'strength.imbalancedRatio',
+    `${ENGINE}/strength/aggregate.rs`,
+    rustConst('IMBALANCED_RATIO')
+  ),
+  textFact(
+    'strength.diagramShades',
+    `${ENGINE}/strength/aggregate.rs`,
+    rustConst('DIAGRAM_SHADES')
+  ),
+
+  // Recording.
+  textFact('recording.gpsIntervals', GPS_CONFIG, {
+    symbol: 'GPS_MODE_OPTIONS',
+    read(text) {
+      const found = [...text.matchAll(/timeInterval:\s*(\d+)/g)].map((m) => Number(m[1]) / 1000);
+      const [high, balanced, batterySaver] = found;
+      if (found.length !== 3) throw new Error('GPS_MODE_OPTIONS is not three presets');
+      return { high, balanced, batterySaver };
+    },
+  }),
+  textFact(
+    'recording.gpsGoodMetres',
+    'src/features/recording/lib/gpsQuality.ts',
+    tsConst('GPS_GOOD_ACCURACY_M')
+  ),
+  textFact(
+    'recording.accuracyDefaultMetres',
+    RECORDING_PREFERENCES,
+    tsConst('DEFAULT_ACCURACY_REJECT_THRESHOLD_M')
+  ),
+  textFact(
+    'recording.accuracyBoundsMetres',
+    RECORDING_PREFERENCES,
+    tsNumberObject('ACCURACY_REJECT_BOUNDS_M')
+  ),
+  textFact(
+    'recording.autoPauseWaitSeconds',
+    RECORDING_PREFERENCES,
+    tsConst('DEFAULT_AUTO_PAUSE_DURATION_MS'),
+    { times: 1 / 1000 }
+  ),
+  textFact(
+    'recording.autoPauseWaitBoundsSeconds',
+    RECORDING_PREFERENCES,
+    tsNumberObject('AUTO_PAUSE_DURATION_BOUNDS_MS', 1 / 1000)
+  ),
+  textFact(
+    'recording.autoPauseSpeedBoundsKmh',
+    RECORDING_PREFERENCES,
+    tsNumberObject('AUTO_PAUSE_THRESHOLD_BOUNDS_KMH')
+  ),
+  textFact(
+    'recording.autoPauseKmh',
+    'src/features/recording/lib/sportCategoryDetector.ts',
+    tsNumberObject('DEFAULT_AUTO_PAUSE_KMH')
+  ),
+  textFact(
+    'recording.autoPauseResumeFactor',
+    'src/features/recording/lib/autoPause.ts',
+    tsConst('RESUME_HYSTERESIS_FACTOR')
+  ),
+  textFact(
+    'recording.teleportMetresPerSecond',
+    'src/features/recording/lib/sportCategoryDetector.ts',
+    tsNumberObject('MAX_PLAUSIBLE_SPEED_MS')
+  ),
+  textFact(
+    'recording.reanchorFixes',
+    'src/features/recording/stores/RecordingStore.ts',
+    tsConst('REANCHOR_AFTER')
+  ),
+  textFact(
+    'recording.gpsWarningSeconds',
+    'src/features/recording/lib/constants.ts',
+    tsConst('GPS_WARNING_MS'),
+    { times: 1 / 1000 }
+  ),
+  textFact(
+    'recording.gpsAlertSeconds',
+    'src/features/recording/lib/constants.ts',
+    tsConst('GPS_ALERT_MS'),
+    { times: 1 / 1000 }
+  ),
+  textFact(
+    'recording.backupSeconds',
+    'src/features/recording/lib/constants.ts',
+    tsConst('BACKUP_INTERVAL_MS'),
+    { times: 1 / 1000 }
+  ),
+  textFact(
+    'recording.liveActivityRefreshSeconds',
+    'src/features/recording/lib/constants.ts',
+    tsConst('LIVE_ACTIVITY_REFRESH_MS'),
+    { times: 1 / 1000 }
+  ),
+  textFact('recording.liveActivityStaleSeconds', 'src/features/recording/lib/constants.ts', {
+    symbol: 'LIVE_ACTIVITY_STALE_MS',
+    read(text) {
+      const refresh = tsConst('LIVE_ACTIVITY_REFRESH_MS').read(text, () => '') as number;
+      const found = /LIVE_ACTIVITY_STALE_MS\s*=\s*LIVE_ACTIVITY_REFRESH_MS\s*\*\s*(\d+)\s*;/.exec(
+        text
+      );
+      if (!found) throw new Error('no const LIVE_ACTIVITY_STALE_MS');
+      return (refresh * Number(found[1])) / 1000;
+    },
+  }),
+  textFact(
+    'recording.liveActivityEndedMinutes',
+    'src/features/recording/lib/constants.ts',
+    tsConst('LIVE_ACTIVITY_ENDED_DISMISS_MS'),
+    { times: 1 / 60_000 }
+  ),
+  textFact(
+    'recording.sensorStaleSeconds',
+    'src/features/recording/lib/sensorSamples.ts',
+    tsConst('SENSOR_STALE_MS'),
+    { times: 1 / 1000 }
+  ),
+  textFact(
+    'recording.elevationGainMetres',
+    'src/features/recording/lib/elevationChange.ts',
+    tsConst('ELEVATION_GAIN_HYSTERESIS_M')
+  ),
+  textFact(
+    'recording.restPresetsSeconds',
+    'src/features/recording/lib/strengthRest.ts',
+    tsNumberList('REST_PRESETS_SECS')
+  ),
+  textFact(
+    'recording.forgottenHours',
+    `${ENGINE}/strength/live_edit.rs`,
+    rustConst('FORGOTTEN_AFTER_SECS'),
+    {
+      times: 1 / 3600,
+    }
+  ),
+  textFact(
+    'recording.inferredRestSeconds',
+    `${ENGINE}/strength/live_edit.rs`,
+    rustRange('INFERRED_REST_RANGE')
+  ),
+  textFact(
+    'recording.inferredRestStepSeconds',
+    `${ENGINE}/strength/live_edit.rs`,
+    rustConst('INFERRED_REST_STEP_SECS')
+  ),
+  textFact(
+    'recording.supersetRestSeconds',
+    `${ENGINE}/strength/live_edit.rs`,
+    rustConst('SUPERSET_REST_SECS')
+  ),
+  textFact(
+    'recording.plateToleranceGrams',
+    `${ENGINE}/strength/loading.rs`,
+    rustConst('ROUNDING'),
+    {
+      times: 1 / 1_000_000,
+    }
+  ),
+  textFact(
+    'recording.notificationBodyMax',
+    `${ENGINE}/notifications.rs`,
+    rustConst('NOTIFICATION_BODY_MAX')
+  ),
+  textFact(
+    'recording.notificationPlaceMax',
+    `${ENGINE}/notifications.rs`,
+    rustConst('MAX_PLACE_NAME')
+  ),
+  textFact(
+    'recording.notificationFtpWatts',
+    `${ENGINE}/notifications.rs`,
+    rustConst('MIN_FTP_STEP_WATTS')
+  ),
+  textFact('recording.pulledRideHours', `${ENGINE}/push/pulled.rs`, {
+    symbol: 'ANNOUNCE_WITHIN',
+    read(text) {
+      const found = /const\s+ANNOUNCE_WITHIN\s*:[^=]+=\s*Duration::hours\((\d+)\)/.exec(text);
+      if (!found) throw new Error('no const ANNOUNCE_WITHIN');
+      return Number(found[1]);
+    },
+  }),
+  textFact(
+    'recording.deviceTokenDays',
+    'oauth-proxy/src/devices.ts',
+    tsConst('DEVICE_TOKEN_TTL_SECONDS'),
+    { times: 1 / 86_400 }
+  ),
+  textFact(
+    'recording.devicesPerAthlete',
+    'oauth-proxy/src/devices.ts',
+    tsConst('MAX_TOKENS_PER_ATHLETE')
+  ),
+  textFact(
+    'recording.uploadRetries',
+    `${ENGINE}/persistence/ride_uploads.rs`,
+    rustConst('MAX_AUTO_RETRIES')
+  ),
+  textFact(
+    'recording.uploadBackoffSeconds',
+    `${ENGINE}/persistence/ride_uploads.rs`,
+    rustConst('BACKOFF_BASE_MS'),
+    {
+      times: 1 / 1000,
+    }
+  ),
+  textFact(
+    'recording.uploadBackoffCapMinutes',
+    `${ENGINE}/persistence/ride_uploads.rs`,
+    rustConst('BACKOFF_CAP_MS'),
+    {
+      times: 1 / 60_000,
+    }
+  ),
+  textFact('recording.uploadRestMinutes', `${ENGINE}/net/upload_schedule.rs`, {
+    symbol: 'RESTING_WAIT',
+    read(text) {
+      const found = /const\s+RESTING_WAIT\s*:[^=]+=\s*Duration::from_secs\(([^)]+)\)/.exec(text);
+      if (!found) throw new Error('no const RESTING_WAIT');
+      return (evalRustExpr(found[1]!) as number) / 60;
+    },
+  }),
+  textFact('recording.workoutImportMaxSteps', `${ENGINE}/fit/workout.rs`, rustConst('MAX_PLAYED')),
+
+  // Sealed backups.
+  textFact('seal.memoryMiB', `${ENGINE}/persistence/seal/mod.rs`, rustConst('KDF_M_KIB'), {
+    times: 1 / 1024,
+  }),
+  textFact('seal.passes', `${ENGINE}/persistence/seal/mod.rs`, rustConst('KDF_T')),
+  textFact('seal.lanes', `${ENGINE}/persistence/seal/mod.rs`, rustConst('KDF_P')),
+  textFact('seal.mostMemoryMiB', `${ENGINE}/persistence/seal/layout.rs`, rustConst('MAX_M_KIB'), {
+    times: 1 / 1024,
+  }),
+  textFact('seal.mostPasses', `${ENGINE}/persistence/seal/layout.rs`, rustConst('MAX_T')),
+  textFact('seal.mostLanes', `${ENGINE}/persistence/seal/layout.rs`, rustConst('MAX_P')),
+  textFact(
+    'debug.unlockTaps',
+    'src/features/settings/components/DeveloperSection.tsx',
+    tsConst('UNLOCK_TAPS')
+  ),
+  textFact(
+    'debug.unlockSeconds',
+    'src/features/settings/components/DeveloperSection.tsx',
+    tsConst('UNLOCK_WINDOW_MS'),
+    { times: 1 / 1000 }
+  ),
+  textFact(
+    'backup.keepNewest',
+    'src/features/settings/lib/autobackup/backends/retention.ts',
+    tsConst('KEEP_RECENT')
+  ),
+  textFact(
+    'backup.keepWeeks',
+    'src/features/settings/lib/autobackup/backends/retention.ts',
+    tsConst('KEEP_WEEKS')
+  ),
+  textFact(
+    'backup.keepMonths',
+    'src/features/settings/lib/autobackup/backends/retention.ts',
+    tsConst('KEEP_MONTHS')
   ),
 ];
 

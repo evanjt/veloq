@@ -163,7 +163,8 @@ export const sportFamilyColours = {
 
 /** Every name the storage bar's key can print. A key, never a literal. */
 export type StorageLabelKey =
-  | 'settings.storageDatabase'
+  | 'settings.storageOriginals'
+  | 'settings.storageWorkingData'
   | 'settings.storageHeatmap'
   | 'settings.storageVector'
   | 'settings.storageGround'
@@ -173,7 +174,8 @@ export type StorageLabelKey =
 
 function storageHues(t: Tokens): Record<StorageLabelKey, string> {
   return {
-    'settings.storageDatabase': t['storage-database'],
+    'settings.storageOriginals': t['storage-originals'],
+    'settings.storageWorkingData': t['storage-database'],
     'settings.storageHeatmap': t['storage-heatmap'],
     'settings.storageVector': t['storage-vector'],
     'settings.storageGround': t['storage-ground'],

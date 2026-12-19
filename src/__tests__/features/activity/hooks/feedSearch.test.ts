@@ -122,6 +122,7 @@ describe('useFeedSearch', () => {
       distance: { low: 20_000, high: 60_000 },
       duration: null,
       labels: new Set<string>(),
+      importRun: null,
     };
     const { result } = await renderHook(() => useFeedSearch('', new Set(), null, size), {
       wrapper,
@@ -139,7 +140,12 @@ describe('useFeedSearch', () => {
   });
 
   it('reads a chosen label as the engine filter record over the whole library', async () => {
-    const size = { distance: null, duration: null, labels: new Set(['gravel']) };
+    const size = {
+      distance: null,
+      duration: null,
+      labels: new Set(['gravel']),
+      importRun: null,
+    };
     const { result } = await renderHook(() => useFeedSearch('', new Set(), null, size), {
       wrapper,
     });
@@ -155,6 +161,7 @@ describe('useFeedSearch', () => {
       distance: null,
       duration: { low: 3_600, high: 10_800 },
       labels: new Set<string>(),
+      importRun: null,
     };
     const { result } = await renderHook(
       () => useFeedSearch('ferry', new Set<FeedGroup>(['Ride']), null, size),

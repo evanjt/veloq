@@ -52,6 +52,7 @@ jest.mock('expo-router', () => ({
 jest.mock('@/shared/app/TopSafeAreaContext', () => ({
   useTopSafeArea: () => ({ screenEdges: [] }),
   useScreenSafeAreaEdges: () => [],
+  useWindowInsets: () => ({ top: 40, bottom: 0, left: 0, right: 0 }),
 }));
 
 jest.mock('veloqrs', () =>

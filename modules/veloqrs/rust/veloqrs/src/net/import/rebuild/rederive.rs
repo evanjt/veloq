@@ -1,0 +1,569 @@
+//! The parts of a stored ride written again by the current code, from what
+//! the phone keeps.
+//!
+//! `ride_parts` records the derivation version each part was written under.
+//! A part below its current version was written by code that would now write
+//! something else from the same source, and this pass writes it again with no
+//! request to any server:
+//!
+//! - **From the kept original.** A ride whose parts were read from its kept
+//!   original, with an original that passes its digest, is decoded once, and
+//!   each part below its version that the original's source gave is written
+//!   again: the track, every series the file holds, the laps.
+//! - **From the series as served.** Series or a track intervals.icu gave,
+//!   stored in the exact form, are the values it served, so they are read and
+//!   written again through the current codec, every value bit for bit equal.
+//! - **From the file the server holds.** Series intervals.icu gave that were
+//!   stored rounded to a fixed scale per kind, before the exact form, are
+//!   written at the precision of the ride's kept original, where the file
+//!   holds the server's record count and each series rounds, sample for
+//!   sample, to what is stored. A series the server computes, or one that
+//!   differs anywhere, stays as stored.
+//! - **Left as is.** Anything else is not written, and the part records the
+//!   version it was looked at under, so the ride is met once a version. An
+//!   original that fails its digest is noted for the repair pass by the read.
+//!
+//! Figures and zones Veloq worked out are settled again for the batch's rides
+//! by [`finish_batch`]. What the athlete gave is never written: the body
+//! intervals.icu served, the name, notes and effort, corrections and edits. A
+//! ride read from a file keeps its body, which gains only a series kind the
+//! file now gives and its `stream_types` did not name.
+
+use crate::net::garmin::ingest::{Prepared, finish_batch};
+use crate::net::import::repair::parts_from_original;
+use crate::net::types::StreamDto;
+use crate::persistence::codec;
+use crate::persistence::derivation;
+use crate::persistence::file_track_checks::{FileTrackCheck, server_records_of};
+use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
+use crate::persistence::ride_parts::{self, Part, Stamped};
+use crate::persistence::{Origin, PersistentEngine};
+use rusqlite::{OptionalExtension, params};
+
+/// What one batch did.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Batch {
+    /// Rides with a part written again.
+    pub changed: Vec<String>,
+    /// Rides looked at with nothing to write them from.
+    pub left: u32,
+    /// Rides a storage error left owed, which the next run meets again.
+    pub failed: u32,
+    /// Kept originals read and decoded.
+    pub decoded: u32,
+    /// Served rides left as they are because the kept file holds another
+    /// record count than the server's series.
+    pub counts_differ: u32,
+    /// Rounded served series left as stored because only the server computes
+    /// them, so no file holds their values.
+    pub server_series: u32,
+    /// The last key looked at, the cursor of the next batch.
+    pub last: Option<String>,
+}
+
+impl Batch {
+    fn add(&mut self, other: Batch) {
+        self.changed.extend(other.changed);
+        self.left += other.left;
+        self.failed += other.failed;
+        self.decoded += other.decoded;
+        self.counts_differ += other.counts_differ;
+        self.server_series += other.server_series;
+    }
+}
+
+/// What one ride's look did.
+#[derive(Default)]
+struct Looked {
+    /// A part was written again.
+    wrote: bool,
+    /// Its figures and zones are owed a settle.
+    settle: bool,
+    /// The kept file holds another record count than the server's series.
+    counts_differ: bool,
+    /// Rounded served series left because only the server computes them.
+    server_series: u32,
+}
+
+/// The parts of `key` below their current version.
+fn owed_parts(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<Vec<Stamped>> {
+    Ok(ride_parts::origins_of(conn, key)?
+        .into_iter()
+        .filter(|stamped| stamped.derivation < derivation::current(stamped.part))
+        .collect())
+}
+
+fn owes(owed: &[Stamped], part: Part, origin: Origin) -> bool {
+    owed.iter()
+        .any(|stamped| stamped.part == part && stamped.origin == origin)
+}
+
+fn has_original(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<bool> {
+    conn.prepare_cached("SELECT EXISTS (SELECT 1 FROM ride_originals WHERE activity_id = ?1)")?
+        .query_row([key], |row| row.get(0))
+}
+
+/// The point count of the ride's stored track, `None` when it has none.
+fn stored_points(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<Option<usize>> {
+    let points: Option<i64> = conn
+        .prepare_cached("SELECT point_count FROM gps_tracks WHERE activity_id = ?1")?
+        .query_row([key], |row| row.get(0))
+        .optional()?;
+    Ok(points.and_then(|n| usize::try_from(n).ok()))
+}
+
+/// Look at one ride, and write what is owed and can be written.
+fn rederive_ride(
+    engine: &mut PersistentEngine,
+    key: &str,
+    decoded: &mut u32,
+) -> rusqlite::Result<Looked> {
+    let owed = owed_parts(&engine.db, key)?;
+    let mut looked = Looked::default();
+    if parts_from_original(&engine.db, key)? && has_original(&engine.db, key)? {
+        let source = Origin::from(super::source_of(&engine.db, key));
+        if [Part::Track, Part::Series, Part::Laps]
+            .into_iter()
+            .any(|part| owes(&owed, part, source))
+        {
+            *decoded += 1;
+            if let Some(prepared) = super::prepared_original(&engine.db, key)? {
+                looked.wrote |= from_original(engine, key, &prepared, source, &owed)?;
+            }
+        }
+    }
+    if owes(&owed, Part::Track, Origin::INTERVALS) {
+        looked.wrote |= served_track(engine, key)?;
+    }
+    if owes(&owed, Part::Series, Origin::INTERVALS) {
+        if served_series(engine, key)? {
+            looked.wrote = true;
+        } else if has_original(&engine.db, key)? && !parts_from_original(&engine.db, key)? {
+            let wrote = served_from_file(engine, key, decoded, &mut looked)?;
+            looked.wrote |= wrote;
+        }
+    }
+    looked.settle = looked.wrote
+        || owes(&owed, Part::Figures, Origin::Veloq)
+        || owes(&owed, Part::Zones, Origin::Veloq);
+    Ok(looked)
+}
+
+/// Write the parts the original's `source` gave from the decoded original.
+/// Series are written only where they address the samples the ride's series
+/// are stored against: the file's track has the stored track's length, or
+/// neither has one.
+fn from_original(
+    engine: &mut PersistentEngine,
+    key: &str,
+    prepared: &Prepared,
+    source: Origin,
+    owed: &[Stamped],
+) -> rusqlite::Result<bool> {
+    let mut wrote = false;
+    if owes(owed, Part::Track, source) && !prepared.coords.is_empty() {
+        engine.rederive_stored_track(key, &prepared.coords, &prepared.clock, source)?;
+        wrote = true;
+    }
+    let file_points = (!prepared.coords.is_empty()).then_some(prepared.coords.len());
+    if owes(owed, Part::Series, source)
+        && stored_points(&engine.db, key)? == file_points
+        && engine.rederive_stored_series(key, &prepared.streams, source)?
+    {
+        name_stream_types(engine, key, &prepared.streams)?;
+        wrote = true;
+    }
+    if owes(owed, Part::Laps, source)
+        && let Some(laps) = &prepared.laps
+    {
+        let records = u32::try_from(prepared.samples).unwrap_or(u32::MAX);
+        engine.store_file_laps(key, laps, records, source)?;
+        wrote = true;
+    }
+    Ok(wrote)
+}
+
+/// Name in the body's `stream_types` every kind of `streams` it does not name
+/// yet, leaving every other key as it is. A body intervals.icu served is not
+/// written.
+fn name_stream_types(
+    engine: &mut PersistentEngine,
+    key: &str,
+    streams: &[StreamDto],
+) -> rusqlite::Result<()> {
+    if ride_parts::origins_of(&engine.db, key)?
+        .iter()
+        .any(|stamped| stamped.part == Part::ServerFigures)
+    {
+        return Ok(());
+    }
+    let stored: Option<(i64, String)> = engine
+        .db
+        .query_row(
+            "SELECT date, raw FROM activity_bodies WHERE activity_id = ?1",
+            [key],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let Some((date, raw)) = stored else {
+        return Ok(());
+    };
+    let Ok(serde_json::Value::Object(mut body)) = serde_json::from_str(&raw) else {
+        return Ok(());
+    };
+    let Some(types) = body
+        .entry("stream_types")
+        .or_insert_with(|| serde_json::Value::Array(Vec::new()))
+        .as_array_mut()
+    else {
+        return Ok(());
+    };
+    let before = types.len();
+    for stream in streams {
+        if !types.iter().any(|t| *t == *stream.kind) {
+            types.push(stream.kind.clone().into());
+        }
+    }
+    if types.len() == before {
+        return Ok(());
+    }
+    engine.restore_stored_body(
+        key,
+        date,
+        &serde_json::Value::Object(body).to_string(),
+        None,
+    )
+}
+
+/// Write a served track stored in the exact form through the current codec.
+/// False when it is stored in an older form or does not decode.
+fn served_track(engine: &mut PersistentEngine, key: &str) -> rusqlite::Result<bool> {
+    let blob: Option<Vec<u8>> = engine
+        .db
+        .query_row(
+            "SELECT track_data FROM gps_tracks WHERE activity_id = ?1",
+            [key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if !blob.as_deref().is_some_and(codec::track_blob_is_exact) {
+        return Ok(false);
+    }
+    let Some(points) = engine.get_gps_track(key).filter(|p| !p.is_empty()) else {
+        return Ok(false);
+    };
+    engine.rederive_stored_track(key, &points, &[], Origin::INTERVALS)?;
+    Ok(true)
+}
+
+/// Write served series stored in the exact form through the current codec.
+/// False when any of the ride's series is stored in an older form or does not
+/// decode, since its values may not be the ones served.
+fn served_series(engine: &mut PersistentEngine, key: &str) -> rusqlite::Result<bool> {
+    let rows: Vec<(String, Vec<u8>)> = engine
+        .db
+        .prepare_cached("SELECT kind, data FROM activity_streams WHERE activity_id = ?1")?
+        .query_map(params![key], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    if rows.is_empty() {
+        return Ok(false);
+    }
+    let mut series = Vec::with_capacity(rows.len());
+    for (kind, blob) in rows {
+        if !codec::series_blob_is_exact(&blob) {
+            return Ok(false);
+        }
+        let stream = if let Some(lists) = codec::decode_list_series(&blob) {
+            StreamDto {
+                kind,
+                data: Vec::new(),
+                data2: None,
+                lists: Some(lists),
+            }
+        } else if let Some(data) = codec::decode_series(&blob) {
+            StreamDto {
+                kind,
+                data,
+                data2: None,
+                lists: None,
+            }
+        } else {
+            return Ok(false);
+        };
+        series.push(stream);
+    }
+    engine.rederive_stored_series(key, &series, Origin::INTERVALS)
+}
+
+/// The series whose served values are the recorded ones a file holds, so a
+/// file's series of that kind can stand for the served one. Every other kind
+/// the server works out itself (`velocity_smooth` is smoothed from the
+/// recorded speed, `grade_smooth`, `ga_velocity` and `w_bal` are computed),
+/// and a file's series of the same name is not its value.
+const RECORDED: [&str; 7] = [
+    "time",
+    "heartrate",
+    "watts",
+    "cadence",
+    "altitude",
+    "distance",
+    "temp",
+];
+
+/// The record count the server holds for a ride: where the last interval of
+/// its stored body ends, else the length of its stored `time`.
+fn server_records(engine: &PersistentEngine, key: &str) -> rusqlite::Result<Option<u32>> {
+    if let Some(records) = engine
+        .get_interval_body(key)?
+        .as_deref()
+        .and_then(server_records_of)
+    {
+        return Ok(Some(records));
+    }
+    let samples: Option<i64> = engine
+        .db
+        .prepare_cached(
+            "SELECT sample_count FROM activity_streams WHERE activity_id = ?1 AND kind = 'time'",
+        )?
+        .query_row([key], |r| r.get(0))
+        .optional()?;
+    Ok(match samples {
+        Some(n) => u32::try_from(n).ok(),
+        None => crate::persistence::activity::pooled::time_stream(&engine.db, key)
+            .and_then(|times| u32::try_from(times.len()).ok()),
+    })
+}
+
+/// Whether every sample of `file`, rounded at `scale`, is the stored sample.
+fn rounds_to(file: &[Option<f64>], stored: &[Option<f64>], scale: f64) -> bool {
+    file.len() == stored.len()
+        && file.iter().zip(stored).all(|(file, stored)| {
+            match (file.filter(|v| v.is_finite()), stored) {
+                (None, None) => true,
+                (Some(file), Some(stored)) => (file * scale).round() == (stored * scale).round(),
+                _ => false,
+            }
+        })
+}
+
+/// Write a served ride's rounded series from its kept original. The file's
+/// record count is checked against the server's and recorded on the ride; a
+/// count that differs writes nothing. Where they agree, each rounded series
+/// the file holds is written at the file's precision when the file's values
+/// round to the stored ones at every sample. The series take the current
+/// version only when every rounded series was written or is one the file
+/// cannot give. False when nothing was written.
+fn served_from_file(
+    engine: &mut PersistentEngine,
+    key: &str,
+    decoded: &mut u32,
+    looked: &mut Looked,
+) -> rusqlite::Result<bool> {
+    let rounded: Vec<(String, Vec<u8>)> = engine
+        .db
+        .prepare_cached("SELECT kind, data FROM activity_streams WHERE activity_id = ?1")?
+        .query_map(params![key], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Vec<u8>>(1)?))
+        })?
+        .filter(|row| !matches!(row, Ok((_, blob)) if codec::series_blob_is_exact(blob)))
+        .collect::<rusqlite::Result<_>>()?;
+    if rounded.is_empty() {
+        return Ok(false);
+    }
+    *decoded += 1;
+    let Some(prepared) = super::prepared_original(&engine.db, key)? else {
+        return Ok(false);
+    };
+    // A ride whose track a file supplied earlier keeps that mark.
+    let check = FileTrackCheck {
+        file_records: u32::try_from(prepared.samples).unwrap_or(u32::MAX),
+        server_records: server_records(engine, key)?,
+        supplied: engine
+            .file_track_check(key)
+            .is_some_and(|earlier| earlier.supplied),
+    };
+    engine.record_file_track_check(key, &check)?;
+    if check.server_records.is_none() {
+        return Ok(false);
+    }
+    if check.mismatched() {
+        looked.counts_differ = true;
+        return Ok(false);
+    }
+    let file_points = (!prepared.coords.is_empty()).then_some(prepared.coords.len());
+    if stored_points(&engine.db, key)? != file_points {
+        return Ok(false);
+    }
+    let mut written = Vec::new();
+    let mut settled = true;
+    for (kind, blob) in rounded {
+        if !RECORDED.contains(&kind.as_str()) {
+            looked.server_series += 1;
+            continue;
+        }
+        let Some(file) = prepared
+            .streams
+            .iter()
+            .find(|s| s.kind == kind && s.lists.is_none())
+        else {
+            continue;
+        };
+        let agrees = codec::rounded_series_scale(&blob)
+            .zip(codec::decode_series(&blob))
+            .is_some_and(|(scale, stored)| rounds_to(&file.data, &stored, scale));
+        if agrees {
+            written.push(file.clone());
+        } else {
+            settled = false;
+        }
+    }
+    if settled {
+        if written.is_empty() {
+            ride_parts::stamp_now(&engine.db, key, Part::Series, Origin::INTERVALS)?;
+            return Ok(false);
+        }
+        return engine.rederive_stored_series(key, &written, Origin::INTERVALS);
+    }
+    let mut wrote = false;
+    for series in &written {
+        wrote |= engine.restore_stored_series(key, series)?;
+    }
+    Ok(wrote)
+}
+
+/// Look at the next batch of rides after `after`.
+pub(crate) fn rederive_batch(engine: &mut PersistentEngine, after: &str, limit: usize) -> Batch {
+    let mut out = Batch::default();
+    let keys = ride_parts::below_current(&engine.db, after, limit).unwrap_or_else(|e| {
+        log::warn!("veloqrs: [rederive] the rides were not listed: {e}");
+        Vec::new()
+    });
+    let mut settle = Vec::new();
+    for key in keys {
+        out.last = Some(key.clone());
+        match rederive_ride(engine, &key, &mut out.decoded) {
+            Ok(looked) => {
+                out.counts_differ += u32::from(looked.counts_differ);
+                out.server_series += looked.server_series;
+                if looked.wrote {
+                    out.changed.push(key.clone());
+                } else {
+                    out.left += 1;
+                }
+                if looked.settle {
+                    settle.push(key.clone());
+                }
+            }
+            Err(e) => {
+                log::warn!("veloqrs: [rederive] {key} was not written: {e}");
+                out.failed += 1;
+                continue;
+            }
+        }
+        if let Err(e) = ride_parts::mark_looked(&engine.db, &key) {
+            log::warn!("veloqrs: [rederive] {key} was not marked: {e}");
+        }
+    }
+    if !settle.is_empty() {
+        // A settle that finds the figures as stored stamps them at the current
+        // version; one that cannot score the ride leaves them as marked above.
+        finish_batch(engine, &settle);
+    }
+    out
+}
+
+/// Every batch from the start, summed.
+#[cfg(test)]
+pub(crate) fn rederive_all(engine: &mut PersistentEngine, limit: usize) -> Batch {
+    let mut total = Batch::default();
+    let mut after = String::new();
+    loop {
+        let batch = rederive_batch(engine, &after, limit);
+        let Some(last) = batch.last.clone() else {
+            break;
+        };
+        total.add(batch);
+        after = last;
+    }
+    total.last = Some(after).filter(|a| !a.is_empty());
+    total
+}
+
+/// Rides per engine hold.
+const BATCH: usize = 25;
+
+pub(super) static RUNNING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the pass is writing parts again now.
+pub(crate) fn running() -> bool {
+    RUNNING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Write again, on a thread of its own and a batch at a time, the parts stored
+/// under an older derivation version. It reads only what is stored and asks
+/// no server, so it needs no credential; with nothing owed it costs one query
+/// and no thread, so it is safe to ask at every open.
+pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
+    use crate::persistence::start::FfiStartOutcome;
+    use std::sync::atomic::Ordering;
+    match crate::error::with_reader(ride_parts::below_current_count) {
+        Ok(Ok(0)) => return FfiStartOutcome::NotOwed,
+        Ok(Ok(_)) => {}
+        _ => return FfiStartOutcome::NotReady,
+    }
+    if RUNNING
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return FfiStartOutcome::Busy;
+    }
+    let install = crate::persistence::engine_install();
+    crate::threads::spawn_named("veloq-rederive", move || {
+        let started_at = crate::persistence::attempts::now_ms();
+        let mut after = String::new();
+        let mut total = Batch::default();
+        while let Some(batch) = crate::persistence::with_persistent_engine_for(install, |engine| {
+            rederive_batch(engine, &after, BATCH)
+        }) {
+            let Some(last) = batch.last.clone() else {
+                break;
+            };
+            total.add(batch);
+            after = last;
+            std::thread::yield_now();
+        }
+        let changed = u32::try_from(total.changed.len()).unwrap_or(u32::MAX);
+        log::info!(
+            "veloqrs: [rederive] {changed} rides written, {} left, {} left for a file with another record count, {} rounded series only the server computes",
+            total.left,
+            total.counts_differ,
+            total.server_series
+        );
+        crate::persistence::with_persistent_engine_for(install, |engine| {
+            record_job_run(
+                &engine.db,
+                &JobRun {
+                    job: BackgroundJob::PartRederive,
+                    finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
+                    outcome: if total.failed == 0 {
+                        RunOutcome::Complete
+                    } else {
+                        RunOutcome::Partial
+                    },
+                    handled: changed + total.left + total.failed,
+                    added: 0,
+                    changed,
+                    retired: 0,
+                    failed: total.failed,
+                },
+                Some(started_at),
+            );
+        });
+        if changed > 0 {
+            crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
+        }
+        RUNNING.store(false, Ordering::SeqCst);
+    });
+    FfiStartOutcome::Started
+}

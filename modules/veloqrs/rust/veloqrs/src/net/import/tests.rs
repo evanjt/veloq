@@ -1063,6 +1063,25 @@ fn a_synced_page_links_to_the_file_row_of_the_same_ride() {
     assert_eq!(body_keys(install), before);
 }
 
+/// Scenario: the server names an indoor ride `VirtualRide`, and the file of the
+/// same ride says cycling with no sub-sport, which reads as `Ride`.
+///
+/// Expected behaviour: the file is the synced row's ride, so one row holds the
+/// server id.
+#[test]
+fn a_file_of_a_ride_the_server_names_another_sport_of_its_family_is_that_ride() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("sync_then_import_family.db");
+    let install = crate::persistence::engine_install();
+    store_page(install, &[("i701", 0, "VirtualRide")]);
+    let files = TempDir::new().unwrap();
+    write(files.path(), "a.fit", &outdoor_ride().to_fit());
+
+    run(install, files.path());
+
+    assert_eq!(body_keys(install).len(), 1, "{:?}", body_keys(install));
+}
+
 /// Scenario: the page's ride has another sport, or two file rows both match it.
 ///
 /// Expected behaviour: the page entry is stored on its own and no file row is
@@ -1387,7 +1406,8 @@ fn a_file_with_another_record_count_than_the_server_is_not_used_and_is_recorded(
 ///
 /// Expected behaviour: the first two are stored as rows under file keys with a
 /// track, a start from the first point, the sport the file names and the
-/// original kept in its own format; the third is failed with a reason.
+/// original kept in its own format; the third holds no timed recording, so it
+/// is counted as not an activity and fails nothing.
 #[test]
 fn gpx_and_tcx_files_are_stored_as_rides() {
     let _serial = crate::test_globals::serial_global_state();
@@ -1401,10 +1421,9 @@ fn gpx_and_tcx_files_are_stored_as_rides() {
     let progress = run(install, files.path());
 
     assert_eq!(progress.stored, 2, "{progress:#?}");
-    assert_eq!(progress.failed, 1);
-    let failure = &progress.failures[0];
-    assert!(failure.name.ends_with("c-untimed.gpx"));
-    assert!(failure.reason.contains("timestamps"), "{failure:?}");
+    assert_eq!(progress.not_activity, 1, "{progress:#?}");
+    assert_eq!(progress.failed, 0, "{progress:#?}");
+    assert_eq!(refused_text_rows(install), ["gpx"]);
     let stored = keys(install);
     assert_eq!(stored.len(), 2);
     let rows = test_engine(install, |e| {
@@ -1965,6 +1984,121 @@ fn files_that_are_not_activities_are_counted_and_never_stored_or_failed() {
         refused,
         "a repeat keeps one row per refused file"
     );
+}
+
+const ROUTE_GPX: &str = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+    <gpx version=\"1.1\" creator=\"test\" xmlns=\"http://www.topografix.com/GPX/1/1\">\n\
+    <rte><name>Lakeside</name>\
+    <rtept lat=\"46.000000\" lon=\"7.000000\"/>\
+    <rtept lat=\"46.010000\" lon=\"7.010000\"/>\
+    </rte>\n</gpx>\n";
+
+const COURSE_TCX: &str = "<?xml version=\"1.0\"?>\n<TrainingCenterDatabase \
+    xmlns=\"http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2\">\n\
+    <Courses><Course><Name>Loop</Name><Track>\
+    <Trackpoint><Position><LatitudeDegrees>47.000000</LatitudeDegrees>\
+    <LongitudeDegrees>8.000000</LongitudeDegrees></Position><AltitudeMeters>400</AltitudeMeters></Trackpoint>\
+    <Trackpoint><Position><LatitudeDegrees>47.001000</LatitudeDegrees>\
+    <LongitudeDegrees>8.001000</LongitudeDegrees></Position><AltitudeMeters>402</AltitudeMeters></Trackpoint>\
+    </Track></Course></Courses>\n</TrainingCenterDatabase>\n";
+
+/// Scenario: a folder holds a ride, a GPX of route points only and a TCX course
+/// whose trackpoints carry no time, the shape a planned route takes beside a
+/// recording in an account export.
+///
+/// Expected behaviour: the ride is stored; the route and the course are counted
+/// as not an activity and fail nothing, each is kept in `import_seen` under its
+/// format, and a second import refuses both again.
+#[test]
+fn planned_routes_and_courses_are_not_activities_and_never_failures() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_route_not_activity.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    write(files.path(), "ride.fit", &ride_at(0));
+    write(files.path(), "lakeside.gpx", ROUTE_GPX.as_bytes());
+    write(files.path(), "loop.tcx", COURSE_TCX.as_bytes());
+
+    let progress = run(install, files.path());
+
+    assert_eq!(progress.stored, 1, "{progress:#?}");
+    assert_eq!(progress.not_activity, 2, "{progress:#?}");
+    assert_eq!(progress.failed, 0, "{progress:#?}");
+    assert_eq!(keys(install).len(), 1);
+    assert_eq!(refused_text_rows(install), ["gpx", "tcx"]);
+
+    let again = run(install, files.path());
+    assert_eq!(again.not_activity, 2, "{again:#?}");
+    assert_eq!(again.stored, 0, "{again:#?}");
+    assert_eq!(again.failed, 0, "{again:#?}");
+    assert_eq!(refused_text_rows(install), ["gpx", "tcx"]);
+}
+
+/// Scenario: a folder holds a ride, a GPX of route points only and a TCX course
+/// whose trackpoints carry no time, and is scanned before anything is imported.
+///
+/// Expected behaviour: the scan classes the ride as new and the route and the
+/// course as not an activity, with no failure, and stores nothing.
+#[test]
+fn a_scan_classes_a_route_and_a_course_as_not_activity() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_route_scan.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    write(files.path(), "ride.fit", &ride_at(0));
+    write(files.path(), "lakeside.gpx", ROUTE_GPX.as_bytes());
+    write(files.path(), "loop.tcx", COURSE_TCX.as_bytes());
+
+    let scanned = scan_of(install, files.path(), Origin::Picker);
+
+    let counts = scanned.scan.counts;
+    assert_eq!(
+        (counts.new, counts.not_activity, counts.unreadable),
+        (1, 2, 0),
+        "{counts:?}"
+    );
+    assert!(keys(install).is_empty());
+}
+
+/// Scenario: a GPX of route points is cut off inside a tag, so it does not
+/// parse.
+///
+/// Expected behaviour: the file is a failure with its reason, not a route, and
+/// nothing is stored.
+#[test]
+fn a_route_document_cut_off_mid_element_is_still_a_failure() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_route_cut_off.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    let cut = &ROUTE_GPX.as_bytes()[..ROUTE_GPX.find("<rtept lat=\"46.010000\"").unwrap() + 12];
+    write(files.path(), "lakeside.gpx", cut);
+
+    let progress = run(install, files.path());
+
+    assert_eq!(progress.stored, 0, "{progress:#?}");
+    assert_eq!(progress.not_activity, 0, "{progress:#?}");
+    assert_eq!(progress.failed, 1, "{progress:#?}");
+    assert!(refused_text_rows(install).is_empty());
+}
+
+/// The file types of the GPX and TCX files refused as not an activity, in
+/// file type order.
+fn refused_text_rows(install: u64) -> Vec<String> {
+    test_engine(install, |e| {
+        let mut stmt =
+            e.db.prepare(
+                "SELECT file_type FROM import_seen
+                 WHERE outcome = 'not_activity' AND file_type IN ('gpx', 'tcx')
+                 ORDER BY file_type",
+            )
+            .unwrap();
+        stmt.query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    })
+    .unwrap()
 }
 
 /// The refused files in `import_seen`, as (outcome, file_type) in file type
@@ -2724,6 +2858,204 @@ fn the_background_task_reads_the_job_through_the_c_entry() {
     });
     assert_eq!(read(), notice_json(&progress_now()));
     publish(Snapshot::default());
+}
+
+/// A folder of `count` rides named `r000.fit` on, `r200.fit` holding the bytes of
+/// `r010.fit` when there are more than 200.
+fn scan_folder(count: i64) -> TempDir {
+    let files = TempDir::new().unwrap();
+    for i in 0..count {
+        write(files.path(), &format!("r{i:03}.fit"), &ride_at(i * 86_400));
+    }
+    if count > 200 {
+        write(files.path(), "r200.fit", &ride_at(10 * 86_400));
+    }
+    files
+}
+
+fn scan_run(install: u64, run_id: i64) -> Option<crate::persistence::import_runs::Run> {
+    test_engine(install, |e| import_runs::run(&e.db, run_id))
+        .unwrap()
+        .unwrap()
+}
+
+/// Scenario: the process ends part way through the scan of a folder of 300
+/// files, one of them the bytes of another, and the next launch finds it.
+///
+/// Expected behaviour: the run stays `scanning` with its next entry at the
+/// last one recorded; the launch takes it up, reads from that entry on, and
+/// ends it previewed with the class counts an uninterrupted scan gives, the
+/// repeated file held.
+#[test]
+fn a_scan_left_scanning_resumes_at_launch_from_its_next_entry() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_scan_kill.db");
+    let install = crate::persistence::engine_install();
+    let files = scan_folder(300);
+    let whole = scan_of(install, files.path(), Origin::Picker).scan;
+
+    let killed = scan_collection_observed(install, files.path(), Origin::Picker, &mut |r| {
+        if r.read == 120 {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+
+    assert_eq!(killed, Err(Halt::Unstorable));
+    let latest = test_engine(install, |e| import_runs::latest(&e.db))
+        .unwrap()
+        .unwrap()
+        .expect("the run stays");
+    assert_ne!(latest.id, whole.run_id);
+    assert_eq!(latest.state, import_runs::RunState::Scanning);
+    assert_eq!(latest.next_entry, 120);
+
+    let resumed = resume_left_running(install);
+    assert_eq!(resumed.as_deref(), Some(files.path()));
+    let ended = loop {
+        let run = scan_run(install, latest.id).expect("the run");
+        if run.state != import_runs::RunState::Scanning {
+            break run;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+
+    assert_eq!(ended.state, import_runs::RunState::Previewed);
+    assert_eq!(ended.total_entries, Some(300));
+    let counts = test_engine(install, |e| import_runs::class_counts(&e.db, latest.id))
+        .unwrap()
+        .unwrap();
+    assert_eq!(counts, whole.counts);
+    assert_eq!(counts.held, 1, "the repeated file is held: {counts:?}");
+    assert_eq!(counts.new, 299);
+    assert_eq!(resume_left_running(install), None, "a run is taken up once");
+}
+
+/// Scenario: a scan killed after entry 120 is resumed.
+///
+/// Expected behaviour: the walk reads entries from 120 on, and the reading it
+/// reports starts at the entries the run already holds.
+#[test]
+fn a_resumed_scan_reads_only_the_entries_after_its_next_entry() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_scan_resume_from.db");
+    let install = crate::persistence::engine_install();
+    let files = scan_folder(300);
+    let _ = scan_collection_observed(install, files.path(), Origin::Picker, &mut |r| {
+        if r.read == 120 {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    let run_id = test_engine(install, |e| import_runs::latest(&e.db))
+        .unwrap()
+        .unwrap()
+        .unwrap()
+        .id;
+
+    let mut named = Vec::new();
+    let resumed = resume_scan(install, run_id, files.path(), &mut |r| {
+        named.extend(r.current.clone());
+        ControlFlow::Continue(())
+    })
+    .expect("the scan reached its end");
+
+    assert_eq!(named.first().map(String::as_str), Some("r120.fit"));
+    assert_eq!(named.len(), 300 - 120);
+    assert_eq!(resumed.run_id, run_id);
+}
+
+/// Scenario: the athlete cancels a scan part way.
+///
+/// Expected behaviour: no run and no entry is left, and the job reads idle.
+#[test]
+fn a_cancelled_scan_leaves_no_run() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_scan_cancel.db");
+    let install = crate::persistence::engine_install();
+    let files = scan_folder(30);
+
+    let cancelled = scan_collection_observed(install, files.path(), Origin::Picker, &mut |r| {
+        if r.read == 5 {
+            cancel_scan();
+        }
+        ControlFlow::Continue(())
+    });
+
+    assert_eq!(cancelled, Err(Halt::Cancelled));
+    let left = test_engine(install, |e| {
+        let runs: i64 =
+            e.db.query_row("SELECT count(*) FROM import_runs", [], |r| r.get(0))
+                .unwrap();
+        let entries: i64 =
+            e.db.query_row("SELECT count(*) FROM import_entries", [], |r| r.get(0))
+                .unwrap();
+        (runs, entries)
+    })
+    .unwrap();
+    assert_eq!(left, (0, 0));
+    assert_eq!(progress_now().state, State::Idle);
+}
+
+/// Scenario: a folder is scanned and the job's progress is read between
+/// entries.
+///
+/// Expected behaviour: the job answers `Scanning` with the entries read, rising
+/// by one, and the folder's total, and reads idle once the scan ends.
+#[test]
+fn a_running_scan_reports_the_entries_it_has_read() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_scan_progress.db");
+    let install = crate::persistence::engine_install();
+    let files = scan_folder(12);
+    let mut reads = Vec::new();
+
+    scan_collection_observed(install, files.path(), Origin::Picker, &mut |_| {
+        let now = progress_now();
+        assert_eq!(now.state, State::Scanning);
+        assert_eq!(now.progress.total, Some(12));
+        reads.push(now.progress.seen);
+        ControlFlow::Continue(())
+    })
+    .expect("the scan reached the end");
+
+    assert_eq!(reads, (0..=12).collect::<Vec<_>>());
+    assert_eq!(progress_now().state, State::Idle);
+}
+
+/// Scenario: a scan is killed, and the folder gains a file before the next
+/// launch.
+///
+/// Expected behaviour: the resumed scan is dropped with its entries, not
+/// previewed.
+#[test]
+fn a_resumed_scan_whose_folder_changed_is_dropped() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_scan_changed.db");
+    let install = crate::persistence::engine_install();
+    let files = scan_folder(30);
+    let _ = scan_collection_observed(install, files.path(), Origin::Picker, &mut |r| {
+        if r.read == 10 {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    });
+    let run_id = test_engine(install, |e| import_runs::latest(&e.db))
+        .unwrap()
+        .unwrap()
+        .unwrap()
+        .id;
+    write(files.path(), "r999.fit", &ride_at(999 * 86_400));
+
+    let resumed = resume_scan(install, run_id, files.path(), &mut |_| {
+        ControlFlow::Continue(())
+    });
+
+    assert!(matches!(resumed, Err(Halt::Unreadable(_))), "{resumed:?}");
+    assert_eq!(scan_run(install, run_id), None);
 }
 
 mod export_index;

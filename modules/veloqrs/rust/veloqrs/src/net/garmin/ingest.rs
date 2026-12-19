@@ -274,6 +274,7 @@ pub fn prepare_activity(
         sub_sport: activity.sub_sport,
         device_serial: activity.serial_number,
         created_unix: activity.time_created,
+        elapsed_secs: activity.totals.elapsed_secs.map(|s| s.round() as i64),
     }
     .identity();
     Ok(Prepared {
@@ -303,6 +304,8 @@ pub struct FileRide {
     pub sub_sport: Option<u8>,
     pub device_serial: Option<u64>,
     pub created_unix: Option<i64>,
+    /// The seconds the file says the ride lasted on the clock.
+    pub elapsed_secs: Option<i64>,
 }
 
 impl FileRide {
@@ -315,6 +318,7 @@ impl FileRide {
             start_local: self.start_unix + self.offset_secs,
             start_utc: Some(self.start_unix),
             sport: crate::sport::from_fit(self.sport, self.sub_sport).to_string(),
+            elapsed_secs: self.elapsed_secs,
         }
     }
 }

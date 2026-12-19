@@ -1,12 +1,12 @@
 import type { RoutePath } from '@/shared/app/navigation';
 import React, { act as actTabsLayoutThemeFlip } from 'react';
-import { Text, StyleSheet, type ColorSchemeName } from 'react-native';
+import { Text, type ColorSchemeName } from 'react-native';
 import { Stack, router, type Href } from 'expo-router';
 import { AuthGate, unstable_settings } from '@/app/_layout';
 import TabsLayout from '@/app/(tabs)/_layout';
 import FeedLayout from '@/app/(tabs)/(feed)/_layout';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { act, renderRouter, screen, fireEvent } from 'expo-router/testing-library';
+import { act, renderRouter, screen } from 'expo-router/testing-library';
 import FitnessLayout from '@/app/(tabs)/fitness/_layout';
 import InsightsLayout from '@/app/(tabs)/insights/_layout';
 import SettingsLayout from '@/app/(tabs)/settings/_layout';
@@ -18,11 +18,6 @@ import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { BeneathTopSlot, TopSafeAreaProvider } from '@/shared/app/TopSafeAreaContext';
 import { FullWindowModal } from '@/shared/ui/FullWindowModal';
-import { SyncState, FfiSyncStep } from 'veloqrs';
-import { useTopBannerHeights } from '@/shared/app/topBanner';
-import { getEngine } from '@/shared/native/engine';
-import { FloatingPillStack } from '@/shared/ui/FloatingPillStack';
-import { spacing } from '@/theme';
 import { render } from '@testing-library/react-native';
 import { setThemePreference, useResolvedColorScheme } from '@/shared/app/ThemeProvider';
 
@@ -448,60 +443,6 @@ async function feedHeaderHeight(): Promise<number> {
   return reading('feed-header-height');
 }
 
-const TOP_INSET = 47;
-
-const engine = {
-  getSyncStatus: jest.fn(() => ({
-    state: SyncState.Syncing,
-    completed: 2,
-    total: 10,
-    step: FfiSyncStep.Activities,
-    stepItemsDone: 2,
-    stepItemsTotal: 10,
-  })),
-  subscribe: jest.fn(() => () => {}),
-};
-
-function feedHeaderHeightPillsOverTabHeader(): number {
-  return Number(screen.getByTestId('feed-header-height').props.children);
-}
-
-function RootPillsOverTabHeader() {
-  return (
-    <>
-      <Stack screenOptions={{ headerShown: false }} />
-      <FloatingPillStack />
-    </>
-  );
-}
-
-const APPPillsOverTabHeader = {
-  _layout: RootPillsOverTabHeader,
-  '(tabs)/_layout': TabsLayout,
-  '(tabs)/(feed)/_layout': FeedLayout,
-  '(tabs)/(feed)/index': FeedRoot,
-  '(tabs)/map': () => <Text>map</Text>,
-};
-
-const PILL_HEIGHT = 32;
-
-function pillTop(testID: string): number {
-  return StyleSheet.flatten(screen.getByTestId(testID).props.style).top;
-}
-
-async function layOutPills() {
-  for (const testID of ['floating-pill-offline', 'floating-pill-sync']) {
-    await fireEvent(screen.getByTestId(testID), 'layout', {
-      nativeEvent: { layout: { x: 0, y: 0, width: 360, height: PILL_HEIGHT } },
-    });
-  }
-}
-
-function expectStackedFrom(first: number) {
-  expect(pillTop('floating-pill-offline')).toBe(first);
-  expect(pillTop('floating-pill-sync')).toBe(first + PILL_HEIGHT + spacing.xs);
-}
-
 const mockMounts = { navigator: 0, screen: 0 };
 
 let mockSystemScheme: NonNullable<ColorSchemeName> = 'light';
@@ -873,71 +814,6 @@ vaultDescribe('_layout', () => {
         await settleLayout();
 
         expect(reading('modal-top')).toBe(STATUS_BAR);
-      });
-    });
-  });
-
-  describe('pillsOverTabHeader', () => {
-    beforeAll(() => {
-      useVariant('expo-router', 0);
-      useVariant('@/shared/app/useTheme', 1);
-      useVariant('@/shared/app/NetworkContext', 2);
-      useVariant('@/shared/native/useSyncHealth', 0);
-      useVariant('@/shared/native/engine', 2);
-      useVariant('veloqrs', 0);
-      useVariant('@/shared/app', 1);
-      useVariant('react-native-safe-area-context', 1);
-      useVariant('@/shared/storage', 0);
-      useVariant('react-native/Libraries/Utilities/useColorScheme', 0);
-    });
-
-    /**
-     * Scenario: a sync runs, or the device is offline, while a headered tab root is in
-     * front. The pills mount at the root, above the stack, and float over the page.
-     *
-     * Expected behaviour: the stack starts `spacing.xs` below the status bar, over the
-     * header the tab root draws rather than below its bottom edge, and below a banner
-     * in the top slot when one is up, with the sync pill below the offline pill. The
-     * map, which has no header, reads the same.
-     */
-
-    // The shared setup stubs the router for render tests; this suite needs the real one.
-
-    /** The offline pill draws first and the sync pill below it, once both have laid out. */
-
-    beforeEach(() => {
-      (getEngine as jest.Mock).mockReturnValue(engine);
-      useTopBannerHeights.setState({ heights: {} });
-    });
-
-    describe('the pills on the tab roots', () => {
-      it('start under the status bar, over the native header of a headered tab root', async () => {
-        await renderRouter(APPPillsOverTabHeader, { initialUrl: '/' });
-        await settleLayout();
-
-        await layOutPills();
-
-        expect(feedHeaderHeightPillsOverTabHeader()).toBeGreaterThan(TOP_INSET + spacing.xs);
-        expectStackedFrom(TOP_INSET + spacing.xs);
-      });
-
-      it('start below a banner in the slot, over the header beneath it', async () => {
-        await renderRouter(APPPillsOverTabHeader, { initialUrl: '/' });
-        await settleLayout();
-        await layOutPills();
-        await act(async () => useTopBannerHeights.getState().setHeight('syncError', 96));
-
-        expectStackedFrom(96 + spacing.xs);
-      });
-
-      it('start at the same place on the map, which has no header', async () => {
-        await renderRouter(APPPillsOverTabHeader, { initialUrl: '/' });
-        await settleLayout();
-        await act(() => router.navigate('/map'));
-        await settleLayout();
-        await layOutPills();
-
-        expectStackedFrom(TOP_INSET + spacing.xs);
       });
     });
   });

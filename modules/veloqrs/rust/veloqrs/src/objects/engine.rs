@@ -452,6 +452,15 @@ fn running<L>(slot: &std::sync::Mutex<StoppableRun<L>>) -> StoppableRun<L> {
     slot.lock_recover().clone()
 }
 
+/// Whether a backup holds its slot now: the record backup, a pack run or a
+/// wellness run.
+pub(crate) fn backup_running() -> bool {
+    use std::sync::atomic::Ordering;
+    running(&RECORD_BACKUP_RUN).is_some()
+        || PACK_BACKUP_IN_FLIGHT.load(Ordering::SeqCst)
+        || WELLNESS_BACKUP_IN_FLIGHT.load(Ordering::SeqCst)
+}
+
 /// The id the backup screen's Cancel stops, for `cancel_run`, or nothing
 /// running: the library export when one is going, else the record backup. Each
 /// is single-flight, and the phone's export waits for the backup slot, so the

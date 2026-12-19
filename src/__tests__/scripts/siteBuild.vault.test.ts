@@ -56,8 +56,14 @@ import {
   rustConst,
   rustDefault,
   rustFnLiteral,
+  rustNumberList,
+  rustRange,
   rustTiers,
   substituteFacts,
+  tsConst,
+  tsNumberList,
+  tsNumberObject,
+  tsNumberProperty,
   textFact,
   writeFacts,
   type Facts,
@@ -450,6 +456,57 @@ describe('source readers', () => {
       libraryOver: 90,
       libraryExtra: 2,
     });
+  });
+
+  it('reads the numbers of a constant array, leaves out a named item, and scales them', () => {
+    const text = [
+      'const SHELF_EDGES: [f64; 3] = [',
+      '    0.5,',
+      '    1_5.0,',
+      '    SHELF_OPEN,',
+      '];',
+    ].join('\n');
+    expect(rustNumberList('SHELF_EDGES').read(text, noFiles)).toEqual([0.5, 15]);
+    expect(rustNumberList('SHELF_EDGES', 100).read(text, noFiles)).toEqual([50, 1500]);
+    expect(() => rustNumberList('GONE').read(text, noFiles)).toThrow(/no const array GONE/);
+  });
+
+  it('reads a numeric property of an object literal, scaled, and refuses a missing one', () => {
+    const text = ['export const SHELF = {', '  gap: 25,', '  share: 0.15,', '};'].join('\n');
+    expect(tsNumberProperty('gap').read(text, noFiles)).toBe(25);
+    expect(tsNumberProperty('share', 100).read(text, noFiles)).toBe(15);
+    expect(() => tsNumberProperty('gone').read(text, noFiles)).toThrow(/no property gone/);
+  });
+
+  it('reads a TypeScript constant with an expression, scaled, and refuses a missing one', () => {
+    const text = ['export const SHELF_WAIT_MS = 15 * 60_000;', 'const SHELF_FACTOR = 1.25;'].join(
+      '\n'
+    );
+    expect(tsConst('SHELF_WAIT_MS').read(text, noFiles)).toBe(900_000);
+    expect(tsConst('SHELF_FACTOR').read(text, noFiles)).toBe(1.25);
+    expect(() => tsConst('GONE').read(text, noFiles)).toThrow(/no const GONE/);
+  });
+
+  it('reads the numbers of a TypeScript object or list constant, typed or not', () => {
+    const text = [
+      'export const SHELF_BOUNDS = { min: 10, max: 100 } as const;',
+      'const SHELF_SPEEDS: Record<Kind, number> = {',
+      '  slow: 0.5,',
+      '  quick: 35,',
+      '};',
+      'const SHELF_STEPS = [0, 30, 60] as const;',
+    ].join('\n');
+    expect(tsNumberObject('SHELF_BOUNDS').read(text, noFiles)).toEqual({ min: 10, max: 100 });
+    expect(tsNumberObject('SHELF_SPEEDS', 2).read(text, noFiles)).toEqual({ slow: 1, quick: 70 });
+    expect(tsNumberList('SHELF_STEPS', 2).read(text, noFiles)).toEqual([0, 60, 120]);
+    expect(() => tsNumberObject('GONE').read(text, noFiles)).toThrow(/no object GONE/);
+    expect(() => tsNumberList('GONE').read(text, noFiles)).toThrow(/no list GONE/);
+  });
+
+  it('reads the ends of a Rust inclusive range constant', () => {
+    const text = 'const SHELF_SPAN: std::ops::RangeInclusive<f64> = 15.0..=300.0;';
+    expect(rustRange('SHELF_SPAN').read(text, noFiles)).toEqual({ min: 15, max: 300 });
+    expect(() => rustRange('GONE').read(text, noFiles)).toThrow(/no range GONE/);
   });
 });
 

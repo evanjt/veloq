@@ -1,9 +1,10 @@
 //! What gave each part of a ride, from the write that stores the part to the
 //! one that deletes it.
 
-use super::{Part, Stamped, fill_missing, origin_of, origins_of, stamp};
+use super::{Part, Stamped, below_current, fill_missing, origin_of, origins_of, stamp, stamp_at};
 use crate::GpsPoint;
 use crate::net::types::StreamDto;
+use crate::persistence::derivation;
 use crate::persistence::{Origin, PersistentEngine, SourceKind};
 use rusqlite::params;
 
@@ -75,6 +76,7 @@ fn stamping_a_part_twice_keeps_one_row_with_the_later_origin() {
             part: Part::Series,
             origin,
             stamped_at,
+            derivation: derivation::current(Part::Series),
         }]
     };
     stamp(&engine.db, SERVED, Part::Series, Origin::INTERVALS, 10).unwrap();
@@ -286,4 +288,115 @@ fn filling_names_the_unnamed_parts_and_keeps_the_named_ones() {
     fill_missing(&engine.db).unwrap();
     assert_eq!(rows(&engine), before);
     assert_eq!(parts(&engine, SERVED), filled);
+}
+
+fn held_version(engine: &PersistentEngine, part: Part) -> i64 {
+    origins_of(&engine.db, SERVED)
+        .unwrap()
+        .into_iter()
+        .find(|stamped| stamped.part == part)
+        .unwrap()
+        .derivation
+}
+
+/// Expected behaviour: a part stamped now reads the version its derivation
+/// holds today, and server figures, stored as served, hold none.
+#[test]
+fn a_part_stamped_today_reads_its_current_version() {
+    let engine = served_ride();
+    for part in [Part::Track, Part::Series, Part::Laps] {
+        assert_eq!(held_version(&engine, part), derivation::current(part));
+        assert!(derivation::current(part) >= 1);
+    }
+    assert_eq!(held_version(&engine, Part::ServerFigures), 0);
+}
+
+/// Scenario: a part written under version 1 is written again by the same
+/// origin under version 2, and then again under version 1.
+///
+/// Expected behaviour: the row reads 2 with `stamped_at` as it was, and a lower
+/// version never takes it back.
+#[test]
+fn a_rising_version_updates_the_row_and_keeps_when_it_was_first_held() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    stamp_at(&engine.db, SERVED, Part::Track, Origin::INTERVALS, 10, 1).unwrap();
+    stamp_at(&engine.db, SERVED, Part::Track, Origin::INTERVALS, 20, 2).unwrap();
+    let row = |engine: &PersistentEngine| origins_of(&engine.db, SERVED).unwrap()[0];
+    assert_eq!((row(&engine).derivation, row(&engine).stamped_at), (2, 10));
+
+    stamp_at(&engine.db, SERVED, Part::Track, Origin::INTERVALS, 30, 1).unwrap();
+    assert_eq!((row(&engine).derivation, row(&engine).stamped_at), (2, 10));
+}
+
+/// Scenario: a part is given by another source under the same version.
+///
+/// Expected behaviour: the origin and its time move, and the version is the one
+/// the new write carries.
+#[test]
+fn a_new_origin_takes_the_version_of_its_own_write() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    stamp_at(&engine.db, SERVED, Part::Track, Origin::INTERVALS, 10, 3).unwrap();
+    stamp_at(&engine.db, SERVED, Part::Track, Origin::GARMIN, 20, 1).unwrap();
+    let row = origins_of(&engine.db, SERVED).unwrap()[0];
+    assert_eq!(
+        (row.origin, row.stamped_at, row.derivation),
+        (Origin::GARMIN, 20, 1)
+    );
+}
+
+/// Expected behaviour: the rides after the cursor holding a part below its
+/// version, in key order, a page at a time; a ride at the current version and
+/// one with only server figures are not listed.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn below_current_pages_rides_in_key_order() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let current = derivation::current(Part::Series);
+    stamp_at(&engine.db, "i3", Part::Series, Origin::INTERVALS, 1, 0).unwrap();
+    stamp_at(&engine.db, "i1", Part::Series, Origin::INTERVALS, 1, 0).unwrap();
+    stamp_at(&engine.db, "i1", Part::Track, Origin::INTERVALS, 1, 0).unwrap();
+    stamp_at(
+        &engine.db,
+        "i2",
+        Part::Series,
+        Origin::INTERVALS,
+        1,
+        current,
+    )
+    .unwrap();
+    stamp_at(
+        &engine.db,
+        "i4",
+        Part::ServerFigures,
+        Origin::INTERVALS,
+        1,
+        0,
+    )
+    .unwrap();
+
+    assert_eq!(below_current(&engine.db, "", 10).unwrap(), ["i1", "i3"]);
+    assert_eq!(below_current(&engine.db, "", 1).unwrap(), ["i1"]);
+    assert_eq!(below_current(&engine.db, "i1", 10).unwrap(), ["i3"]);
+    assert_eq!(
+        below_current(&engine.db, "i3", 10).unwrap(),
+        Vec::<String>::new()
+    );
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_restored_row_without_a_version_reads_zero() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    super::restore(
+        &engine.db,
+        SERVED,
+        &Stamped {
+            part: Part::Track,
+            origin: Origin::INTERVALS,
+            stamped_at: 4,
+            derivation: 0,
+        },
+    )
+    .unwrap();
+    assert_eq!(origins_of(&engine.db, SERVED).unwrap()[0].derivation, 0);
 }

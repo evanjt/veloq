@@ -534,6 +534,46 @@ impl PersistentEngine {
         Ok(())
     }
 
+    /// Write a ride's track again as the current code derives it from
+    /// `origin`, with the clock read alongside it when that covers every
+    /// point, and stamp the track as `origin`'s at the current version. The
+    /// row goes on naming the elevation series it named.
+    pub(crate) fn rederive_stored_track(
+        &mut self,
+        id: &str,
+        coords: &[GpsPoint],
+        clock: &[u32],
+        origin: Origin,
+    ) -> SqlResult<()> {
+        let source = self
+            .elevation_source_of_track(id)
+            .filter(|_| carries_elevation(coords))
+            .unwrap_or(ELEVATION_SOURCE_UNKNOWN);
+        let clock_moved = clock.len() == coords.len()
+            && !clock.is_empty()
+            && self.load_time_stream(id).as_deref() != Some(clock);
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
+        self.store_gps_track(id, coords, Some(origin))?;
+        self.record_elevation_state(&[(
+            id.to_owned(),
+            crate::net::tracks::run::elevation_state_of(coords),
+        )])?;
+        self.record_elevation_source(&[(id.to_owned(), source)])?;
+        if clock_moved {
+            self.store_time_stream(id, clock)?;
+        }
+        tx.commit()?;
+        if clock_moved {
+            self.time_streams.put(id.to_string(), clock.to_vec());
+            // The lap times the old clock produced must not survive it.
+            self.clear_lap_times_for(&[id.to_string()]);
+            self.evict_processed_activity_ids(&[id.to_string()]);
+        }
+        self.signature_cache.pop(&id.to_string());
+        self.invalidate_perf_cache();
+        Ok(())
+    }
+
     /// Write a ride's body back over a stored row that failed its check, from
     /// a source that holds one: the kept original or a sealed pack. `served` is
     /// whether intervals.icu served that body, and `None` when the source does

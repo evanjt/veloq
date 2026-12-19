@@ -11,7 +11,15 @@ import { navigateTo } from '@/shared/app/navigation';
 import { ROUTES_LIST_ROUTE, SECTIONS_LIST_ROUTE } from '../lib/insightsListRoutes';
 import { libraryCaption } from '../lib/libraryCaption';
 import { storageSegments } from '../lib/storageSegments';
-import { layout, spacing, storagePalette, themePalette, stroke, typography } from '@/theme';
+import {
+  type StorageLabelKey,
+  layout,
+  spacing,
+  storagePalette,
+  themePalette,
+  stroke,
+  typography,
+} from '@/theme';
 
 import { composeAccessibilityLabel, Divider, progressValue, Row, Txt } from '@/shared/ui';
 import { ChartKey } from '@/shared/charts';
@@ -101,10 +109,19 @@ function StorageStackBar({
   );
 }
 
+/** The segments the map cache holds, which the legend lists under one heading. */
+const MAP_CACHE_KEYS: ReadonlySet<StorageLabelKey> = new Set([
+  'settings.storageHeatmap',
+  'settings.storageVector',
+  'settings.storageGround',
+  'settings.storagePreviews',
+]);
+
 /** Segment names are keys, never literals: this is the only chart on the screen
  * and its legend was the one thing on it that stayed in English. */
 function StorageBreakdownBar({
-  routesSize,
+  originalFilesBytes,
+  workingDataBytes,
   vectorBytes,
   groundBytes,
   terrainCacheSize,
@@ -116,7 +133,10 @@ function StorageBreakdownBar({
   isDark,
   mapCacheAtLeast,
 }: {
-  routesSize: number;
+  /** The kept originals and the files set aside beside them, as the engine counts them. */
+  originalFilesBytes: number;
+  /** The rest of the library file, which the engine rebuilds from the originals. */
+  workingDataBytes: number;
   /** The tile bytes the panel splits once for both bars. */
   vectorBytes: number;
   groundBytes: number;
@@ -136,7 +156,8 @@ function StorageBreakdownBar({
   const segments = useMemo(() => {
     return storageSegments(
       [
-        { labelKey: 'settings.storageDatabase', bytes: routesSize },
+        { labelKey: 'settings.storageOriginals', bytes: originalFilesBytes },
+        { labelKey: 'settings.storageWorkingData', bytes: workingDataBytes },
         { labelKey: 'settings.storageHeatmap', bytes: heatmapCacheSize ?? 0 },
         { labelKey: 'settings.storageVector', bytes: vectorBytes },
         { labelKey: 'settings.storageGround', bytes: groundBytes },
@@ -146,7 +167,8 @@ function StorageBreakdownBar({
       appStorageBytes
     );
   }, [
-    routesSize,
+    originalFilesBytes,
+    workingDataBytes,
     vectorBytes,
     groundBytes,
     terrainCacheSize,
@@ -194,6 +216,15 @@ function StorageBreakdownBar({
   // two stay in step.
   const hues = storagePalette[isDark ? 'dark' : 'light'];
   const palette = themePalette(isDark);
+  const mapSegments = segments.filter((seg) => MAP_CACHE_KEYS.has(seg.labelKey));
+  const legendEntries = (rows: typeof segments) =>
+    rows.map((seg) => ({
+      kind: 'dot' as const,
+      color: hues[seg.labelKey],
+      label: [t(seg.labelKey), ' ', formatFileSize(seg.bytes)],
+      markTestID: 'storage-legend-dot',
+      labelTestID: 'storage-legend-label',
+    }));
 
   return (
     <View style={[styles.storageBarContainer, { borderTopColor: palette.border }]}>
@@ -209,14 +240,28 @@ function StorageBreakdownBar({
       <ChartKey
         isDark={isDark}
         style={styles.storageLegend}
-        entries={segments.map((seg) => ({
-          kind: 'dot' as const,
-          color: hues[seg.labelKey],
-          label: [t(seg.labelKey), ' ', formatFileSize(seg.bytes)],
-          markTestID: 'storage-legend-dot',
-          labelTestID: 'storage-legend-label',
-        }))}
+        entries={legendEntries(segments.filter((seg) => !MAP_CACHE_KEYS.has(seg.labelKey)))}
       />
+      {mapSegments.length > 0 ? (
+        <>
+          <Txt testID="storage-map-cache-group" role="caption" tone="secondary">
+            {t('settings.storageMapCache')}
+          </Txt>
+          <ChartKey
+            isDark={isDark}
+            style={styles.storageLegend}
+            entries={legendEntries(mapSegments)}
+          />
+        </>
+      ) : null}
+      <Txt
+        testID="storage-layers-note"
+        role="caption"
+        tone="secondary"
+        style={styles.storageLegendText}
+      >
+        {t('settings.storageLayersNote')}
+      </Txt>
       {usage ? (
         <>
           <View style={styles.deviceUsageBar}>
@@ -262,7 +307,10 @@ interface StorageStatsPanelProps {
   dateRangeText: string | null;
   lastSync: string | null;
   onClearMapCache: () => void;
-  routesSize: number;
+  /** Kept originals and the files set aside beside them, from the engine's cache read. */
+  originalFilesBytes: number;
+  /** The rest of the library file, from the same read. */
+  workingDataBytes: number;
   /** What the Rust tile store holds, or null until it has said. */
   basemapTiles: BasemapTileSizes | null;
   terrainCacheSize: number;
@@ -291,7 +339,8 @@ export function StorageStatsPanel({
   dateRangeText,
   lastSync,
   onClearMapCache,
-  routesSize,
+  originalFilesBytes,
+  workingDataBytes,
   basemapTiles,
   terrainCacheSize,
   heatmapCacheSize,
@@ -414,7 +463,8 @@ export function StorageStatsPanel({
 
       {/* Storage breakdown bar */}
       <StorageBreakdownBar
-        routesSize={routesSize}
+        originalFilesBytes={originalFilesBytes}
+        workingDataBytes={workingDataBytes}
         vectorBytes={vectorBytes}
         groundBytes={groundBytes}
         terrainCacheSize={terrainCacheSize}

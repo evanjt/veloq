@@ -15,6 +15,8 @@ pub enum FfiImportPhase {
     Cancelled,
     /// The job ended on `halt` before the collection did.
     Stopped,
+    /// A scan is reading the collection and storing nothing.
+    Scanning,
 }
 
 /// Why an import ended before the collection did.
@@ -80,6 +82,7 @@ impl From<crate::net::import::Snapshot> for FfiImportProgress {
         use crate::net::import::{Halt, State};
         let (phase, halt) = match snapshot.state {
             State::Idle => (FfiImportPhase::Idle, None),
+            State::Scanning => (FfiImportPhase::Scanning, None),
             State::Running => (FfiImportPhase::Running, None),
             State::Done => (FfiImportPhase::Done, None),
             State::Stopped(Halt::Cancelled) => {
@@ -274,6 +277,90 @@ pub struct FfiImportSport {
     pub count: u32,
 }
 
+/// How many entries of the three classes a scan can store or skip fall in one
+/// stretch of the calendar.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiImportPeriod {
+    /// Unit: count.
+    pub new: u32,
+    /// Unit: count.
+    pub enhances: u32,
+    /// Unit: count.
+    pub held: u32,
+}
+
+/// One calendar month of a scanned collection's rides.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiImportMonth {
+    /// From 1 for January.
+    /// Unit: index.
+    pub month: u32,
+    pub counts: FfiImportPeriod,
+}
+
+/// One calendar year of a scanned collection's rides, by the ride's local
+/// start.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiImportYear {
+    /// Unit: index.
+    pub year: u32,
+    pub counts: FfiImportPeriod,
+    /// The months the year has rides in, newest first.
+    pub months: Vec<FfiImportMonth>,
+}
+
+/// The files refused for one reason.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiImportRefusal {
+    /// Why the files were refused: not an activity, unsupported or unreadable.
+    pub kind: FfiImportClass,
+    /// The reason the scan recorded, empty when it recorded none.
+    pub reason: String,
+    /// Unit: count.
+    pub count: u32,
+    /// The first three of them in the collection's order, as it names them.
+    pub names: Vec<String>,
+}
+
+/// What importing a scanned collection would do, in one read.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiImportSummary {
+    /// Unit: identifier.
+    pub run_id: u32,
+    /// Whether the athlete has confirmed the import.
+    pub confirmed: bool,
+    pub totals: FfiImportTotals,
+    /// How many of the new rides could have been more than one ride the
+    /// library holds, so none was chosen.
+    /// Unit: count.
+    pub possible_duplicates: u32,
+    /// The first start among the new rides.
+    /// Unit: epoch_second.
+    pub first_start: Option<f64>,
+    /// The last start among the new rides.
+    /// Unit: epoch_second.
+    pub last_start: Option<f64>,
+    /// The new rides' distances added up, over those that state one.
+    /// Unit: metre.
+    pub distance: f64,
+    /// The new rides' elapsed times added up, over those that state one.
+    /// Unit: second.
+    pub elapsed: f64,
+    /// The new rides per sport, the commonest first.
+    pub sports: Vec<FfiImportSport>,
+    /// A row per calendar year, newest first.
+    pub years: Vec<FfiImportYear>,
+    /// The entries with no start, which no year holds.
+    pub undated: FfiImportPeriod,
+    /// The refused files by reason, the commonest first.
+    pub refusals: Vec<FfiImportRefusal>,
+}
+
 /// A scanned collection's totals, and one page of one class with the span of
 /// its starts and its sports.
 #[derive(Debug, Clone, PartialEq, Serialize, uniffi::Record)]
@@ -447,4 +534,99 @@ impl From<crate::persistence::import_runs::HistoryRun> for FfiImportHistoryRun {
             },
         }
     }
+}
+
+/// The files an import refused for one reason.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiImportFailureGroup {
+    /// The reason the import recorded, empty when it recorded none.
+    pub reason: String,
+    /// Unit: count.
+    pub count: u32,
+    /// The first three of them in the collection's order, as it names them.
+    pub names: Vec<String>,
+}
+
+/// What an import did, in one read, for a run that has walked any entry.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiImportResult {
+    /// The run, which is also the id the feed filter `import_run` takes to
+    /// list the rides it stored.
+    /// Unit: identifier.
+    pub run_id: u32,
+    pub state: FfiImportRunState,
+    /// Set when the run was cancelled or ended on a fault.
+    pub halt: Option<FfiImportHalt>,
+    /// The rides stored, those stored beside a candidate among them.
+    /// Unit: count.
+    pub stored: u32,
+    /// The first start among the stored rides.
+    /// Unit: epoch_second.
+    pub first_start: Option<f64>,
+    /// The last start among the stored rides.
+    /// Unit: epoch_second.
+    pub last_start: Option<f64>,
+    /// The stored rides' distances added up, over those that state one.
+    /// Unit: metre.
+    pub distance: f64,
+    /// The stored rides' elapsed times added up, over those that state one.
+    /// Unit: second.
+    pub elapsed: f64,
+    /// The stored rides per sport, the commonest first.
+    pub sports: Vec<FfiImportSport>,
+    /// Files that filled in a ride the library already held.
+    /// Unit: count.
+    pub linked: u32,
+    /// Files the library already held.
+    /// Unit: count.
+    pub held: u32,
+    /// Rides stored although more than one held ride could be them.
+    /// Unit: count.
+    pub possible_duplicates: u32,
+    /// Files that were not an activity or could not be read.
+    /// Unit: count.
+    pub failed: u32,
+    /// The failed files by reason, the commonest first.
+    pub failures: Vec<FfiImportFailureGroup>,
+    /// Files of a format the import does not read.
+    /// Unit: count.
+    pub skipped: u32,
+}
+
+/// Which entries of a run's result a page lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiImportOutcomeFilter {
+    /// Rides stored, those stored beside a candidate among them.
+    Stored,
+    /// Files that filled in a held ride.
+    Linked,
+    /// Files the library already held.
+    Held,
+    /// Rides stored although more than one held ride could be them.
+    PossibleDuplicate,
+    /// Files that were not an activity or could not be read.
+    Failed,
+}
+
+/// One entry of a run's result.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiImportResultEntry {
+    /// The entry's place in the collection, from 0.
+    /// Unit: index.
+    pub index: u32,
+    /// The entry as the collection names it.
+    pub name: String,
+    /// The ride the entry stored or linked to.
+    pub ride_id: Option<String>,
+    /// The ride's start.
+    /// Unit: epoch_second.
+    pub start: Option<f64>,
+    /// Why the file failed.
+    pub reason: Option<String>,
+    /// The held rides a possible duplicate could be, as their ids.
+    pub rivals: Vec<String>,
 }

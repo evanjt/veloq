@@ -940,7 +940,10 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where: 'cache/collection-imports/, files or a folder gathered for one collection import',
-    writers: ['src/features/settings/hooks/useImportCollection.ts'],
+    writers: [
+      'src/features/settings/hooks/useImportCollection.ts',
+      'modules/veloq-widget/ios/VeloqImportStage.swift',
+    ],
     holds: "activity files the athlete chose, deleted when the import's job settles",
     wiped: { files: ['file:///cache/collection-imports/k3x9a1/ride.fit'] },
   },

@@ -12,7 +12,7 @@ claims:
 
 You ride the same roads. Veloq notices.
 
-A **route** is a whole outing you have done more than once, like the Sunday loop. A **section** is a stretch of road inside your outings that you keep crossing, like the hill on the way out of town. Routes answer "how did this ride compare?". Sections answer "how did I go up that hill, every time?".
+A **route** is a whole outing you have done more than once, like the Sunday loop. A **section** is a stretch of road inside your outings that you keep crossing, like the hill on the way out of town. Routes answer "how did this activity compare?". Sections answer "how did I go up that hill, every time?".
 
 Both are worked out on your phone, from tracks you already have. Nothing is sent anywhere to find them.
 

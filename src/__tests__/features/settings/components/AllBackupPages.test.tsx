@@ -3,7 +3,7 @@ import { exportRecordBackupResult as mockExportRecordBackupResult } from '@/__te
 import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { AccessibilityInfo, Alert, Platform, StyleSheet } from 'react-native';
 import * as Notice from '@/shared/ui/Notice';
-import { SyncState, FfiSyncStep, FfiBackupScope, FfiSourceKind } from 'veloqrs';
+import { SyncState, FfiSyncStep, FfiBackupScope, FfiSourceKind, sync } from 'veloqrs';
 import {
   BackupDestinations,
   BackupDestinationsView,
@@ -950,6 +950,67 @@ describe('BackupSection', () => {
       expect(screen.queryByRole('button', { name: 'common.cancel' })).toBeNull();
     });
 
+    describe('catch-up section', () => {
+      const catchUp = {
+        total: 400,
+        owed: 100,
+        losslessPercent: 75,
+        bytes: 12_000_000,
+        perDay: 100,
+        daysLeft: 3,
+        canGoFaster: true,
+      };
+
+      it('shows what is stored in full and what is still owed, and no section when nothing is', async () => {
+        mockScreen.mockReturnValue({ notRestored: 0, namesNotRestored: 0, destinations: [] });
+        await render(<BackupSection part="all" />);
+        expect(screen.queryByTestId('backup-catch-up-stored')).toBeNull();
+        screen.unmount();
+
+        mockScreen.mockReturnValue({
+          notRestored: 0,
+          namesNotRestored: 0,
+          destinations: [],
+          catchUp,
+        });
+        await render(<BackupSection part="all" />);
+
+        expect(screen.getByTestId('backup-catch-up-stored')).toHaveTextContent(
+          'backup.catchUpStored:{"percent":"75%"}'
+        );
+        expect(screen.getByTestId('backup-catch-up-owed')).toHaveTextContent(
+          'backup.catchUpOwed:{"count":100,"size":"12.0 MB"}'
+        );
+        expect(screen.getByTestId('backup-catch-up-days')).toHaveTextContent(
+          'backup.catchUpDays:{"count":3}'
+        );
+      });
+
+      it('asks the engine for the faster pace and reads the figures again', async () => {
+        mockScreen.mockReturnValue({
+          notRestored: 0,
+          namesNotRestored: 0,
+          destinations: [],
+          catchUp,
+        });
+        await render(<BackupSection part="all" />);
+        mockScreen.mockReturnValue({
+          notRestored: 0,
+          namesNotRestored: 0,
+          destinations: [],
+          catchUp: { ...catchUp, perDay: 800, daysLeft: undefined, canGoFaster: false },
+        });
+
+        await act(async () => {
+          await fireEvent.press(screen.getByTestId('backup-catch-up-faster'));
+        });
+
+        expect(sync.setCatchUpFaster).toHaveBeenCalledWith(true);
+        expect(screen.queryByTestId('backup-catch-up-faster')).toBeNull();
+        expect(screen.getByTestId('backup-catch-up-days')).toHaveTextContent('backup.catchUpToday');
+      });
+    });
+
     it('reports the archive destination and an import path after Back Up Now', async () => {
       await render(<BackupSection part="all" />);
 
@@ -1348,7 +1409,7 @@ describe('BackupSection', () => {
         /\{\{(\w+)\}\}/g,
         (placeholder: string, name: string) => JSON.parse(values)[name] ?? placeholder
       );
-      expect(sentence).toContain('Rides: 3 (');
+      expect(sentence).toContain('Activities: 3 (');
       expect(sentence).not.toContain('{{');
       offer.mockRestore();
     });

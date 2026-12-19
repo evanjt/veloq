@@ -6,9 +6,9 @@ sidebar:
 claims:
   - says: Each fix is matched against a window of the route around the last match, so a route that crosses itself is followed along and not across.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs
-  - says: A ride joins the route at its first fix within the join distance, and is off it after a run of fixes beyond the off-route distance.
+  - says: An activity joins the route at its first fix within the join distance, and is off it after a run of fixes beyond the off-route distance.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs#OFF_ROUTE_FIXES
-  - says: The direction is decided once the ride has covered the direction distance along the route.
+  - says: The direction is decided once the activity has covered the direction distance along the route.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs#DIRECTION_M
   - says: A turn is a heading change over the turn angle, added up across the turn window, measured on the simplified line.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs#TURN_MIN_ANGLE_DEG

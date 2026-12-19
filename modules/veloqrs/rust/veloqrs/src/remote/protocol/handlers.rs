@@ -2162,6 +2162,47 @@ pub(super) fn import_preview(conn: &Connection, ask: Value) -> Result<Value, Str
     to_result(&FfiLinkImportPreview { preview })
 }
 
+pub(super) fn import_summary(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkImportRef = params(ask)?;
+    let summary = match crate::remote::import::stage(ask.import_id) {
+        Some(crate::remote::import::Stage::Scanned { run_id, .. }) => {
+            crate::ffi_types::FfiImportSummary::read(conn, run_id)
+        }
+        _ => None,
+    };
+    to_result(&FfiLinkImportSummary { summary })
+}
+
+/// The run `import_id` is, or `run_id` when no import is named.
+fn run_asked(import_id: Option<u32>, run_id: Option<u32>) -> Option<i64> {
+    match import_id {
+        Some(import_id) => match crate::remote::import::stage(import_id) {
+            Some(crate::remote::import::Stage::Scanned { run_id, .. }) => Some(run_id),
+            _ => None,
+        },
+        None => run_id.map(i64::from),
+    }
+}
+
+pub(super) fn import_result(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkImportResultAsk = params(ask)?;
+    let result = run_asked(ask.import_id, ask.run_id)
+        .and_then(|run_id| crate::ffi_types::FfiImportResult::read(conn, run_id));
+    to_result(&FfiLinkImportResult { result })
+}
+
+pub(super) fn import_result_page(conn: &Connection, ask: Value) -> Result<Value, String> {
+    let ask: FfiLinkImportResultPageAsk = params(ask)?;
+    let entries = run_asked(ask.import_id, ask.run_id)
+        .map(|run_id| {
+            crate::ffi_types::FfiImportResult::page(
+                conn, run_id, ask.filter, ask.reason, ask.offset, ask.limit,
+            )
+        })
+        .unwrap_or_default();
+    to_result(&FfiLinkImportResultPage { entries })
+}
+
 pub(super) fn import_cancel(browser: &str, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkImportRef = params(ask)?;
     crate::remote::import::cancel(browser, ask.import_id)?;
@@ -2208,35 +2249,6 @@ pub(super) fn import_status(conn: &Connection, ask: Value) -> Result<Value, Stri
     )?)
 }
 
-/// The rides named by `stored_keys` as table rows, newest start first. A key
-/// whose row is gone is left out.
-pub(super) fn import_rows(
-    conn: &Connection,
-    stored_keys: &[String],
-    ambiguous_keys: &[String],
-) -> Vec<FfiLinkImportRow> {
-    let mut rows: Vec<FfiLinkImportRow> = stored_keys
-        .iter()
-        .filter_map(|key| {
-            let metrics = crate::persistence::activities::pooled::metrics_of(conn, key)?;
-            Some(FfiLinkImportRow {
-                key: key.clone(),
-                name: metrics.name.clone(),
-                sport_type: metrics.sport_type.clone(),
-                date: crate::WholeNumber(metrics.date),
-                outcome: if ambiguous_keys.contains(key) {
-                    "duplicate"
-                } else {
-                    "stored"
-                }
-                .to_owned(),
-            })
-        })
-        .collect();
-    rows.sort_by(|a, b| b.date.cmp(&a.date).then_with(|| a.key.cmp(&b.key)));
-    rows
-}
-
 /// The status of an import at `stage`, its counts read from its run.
 pub(super) fn import_status_of(
     conn: &Connection,
@@ -2250,10 +2262,18 @@ pub(super) fn import_status_of(
         Halt::Unreadable(why) => ("stopped", Some("unreadable"), Some(why)),
         Halt::Unstorable => ("stopped", Some("unstorable"), None),
     };
+    // A scan's counts are the job's own, since its run holds no tally of them.
+    let scan_progress = || {
+        let snapshot = crate::net::import::progress_now();
+        (snapshot.state == crate::net::import::State::Scanning).then_some(snapshot.progress)
+    };
     let ((state, stopped, detail), progress) = match stage {
         None => (("idle", None, None), Progress::default()),
         Some(Stage::Receiving) => (("receiving", None, None), Progress::default()),
-        Some(Stage::Scanning) => (("scanning", None, None), Progress::default()),
+        Some(Stage::Scanning) => (
+            ("scanning", None, None),
+            scan_progress().unwrap_or_default(),
+        ),
         Some(Stage::Halted(halt)) => (halted(halt), Progress::default()),
         Some(Stage::Scanned { run_id, confirmed }) => {
             let read = |e: rusqlite::Error| e.to_string();
@@ -2264,6 +2284,10 @@ pub(super) fn import_status_of(
                 return import_status_of(conn, None);
             };
             let reason = run.halt_reason.unwrap_or_default();
+            let progress = match (run.state, scan_progress()) {
+                (RunState::Scanning, Some(scanning)) if scanning.run_id == Some(run_id) => scanning,
+                _ => progress,
+            };
             let state = match run.state {
                 RunState::Scanning => ("scanning", None, None),
                 // The job takes the run up on its own thread, so a confirmed
@@ -2286,9 +2310,7 @@ pub(super) fn import_status_of(
             (state, progress)
         }
     };
-    let rows = import_rows(conn, &progress.stored_keys, &progress.ambiguous_keys);
     Ok(FfiLinkImportStatus {
-        rows,
         run_id: progress.run_id.and_then(|id| u32::try_from(id).ok()),
         state: state.to_owned(),
         stopped: stopped.map(str::to_owned),
@@ -2300,8 +2322,6 @@ pub(super) fn import_status_of(
         other_format: progress.other_format,
         skipped: progress.skipped,
         ambiguous: progress.ambiguous,
-        stored_keys: progress.stored_keys,
-        ambiguous_keys: progress.ambiguous_keys,
         current: progress.current,
         failures: progress
             .failures

@@ -490,6 +490,7 @@ fn imported_files(engine: &mut PersistentEngine) {
                 start_local: start,
                 start_utc: Some(start),
                 sport: "Ride".to_string(),
+                elapsed_secs: None,
             },
         )
         .unwrap();
@@ -1629,10 +1630,12 @@ fn assert_health_rides_survive(source: &PersistentEngine, restored: &mut Persist
 }
 
 /// Every ride's parts with the source that gave each and since when.
-fn ride_part_rows(db: &Connection) -> BTreeSet<(String, String, String, i64)> {
-    db.prepare("SELECT activity_id, part, origin, stamped_at FROM ride_parts")
+fn ride_part_rows(db: &Connection) -> BTreeSet<(String, String, String, i64, i64)> {
+    db.prepare("SELECT activity_id, part, origin, stamped_at, derivation FROM ride_parts")
         .unwrap()
-        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .query_map([], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+        })
         .unwrap()
         .collect::<rusqlite::Result<_>>()
         .unwrap()
@@ -1644,7 +1647,7 @@ fn assert_ride_parts_survive(source: &Connection, restored: &Connection) {
     let held = ride_part_rows(source);
     let origins: BTreeSet<&str> = held
         .iter()
-        .map(|(_, _, origin, _)| origin.as_str())
+        .map(|(_, _, origin, _, _)| origin.as_str())
         .collect();
     for origin in ["intervals", "files", "health_connect", "phone", "veloq"] {
         assert!(
@@ -1652,6 +1655,10 @@ fn assert_ride_parts_survive(source: &Connection, restored: &Connection) {
             "no part came from {origin}: {origins:?}"
         );
     }
+    assert!(
+        held.iter().any(|row| row.4 > 0),
+        "no part holds a derivation version"
+    );
     assert_eq!(ride_part_rows(restored), held);
 }
 
@@ -2328,6 +2335,7 @@ fn ingest_garmin_original(engine: &mut PersistentEngine) -> String {
             start_local,
             start_utc,
             sport,
+            elapsed_secs: None,
         },
     )
     .unwrap();
@@ -2490,6 +2498,7 @@ fn import_recording_as_file(engine: &mut PersistentEngine) {
             start_local: RECORDED_START,
             start_utc: None,
             sport: "Ride".to_string(),
+            elapsed_secs: None,
         },
     )
     .unwrap();
@@ -2832,6 +2841,7 @@ fn watch_files_near(engine: &mut PersistentEngine, source: &PersistentEngine, ga
                 start_local: at,
                 start_utc: None,
                 sport: sport.clone(),
+                elapsed_secs: None,
             },
         )
         .unwrap();
@@ -2902,6 +2912,7 @@ fn a_ride_two_rows_could_be_moves_nothing_and_a_quiet_retry_asks_nothing() {
                 start_local: start,
                 start_utc: None,
                 sport: "Ride".to_string(),
+                elapsed_secs: None,
             },
         )
         .unwrap();

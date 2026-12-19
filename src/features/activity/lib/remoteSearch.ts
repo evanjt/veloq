@@ -7,7 +7,9 @@
  * there is a name or a date range to ask with: the account's own search takes
  * a name, and a range alone is listed by its days. A sport or a size bound on
  * its own is no question the account can answer, so it narrows an ask that has
- * one of the two and offers nothing without.
+ * one of the two and offers nothing without. An import run is never asked of
+ * the account, which holds rides the run did not store, so no ask is offered
+ * within one.
  */
 
 import type { RemoteActivityQuery } from '@/shared/native/remoteActivitySearch';
@@ -15,9 +17,11 @@ import { dayEndEpochSeconds, dayStartEpochSeconds } from '@/shared/time/startDat
 import { feedSportGroup } from './feedActivityGroups';
 import { feedFilterBoundsQuery, type FeedFilter } from './feedFilter';
 
-/** A name or a date range is set, which is what the account can be asked with. */
+/** A name or a date range is set, which is what the account can be asked with, and no import run narrows the feed. */
 export function canSearchAccount(filter: FeedFilter): boolean {
-  return filter.searchText.trim().length > 0 || filter.range !== null;
+  return (
+    filter.importRun === null && (filter.searchText.trim().length > 0 || filter.range !== null)
+  );
 }
 
 /** What decides the offer: the filter, and where the local read stands. */

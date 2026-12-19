@@ -3,8 +3,8 @@
  *
  * At Peek and Half the map is primary: its round buttons, its credit and the header's actions show
  * over it. At Full the card is primary: the map's buttons and credit go away, and the header keeps
- * back and the card's title on an opaque bar, with the card's top line below it (`sheetStops`
- * leaves the header's height above the sheet at Full). Every map host reads the mode here, so no
+ * back over the strip of map above the card, with no title bar, and the card's top line below it
+ * (`sheetStops` leaves the header's height above the sheet at Full). Every map host reads the mode here, so no
  * screen decides it for itself.
  *
  * A sheet that reports its position while it moves drives the map's layers directly, fully shown
@@ -17,7 +17,7 @@ import { useEffect, useState } from 'react';
 import { Animated, Platform } from 'react-native';
 
 import { MAP_SHEET_FULL_STOP, mapSheetHalfSlide, useMapSheetStops } from './mapSheetStop';
-import { heroChrome, mapSheetPanelWidth } from './screenHeaders';
+import { mapSheetPanelWidth } from './screenHeaders';
 import { useSheetWindow } from './TopSafeAreaContext';
 import { motionTiming } from '@/shared/ui/reduceMotion';
 import { duration } from '@/theme';
@@ -51,36 +51,24 @@ function mapSheetLayers(mode: MapSheetMode): {
   return { mapChrome: mapFirst, headerActions: mapFirst };
 }
 
-/** The navigator reads an absent function as its own back control; its option type forbids undefined. */
-const PLATFORM_BACK = undefined as never;
-
 /**
  * The header options a card asked for, as the mode draws them. With the map first they are the
- * card's own. With the card first the bar takes the theme's surface and draws the title, back is
- * the platform's plain control, and the actions are dropped. The bar stays transparent to layout,
- * so nothing under it moves as the mode changes.
+ * card's own. With the card first the header draws no bar and no title over the map, so the strip
+ * of map above the card stays in view: the card's own back control stays, the actions are dropped,
+ * and the title belongs to the card's header. The bar stays transparent to layout, so nothing
+ * under it moves as the mode changes.
  */
 export function mapSheetHeaderOptions<T extends object>(
   options: T,
-  mode: MapSheetMode,
-  isDark: boolean
-): T & {
-  headerLeft?: never;
-  headerRight?: () => null;
-  headerStyle: { backgroundColor: string };
-  headerTitleStyle: { color: string };
-  headerTintColor: string;
-} {
+  mode: MapSheetMode
+): T & { headerRight?: () => null; headerTitle?: string } {
   if (mode === 'map') return options as never;
-  const chrome = heroChrome({ ground: 'map', scrolledPastHero: true, isDark });
   return {
     ...options,
-    headerLeft: PLATFORM_BACK,
     headerRight: () => null,
     headerTransparent: true,
-    headerStyle: { backgroundColor: chrome.headerBackgroundColor },
-    headerTitleStyle: { color: chrome.tint },
-    headerTintColor: chrome.tint,
+    headerShadowVisible: false,
+    headerTitle: '',
   };
 }
 

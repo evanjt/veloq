@@ -133,7 +133,9 @@ fn io_err(e: std::io::Error) -> rusqlite::Error {
 /// Keep `bytes` as the original of `key`, replacing the one before. `source`
 /// names where the ride came from and `format` what the bytes are (`"fit"`).
 /// The row is written whole, so a ride marked as having lost its original is
-/// unmarked once its file is kept again.
+/// unmarked once its file is kept again. A ride the re-derive pass looked at
+/// is owed to it again in the same transaction, since it now has a file to
+/// derive from.
 pub fn keep_original(
     conn: &Connection,
     key: &str,
@@ -144,7 +146,8 @@ pub fn keep_original(
 ) -> SqlResult<()> {
     let (codec, body) = encode_body(format, bytes).map_err(io_err)?;
     let digest = sha256(&[bytes]);
-    conn.execute(
+    let tx = super::WriteTxn::begin(conn)?;
+    tx.execute(
         "INSERT OR REPLACE INTO ride_originals
             (activity_id, source, format, raw_len, sha256, body, kept_at, body_codec, lost_at)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, NULL)",
@@ -159,7 +162,8 @@ pub fn keep_original(
             codec
         ],
     )?;
-    Ok(())
+    super::ride_parts::owe_again(&tx, key)?;
+    tx.commit()
 }
 
 /// Keep the file intervals.icu serves for `key` now as its original. A kept
@@ -724,16 +728,28 @@ pub struct OwedOriginal {
     pub upstream_id: String,
 }
 
-/// The owed queue's `FROM` and `WHERE`, shared by [`originals_owed`] and
-/// [`originals_owed_count`] so the list and its count read the same rows.
-macro_rules! owed_from_sql {
+/// The activities that can owe an original: linked to intervals.icu and not a
+/// demo ride. The owed queue and the count of what it is measured against both
+/// read these rows.
+macro_rules! linked_from_sql {
     () => {
         concat!(
             " FROM activities a
           WHERE ",
             crate::persistence::ride_sources::intervals_linked_sql!("a.id"),
             "
-            AND a.id NOT LIKE 'demo-%'
+            AND a.id NOT LIKE 'demo-%'"
+        )
+    };
+}
+
+/// The owed queue's `FROM` and `WHERE`, shared by [`originals_owed`] and
+/// [`originals_owed_count`] so the list and its count read the same rows.
+macro_rules! owed_from_sql {
+    () => {
+        concat!(
+            linked_from_sql!(),
+            "
             AND NOT EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = a.id)
             AND NOT EXISTS (SELECT 1 FROM original_absent n WHERE n.activity_id = a.id)"
         )
@@ -766,6 +782,15 @@ pub fn originals_owed(conn: &Connection) -> SqlResult<Vec<OwedOriginal>> {
 pub fn originals_owed_count(conn: &Connection) -> SqlResult<u64> {
     let count: i64 = conn
         .prepare_cached(concat!("SELECT COUNT(*)", owed_from_sql!()))?
+        .query_row([], |r| r.get(0))?;
+    Ok(count.max(0) as u64)
+}
+
+/// How many activities could owe an original: every one linked to intervals.icu
+/// that is not a demo ride, whether or not its file has arrived.
+pub fn originals_linked_count(conn: &Connection) -> SqlResult<u64> {
+    let count: i64 = conn
+        .prepare_cached(concat!("SELECT COUNT(*)", linked_from_sql!()))?
         .query_row([], |r| r.get(0))?;
     Ok(count.max(0) as u64)
 }

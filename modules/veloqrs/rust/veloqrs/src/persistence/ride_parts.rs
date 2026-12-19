@@ -11,6 +11,7 @@
 
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
+use super::derivation;
 use super::origin::{ActivityOrigin, origin_of as key_origin_of};
 use super::source_kind::Origin;
 
@@ -73,27 +74,52 @@ pub struct Stamped {
     pub part: Part,
     pub origin: Origin,
     pub stamped_at: i64,
+    /// The version of the derivation that wrote the part; 0 for one written
+    /// before versions were recorded.
+    pub derivation: i64,
 }
 
 /// Record that `origin` gave `part` of the ride `id` at `now`, in place of
-/// whatever gave it before. The same origin writing the part again leaves the
-/// row as it is, so `stamped_at` is when the part was first held from it.
+/// whatever gave it before, written under the part's current derivation
+/// version. The same origin writing the part again leaves the row as it is, so
+/// `stamped_at` is when the part was first held from it, unless the version
+/// has risen, which updates the version alone.
 ///
 /// # Errors
 ///
 /// Fails when the row cannot be written.
 pub fn stamp(conn: &Connection, id: &str, part: Part, origin: Origin, now: i64) -> SqlResult<()> {
+    stamp_at(conn, id, part, origin, now, derivation::current(part))
+}
+
+/// [`stamp`] under a derivation version the caller names.
+///
+/// # Errors
+///
+/// Fails when the row cannot be written.
+pub(crate) fn stamp_at(
+    conn: &Connection,
+    id: &str,
+    part: Part,
+    origin: Origin,
+    now: i64,
+    version: i64,
+) -> SqlResult<()> {
     if key_origin_of(id) == ActivityOrigin::Demo {
         return Ok(());
     }
     conn.prepare_cached(
-        "INSERT INTO ride_parts (activity_id, part, origin, stamped_at)
-         VALUES (?1, ?2, ?3, ?4)
+        "INSERT INTO ride_parts (activity_id, part, origin, stamped_at, derivation)
+         VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT(activity_id, part) DO UPDATE SET
-            origin = excluded.origin, stamped_at = excluded.stamped_at
-         WHERE ride_parts.origin <> excluded.origin",
+            stamped_at = CASE WHEN ride_parts.origin <> excluded.origin
+                              THEN excluded.stamped_at ELSE ride_parts.stamped_at END,
+            origin = excluded.origin,
+            derivation = excluded.derivation
+         WHERE ride_parts.origin <> excluded.origin
+            OR ride_parts.derivation < excluded.derivation",
     )?
-    .execute(params![id, part.as_str(), origin.as_str(), now])?;
+    .execute(params![id, part.as_str(), origin.as_str(), now, version])?;
     Ok(())
 }
 
@@ -108,7 +134,7 @@ pub(crate) fn stamp_now(conn: &Connection, id: &str, part: Part, origin: Origin)
     )
 }
 
-/// Put a row back as a backup carried it. A part the ride already holds from a
+/// Put a row back as a backup carried it, version included. A part the ride already holds from a
 /// source keeps that row.
 ///
 /// # Errors
@@ -116,14 +142,15 @@ pub(crate) fn stamp_now(conn: &Connection, id: &str, part: Part, origin: Origin)
 /// Fails when the row cannot be written.
 pub(crate) fn restore(conn: &Connection, id: &str, stamped: &Stamped) -> SqlResult<()> {
     conn.prepare_cached(
-        "INSERT OR IGNORE INTO ride_parts (activity_id, part, origin, stamped_at)
-         VALUES (?1, ?2, ?3, ?4)",
+        "INSERT OR IGNORE INTO ride_parts (activity_id, part, origin, stamped_at, derivation)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
     )?
     .execute(params![
         id,
         stamped.part.as_str(),
         stamped.origin.as_str(),
-        stamped.stamped_at
+        stamped.stamped_at,
+        stamped.derivation
     ])?;
     Ok(())
 }
@@ -150,20 +177,24 @@ pub fn origin_of(conn: &Connection, id: &str, part: Part) -> SqlResult<Option<Or
 /// Fails when the table cannot be read.
 pub fn origins_of(conn: &Connection, id: &str) -> SqlResult<Vec<Stamped>> {
     let mut held = conn
-        .prepare_cached("SELECT part, origin, stamped_at FROM ride_parts WHERE activity_id = ?1")?
+        .prepare_cached(
+            "SELECT part, origin, stamped_at, derivation FROM ride_parts WHERE activity_id = ?1",
+        )?
         .query_map(params![id], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
                 row.get::<_, i64>(2)?,
+                row.get::<_, i64>(3)?,
             ))
         })?
         .filter_map(|row| {
-            row.map(|(part, origin, stamped_at)| {
+            row.map(|(part, origin, stamped_at, derivation)| {
                 Some(Stamped {
                     part: Part::parse(&part)?,
                     origin: Origin::parse(&origin)?,
                     stamped_at,
+                    derivation,
                 })
             })
             .transpose()
@@ -171,6 +202,115 @@ pub fn origins_of(conn: &Connection, id: &str) -> SqlResult<Vec<Stamped>> {
         .collect::<SqlResult<Vec<_>>>()?;
     held.sort_by_key(|stamped| stamped.part);
     Ok(held)
+}
+
+/// The SQL condition true for a `ride_parts` row owed a re-derivation: written
+/// under a version below its part's current one, and not yet looked at under
+/// that version. A part of no derivation (the server's body) is never owed.
+fn owed_arms() -> String {
+    Part::ALL
+        .iter()
+        .map(|part| {
+            let current = derivation::current(*part);
+            format!(
+                "(part = '{}' AND derivation < {current} AND looked < {current})",
+                part.as_str()
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" OR ")
+}
+
+/// The ride keys after `after`, in key order and at most `limit` of them,
+/// holding any part written under a version below its current one that the
+/// re-derive pass has not looked at under that version.
+///
+/// # Errors
+///
+/// Fails when the table cannot be read.
+pub fn below_current(conn: &Connection, after: &str, limit: usize) -> SqlResult<Vec<String>> {
+    conn.prepare(&format!(
+        "SELECT DISTINCT activity_id FROM ride_parts
+         WHERE activity_id > ?1 AND ({})
+         ORDER BY activity_id LIMIT ?2",
+        owed_arms()
+    ))?
+    .query_map(
+        params![after, i64::try_from(limit).unwrap_or(i64::MAX)],
+        |row| row.get(0),
+    )?
+    .collect()
+}
+
+/// How many rides [`below_current`] would list from the start.
+///
+/// # Errors
+///
+/// Fails when the table cannot be read.
+pub fn below_current_count(conn: &Connection) -> SqlResult<i64> {
+    conn.query_row(
+        &format!(
+            "SELECT COUNT(DISTINCT activity_id) FROM ride_parts WHERE {}",
+            owed_arms()
+        ),
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// Record that every part of the ride `id` still below its current version
+/// was looked at under that version and left, so the ride is not listed again
+/// until a version rises.
+///
+/// # Errors
+///
+/// Fails when the rows cannot be written.
+pub(crate) fn mark_looked(conn: &Connection, id: &str) -> SqlResult<()> {
+    let arms = Part::ALL
+        .iter()
+        .map(|part| {
+            format!(
+                "WHEN '{}' THEN {}",
+                part.as_str(),
+                derivation::current(*part)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    conn.prepare_cached(&format!(
+        "UPDATE ride_parts SET looked = CASE part {arms} ELSE looked END
+         WHERE activity_id = ?1 AND ({})",
+        owed_arms()
+    ))?
+    .execute(params![id])?;
+    Ok(())
+}
+
+/// Forget that the re-derive pass looked at the ride `id`, so a part still
+/// below its current version is listed again: what the pass can write it from
+/// has changed.
+///
+/// # Errors
+///
+/// Fails when the rows cannot be written.
+pub(crate) fn owe_again(conn: &Connection, id: &str) -> SqlResult<()> {
+    conn.prepare_cached("UPDATE ride_parts SET looked = 0 WHERE activity_id = ?1 AND looked <> 0")?
+        .execute(params![id])?;
+    Ok(())
+}
+
+/// Whether `part` of the ride `id` was written under a version below its
+/// current one. False for a part the ride does not hold.
+///
+/// # Errors
+///
+/// Fails when the table cannot be read.
+pub(crate) fn is_below_current(conn: &Connection, id: &str, part: Part) -> SqlResult<bool> {
+    let version: Option<i64> = conn
+        .prepare_cached("SELECT derivation FROM ride_parts WHERE activity_id = ?1 AND part = ?2")?
+        .query_row(params![id, part.as_str()], |row| row.get(0))
+        .optional()?;
+    Ok(version.is_some_and(|v| v < derivation::current(part)))
 }
 
 /// Forget what gave `part` of the ride `id`, in the transaction that deletes

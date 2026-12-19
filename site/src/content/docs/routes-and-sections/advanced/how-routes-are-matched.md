@@ -1,6 +1,6 @@
 ---
 title: How routes are matched
-description: How two rides are judged to be the same route, with the distances and percentages.
+description: How a pair of activities is judged to be the same route, with the distances and percentages.
 sidebar:
   order: 2
 claims:
@@ -20,20 +20,20 @@ claims:
     proof: modules/veloqrs/rust/tracematch/src/matching.rs#PARTIAL_MATCH_PERCENTAGE
 ---
 
-A route is a group of whole rides. Two rides are put in a group when every test below passes.
+A route is a group of whole activities. A pair of activities is put in a group when every test below passes.
 
 {{diagram ride-becomes-route}}
 
 ## The tests, in order
 
-1. **Length.** Each ride is at least {{fact matching.minRouteMetres}} metres long.
+1. **Length.** Each activity is at least {{fact matching.minRouteMetres}} metres long.
 2. **Similar length.** The two lengths differ by no more than {{fact matching.lengthDifferencePercent}} percent of the longer one.
-3. **Endpoints.** The start and end of one lie within {{fact matching.endpointMetres}} metres of the start and end of the other, either way round. A loop, whose start and end are within that distance of each other, is allowed to start anywhere on the loop, as long as each start lies near the other ride's path.
-4. **Shape.** Both rides are resampled and each is measured against the other.
+3. **Endpoints.** The start and end of one lie within {{fact matching.endpointMetres}} metres of the start and end of the other, either way round. A loop, whose start and end are within that distance of each other, is allowed to start anywhere on the loop, as long as each start lies near the other activity's path.
+4. **Shape.** Both activities are resampled and each is measured against the other.
 
 ## The shape score
 
-For each point of one ride, take the distance to the nearest point of the other. The mean of those distances is the average minimum distance. It is taken both ways and the two results are averaged.
+For each point of one activity, take the distance to the nearest point of the other. The mean of those distances is the average minimum distance. It is taken both ways and the two results are averaged.
 
 The score is then a straight line between two distances:
 
@@ -43,7 +43,7 @@ The score is then a straight line between two distances:
 | {{fact matching.farMetres}} m or more | 0% <!-- figure: the end of the score's own scale, not a tunable --> |
 | between | in proportion |
 
-Rides at or above {{fact matching.minMatchPercent}} percent are candidates for the same group. Under {{fact matching.partialPercent}} percent a match is called partial and carries no direction.
+Activities at or above {{fact matching.minMatchPercent}} percent are candidates for the same group. Under {{fact matching.partialPercent}} percent a match is called partial and carries no direction.
 
 ## Direction
 
@@ -51,4 +51,4 @@ Direction compares two pairings of endpoints: start to start and end to end, aga
 
 ## Groups
 
-Rides join a group by chain: if A matches B and B matches C, all three are one route, whether or not A matches C on its own. One loose link can therefore join two groups.
+Activities join a group by chain: if A matches B and B matches C, all three are one route, whether or not A matches C on its own. One loose link can therefore join two groups.

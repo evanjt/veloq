@@ -3,7 +3,6 @@ import { StyleSheet } from 'react-native';
 import { FfiAvailability, settings } from 'veloqrs';
 import { act, render, screen, waitFor } from '@testing-library/react-native';
 import { PendingUploadsCard } from '@/features/recording/components/PendingUploadsCard';
-import { StreamConsentCard } from '@/features/settings/components/StreamConsentCard';
 import { getUnuploadedCount } from '@/features/recording/lib/storage/recordingLibrary';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { InlineNotice } from '@/shared/ui/InlineNotice';
@@ -120,12 +119,6 @@ describe('pinnedCardInset', () => {
       expect(screen.UNSAFE_getByType(InlineNotice).props.tone).toBe('info');
       expect(card.props.accessibilityRole).toBe('button');
       expect(card.props.accessibilityLabel).toContain('recording.library.pendingUploads');
-      expect(sideMargins()).toEqual([0, 0, 0, 0, 0, 0]);
-    });
-
-    it('adds no side margin to the stream download card', async () => {
-      await render(<StreamConsentCard />);
-      expect(screen.getByTestId('stream-consent-card')).toBeTruthy();
       expect(sideMargins()).toEqual([0, 0, 0, 0, 0, 0]);
     });
   });

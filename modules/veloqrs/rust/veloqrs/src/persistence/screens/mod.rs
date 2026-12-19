@@ -9,6 +9,7 @@ mod account;
 mod bests;
 mod engine;
 mod history;
+mod import;
 mod insights;
 pub mod pooled;
 mod sections;
@@ -26,6 +27,10 @@ pub use status::*;
 pub use strength::*;
 pub(crate) use trends::*;
 pub(crate) use zones::*;
+
+#[cfg(test)]
+#[path = "../tests/import_screen.rs"]
+mod import_screen_tests;
 
 #[cfg(test)]
 #[path = "../tests/calendar_screen.rs"]

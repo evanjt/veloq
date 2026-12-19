@@ -79,6 +79,7 @@ impl Candidate {
                 start_local: date,
                 start_utc: start_utc_of(raw),
                 sport,
+                elapsed_secs: elapsed_of(raw),
             };
             self.holds = match existing_ride_for(conn, &identity)? {
                 Existing::Nothing => Vec::new(),
@@ -379,6 +380,7 @@ pub fn place_incoming(
             start_local: entry.date,
             start_utc: start_utc_of(entry.raw),
             sport,
+            elapsed_secs: elapsed_of(entry.raw),
         });
         let arrival = Arrival {
             kind: SourceKind::Intervals,
@@ -435,6 +437,15 @@ fn stored_candidates_of(conn: &Connection, key: &str) -> SqlResult<usize> {
 fn sport_of(raw: &str) -> Option<String> {
     let value: serde_json::Value = serde_json::from_str(raw).ok()?;
     value.get("type")?.as_str().map(str::to_string)
+}
+
+/// The seconds in the body's `elapsed_time`.
+fn elapsed_of(raw: &str) -> Option<i64> {
+    let value: serde_json::Value = serde_json::from_str(raw).ok()?;
+    value
+        .get("elapsed_time")?
+        .as_f64()
+        .map(|s| s.round() as i64)
 }
 
 /// The UTC instant in the body's `start_date`, in Unix seconds.

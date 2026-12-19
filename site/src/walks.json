@@ -93,5 +93,13 @@
     ],
     "route": "detection-preview",
     "crop": "preview-param-panel"
+  },
+  "connect-fitness": {
+    "connect": "fitness",
+    "crop": "fitness-overview"
+  },
+  "connect-detection-lab": {
+    "connect": "detection-lab",
+    "crop": "detection-lab"
   }
 }

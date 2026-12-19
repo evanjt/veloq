@@ -90,7 +90,7 @@ describe('figureHint', () => {
       value: 240,
       source: FfiThresholdSource.Estimate,
     });
-    expect(figureHint(t, ftp, true)).toBe("240 W · Veloq's estimate from your rides");
+    expect(figureHint(t, ftp, true)).toBe("240 W · Veloq's estimate from your activities");
   });
 
   it('shows an inherited weight in the pounds an imperial athlete reads', () => {
@@ -153,7 +153,7 @@ describe("a figure that is not the athlete's", () => {
 
   it('captions an estimate and a wellness figure as such', () => {
     expect(figureSource(t, ftp(FfiThresholdSource.Estimate))).toBe(
-      "Veloq's estimate from your rides"
+      "Veloq's estimate from your activities"
     );
     expect(figureSource(t, ftp(FfiThresholdSource.Wellness))).toBe('From your wellness days');
   });

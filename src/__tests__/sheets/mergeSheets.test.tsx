@@ -292,7 +292,7 @@ describe('merge sheet keep direction', () => {
     await openMerge([OTHER]);
     expect(screen.getByTestId('merge-dropped-rides')).toBeTruthy();
     expect(
-      screen.getByText(/Rides left out of the merged section: 2\. They stay in your library/)
+      screen.getByText(/Activities left out of the merged section: 2\. They stay in your library/)
     ).toBeTruthy();
     expect(screen.getByText(/Morning Spin/)).toBeTruthy();
   });

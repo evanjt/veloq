@@ -664,6 +664,7 @@ fn packed_parts(ride: &PackedRide) -> Result<Vec<Stamped>, RowsError> {
             .ok_or_else(damaged)
     };
     let (part, origin, stamped_at) = (column("part")?, column("origin")?, column("stamped_at")?);
+    let derivation = column("derivation").ok();
     table
         .rows
         .iter()
@@ -678,6 +679,10 @@ fn packed_parts(ride: &PackedRide) -> Result<Vec<Stamped>, RowsError> {
                 origin: Origin::parse(origin)
                     .ok_or_else(|| RowsError::UnknownSource(origin.clone()))?,
                 stamped_at: *at,
+                derivation: match derivation.and_then(|i| row.get(i)) {
+                    Some(Cell::Integer(version)) => *version,
+                    _ => 0,
+                },
             })
         })
         .collect()
@@ -1061,6 +1066,7 @@ fn packed_identity(
         start_local: body.date,
         start_utc,
         sport: sport.unwrap_or_else(|| "Other".to_string()),
+        elapsed_secs: None,
     }))
 }
 

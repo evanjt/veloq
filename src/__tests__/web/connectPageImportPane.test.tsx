@@ -44,10 +44,7 @@ const JOB = {
   ambiguous: 0,
   current: null,
   failures: [{ name: 'broken.fit', key: null, reason: 'unreadable' }],
-  storedKeys: [],
-  ambiguousKeys: [],
   runId: null,
-  rows: [],
 } as NonNullable<Upload['job']>;
 
 const upload = (patch: Partial<Upload>): Upload => ({
@@ -208,7 +205,7 @@ describe('the import pane', () => {
     expect(textOf(root.root.findByProps({ id: 'import-counts' }))).toContain('0');
   });
 
-  vaultIt('draws the job counts and the failed names once the phone reports', async () => {
+  vaultIt('draws the job counts once the phone reports', async () => {
     const root = await mount(
       <ImportPane
         upload={upload({ phase: 'finished', done: 4_000_000, job: JOB })}
@@ -222,9 +219,6 @@ describe('the import pane', () => {
     expect(counts).toContain('5');
     expect(counts).toContain('3');
     expect(counts).toContain('1');
-    const table = textOf(root.root.findByProps({ id: 'import-result-table' }));
-    expect(table).toContain('broken.fit');
-    expect(table).toContain('unreadable');
   });
 
   it.each([
@@ -246,39 +240,155 @@ describe('the import pane', () => {
     expect(textOf(root.root.findByProps({ id: 'import-status' }))).toBe(words);
   });
 
-  it('draws every class the scan counted and confirms only on the button', async () => {
-    const confirmImport = jest.fn();
-    const totals = { new: 4, enhances: 1, held: 2, notActivity: 3, unsupported: 5, unreadable: 6 };
-    const root = await mount(
-      <ImportPane
-        upload={upload({
-          phase: 'previewed',
-          done: 4_000_000,
-          preview: {
-            runId: 1,
-            confirmed: false,
-            totals,
-            kind: 'new',
-            firstStart: null,
-            lastStart: null,
-            sports: [],
-            entries: [],
-          } as unknown as ImportPreview,
-        })}
-        notice={null}
-        importArchive={jest.fn()}
-        stopImport={jest.fn()}
-        confirmImport={confirmImport}
-      />
-    );
-    for (const [kind, count] of Object.entries(totals)) {
-      expect(textOf(root.root.findByProps({ id: `import-preview-${kind}` }))).toBe(String(count));
-    }
-    expect(confirmImport).not.toHaveBeenCalled();
-    await act(async () => {
-      root.root.findByProps({ id: 'import-confirm' }).props.onClick();
+  describe('the previewed state', () => {
+    const totals = {
+      new: 1204,
+      enhances: 37,
+      held: 2,
+      notActivity: 3,
+      unsupported: 5,
+      unreadable: 0,
+    };
+    const year = (y: number) => ({
+      year: y,
+      counts: { new: 100 + (y - 2016), enhances: 4, held: 0 },
+      months: [
+        { month: 12, counts: { new: 60, enhances: 3, held: 0 } },
+        { month: 1, counts: { new: 40, enhances: 1, held: 0 } },
+      ],
     });
-    expect(confirmImport).toHaveBeenCalledTimes(1);
+    const summary = {
+      runId: 4,
+      confirmed: false,
+      totals,
+      possibleDuplicates: 6,
+      firstStart: 1_451_606_400,
+      lastStart: 1_700_000_000,
+      distance: 51_200_000,
+      elapsed: 7_200_000,
+      sports: [{ sport: 'Ride', count: 1204 }],
+      years: [2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016].map(year),
+      undated: { new: 0, enhances: 0, held: 0 },
+      refusals: [
+        { kind: 'unsupported', reason: 'a spreadsheet', count: 5, names: ['a.csv'] },
+        { kind: 'notActivity', reason: 'no records in the file', count: 3, names: ['b.fit'] },
+      ],
+    };
+    const entries = [
+      {
+        index: 3,
+        name: 'morning.fit',
+        size: 100,
+        start: 1_700_000_000,
+        sport: 'Ride',
+        activityId: 'i77',
+        adds: ['series'],
+        reason: null,
+      },
+    ];
+    const phone = () =>
+      fakePhone((method, params) => {
+        if (method === 'import.summary') return { summary };
+        if (method === 'import.preview') {
+          const { kind } = params as { kind: string };
+          return {
+            preview: {
+              runId: 4,
+              confirmed: false,
+              totals,
+              kind,
+              firstStart: null,
+              lastStart: null,
+              sports: [],
+              entries: kind === 'enhances' ? entries : [],
+            },
+          };
+        }
+        return null;
+      });
+    async function mountPreview(confirmImport = jest.fn()) {
+      const stand = phone();
+      let root!: ReactTestRenderer;
+      await act(async () => {
+        root = createBare(
+          stand.wrap(
+            <ImportPane
+              upload={upload({
+                phase: 'previewed',
+                done: 4_000_000,
+                importId: 9,
+                preview: { runId: 4, confirmed: false, totals } as unknown as ImportPreview,
+              })}
+              notice={null}
+              importArchive={jest.fn()}
+              stopImport={jest.fn()}
+              confirmImport={confirmImport}
+            />
+          )
+        );
+      });
+      return { root, stand, confirmImport };
+    }
+
+    it('draws the headline, the years newest first and the refusals from import.summary', async () => {
+      const { root, stand } = await mountPreview();
+      expect(stand.callsOf('import.summary')).toEqual([
+        { method: 'import.summary', params: { importId: 9 } },
+      ]);
+      expect(root.root.findByProps({ id: 'import-summary-headline' })).toBeTruthy();
+      const years = root.root.findAll(
+        (n) => n.type === 'tr' && String(n.props.id ?? '').startsWith('import-year-')
+      );
+      expect(years.map((n) => n.props.id)).toEqual(
+        [2024, 2023, 2022, 2021, 2020, 2019, 2018, 2017, 2016].map((y) => `import-year-${y}`)
+      );
+      const reasons = root.root.findAll(
+        (n) => n.type === 'li' && n.props.className === 'import-refusal'
+      );
+      expect(reasons).toHaveLength(2);
+      expect(textOf(reasons[0]!)).toContain('a spreadsheet');
+    });
+
+    it('expands a year to its months, newest first', async () => {
+      const { root } = await mountPreview();
+      await act(async () => {
+        root.root.findByProps({ id: 'import-year-toggle-2024' }).props.onClick();
+      });
+      const months = root.root.findAll(
+        (n) => n.type === 'tr' && String(n.props.id ?? '').startsWith('import-month-2024-')
+      );
+      expect(months.map((n) => n.props.id)).toEqual([
+        'import-month-2024-12',
+        'import-month-2024-1',
+      ]);
+    });
+
+    it('opens the fills-in count as a table read with that filter, linking the held ride', async () => {
+      const { root, stand } = await mountPreview();
+      expect(stand.callsOf('import.preview')).toHaveLength(0);
+      await act(async () => {
+        root.root.findByProps({ id: 'import-count-enhances' }).props.onClick();
+      });
+      expect(stand.callsOf('import.preview')[0]?.params).toMatchObject({
+        importId: 9,
+        kind: 'enhances',
+        offset: 0,
+      });
+      const link = root.root.find(
+        (n) => n.type === 'a' && n.props.className === 'import-held-ride'
+      );
+      expect(link.props.href).toBe('#/activity/i77');
+      expect(textOf(root.root.findByProps({ id: 'import-entries' }))).toContain('morning.fit');
+    });
+
+    it('confirms only on the button', async () => {
+      const { root, confirmImport } = await mountPreview();
+      expect(confirmImport).not.toHaveBeenCalled();
+      await act(async () => {
+        root.root.findByProps({ id: 'import-confirm' }).props.onClick();
+      });
+      expect(confirmImport).toHaveBeenCalledTimes(1);
+    });
   });
 
   vaultIt('offers no confirm before the scan is read or once the import runs', async () => {
@@ -523,38 +633,77 @@ describe('the import pane', () => {
     );
   });
 
-  describe('the result table', () => {
-    const row = (key: string, name: string, date: number, outcome: 'stored' | 'duplicate') => ({
-      key,
-      name,
-      sportType: 'Ride',
-      date,
-      outcome,
-    });
-    const finished = {
-      ...JOB,
-      stored: 3,
-      ambiguous: 1,
+  describe('the result', () => {
+    const result = {
       runId: 7,
-      storedKeys: ['i101', 'i102', 'i103'],
-      ambiguousKeys: ['i102'],
-      // The engine answers them newest start first.
-      rows: [
-        row('i102', 'Canal loop', 1_700_200_000, 'duplicate'),
-        row('i103', 'Hill repeats', 1_700_100_000, 'stored'),
-        row('i101', 'Aqueduct ride', 1_700_000_000, 'stored'),
+      state: 'done',
+      halt: null,
+      stored: 700,
+      firstStart: 1_600_000_000,
+      lastStart: 1_700_000_000,
+      distance: 51_200_000,
+      elapsed: 7_200_000,
+      sports: [{ sport: 'Ride', count: 700 }],
+      linked: 20,
+      held: 5,
+      possibleDuplicates: 2,
+      failed: 403,
+      failures: [
+        { reason: 'no records in the file', count: 400, names: ['a.fit', 'b.fit', 'c.fit'] },
+        { reason: 'the file is cut short', count: 3, names: ['d.fit'] },
       ],
-      failures: [{ name: 'broken.fit', key: null, reason: 'no records in the file' }],
+      skipped: 0,
     };
+    const stored = (n: number) => ({
+      index: n,
+      name: `ride-${n}.fit`,
+      rideId: `i${n}`,
+      // The engine answers the stored rides newest start first.
+      start: 1_700_000_000 - n * 86_400,
+      reason: null,
+      rivals: n < 2 ? [`held-${n}`] : [],
+    });
+    const failedFile = (reason: string, n: number) => ({
+      index: n,
+      name: `${reason === '' ? 'none' : 'f'}-${n}.fit`,
+      rideId: null,
+      start: null,
+      reason,
+      rivals: [],
+    });
+    /** Answers the pages the way the phone does: a slice of 700 stored and of each failed reason. */
+    const phone = () =>
+      fakePhone((method, params) => {
+        if (method === 'import.result') return { result };
+        if (method !== 'import.resultPage') return null;
+        const ask = params as {
+          filter: string;
+          reason: string | null;
+          offset: number;
+          limit: number;
+        };
+        const all =
+          ask.filter === 'stored'
+            ? Array.from({ length: 700 }, (_, n) => stored(n))
+            : ask.filter === 'possibleDuplicate'
+              ? [stored(0), stored(1)]
+              : ask.filter === 'failed'
+                ? result.failures
+                    .filter((group) => ask.reason === null || group.reason === ask.reason)
+                    .flatMap((group) =>
+                      Array.from({ length: group.count }, (_, n) => failedFile(group.reason, n))
+                    )
+                : [];
+        return { entries: all.slice(ask.offset, ask.offset + ask.limit) };
+      });
 
-    async function mountResult(job: NonNullable<Upload['job']> = finished) {
-      const phone = fakePhone(() => null);
+    async function mountResult(stand = phone()) {
       let root!: ReactTestRenderer;
       await act(async () => {
         root = createBare(
-          phone.wrap(
+          stand.wrap(
             <ImportPane
-              upload={upload({ phase: 'finished', done: 4_000_000, job })}
+              upload={upload({ phase: 'finished', done: 4_000_000, importId: 9, job: JOB })}
               notice={null}
               importArchive={jest.fn()}
               stopImport={jest.fn()}
@@ -563,120 +712,150 @@ describe('the import pane', () => {
           )
         );
       });
-      return { root, phone };
+      return { root, stand };
     }
 
     const links = (root: ReactTestRenderer) =>
       root.root.findAll((n) => n.type === 'a' && n.props.className === 'import-activity');
+    const press = async (root: ReactTestRenderer, id: string) => {
+      await act(async () => {
+        root.root.findByProps({ id }).props.onClick();
+      });
+    };
 
-    it('links each stored activity by the name the status carries, with no read per row', async () => {
-      const { root, phone } = await mountResult();
-      expect(links(root).map((link) => link.props.href)).toEqual([
-        '#/activity/i102',
-        '#/activity/i103',
-        '#/activity/i101',
-      ]);
-      expect(links(root).map(textOf)).toEqual(['Canal loop', 'Hill repeats', 'Aqueduct ride']);
-      expect(phone.callsOf('activity.preview')).toHaveLength(0);
-      const reasons = root.root.findAll(
-        (n) => n.type === 'span' && n.props.className === 'import-reason'
+    it('reads the result of the import and draws its headline from it', async () => {
+      const { root, stand } = await mountResult();
+      expect(stand.callsOf('import.result')[0]?.params).toEqual({ importId: 9, runId: null });
+      const headline = textOf(root.root.findByProps({ id: 'import-result-headline' }));
+      expect(headline).toBe('connectPage.import.headline');
+      expect(textOf(root.root.findByProps({ id: 'import-possible-duplicates' }))).toBe(
+        'connectPage.import.possibleDuplicates'
       );
-      expect(reasons.map(textOf)).toEqual(['no records in the file']);
-      const outcomes = root.root
-        .findAll((n) => n.type === 'tr' && n.props.className === 'import-duplicate')
-        .map(textOf);
-      expect(outcomes).toEqual([expect.stringContaining('connectPage.import.outcomeDuplicate')]);
-    });
-
-    it('sorts the rows by name, and by start again, from the column headers', async () => {
-      const { root } = await mountResult();
-      await act(async () => {
-        root.root.findByProps({ id: 'import-sort-name' }).props.onClick();
-      });
-      expect(links(root).map(textOf)).toEqual(['Aqueduct ride', 'Canal loop', 'Hill repeats']);
-      await act(async () => {
-        root.root.findByProps({ id: 'import-sort-name' }).props.onClick();
-      });
-      expect(links(root).map(textOf)).toEqual(['Hill repeats', 'Canal loop', 'Aqueduct ride']);
-      await act(async () => {
-        root.root.findByProps({ id: 'import-sort-date' }).props.onClick();
-      });
-      expect(links(root).map(textOf)).toEqual(['Aqueduct ride', 'Hill repeats', 'Canal loop']);
-    });
-
-    it('sorts the rows by outcome, the failures last', async () => {
-      const { root } = await mountResult();
-      await act(async () => {
-        root.root.findByProps({ id: 'import-sort-outcome' }).props.onClick();
-      });
-      expect(links(root).map(textOf)).toEqual(['Hill repeats', 'Aqueduct ride', 'Canal loop']);
     });
 
     it('opens the rides the import added in the activity list narrowed to its run', async () => {
       const { root } = await mountResult();
-      const open = root.root.findByProps({ id: 'import-open-added' });
-      expect(open.props.href).toBe('#/activities?importRun=7');
-      expect(textOf(open)).toContain('connectPage.import.openAdded');
+      expect(root.root.findByProps({ id: 'import-open-added' }).props.href).toBe(
+        '#/activities?importRun=7'
+      );
     });
 
-    it('offers no list to open when the run is not known or nothing was stored', async () => {
-      const unknown = await mountResult({ ...finished, runId: null });
-      expect(unknown.root.root.findAllByProps({ id: 'import-open-added' })).toHaveLength(0);
-      const none = await mountResult({ ...finished, stored: 0, rows: [] });
-      expect(none.root.root.findAllByProps({ id: 'import-open-added' })).toHaveLength(0);
+    it('offers no list to open when nothing was stored', async () => {
+      const stand = fakePhone((method) =>
+        method === 'import.result' ? { result: { ...result, stored: 0 } } : { entries: [] }
+      );
+      const { root } = await mountResult(stand);
+      expect(root.root.findAllByProps({ id: 'import-open-added' })).toHaveLength(0);
+      expect(textOf(root.root.findByProps({ id: 'import-result-headline' }))).toBe(
+        'connectPage.import.headlineNone'
+      );
     });
 
-    const segments = (root: ReactTestRenderer) =>
-      root.root.findAll((n) => n.type === 'button' && n.props.role === 'radio').map(textOf);
+    it('draws nothing of the result until the phone has answered one', async () => {
+      const stand = fakePhone(() => ({ result: null }));
+      const { root } = await mountResult(stand);
+      expect(root.root.findAllByProps({ id: 'import-result' })).toHaveLength(0);
+    });
 
-    it('counts each outcome on its filter chip', async () => {
+    it('counts each outcome on its filter chip from the result', async () => {
       const { root } = await mountResult();
-      expect(segments(root)).toEqual([
-        'connectPage.import.filterAll 4',
-        'connectPage.import.outcomeStored 2',
-        'connectPage.import.outcomeDuplicate 1',
-        'connectPage.import.outcomeFailed 1',
+      const segments = root.root
+        .findAll((n) => n.type === 'button' && n.props.role === 'radio')
+        .map(textOf);
+      expect(segments).toEqual([
+        'connectPage.import.outcomeStored 700',
+        'connectPage.import.outcomeDuplicate 2',
+        'connectPage.import.classEnhances 20',
+        'connectPage.import.classHeld 5',
+        'connectPage.import.outcomeFailed 403',
       ]);
     });
 
-    it('draws each outcome as a badge of its tone', async () => {
-      const { root } = await mountResult();
-      const tones = root.root
-        .findAll((n) => n.props['data-kit'] === 'badge' && typeof n.type === 'string')
-        .map((n) => n.props['data-tone']);
-      expect(tones).toEqual(['warning', 'good', 'good', 'bad']);
+    it('pages the stored table past the 500 the status used to carry', async () => {
+      const { root, stand } = await mountResult();
+      expect(links(root)).toHaveLength(100);
+      for (let page = 0; page < 5; page += 1) await press(root, 'import-entries-more');
+      expect(links(root)).toHaveLength(600);
+      expect(links(root).map(textOf).includes('ride-500.fit')).toBe(true);
+      const offsets = stand
+        .callsOf('import.resultPage')
+        .map((call) => (call.params as { offset: number }).offset);
+      expect(offsets).toContain(500);
     });
 
-    it('lists the failures with their reasons in a side panel', async () => {
+    it('sorts the rows read by name, and by start again, from the column headers', async () => {
       const { root } = await mountResult();
-      const panel = textOf(root.root.findByProps({ id: 'import-failed-panel' }));
-      expect(panel).toContain('broken.fit');
-      expect(panel).toContain('no records in the file');
+      await press(root, 'import-sort-name');
+      expect(links(root).map(textOf).slice(0, 3)).toEqual([
+        'ride-0.fit',
+        'ride-1.fit',
+        'ride-10.fit',
+      ]);
+      await press(root, 'import-sort-date');
+      expect(links(root).map(textOf)[0]).toBe('ride-99.fit');
     });
 
-    it('draws no failed panel when nothing failed', async () => {
-      const { root } = await mountResult({ ...finished, failures: [], failed: 0 });
-      expect(root.root.findAllByProps({ id: 'import-failed-panel' })).toHaveLength(0);
-    });
-
-    it('shows only the failures when filtered to them', async () => {
+    it('links a possible duplicate to the rides it could be', async () => {
       const { root } = await mountResult();
-      const failedSegment = root.root.find(
+      const chip = root.root.find(
         (n) =>
           n.type === 'button' &&
           n.props.role === 'radio' &&
-          textOf(n).startsWith('connectPage.import.outcomeFailed')
+          textOf(n).startsWith('connectPage.import.outcomeDuplicate')
       );
       await act(async () => {
-        failedSegment.props.onClick();
+        chip.props.onClick();
       });
-      expect(links(root)).toHaveLength(0);
-      expect(
-        root.root.findAll((n) => n.type === 'span' && n.props.className === 'import-reason')
-      ).toHaveLength(1);
+      const rivals = root.root.findAll(
+        (n) => n.type === 'a' && n.props.className === 'import-rival'
+      );
+      expect(rivals.map((link) => link.props.href)).toEqual([
+        '#/activity/held-0',
+        '#/activity/held-1',
+      ]);
     });
 
-    it('copies the failures with their reasons', async () => {
+    it('lists the failures as one row per reason with its count', async () => {
+      const { root } = await mountResult();
+      const panel = textOf(root.root.findByProps({ id: 'import-failed-panel' }));
+      expect(panel).toContain('no records in the file');
+      expect(panel).toContain('the file is cut short');
+      expect(
+        root.root.findAll((n) => n.type === 'li' && n.props.className === 'import-failure-group')
+      ).toHaveLength(2);
+    });
+
+    it('opens the files of one reason from its row', async () => {
+      const { root, stand } = await mountResult();
+      const toggle = root.root.findAll(
+        (n) => n.type === 'button' && n.props.className?.includes('import-failure-toggle')
+      )[1];
+      await act(async () => {
+        toggle.props.onClick();
+      });
+      const asked = stand
+        .callsOf('import.resultPage')
+        .map((call) => call.params as { filter: string; reason: string | null });
+      expect(asked).toContainEqual(
+        expect.objectContaining({ filter: 'failed', reason: 'the file is cut short' })
+      );
+      expect(
+        root.root.findAllByProps({ className: 'import-result-entries' }).length
+      ).toBeGreaterThan(1);
+    });
+
+    it('draws no failed panel when nothing failed', async () => {
+      const stand = fakePhone((method) =>
+        method === 'import.result'
+          ? { result: { ...result, failed: 0, failures: [] } }
+          : { entries: [] }
+      );
+      const { root } = await mountResult(stand);
+      expect(root.root.findAllByProps({ id: 'import-failed-panel' })).toHaveLength(0);
+      expect(root.root.findAllByProps({ id: 'import-copy-failures' })).toHaveLength(0);
+    });
+
+    it('copies every reason with its count and its files, read page by page', async () => {
       const writeText = jest.fn(async () => undefined);
       const navigator = globalThis.navigator as unknown;
       Object.defineProperty(globalThis, 'navigator', {
@@ -685,10 +864,13 @@ describe('the import pane', () => {
       });
       try {
         const { root } = await mountResult();
-        await act(async () => {
-          root.root.findByProps({ id: 'import-copy-failures' }).props.onClick();
-        });
-        expect(writeText).toHaveBeenCalledWith('broken.fit\tno records in the file');
+        await press(root, 'import-copy-failures');
+        const text = (writeText.mock.calls as unknown as string[][])[0][0];
+        const lines = text.split('\n');
+        expect(lines[0]).toBe('no records in the file\t400');
+        expect(lines).toContain('the file is cut short\t3');
+        // 400 + 3 files, a line each, and a header per reason.
+        expect(lines).toHaveLength(403 + 2);
       } finally {
         Object.defineProperty(globalThis, 'navigator', { value: navigator, configurable: true });
       }

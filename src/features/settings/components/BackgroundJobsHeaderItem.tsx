@@ -1,22 +1,33 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
 import { useOfflineIndicator } from '@/shared/app/NetworkContext';
 import { navigateTo } from '@/shared/app/navigation';
+import { useStoppedJobs } from '@/shared/app/stoppedJobs';
 import { IconButton } from '@/shared/ui';
 import { Badge } from '@/shared/ui/Badge';
+import { ProgressRing } from '@/shared/ui/ProgressRing';
 import { SpinningRing } from '@/shared/ui/SpinningRing';
-import { usePausedSync } from '@/shared/ui/StatusPills';
+import { usePausedSync, useSignInRefused } from '@/shared/ui/StatusPills';
+import { useSyncNotice } from '@/shared/ui/SyncPill';
+import { useJobsBar, type JobsBarState } from '@/shared/ui/useJobsBar';
+import { useNoticeAnchorPublisher } from '@/shared/ui/useNoticeAnchorPublisher';
 import { useSyncIndicator } from '@/shared/ui/useSyncIndicator';
+import { useSyncStatus } from '@/shared/native/useSyncStatus';
 import { colors, darkColors, iconSize, layout, spacing } from '@/theme';
 import { formatClockOrDate } from '@/shared/format/format';
+import { syncErrorLine } from '@/shared/format/syncErrorReason';
+import { BackgroundJobsBar } from './BackgroundJobsBar';
 import { useBackgroundJobs } from '../hooks/useBackgroundJobs';
 import {
   jobsMarkRing,
+  markProgress,
   summariseBackgroundJobs,
   type BackgroundJobsSummary,
+  type JobsMarkRing,
+  type MarkRingTone,
 } from '../lib/backgroundJobsSummary';
 
 /** The ring's diameter: it clears the glyph by one small step on each side. */
@@ -26,8 +37,12 @@ interface BackgroundJobsMark {
   summary: BackgroundJobsSummary;
   /** What a screen reader says for the mark. */
   label: string;
-  /** Whether the ring turns for the running sync. */
-  ring: boolean;
+  /** The ring around the glyph. */
+  ring: JobsMarkRing;
+  /** The one short line the bar holds. */
+  line: string;
+  /** The bar a tap on the mark grows. */
+  bar: JobsBarState;
 }
 
 /**
@@ -39,13 +54,30 @@ function useBackgroundJobsMark(): BackgroundJobsMark {
   const offlineIndicator = useOfflineIndicator();
   const paused = usePausedSync();
   const indicator = useSyncIndicator();
-  const summary = summariseBackgroundJobs(useBackgroundJobs(), {
+  const syncStatus = useSyncStatus();
+  const refused = useSignInRefused();
+  const jobs = useBackgroundJobs();
+  const syncNotice = useSyncNotice();
+  const bar = useJobsBar();
+  const summary = summariseBackgroundJobs(jobs, {
     offline: offlineIndicator !== 'none',
     paused,
     refreshing: indicator !== 'none',
   });
-  const ring = jobsMarkRing(summary.kind, indicator);
+  const stoppedCount = summary.kind === 'failed' ? summary.count : 0;
+  useEffect(() => {
+    useStoppedJobs.getState().publish(stoppedCount);
+  }, [stoppedCount]);
+  const ring = jobsMarkRing({
+    kind: summary.kind,
+    indicator,
+    progress: markProgress(jobs, syncStatus),
+    signInRefused: refused !== null,
+  });
   const label = (() => {
+    if (refused !== null && summary.kind !== 'offline') {
+      return syncErrorLine(t, refused.kind, refused.reason);
+    }
     switch (summary.kind) {
       case 'offline':
         return t('backgroundJobs.headerOffline');
@@ -65,15 +97,21 @@ function useBackgroundJobsMark(): BackgroundJobsMark {
         return t('backgroundJobs.headerIdle');
     }
   })();
-  return { summary, label, ring };
+  // A sync past the notice threshold says its step and counts; otherwise the
+  // mark's own label is the line.
+  const line =
+    syncNotice === null ? label : [syncNotice.title, syncNotice.detail].filter(Boolean).join(' ');
+  return { summary, label, ring, line, bar };
 }
 
-type Glyph = 'cloud-off-outline' | 'progress-clock' | 'check-circle-outline';
+type Glyph = 'cloud-off-outline' | 'progress-clock' | 'sync' | 'check-circle-outline';
 
 function glyphFor(kind: BackgroundJobsSummary['kind']): Glyph {
   switch (kind) {
     case 'offline':
       return 'cloud-off-outline';
+    case 'running':
+      return 'sync';
     case 'failed':
     case 'paused':
     case 'waiting':
@@ -83,14 +121,30 @@ function glyphFor(kind: BackgroundJobsSummary['kind']): Glyph {
   }
 }
 
+/** The colour each tone of the ring draws in. */
+function ringColour(
+  tone: MarkRingTone,
+  palette: Record<'warningFill' | 'dangerFill' | 'controlOn', string>
+): string {
+  switch (tone) {
+    case 'warning':
+      return palette.warningFill;
+    case 'error':
+      return palette.dangerFill;
+    default:
+      return palette.controlOn;
+  }
+}
+
 /** Opens the jobs screen, from any place the mark is drawn. */
 function openBackgroundJobs() {
   navigateTo('/background-jobs');
 }
 
 /**
- * The mark inside its button: the glyph or spinner, the state dot, the running
- * count and the ring. The button around it is the caller's.
+ * The mark inside its button: the glyph, the ring, the dot of a wait the
+ * engine resumes by itself, and the running count. The button around it is
+ * the caller's.
  */
 function BackgroundJobsMarkGlyph({
   mark,
@@ -102,33 +156,29 @@ function BackgroundJobsMarkGlyph({
   const { isDark } = useTheme();
   const { summary, ring } = mark;
   const palette = isDark ? darkColors : colors;
-  const ink =
-    summary.kind === 'failed'
-      ? palette.errorText
-      : summary.kind === 'waiting' || summary.kind === 'paused' || summary.kind === 'offline'
-        ? palette.warningText
-        : palette.iconSecondary;
 
   return (
     <View style={styles.glyph}>
-      {ring ? (
+      {ring.shape === 'spin' ? (
         <SpinningRing size={RING_SIZE} style={styles.ring} testID={`${testIDPrefix}-ring`} />
       ) : null}
-      {summary.kind === 'running' ? (
-        <IconButton.Spinner testID={`${testIDPrefix}-spinner`} />
-      ) : (
-        <IconButton.Glyph name={glyphFor(summary.kind)} size={iconSize.md} />
-      )}
-      {summary.kind === 'failed' ||
-      summary.kind === 'waiting' ||
-      summary.kind === 'paused' ||
-      summary.kind === 'offline' ? (
-        <View
-          testID={`${testIDPrefix}-${summary.kind}`}
-          style={[styles.dot, { backgroundColor: ink }]}
+      {ring.shape === 'fill' ? (
+        <ProgressRing
+          size={RING_SIZE}
+          fraction={ring.fraction}
+          color={ringColour(ring.tone, palette)}
+          style={styles.ring}
+          testID={`${testIDPrefix}-ring`}
         />
       ) : null}
-      {summary.kind === 'running' ? (
+      <IconButton.Glyph name={mark.bar.out ? 'close' : glyphFor(summary.kind)} size={iconSize.md} />
+      {mark.bar.out ? null : summary.kind === 'waiting' || summary.kind === 'paused' ? (
+        <View
+          testID={`${testIDPrefix}-${summary.kind}`}
+          style={[styles.dot, { backgroundColor: palette.warningText }]}
+        />
+      ) : null}
+      {summary.kind === 'running' && !mark.bar.out ? (
         <Badge
           tone="count"
           size="sm"
@@ -149,30 +199,55 @@ function BackgroundJobsMarkGlyph({
  */
 export function useBackgroundJobsMapMark() {
   const mark = useBackgroundJobsMark();
+  const anchor = useNoticeAnchorPublisher();
   return {
+    anchor,
     label: mark.label,
     glyph: <BackgroundJobsMarkGlyph mark={mark} testIDPrefix="map-jobs" />,
-    open: openBackgroundJobs,
+    open: mark.bar.toggle,
+    bar: (
+      <BackgroundJobsBar
+        bar={mark.bar}
+        line={mark.line}
+        onOpen={() => {
+          mark.bar.close();
+          openBackgroundJobs();
+        }}
+        testIDPrefix="map-jobs"
+      />
+    ),
   };
 }
 
 /**
  * The jobs mark in a tab's title bar: an icon that carries the state of every
- * background job, and turns a ring while a sync runs past its grace, so the
- * athlete can see whether anything runs without opening a list. It is the last
- * of the bar's actions on every tab, and it opens the jobs screen.
+ * background job in its ring, so the athlete can see whether anything runs
+ * without opening a list. It opens the jobs screen, and while its tab is in
+ * front status notices branch out of it.
  */
 export function BackgroundJobsHeaderItem() {
   const mark = useBackgroundJobsMark();
+  const { attach, onLayout } = useNoticeAnchorPublisher();
 
   return (
-    <IconButton
-      testID="background-jobs-header-item"
-      accessibilityLabel={mark.label}
-      onPress={openBackgroundJobs}
-    >
-      <BackgroundJobsMarkGlyph mark={mark} testIDPrefix="background-jobs-header" />
-    </IconButton>
+    <View ref={attach} onLayout={onLayout} collapsable={false}>
+      <IconButton
+        testID="background-jobs-header-item"
+        accessibilityLabel={mark.label}
+        onPress={mark.bar.toggle}
+      >
+        <BackgroundJobsMarkGlyph mark={mark} testIDPrefix="background-jobs-header" />
+      </IconButton>
+      <BackgroundJobsBar
+        bar={mark.bar}
+        line={mark.line}
+        onOpen={() => {
+          mark.bar.close();
+          openBackgroundJobs();
+        }}
+        testIDPrefix="background-jobs-header"
+      />
+    </View>
   );
 }
 

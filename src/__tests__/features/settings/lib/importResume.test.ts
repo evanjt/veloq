@@ -5,12 +5,15 @@
  * Expected behaviour: a job the engine starts is held running out of the foreground with the
  * notification's texts, and a copy the app made of the pick in the cache is deleted once that job
  * ends, never while it runs. A collection the app does not own is left alone, and a launch with
- * nothing to take up, or an engine that refuses the read, holds nothing and keeps launching.
+ * nothing to take up, or an engine that refuses the read, holds nothing and keeps launching. A
+ * scan a kill cut short is held through its end and its copy, which its preview reads, is handed to
+ * the import screen and never deleted under it.
  */
 import * as FileSystem from 'expo-file-system/legacy';
-import { FfiImportPhase, sync } from 'veloqrs';
+import { FfiImportPhase, FfiImportRunState, sync } from 'veloqrs';
 
 import { resumeImportAtLaunch } from '@/features/settings/lib/importResume';
+import { releaseScan, scanInHand } from '@/features/settings/lib/scanInHand';
 import { i18n, initialiseI18n } from '@/i18n';
 
 jest.mock('expo-file-system/legacy', () => ({
@@ -20,7 +23,9 @@ jest.mock('expo-file-system/legacy', () => ({
 }));
 
 const STAGED = '/data/app/cache/collection-imports/abc123';
-const keepRunning = jest.fn((_texts: Record<string, string>) => true);
+const keepRunning = jest.fn((_texts: Record<string, string>, _preparing: boolean) => true);
+const releasePreparing = jest.fn();
+const history = sync.importHistory as jest.Mock;
 const resume = sync.resumeImport as jest.Mock;
 const progress = sync.importProgress as jest.Mock;
 const del = FileSystem.deleteAsync as jest.Mock;
@@ -38,9 +43,10 @@ beforeEach(() => {
   jest
     .spyOn(core, 'requireOptionalNativeModule')
     .mockImplementation((name: unknown) =>
-      name === 'VeloqImport' ? { keepRunning } : preset(name)
+      name === 'VeloqImport' ? { keepRunning, releasePreparing } : preset(name)
     );
   progress.mockReturnValue({ phase: FfiImportPhase.Running });
+  history.mockReturnValue([{ state: FfiImportRunState.Running }]);
 });
 
 afterEach(() => {
@@ -61,7 +67,12 @@ it('holds a taken-up import running and deletes its staged pick once the job end
     done: i18n.t('importCollection.doneTitle'),
     stopped: i18n.t('importCollection.stoppedTitle'),
     counts: 'Stored {stored} of {seen}',
+    copying: i18n.t('importCollection.copying'),
+    scanning: i18n.t('importCollection.scanning'),
+    scanCounts: 'Read {seen} of {total}',
+    scanSeen: 'Read {seen}',
   });
+  expect(keepRunning.mock.calls[0]![1]).toBe(false);
   for (const text of Object.values(texts)) expect(text).not.toMatch(/^importCollection\./);
   jest.advanceTimersByTime(5_000);
   expect(del).not.toHaveBeenCalled();
@@ -85,6 +96,28 @@ it("deletes the document picker's copy of a taken-up archive once the job ends",
   jest.advanceTimersByTime(1_000);
 
   expect(del).toHaveBeenCalledWith(`file://${copy}`, { idempotent: true });
+});
+
+it('holds a taken-up scan until it ends and hands its copy to the import screen', () => {
+  history.mockReturnValue([{ runId: 5, state: FfiImportRunState.Scanning }]);
+  progress.mockReturnValue({ phase: FfiImportPhase.Scanning });
+  resume.mockReturnValue(STAGED);
+
+  resumeImportAtLaunch();
+
+  expect(keepRunning).toHaveBeenLastCalledWith(expect.anything(), true);
+  const hand = scanInHand();
+  expect(hand?.dir).toBe(`file://${STAGED}`);
+  jest.advanceTimersByTime(3_000);
+  expect(releasePreparing).not.toHaveBeenCalled();
+
+  history.mockReturnValue([{ runId: 5, state: FfiImportRunState.Previewed }]);
+  progress.mockReturnValue({ phase: FfiImportPhase.Idle });
+  jest.advanceTimersByTime(5_000);
+
+  expect(releasePreparing).toHaveBeenCalledTimes(1);
+  expect(del).not.toHaveBeenCalled();
+  releaseScan(hand!);
 });
 
 vaultIt('leaves a collection the app did not stage where it is', () => {

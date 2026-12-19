@@ -491,7 +491,7 @@ describe('activityLinkAthlete', () => {
       'notification-settings': 'entry',
       record: 'entry',
       'recovery-key': 'in-app',
-      'recording-data-fields': 'in-app',
+      'recording-data-fields': 'entry',
       'recording-settings': 'in-app',
       'route-grouping-preview': 'developer',
       'recording/review': 'in-app',

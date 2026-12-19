@@ -9,7 +9,9 @@
 use super::{BackgroundJob, JobRun, RunOutcome, job_run_history, job_runs, record_job_run};
 use crate::FfiBackgroundJobsData;
 use crate::persistence::PersistentEngine;
-use crate::persistence::screens::{background_jobs_data, background_jobs_data_under};
+use crate::persistence::screens::{
+    background_jobs_data, background_jobs_data_under, catch_up_data_under,
+};
 
 fn detection_run(finished_at: i64, handled: u32, added: u32, changed: u32) -> JobRun {
     JobRun {
@@ -671,4 +673,82 @@ fn a_logged_run_this_build_cannot_name_is_left_out_of_the_history() {
     let history = super::job_run_history(&engine.db, 50).expect("the read answers");
     let jobs: Vec<_> = history.iter().map(|entry| entry.job).collect();
     assert_eq!(jobs, vec![BackgroundJob::ElevationBackfill]);
+}
+
+/// Scenario: the backup page asks what an upgrade's catch-up still owes.
+///
+/// Expected behaviour: a library with nothing owed has no catch-up section, a
+/// library owing downloads reports the share still to come, and the days follow
+/// the pace it is given: a day's worth fits today and more takes whole days.
+#[test]
+fn the_catch_up_read_is_absent_with_nothing_owed_and_counts_what_is_owed() {
+    use crate::net::governor::{Allowance, UPGRADE_CATCH_UP_PER_DAY};
+
+    let slow = Allowance {
+        per_fifteen_minutes: None,
+        per_day: Some(UPGRADE_CATCH_UP_PER_DAY),
+    };
+    let today = (slow.per_day, 0);
+    let engine = PersistentEngine::in_memory().unwrap();
+    assert_eq!(
+        catch_up_data_under(&engine.db, slow, today, false).unwrap(),
+        None
+    );
+
+    owe_streams(&engine, 4);
+    let held = crate::persistence::originals::keep_original(
+        &engine.db,
+        "owed-0",
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &[1, 2, 3],
+        1,
+    );
+    assert!(held.is_ok());
+    engine
+        .db
+        .execute("DELETE FROM gps_tracks WHERE activity_id = 'owed-0'", [])
+        .unwrap();
+
+    let data = catch_up_data_under(&engine.db, slow, today, false)
+        .unwrap()
+        .expect("three activities are still owed");
+    assert_eq!((data.total, data.owed), (4, 3));
+    assert_eq!(data.lossless_percent, 25);
+    assert_eq!(data.per_day, Some(UPGRADE_CATCH_UP_PER_DAY));
+    assert_eq!(data.days_left, None, "six requests fit in today's hundred");
+    assert!(data.can_go_faster);
+    assert!(data.bytes > 0.0, "owed downloads are priced");
+
+    let drawn = catch_up_data_under(&engine.db, slow, (slow.per_day, 98), false)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        drawn.days_left,
+        Some(2),
+        "two requests left today, four more after"
+    );
+
+    let faster = Allowance {
+        per_day: Some(800),
+        ..slow
+    };
+    let data = catch_up_data_under(&engine.db, faster, (faster.per_day, 0), true)
+        .unwrap()
+        .unwrap();
+    assert!(!data.can_go_faster, "already at the install's own share");
+    assert_eq!(data.per_day, Some(800));
+
+    let lifted = Allowance {
+        per_fifteen_minutes: Some(2_000),
+        per_day: None,
+    };
+    let data = catch_up_data_under(&engine.db, lifted, (None, 0), false)
+        .unwrap()
+        .unwrap();
+    assert_eq!((data.per_day, data.days_left), (None, None));
+    assert!(
+        !data.can_go_faster,
+        "a personal key's lifted cap is not slowed"
+    );
 }

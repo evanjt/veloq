@@ -2,7 +2,8 @@ import {
   feedFilterBoundsQuery,
   feedFilterChips,
   clampNumericRange,
-  feedFilterLabelsQuery,
+  feedFilterEngineQuery,
+  importRunFromParam,
   isFeedFiltered,
   isFeedSearch,
   numericRangeFor,
@@ -21,6 +22,7 @@ const NONE: FeedFilter = {
   distance: null,
   duration: null,
   labels: new Set(),
+  importRun: null,
 };
 
 const FORMAT = {
@@ -28,6 +30,7 @@ const FORMAT = {
   distance: (range: { low: number; high: number }) => `${range.low}-${range.high} m`,
   duration: (range: { low: number; high: number }) => `${range.low}-${range.high} s`,
   sport: (group: string) => group,
+  importRun: () => 'imported',
 };
 
 const SPAN = {
@@ -46,6 +49,7 @@ const NONEFeedFilterPanel: FeedFilterFeedFilterPanel = {
   distance: null,
   duration: null,
   labels: new Set(),
+  importRun: null,
 };
 
 function renderPanel(filter: FeedFilterFeedFilterPanel, expanded: boolean) {
@@ -57,6 +61,7 @@ function renderPanel(filter: FeedFilterFeedFilterPanel, expanded: boolean) {
     onToggleGroup: jest.fn(),
     onToggleLabel: jest.fn(),
     onClearName: jest.fn(),
+    onClearImport: jest.fn(),
   };
   render(
     <FeedFilterPanel
@@ -129,6 +134,7 @@ describe('feedFilter', () => {
       distance: { low: 20_000, high: 60_000 },
       duration: { low: 3_600, high: 10_800 },
       labels: new Set(['gravel']),
+      importRun: null,
     };
 
     it('lists date, distance, duration, sport and name in the row order', () => {
@@ -141,6 +147,18 @@ describe('feedFilter', () => {
         { kind: 'label', label: 'gravel', value: 'gravel' },
         { kind: 'name', label: 'Hill' },
       ]);
+    });
+
+    it('lists the import run first, and clearing it leaves every other chip', () => {
+      const withRun = feedFilterChips({ ...all, importRun: 7 }, FORMAT);
+      expect(withRun[0]).toEqual({ kind: 'import', label: 'imported' });
+      expect(withRun.slice(1)).toEqual(feedFilterChips(all, FORMAT));
+      expect(feedFilterChips({ ...all, importRun: null }, FORMAT)).toEqual(
+        feedFilterChips(all, FORMAT)
+      );
+      expect(feedFilterChips({ ...all, importRun: 7 }, FORMAT).map((c) => c.kind)).toContain(
+        'import'
+      );
     });
 
     it('drops each chip once its filter is cleared', () => {
@@ -168,15 +186,24 @@ describe('feedFilter', () => {
     });
   });
 
-  describe('labels', () => {
+  describe('engine filter record', () => {
     it('builds the engine filter record holding the chosen label', () => {
-      expect(feedFilterLabelsQuery({ labels: new Set(['gravel']) })).toEqual({
+      expect(feedFilterEngineQuery({ labels: new Set(['gravel']), importRun: null })).toEqual({
         filters: { labels: ['gravel'] },
       });
     });
 
-    it('sends no filter record when no label is chosen', () => {
-      expect(feedFilterLabelsQuery(NONE)).toEqual({});
+    it('sends no filter record when no label or import run is chosen', () => {
+      expect(feedFilterEngineQuery(NONE)).toEqual({});
+    });
+
+    it('sends the import run it is narrowed to, alone or beside the labels', () => {
+      expect(feedFilterEngineQuery({ labels: new Set(), importRun: 7 })).toEqual({
+        filters: { importRun: 7 },
+      });
+      expect(feedFilterEngineQuery({ labels: new Set(['gravel']), importRun: 7 })).toEqual({
+        filters: { labels: ['gravel'], importRun: 7 },
+      });
     });
 
     it('clears a chosen label by toggling its chip, leaving no search', () => {
@@ -185,6 +212,22 @@ describe('feedFilter', () => {
       const cleared = toggleFeedLabel(chosen, 'gravel');
       expect(cleared.size).toBe(0);
       expect(isFeedSearch({ ...NONE, labels: cleared })).toBe(false);
+    });
+  });
+
+  describe('import run', () => {
+    it('is a feed search on its own, so the feed reads the engine over the whole library', () => {
+      const filter = { ...NONE, importRun: 7 };
+      expect(isFeedSearch(filter)).toBe(true);
+      expect(isFeedFiltered(filter)).toBe(true);
+    });
+
+    it('reads its run id from the route parameter, and nothing that is not a run id', () => {
+      expect(importRunFromParam('7')).toBe(7);
+      expect(importRunFromParam('42')).toBe(42);
+      for (const value of [undefined, '', '0', '-3', '1.5', 'seven']) {
+        expect(importRunFromParam(value)).toBeNull();
+      }
     });
   });
 

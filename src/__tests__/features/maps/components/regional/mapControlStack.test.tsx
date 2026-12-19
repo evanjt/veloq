@@ -233,15 +233,36 @@ describe('mapControlStack', () => {
 
       const mark = screen.getByTestId('map-jobs');
       expect(mark.props.accessibilityLabel).toBe('All background jobs done');
-      const column = screen.getByTestId('map-location').parent?.parent;
+      const column = screen.getByTestId('map-jobs-anchor').parent?.parent;
       const ids = (column?.children ?? []).map(
         (child) => (typeof child === 'string' ? null : child.props.testID) as string | null
       );
-      expect(ids.indexOf('map-jobs')).toBeLessThan(ids.indexOf('map-location'));
+      expect(ids.indexOf('map-jobs-anchor')).toBe(0);
+      expect(ids).toContain('map-location');
 
       await fireEvent.press(mark);
       expect(open).toHaveBeenCalledTimes(1);
       expect(screen.queryByTestId('map-layers-menu')).toBeNull();
+    });
+
+    it('hands the jobs mark box to the anchor publisher, and lets go of it when the column unmounts', async () => {
+      const attach = jest.fn();
+      const onLayout = jest.fn();
+      await renderStack({
+        jobsMark: {
+          label: 'All background jobs done',
+          glyph: null,
+          open: jest.fn(),
+          anchor: { attach, onLayout },
+        },
+      });
+      const wrapper = screen.getByTestId('map-jobs-anchor');
+      expect(attach).toHaveBeenCalledTimes(1);
+      expect(attach.mock.calls[0][0]).not.toBeNull();
+      expect(wrapper.props.onLayout).toBe(onLayout);
+
+      screen.unmount();
+      expect(attach.mock.calls.at(-1)?.[0]).toBeNull();
     });
 
     it('leads the menu with the map style and closes the menu on a press of it', async () => {

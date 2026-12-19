@@ -209,6 +209,12 @@ impl SyncManager {
         SYNC_SERVICE.set_backfill_cap_lifted(&governor::GOVERNOR, lifted)
     }
 
+    /// Draw an upgrade's catch-up at the install's own daily share, or put the
+    /// slower pace back.
+    pub(super) fn set_catch_up_faster(&self, faster: bool) {
+        governor::GOVERNOR.set_catch_up_faster(governor::GOVERNOR.now(), faster);
+    }
+
     /// Ask Garmin whether a pasted Personal key works, with one token
     /// exchange, and hold it for this process only when it does. The key goes
     /// to Garmin's token endpoint and nowhere else, and is never stored by
@@ -322,6 +328,49 @@ impl SyncManager {
             crate::ffi_types::FfiImportPreview::read(conn, i64::from(run_id), kind, offset, limit)
         })
         .ok()?
+    }
+
+    /// What importing the scanned import `run_id` would do, in one read: its
+    /// totals by class, the new rides' span, distance, time and sports, a row
+    /// per calendar year and month, and the refused files by reason. `None`
+    /// when there is no such import.
+    pub(super) fn import_summary(&self, run_id: u32) -> Option<crate::ffi_types::FfiImportSummary> {
+        crate::error::with_reader(|conn| {
+            crate::ffi_types::FfiImportSummary::read(conn, i64::from(run_id))
+        })
+        .ok()?
+    }
+
+    /// What import `run_id` did, in one read. `None` when there is no such
+    /// import.
+    pub(super) fn import_result(&self, run_id: u32) -> Option<crate::ffi_types::FfiImportResult> {
+        crate::error::with_reader(|conn| {
+            crate::ffi_types::FfiImportResult::read(conn, i64::from(run_id))
+        })
+        .ok()?
+    }
+
+    /// The `limit` entries of import `run_id` under `filter` from the
+    /// `offset`th, at most 500. `reason` narrows a failed page to one reason.
+    pub(super) fn import_result_page(
+        &self,
+        run_id: u32,
+        filter: crate::ffi_types::FfiImportOutcomeFilter,
+        reason: Option<String>,
+        offset: u32,
+        limit: u32,
+    ) -> Vec<crate::ffi_types::FfiImportResultEntry> {
+        crate::error::with_reader(|conn| {
+            crate::ffi_types::FfiImportResult::page(
+                conn,
+                i64::from(run_id),
+                filter,
+                reason,
+                offset,
+                limit,
+            )
+        })
+        .unwrap_or_default()
     }
 
     /// The `limit` import runs started last, newest first, with what each

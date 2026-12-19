@@ -37,6 +37,10 @@ import {
   type FfiImportOrigin,
   type FfiImportHistoryRun,
   type FfiImportPreview,
+  type FfiImportOutcomeFilter,
+  type FfiImportResult,
+  type FfiImportResultEntry,
+  type FfiImportSummary,
   type FfiImportScan,
   FfiImportHalt,
   type FfiPullAll,
@@ -82,6 +86,13 @@ export function clearSyncCredentials(host: DelegateHost): void {
  */
 export function setBackfillCapLifted(host: DelegateHost, lifted: boolean): void {
   host.write('setBackfillCapLifted', () => host.engine.sync().setBackfillCapLifted(lifted));
+}
+
+/**
+ * Draw an upgrade's catch-up at the install's own daily share, or put the slower pace back.
+ */
+export function setCatchUpFaster(host: DelegateHost, faster: boolean): void {
+  host.write('setCatchUpFaster', () => host.engine.sync().setCatchUpFaster(faster));
 }
 
 /** Ask Garmin whether a pasted Personal key works, holding it in the engine
@@ -166,6 +177,35 @@ export function importPreview(
   if (!host.ready) return undefined;
   return host.timed('importPreview', () =>
     host.engine.sync().importPreview(runId, kind, offset, limit)
+  );
+}
+
+/** What importing a scanned run would do, in one read. Nothing while the engine is closed or when
+ *  there is no such run. */
+export function importSummary(host: DelegateHost, runId: number): FfiImportSummary | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('importSummary', () => host.engine.sync().importSummary(runId));
+}
+
+/** What an import did, in one read. Nothing while the engine is closed or when there is no such
+ *  run. */
+export function importResult(host: DelegateHost, runId: number): FfiImportResult | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('importResult', () => host.engine.sync().importResult(runId));
+}
+
+/** One page of an import's result under an outcome filter. Empty while the engine is closed. */
+export function importResultPage(
+  host: DelegateHost,
+  runId: number,
+  filter: FfiImportOutcomeFilter,
+  reason: string | undefined,
+  offset: number,
+  limit: number
+): FfiImportResultEntry[] {
+  if (!host.ready) return [];
+  return host.timed('importResultPage', () =>
+    host.engine.sync().importResultPage(runId, filter, reason, offset, limit)
   );
 }
 

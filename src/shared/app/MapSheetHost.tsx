@@ -205,12 +205,12 @@ export function createMapSheetHostLayout(kind: MapSheetKind) {
     useMapSheetCover(key, !focused);
     const [mapless, setMapless] = useState(false);
     // The card sets the header it wants, and the mode decides how much of it is drawn: at Full the
-    // card is first, and the header keeps back and the title clear of it.
+    // card is first, and the header keeps back over the map strip with no title bar.
     const mode = useMapSheetMode(key);
     const [cardHeader, setHeaderOptions] = useState<object | null>(null);
     useEffect(() => {
-      if (cardHeader) navigation.setOptions(mapSheetHeaderOptions(cardHeader, mode, isDark));
-    }, [navigation, cardHeader, mode, isDark]);
+      if (cardHeader) navigation.setOptions(mapSheetHeaderOptions(cardHeader, mode));
+    }, [navigation, cardHeader, mode]);
     const host = useMemo<MapSheetHostValue>(
       () => ({ kind, id, key, focused, setHeaderOptions, setMapless }),
       [id, key, focused, setHeaderOptions]

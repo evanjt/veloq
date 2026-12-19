@@ -241,6 +241,9 @@ fn peek_stream(mut input: &[u8]) -> Result<FitPeek, FitParseError> {
     out.elapsed_secs = totals.elapsed_secs;
     out.distance = totals.distance;
     out.sub_sport = sessions.first().and_then(|s| s.sub_sport);
+    let totals = combine_totals(&sessions);
+    out.distance = totals.distance;
+    out.elapsed_secs = totals.elapsed_secs;
     out.serial_number = file.serial_number;
     out.time_created = file.time_created;
     if let (Some(utc), Some(local)) = clock {

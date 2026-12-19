@@ -53,6 +53,17 @@ export const motionPairs = {
   card: { enter: duration.slow, exit: duration.exit },
   /** One line of words cross-fading into the next inside a pill that stays. */
   message: { enter: duration.message, exit: duration.message },
+  /**
+   * A status notice branching out of the jobs mark and folding back into it.
+   * Its words fade over `words` at the end of the entry and the start of the
+   * exit, and under reduce motion it fades in place over `reduced` both ways.
+   */
+  notice: {
+    enter: duration.standard,
+    exit: duration.exit,
+    words: duration.instant,
+    reduced: duration.quick,
+  },
 } as const;
 
 /**

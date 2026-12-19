@@ -34,4 +34,4 @@ The detector cannot tell some values apart. Proximity below {{fact detection.ran
 
 The settings screen can preview a rescan, and says how many sections there were before and how many there would be after.
 
-The distances that decide whether two rides are the same route are not settings. They are in [constants](../constants/).
+The distances that decide whether a pair of activities is the same route are not settings. They are in [constants](../constants/).

@@ -567,7 +567,7 @@ vaultDescribe('support preset', () => {
 
     it('shows the card where another card took the session ask', async () => {
       openLaunchSession();
-      useWhatsNewStore.setState({ sessionAsk: 'seriesConsent', eligibleAsks: ['seriesConsent'] });
+      useWhatsNewStore.setState({ sessionAsk: 'garmin', eligibleAsks: ['garmin'] });
       const screen = await pressPreset(31);
       expect(screen.getByTestId('support-card')).toBeTruthy();
     });

@@ -1,6 +1,7 @@
-import { FfiHoldCause, FfiSourceKind } from 'veloqrs';
+import { FfiHoldCause, FfiSourceKind, SyncState } from 'veloqrs';
 import {
   jobsMarkRing,
+  markProgress,
   summariseBackgroundJobs,
   type BackgroundJobsContext,
 } from '@/features/settings/lib/backgroundJobsSummary';
@@ -148,20 +149,115 @@ describe('summariseBackgroundJobs', () => {
   });
 });
 
+/**
+ * Scenario: the jobs mark is the one place routine work shows, since nothing
+ * folds out for it, and a state that needs the athlete rests on it after its
+ * notice has folded.
+ *
+ * Expected behaviour: the ring fills by the share done when the work's length
+ * is known, turns when it is not, and is absent when nothing runs. Offline
+ * rests as a full warning ring, and a stopped job or a source refusing sign-in
+ * as a full error ring.
+ */
 describe('jobsMarkRing', () => {
-  it('turns the ring for a sync past the grace, and for one past the notice threshold', () => {
-    expect(jobsMarkRing('idle', 'ring')).toBe(true);
-    expect(jobsMarkRing('waiting', 'notice')).toBe(true);
-    expect(jobsMarkRing('failed', 'ring')).toBe(true);
+  const AT_REST = { indicator: 'none', progress: null, signInRefused: false } as const;
+
+  it('fills by the share done when the running work knows its length', () => {
+    expect(jobsMarkRing({ ...AT_REST, kind: 'running', progress: 0.25 })).toEqual({
+      shape: 'fill',
+      tone: 'progress',
+      fraction: 0.25,
+    });
+    expect(
+      jobsMarkRing({ ...AT_REST, kind: 'refreshing', indicator: 'ring', progress: 0.5 })
+    ).toEqual({ shape: 'fill', tone: 'progress', fraction: 0.5 });
   });
 
-  it('draws no ring with no sync running past the grace', () => {
-    expect(jobsMarkRing('idle', 'none')).toBe(false);
-    expect(jobsMarkRing('failed', 'none')).toBe(false);
+  it('turns when the running work does not know its length', () => {
+    expect(jobsMarkRing({ ...AT_REST, kind: 'running' })).toEqual({
+      shape: 'spin',
+      tone: 'progress',
+    });
+    expect(jobsMarkRing({ ...AT_REST, kind: 'idle', indicator: 'ring' })).toEqual({
+      shape: 'spin',
+      tone: 'progress',
+    });
+    expect(jobsMarkRing({ ...AT_REST, kind: 'waiting', indicator: 'notice' })).toEqual({
+      shape: 'spin',
+      tone: 'progress',
+    });
   });
 
-  vaultIt('draws no ring while a job runs, since its spinner already turns', () => {
-    expect(jobsMarkRing('running', 'ring')).toBe(false);
-    expect(jobsMarkRing('running', 'notice')).toBe(false);
+  it('draws no ring when nothing runs and nothing needs the athlete', () => {
+    expect(jobsMarkRing({ ...AT_REST, kind: 'idle' })).toEqual({ shape: 'none' });
+    expect(jobsMarkRing({ ...AT_REST, kind: 'waiting' })).toEqual({ shape: 'none' });
+    expect(jobsMarkRing({ ...AT_REST, kind: 'paused', progress: 0.5 })).toEqual({
+      shape: 'none',
+    });
+  });
+
+  it('rests as a full warning ring offline, whatever runs', () => {
+    expect(jobsMarkRing({ ...AT_REST, kind: 'offline', indicator: 'ring', progress: 0.3 })).toEqual(
+      { shape: 'fill', tone: 'warning', fraction: 1 }
+    );
+  });
+
+  it('rests as a full error ring for a stopped job or a source refusing sign-in', () => {
+    const error = { shape: 'fill', tone: 'error', fraction: 1 };
+    expect(jobsMarkRing({ ...AT_REST, kind: 'failed' })).toEqual(error);
+    expect(jobsMarkRing({ ...AT_REST, kind: 'failed', indicator: 'ring' })).toEqual(error);
+    expect(jobsMarkRing({ ...AT_REST, kind: 'idle', signInRefused: true })).toEqual(error);
+    expect(
+      jobsMarkRing({ ...AT_REST, kind: 'running', progress: 0.4, signInRefused: true })
+    ).toEqual(error);
+  });
+
+  vaultIt('keeps offline ahead of a refused sign-in', () => {
+    expect(jobsMarkRing({ ...AT_REST, kind: 'offline', signInRefused: true })).toEqual({
+      shape: 'fill',
+      tone: 'warning',
+      fraction: 1,
+    });
+  });
+});
+
+describe('markProgress', () => {
+  const SYNCING = { state: SyncState.Syncing, completed: 3, total: 12 };
+
+  it('reads the running job by its percent, or its counts when it has no percent', () => {
+    expect(markProgress([job('detection', { state: 'running', percent: 40 })], null)).toBe(0.4);
+    expect(markProgress([job('cutover', { state: 'running', completed: 3, total: 4 })], null)).toBe(
+      0.75
+    );
+  });
+
+  it('averages the running jobs, and knows no length when one of them has none', () => {
+    expect(
+      markProgress(
+        [
+          job('detection', { state: 'running', percent: 20 }),
+          job('cutover', { state: 'running', completed: 3, total: 5 }),
+        ],
+        null
+      )
+    ).toBeCloseTo(0.4);
+    expect(
+      markProgress(
+        [job('detection', { state: 'running', percent: 20 }), job('cutover', { state: 'running' })],
+        null
+      )
+    ).toBeNull();
+  });
+
+  it('reads a sync with no job running by its steps, and none before the first is counted', () => {
+    expect(markProgress([job('detection')], SYNCING)).toBe(0.25);
+    expect(markProgress([], { ...SYNCING, completed: 0, total: 0 })).toBeNull();
+    expect(markProgress([], { ...SYNCING, state: SyncState.Idle })).toBeNull();
+    expect(markProgress([], null)).toBeNull();
+  });
+
+  vaultIt('keeps the share between none and all', () => {
+    expect(markProgress([job('detection', { state: 'running', percent: 140 })], null)).toBe(1);
+    expect(markProgress([], { ...SYNCING, completed: 14 })).toBe(1);
   });
 });

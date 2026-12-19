@@ -150,7 +150,7 @@ describe('the one ask a session may raise', () => {
     const surfaces = launchSurfaces({
       ...quiet,
       ...quietPeriod,
-      ...eligible('seriesConsent', 'support', 'support'),
+      ...eligible('garmin', 'support', 'support'),
     });
     expect(surfaces.ask).toBeNull();
   });
@@ -160,7 +160,7 @@ describe('the one ask a session may raise', () => {
       ...quiet,
       ...quietPeriod,
       restoreOffered: true,
-      ...eligible('seriesConsent', 'support', 'support'),
+      ...eligible('garmin', 'support', 'support'),
     });
     expect(surfaces.ask).toBe('restore');
   });
@@ -176,14 +176,14 @@ describe('the one ask a session may raise', () => {
     expect(surfaces.ask).toBe('tourOffer');
   });
 
-  it('offers the tour in the quiet period after the restore offer, and holds the series and support asks', () => {
-    const asks = eligible('support', 'seriesConsent', 'tourOffer');
+  it('offers the tour in the quiet period after the restore offer, and holds the Garmin and support asks', () => {
+    const asks = eligible('support', 'garmin', 'tourOffer');
     expect(launchSurfaces({ ...quiet, ...quietPeriod, restoreOffered: true, ...asks }).ask).toBe(
       'restore'
     );
     expect(launchSurfaces({ ...quiet, ...quietPeriod, ...asks }).ask).toBe('tourOffer');
     expect(
-      launchSurfaces({ ...quiet, ...quietPeriod, ...eligible('support', 'seriesConsent') }).ask
+      launchSurfaces({ ...quiet, ...quietPeriod, ...eligible('support', 'garmin') }).ask
     ).toBeNull();
   });
 
@@ -197,14 +197,14 @@ describe('the one ask a session may raise', () => {
     expect(surfaces.ask).toBeNull();
   });
 
-  it('asks the series download alone on a second day of use with the tour unseen', () => {
+  it('asks the tour before the Garmin offer on a second day of use', () => {
     const surfaces = launchSurfaces({
       ...quiet,
       firstSyncSettled: true,
       useDays: 2,
-      ...eligible('support', 'tourOffer', 'seriesConsent'),
+      ...eligible('support', 'tourOffer', 'garmin'),
     });
-    expect(surfaces.ask).toBe('seriesConsent');
+    expect(surfaces.ask).toBe('tourOffer');
   });
 
   it('asks nothing on a second day of use when no sync has settled', () => {
@@ -212,7 +212,7 @@ describe('the one ask a session may raise', () => {
       ...quiet,
       firstSyncSettled: false,
       useDays: 2,
-      ...eligible('seriesConsent', 'support'),
+      ...eligible('garmin', 'support'),
     });
     expect(surfaces.ask).toBeNull();
     expect(
@@ -220,8 +220,8 @@ describe('the one ask a session may raise', () => {
     ).toBeNull();
   });
 
-  it('asks the first eligible in order: restore, series, tour, support', () => {
-    const order: LaunchAsk[] = ['seriesConsent', 'tourOffer', 'support'];
+  it('asks the first eligible in order: restore, sections, tour, support', () => {
+    const order: LaunchAsk[] = ['sectionsChanged', 'tourOffer', 'support'];
     order.forEach((ask, i) => {
       const later = order.slice(i);
       expect(launchSurfaces({ ...quiet, eligibleAsks: [...later].reverse() }).ask).toBe(ask);
@@ -239,7 +239,7 @@ describe('the one ask a session may raise', () => {
     const surfaces = launchSurfaces({
       ...quiet,
       sessionAsk: 'support',
-      ...eligible('seriesConsent', 'support'),
+      ...eligible('garmin', 'support'),
     });
     expect(surfaces.ask).toBe('support');
   });
@@ -247,7 +247,7 @@ describe('the one ask a session may raise', () => {
   it('hands nothing on once the ask that took the slot is answered', () => {
     const surfaces = launchSurfaces({
       ...quiet,
-      sessionAsk: 'seriesConsent',
+      sessionAsk: 'garmin',
       ...eligible('tourOffer', 'support'),
     });
     expect(surfaces.ask).toBeNull();
@@ -376,9 +376,8 @@ describe('the notification card', () => {
     expect(asked({ tourOpen: true })).toBeNull();
   });
 
-  it('yields to the sections notice, the series consent and the tour offer', () => {
+  it('yields to the sections notice and the tour offer', () => {
     expect(asked(eligible('notifications', 'sectionsChanged'))).toBe('sectionsChanged');
-    expect(asked(eligible('notifications', 'seriesConsent'))).toBe('seriesConsent');
     expect(asked(eligible('notifications', 'tourOffer'))).toBe('tourOffer');
   });
 
@@ -440,7 +439,7 @@ describe('the quiet period across launches', () => {
       ...quiet,
       firstSyncSettled: usage.firstSyncSettled,
       useDays: usage.usageLoaded ? usage.useDays : null,
-      ...eligible('seriesConsent', 'tourOffer', 'support'),
+      ...eligible('garmin', 'tourOffer', 'support'),
       ...facts,
     });
   }
@@ -469,23 +468,23 @@ describe('the quiet period across launches', () => {
     for (const hour of [13, 21]) {
       await launchAt(0, hour);
       expect(verdict().ask).toBe('tourOffer');
-      expect(verdict(eligible('seriesConsent', 'support')).ask).toBeNull();
+      expect(verdict(eligible('garmin', 'support')).ask).toBeNull();
       expect(verdict({ restoreOffered: true }).ask).toBe('restore');
     }
   });
 
-  it('ends on the next local day once the sync has settled, and asks the series card alone', async () => {
+  it('ends on the next local day once the sync has settled, and asks the Garmin offer alone', async () => {
     await launchAt(0, 9);
     useWhatsNewStore.getState().noteSyncSettledClean();
     await launchAt(1, 8);
-    expect(verdict().ask).toBe('seriesConsent');
+    expect(verdict(eligible('garmin', 'support')).ask).toBe('garmin');
   });
 
   it('ends on the next local day for a library that settled with no intervals.icu', async () => {
     await launchAt(0, 9);
     noteLibrarySettled(true);
     await launchAt(1, 8);
-    expect(verdict().ask).toBe('seriesConsent');
+    expect(verdict(eligible('garmin', 'support')).ask).toBe('garmin');
   });
 
   it('holds on a second day of use when the first sync never settled', async () => {
@@ -493,7 +492,7 @@ describe('the quiet period across launches', () => {
     await launchAt(1, 8);
     expect(useWhatsNewStore.getState().useDays).toBe(2);
     expect(verdict().ask).toBe('tourOffer');
-    expect(verdict(eligible('seriesConsent', 'support')).ask).toBeNull();
+    expect(verdict(eligible('garmin', 'support')).ask).toBeNull();
   });
 
   it('keeps a settle noted before the row was read', async () => {
@@ -507,8 +506,8 @@ describe('the quiet period across launches', () => {
 });
 
 describe('the sections-changed ask', () => {
-  it('is picked ahead of the series consent and the tour offer', () => {
-    const asks = eligible('tourOffer', 'seriesConsent', 'sectionsChanged', 'support');
+  it('is picked ahead of the tour offer', () => {
+    const asks = eligible('tourOffer', 'sectionsChanged', 'support');
     expect(launchSurfaces({ ...quiet, ...asks }).ask).toBe('sectionsChanged');
   });
 
@@ -531,9 +530,7 @@ describe('the sections-changed ask', () => {
   });
 
   vaultIt('is never picked when it is not eligible', () => {
-    expect(launchSurfaces({ ...quiet, ...eligible('seriesConsent') }).ask).toBe('seriesConsent');
-    expect(
-      launchSurfaces({ ...quiet, ...quietPeriod, ...eligible('seriesConsent') }).ask
-    ).toBeNull();
+    expect(launchSurfaces({ ...quiet, ...eligible('garmin') }).ask).toBe('garmin');
+    expect(launchSurfaces({ ...quiet, ...quietPeriod, ...eligible('garmin') }).ask).toBeNull();
   });
 });

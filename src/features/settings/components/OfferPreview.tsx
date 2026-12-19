@@ -14,7 +14,6 @@ import { GarminOfferCardBody } from './GarminOfferCard';
 import { NotificationsCardView } from './NotificationsCard';
 import { RestoreOfferCardView } from './RestoreOfferCard';
 import { SectionsChangedCardView } from './SectionsChangedCard';
-import { StreamConsentCardView } from './StreamConsentCard';
 import { TourOfferCardView } from './TourOfferCard';
 import { WhatsNewCardView } from './WhatsNewCard';
 import type { LaunchAsk } from '../lib/launchSurfaces';
@@ -62,9 +61,6 @@ export const OFFER_PREVIEWS: Record<PreviewableOffer, () => React.JSX.Element> =
       open={noop}
       openProgress={noop}
     />
-  ),
-  seriesConsent: () => (
-    <StreamConsentCardView estimateRequests={800} estimateMegabytes={60} start={noop} stop={noop} />
   ),
   tourOffer: () => (
     <TourOfferCardView offer={{ kind: 'tour', held: [] }} open={noop} dismiss={noop} />

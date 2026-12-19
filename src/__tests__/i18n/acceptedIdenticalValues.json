@@ -1,5 +1,6 @@
 {
   "da": {
+    "notice.offline": "Offline is the same word in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.import.strength.start": "Start is the same word in this language.",
@@ -58,7 +59,6 @@
     "sections.legendPr": "Conventional training or recording abbreviation.",
     "sections.liftGround": "Danish word or phrase with the same spelling.",
     "settings.cutoverStop": "Danish word or phrase with the same spelling.",
-    "settings.storageDatabase": "Established Danish loanword or technical term.",
     "statsScreen.lthr": "Conventional training or recording abbreviation.",
     "strength.muscles.biceps": "Danish anatomical term or abbreviation with the same spelling.",
     "strength.muscles.quadriceps": "Danish anatomical term or abbreviation with the same spelling.",
@@ -285,6 +285,7 @@
     "backgroundJobs.headerOffline": "Established Danish loanword or technical term."
   },
   "de-CH": {
+    "notice.offline": "Offline is the same word in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.import.strength.start": "Start is the same word in this language.",
@@ -517,6 +518,7 @@
     "backgroundJobs.headerOffline": "Established Swiss German loanword or technical term."
   },
   "de-DE": {
+    "notice.offline": "Offline is the same word in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.import.strength.start": "Start is the same word in this language.",
@@ -1545,6 +1547,7 @@
     "stats.vsSpan": "The abbreviation vs and a placeholder, the same in this language."
   },
   "it": {
+    "notice.offline": "Offline is the same word in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
@@ -1605,7 +1608,6 @@
     "sections.correlationVarStress": "Established loanword with the same spelling.",
     "sections.legendPr": "Conventional training or recording abbreviation.",
     "settings.account": "Established Italian loanword or technical term.",
-    "settings.storageDatabase": "Established Italian loanword or technical term.",
     "statsScreen.lthr": "Conventional training or recording abbreviation.",
     "support.forum": "Italian word or phrase with the same spelling.",
     "systemSurfaces.sport": "Italian sport name or established sport loanword.",
@@ -1883,6 +1885,7 @@
     "stats.vsSpan": "The abbreviation vs and a placeholder, the same in this language."
   },
   "nl": {
+    "notice.offline": "Offline is the same word in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.import.strength.start": "Start is the same word in this language.",
@@ -1972,7 +1975,6 @@
     "settings.account": "Established Dutch loanword or technical term.",
     "settings.heatmapGeneration": "Established Dutch loanword or technical term.",
     "settings.routesCount": "Dutch word or phrase with the same spelling.",
-    "settings.storageDatabase": "Established Dutch loanword or technical term.",
     "settings.storageHeatmap": "Established Dutch loanword or technical term.",
     "settings.storageVector": "Dutch word or phrase with the same spelling.",
     "settings.unitsAuto": "Abbreviation of the Dutch label with the same spelling.",
@@ -2528,6 +2530,7 @@
     "backgroundJobs.headerOffline": "Established Polish loanword or technical term."
   },
   "pt-BR": {
+    "notice.offline": "Offline is the same word in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",

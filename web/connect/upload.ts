@@ -307,10 +307,7 @@ const alreadyHeldJob: Methods['import.status']['result'] = {
   ambiguous: 0,
   current: null,
   failures: [],
-  storedKeys: [],
-  ambiguousKeys: [],
   runId: null,
-  rows: [],
 };
 
 /**
@@ -478,7 +475,7 @@ export async function importArchive(host: ImportHost, file: File): Promise<void>
             answer = resolve;
           });
           decide = answer;
-          show({ phase: 'previewed', preview });
+          show({ phase: 'previewed', preview, importId: id });
           if (cancelled) answer(false);
           decision = await answered;
           decide = null;

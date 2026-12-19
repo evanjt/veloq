@@ -24,12 +24,23 @@ pub enum BackgroundJob {
     LibraryCheck,
     PartRepair,
     TemperatureBackfill,
+    /// The pass that writes again, from what the phone keeps, the parts of a
+    /// ride stored under an older derivation version.
+    PartRederive,
     /// The intervals.icu sync, the default pass or one date window.
     Sync,
+    /// The download of the original files intervals.icu keeps.
+    OriginalFiles,
+    /// The pull of rides and their files from Garmin.
+    GarminPull,
+    /// An import of a collection of activity files.
+    CollectionImport,
+    /// A backup of the record, its packs or its wellness.
+    Backup,
 }
 
 impl BackgroundJob {
-    pub(crate) const ALL: [Self; 9] = [
+    pub(crate) const ALL: [Self; 14] = [
         Self::Detection,
         Self::ElevationBackfill,
         Self::StreamBackfill,
@@ -38,7 +49,12 @@ impl BackgroundJob {
         Self::LibraryCheck,
         Self::PartRepair,
         Self::TemperatureBackfill,
+        Self::PartRederive,
         Self::Sync,
+        Self::OriginalFiles,
+        Self::GarminPull,
+        Self::CollectionImport,
+        Self::Backup,
     ];
 
     /// The stored token, which is also the id the app names the job by.
@@ -52,7 +68,12 @@ impl BackgroundJob {
             Self::LibraryCheck => "libraryCheck",
             Self::PartRepair => "partRepair",
             Self::TemperatureBackfill => "temperatureBackfill",
+            Self::PartRederive => "partRederive",
             Self::Sync => "sync",
+            Self::OriginalFiles => "originalFiles",
+            Self::GarminPull => "garminPull",
+            Self::CollectionImport => "collectionImport",
+            Self::Backup => "backup",
         }
     }
 
@@ -210,7 +231,8 @@ pub const HISTORY_SHOWN: u32 = 50;
 #[uniffi(name = "FfiJobRun")]
 pub struct JobRun {
     /// detection, elevationBackfill, streamBackfill, cutover, passRecount,
-    /// libraryCheck, partRepair or temperatureBackfill.
+    /// libraryCheck, partRepair, temperatureBackfill, partRederive, sync,
+    /// originalFiles, garminPull, collectionImport or backup.
     pub job: BackgroundJob,
     /// When the run finished, in epoch milliseconds, from
     /// [`super::attempts::now_ms`].

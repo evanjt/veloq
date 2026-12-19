@@ -31,7 +31,7 @@ import {
 import { MapSheetHandle } from '@/shared/ui/MapSheetHandle';
 import { AttributionOverlay } from '@/features/maps/components/AttributionOverlay';
 import { MapSheetHostContext, MapSheetHostSheet } from '@/shared/app/MapSheetHost';
-import { SHEET_CORNER_RADIUS, colors, spacing } from '@/theme';
+import { SHEET_CORNER_RADIUS, spacing } from '@/theme';
 import { useMapSheetCreditStore } from '@/shared/app/mapSheetCredit';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -670,19 +670,21 @@ describe('the screen at each stop', () => {
     }
   });
 
-  it('keeps back and the title in the header at Full, on an opaque bar, and drops its actions', () => {
+  it('keeps the map strip free of a title bar at Full, with back and no actions', () => {
+    const back = () => 'back';
     const atRest = {
       ...overMapHeaderOptions({ title: 'Harbour loop', isDark: false }),
+      headerLeft: back,
       headerRight: () => 'menu',
     };
-    expect(mapSheetHeaderOptions(atRest, 'map', false)).toBe(atRest);
+    expect(mapSheetHeaderOptions(atRest, 'map')).toBe(atRest);
 
-    const atFull = mapSheetHeaderOptions(atRest, 'card', false);
-    expect(atFull.title).toBe('Harbour loop');
+    const atFull = mapSheetHeaderOptions(atRest, 'card');
     expect(atFull.headerRight?.()).toBeNull();
-    expect('headerLeft' in atFull && atFull.headerLeft).toBeFalsy();
-    expect(atFull.headerStyle.backgroundColor).toBe(colors.surface);
-    expect(atFull.headerTitleStyle.color).toBe(colors.textPrimary);
+    expect('headerLeft' in atFull && atFull.headerLeft).toBe(back);
+    expect(atFull.headerTransparent).toBe(true);
+    expect(atFull.headerStyle.backgroundColor).toBe('transparent');
+    expect(atFull.headerTitle).toBe('');
   });
 
   describe('the credit on the sheet', () => {

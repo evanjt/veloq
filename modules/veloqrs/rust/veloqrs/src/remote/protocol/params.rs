@@ -1848,6 +1848,68 @@ pub struct FfiLinkImportPreview {
     pub preview: Option<crate::ffi_types::FfiImportPreview>,
 }
 
+/// What `import.summary` answers: what importing the scanned archive would do,
+/// as the app's own preview reads it. `summary` is null until the import has
+/// been scanned.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkImportSummary {
+    pub summary: Option<crate::ffi_types::FfiImportSummary>,
+}
+
+/// Which import `import.result` reads: one the link holds by its id, or a
+/// past run of the phone's history by its run id. `importId` wins when both
+/// are given.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkImportResultAsk {
+    /// Unit: identifier.
+    #[serde(default)]
+    pub import_id: Option<u32>,
+    /// Unit: identifier.
+    #[serde(default)]
+    pub run_id: Option<u32>,
+}
+
+/// What `import.result` answers: what the import did. `result` is null when
+/// the import has not been scanned or no such run exists.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkImportResult {
+    pub result: Option<crate::ffi_types::FfiImportResult>,
+}
+
+/// Which page of an import's result `import.resultPage` reads: the import by
+/// its id, or a past run by its run id (`importId` wins when both are given),
+/// the outcome to list, for a failed page the one reason to narrow to (the
+/// empty string meaning none was recorded), and the page.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkImportResultPageAsk {
+    /// Unit: identifier.
+    #[serde(default)]
+    pub import_id: Option<u32>,
+    /// Unit: identifier.
+    #[serde(default)]
+    pub run_id: Option<u32>,
+    pub filter: crate::ffi_types::FfiImportOutcomeFilter,
+    #[serde(default)]
+    pub reason: Option<String>,
+    /// Unit: count.
+    pub offset: u32,
+    /// At most 500.
+    /// Unit: count.
+    pub limit: u32,
+}
+
+/// What `import.resultPage` answers: the entries of the page, empty when
+/// there is no such import or run.
+#[derive(Debug, Clone, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkImportResultPage {
+    pub entries: Vec<crate::ffi_types::FfiImportResultEntry>,
+}
+
 /// A file the import job could not make a ride of.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -1855,20 +1917,6 @@ pub struct FfiLinkImportFailure {
     pub name: String,
     pub key: Option<String>,
     pub reason: String,
-}
-
-/// One ride an import stored, as the result table draws it.
-#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
-pub struct FfiLinkImportRow {
-    pub key: String,
-    pub name: String,
-    pub sport_type: String,
-    /// Unix seconds.
-    pub date: crate::WholeNumber,
-    /// `stored`, or `duplicate` for a ride stored although more than one row
-    /// could be it.
-    pub outcome: String,
 }
 
 /// What `import.status` answers: where one import stands and what its job has
@@ -1901,21 +1949,11 @@ pub struct FfiLinkImportStatus {
     pub ambiguous: u32,
     pub current: Option<String>,
     pub failures: Vec<FfiLinkImportFailure>,
-    /// The keys of the rows the job stored, the first few hundred.
-    #[serde(default)]
-    pub stored_keys: Vec<String>,
-    /// The keys of the stored rows that are counted in `ambiguous`.
-    #[serde(default)]
-    pub ambiguous_keys: Vec<String>,
     /// The import run the job is, the id `feed.page` narrows to by
     /// `filters.importRun`. None before a scan has made one.
     /// Unit: identifier.
     #[serde(default)]
     pub run_id: Option<u32>,
-    /// The first few hundred rides the job stored, newest start first, each
-    /// with what a table needs to sort and draw it.
-    #[serde(default)]
-    pub rows: Vec<FfiLinkImportRow>,
 }
 
 /// What `fitness.screen` is asked: the spans the decoupling ride and the

@@ -51,7 +51,6 @@ export { accountSubtitle } from './lib/accountSubtitle';
 export { ExperimentalFeatures } from './components/ExperimentalFeatures';
 export { ExperimentalOnly } from './components/ExperimentalOnly';
 export { GarminAccountOnly } from './components/GarminAccountOnly';
-export { StreamConsentCard } from './components/StreamConsentCard';
 export { useDebugStore, initialiseDebugStore } from './stores/DebugStore';
 export { useExperimental, useGarminAccountShown } from './lib/experimental';
 export {

@@ -802,12 +802,40 @@ mod linked {
             Some(2)
         );
 
+        let summary = read("import.summary", json!({"importId": id}));
+        let summary = &summary["result"]["summary"];
+        assert_eq!(summary["totals"]["new"], 2, "{summary}");
+        assert_eq!(summary["possibleDuplicates"], 0, "{summary}");
+        assert_eq!(summary["confirmed"], false, "{summary}");
+        assert_eq!(summary["years"].as_array().map(Vec::len), Some(1));
+        let unscanned = read("import.summary", json!({"importId": id + 1_000}));
+        assert!(unscanned["result"]["summary"].is_null(), "{unscanned}");
+
         let confirmed = write("import.confirm", json!({"importId": id}));
         assert!(confirmed["error"].is_null(), "{confirmed}");
         let done = status_past(id, &["scanned", "running"]);
         assert_eq!(done["result"]["state"], "done", "{done}");
         assert_eq!(done["result"]["stored"], 2, "{done}");
         assert_eq!(rows(), 2);
+
+        let result = read("import.result", json!({"importId": id}));
+        let result = &result["result"]["result"];
+        assert_eq!(result["state"], "done", "{result}");
+        assert_eq!(result["stored"], 2, "{result}");
+        assert_eq!(result["runId"], status(id)["result"]["runId"], "{result}");
+        let by_run = read("import.result", json!({"runId": result["runId"]}));
+        assert_eq!(by_run["result"]["result"], *result, "{by_run}");
+        let unscanned = read("import.result", json!({"importId": id + 1_000}));
+        assert!(unscanned["result"]["result"].is_null(), "{unscanned}");
+        let page = read(
+            "import.resultPage",
+            json!({"importId": id, "filter": "stored", "offset": 0, "limit": 10}),
+        );
+        assert_eq!(
+            page["result"]["entries"].as_array().map(Vec::len),
+            Some(2),
+            "{page}"
+        );
 
         let unknown = status(id + 1_000);
         assert_eq!(unknown["result"]["state"], "idle", "{unknown}");

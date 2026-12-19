@@ -377,6 +377,7 @@ impl PersistentEngine {
             start_local: wall_clock(start),
             start_utc: Some(start),
             sport: ACTIVITY_TYPE.to_string(),
+            elapsed_secs: None,
         };
         match place_by_identity(&self.db, Some(&identity))? {
             Placed::Held(row) | Placed::Declared(row) | Placed::Same(row) => return Ok(Some(row)),

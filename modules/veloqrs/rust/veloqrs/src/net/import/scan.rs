@@ -11,10 +11,13 @@
 //! entries classed new or enhances, without asking again what the scan
 //! settled.
 //!
-//! A scan is not an import: one stopped before its end is removed, and no
-//! history keeps it.
+//! A scan is not an import, and no history keeps it. One the athlete cancels,
+//! or whose collection cannot be read or has changed, is removed with its
+//! entries. One a process ends inside keeps its run as `scanning`, each entry
+//! it recorded advancing the run's next entry, and [`resume`] walks it on from
+//! there.
 
-use super::{Halt, now, write};
+use super::{Halt, ROUTE_REASON, now, write};
 use crate::net::garmin::ingest::FileRide;
 use crate::persistence::import_runs::{self, Class, ClassCounts, FileFacts, Origin, ScannedEntry};
 use crate::persistence::origin::{file_digest, file_source_key_of_digest};
@@ -33,14 +36,34 @@ pub struct Scan {
     pub counts: ClassCounts,
 }
 
+/// Where a scan stands, handed to its observer when its run opens and after
+/// each entry it records.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Reading {
+    pub run_id: i64,
+    /// Entries read, over every walk of the run.
+    pub read: u32,
+    /// Entries in the collection when it says so before it is walked.
+    pub total: Option<u32>,
+    /// The entry last recorded.
+    pub current: Option<String>,
+}
+
+/// Told where the scan stands. Breaking stops the scan and keeps its run, as
+/// a process ending would.
+pub(crate) type Observer<'a> = &'a mut dyn FnMut(&Reading) -> ControlFlow<()>;
+
 /// Scan the collection at `path`, handed over through `origin`, into the
 /// library open at `install`. Stops before the next entry when `cancel` is
-/// set, and a scan stopped or failed before its end leaves no run.
+/// set. A scan the athlete cancels, or whose collection cannot be read, leaves
+/// no run; one that stops because the library cannot be written, or because
+/// `observe` breaks, keeps its run, which [`resume`] goes on with.
 pub(crate) fn scan(
     install: u64,
     path: &Path,
     origin: Origin,
     cancel: &AtomicBool,
+    observe: Observer<'_>,
 ) -> Result<Scan, Halt> {
     let collection = walk::identity(path).map_err(|e| Halt::Unreadable(e.0))?;
     let label = path
@@ -62,43 +85,146 @@ pub(crate) fn scan(
         log::warn!("veloqrs: [import] the scan's run did not open: {e}");
         Halt::Unstorable
     })?;
+    walk_run(
+        install,
+        path,
+        Start {
+            run_id,
+            next_entry: 0,
+            counts: ClassCounts::default(),
+            digests: HashSet::new(),
+        },
+        cancel,
+        observe,
+    )
+}
 
-    let mut counts = ClassCounts::default();
-    let mut digests = HashSet::new();
-    let mut entries = 0_u64;
-    let mut halt = None;
-    let walked = walk::walk(path, 0, &mut |idx, entry| {
-        if cancel.load(Ordering::SeqCst) {
-            halt = Some(Halt::Cancelled);
-            return ControlFlow::Break(());
-        }
-        let scanned = classify(idx, entry, &mut digests);
-        let written = write(install, |e| {
-            import_runs::record_scanned(&e.db, run_id, &scanned, now())
-        });
-        match written {
-            Some(Ok(())) => {}
-            Some(Err(e)) => {
-                log::warn!("veloqrs: [import] {} was not recorded: {e}", scanned.path);
+/// Go on with the scan `run_id` a process ended inside, from its next entry,
+/// when its collection is still the one it began. A collection that changed or
+/// cannot be read leaves no run.
+pub(crate) fn resume(
+    install: u64,
+    run_id: i64,
+    path: &Path,
+    cancel: &AtomicBool,
+    observe: Observer<'_>,
+) -> Result<Scan, Halt> {
+    let same = walk::identity(path).map_err(|e| Halt::Unreadable(e.0));
+    let held = write(install, |e| {
+        let run = import_runs::run(&e.db, run_id)?;
+        let counts = import_runs::class_counts(&e.db, run_id)?;
+        let digests = import_runs::scanned_digests(&e.db, run_id)?;
+        Ok::<_, rusqlite::Error>((run, counts, digests))
+    })
+    .ok_or(Halt::Unstorable)?;
+    let (run, counts, digests) = held.map_err(|e| {
+        log::warn!("veloqrs: [import] the scan to resume was not read: {e}");
+        Halt::Unstorable
+    })?;
+    let Some(run) = run else {
+        return Err(Halt::Unstorable);
+    };
+    let changed = match &same {
+        Ok(digest) => run.collection_digest.as_deref() != Some(digest.as_str()),
+        Err(_) => true,
+    };
+    if changed {
+        forget(install, run_id);
+        return Err(same.err().unwrap_or_else(|| {
+            Halt::Unreadable("the collection changed since the scan began".to_string())
+        }));
+    }
+    walk_run(
+        install,
+        path,
+        Start {
+            run_id,
+            next_entry: run.next_entry,
+            counts,
+            digests,
+        },
+        cancel,
+        observe,
+    )
+}
+
+/// Where a walk of a scan's run begins.
+struct Start {
+    run_id: i64,
+    next_entry: u64,
+    counts: ClassCounts,
+    /// Every file the run has read, so the same bytes twice are one ride.
+    digests: HashSet<String>,
+}
+
+fn walk_run(
+    install: u64,
+    path: &Path,
+    start: Start,
+    cancel: &AtomicBool,
+    observe: Observer<'_>,
+) -> Result<Scan, Halt> {
+    let Start {
+        run_id,
+        next_entry,
+        mut counts,
+        mut digests,
+    } = start;
+    let total = walk::entry_total(path).and_then(|total| u32::try_from(total).ok());
+    let reading = |entries: u64, current: Option<String>| Reading {
+        run_id,
+        read: u32::try_from(entries).unwrap_or(u32::MAX),
+        total,
+        current,
+    };
+    let mut entries = next_entry;
+    let mut halt = observe(&reading(entries, None))
+        .is_break()
+        .then_some(Halt::Unstorable);
+    let walked = if halt.is_some() {
+        Ok(ControlFlow::Break(()))
+    } else {
+        walk::walk(path, next_entry, &mut |idx, entry| {
+            if cancel.load(Ordering::SeqCst) {
+                halt = Some(Halt::Cancelled);
+                return ControlFlow::Break(());
+            }
+            let scanned = classify(idx, entry, &mut digests);
+            let written = write(install, |e| {
+                import_runs::record_scanned(&e.db, run_id, &scanned, now())
+            });
+            match written {
+                Some(Ok(())) => {}
+                Some(Err(e)) => {
+                    log::warn!("veloqrs: [import] {} was not recorded: {e}", scanned.path);
+                    halt = Some(Halt::Unstorable);
+                    return ControlFlow::Break(());
+                }
+                None => {
+                    halt = Some(Halt::Unstorable);
+                    return ControlFlow::Break(());
+                }
+            }
+            counts.add(scanned.class);
+            entries = idx + 1;
+            if observe(&reading(entries, Some(scanned.path))).is_break() {
                 halt = Some(Halt::Unstorable);
                 return ControlFlow::Break(());
             }
-            None => {
-                halt = Some(Halt::Unstorable);
-                return ControlFlow::Break(());
-            }
-        }
-        counts.add(scanned.class);
-        entries = idx + 1;
-        ControlFlow::Continue(())
-    });
+            ControlFlow::Continue(())
+        })
+    };
     let halt = match walked {
         Err(e) => Some(Halt::Unreadable(e.0)),
         Ok(_) => halt,
     };
-    if let Some(halt) = halt {
-        forget(install, run_id);
-        return Err(halt);
+    match halt {
+        Some(Halt::Unstorable) => return Err(Halt::Unstorable),
+        Some(halt) => {
+            forget(install, run_id);
+            return Err(halt);
+        }
+        None => {}
     }
     write(install, |e| {
         import_runs::end_scan(&e.db, run_id, entries, now())
@@ -109,7 +235,7 @@ pub(crate) fn scan(
 }
 
 /// Remove a scan that did not reach its end, with its entries.
-fn forget(install: u64, run_id: i64) {
+pub(super) fn forget(install: u64, run_id: i64) {
     let removed = write(install, |e| {
         e.db.execute("DELETE FROM import_entries WHERE run_id = ?1", [run_id])?;
         e.db.execute("DELETE FROM import_runs WHERE id = ?1", [run_id])
@@ -182,7 +308,13 @@ fn classify(idx: u64, entry: Entry, digests: &mut HashSet<String>) -> ScannedEnt
     }
     let read = match read_ride(&bytes) {
         Ok(read) => read,
-        Err(reason) => {
+        Err(ReadFault::NotActivity { format }) => {
+            scanned.class = Class::NotActivity;
+            scanned.reason = Some(ROUTE_REASON.to_string());
+            scanned.facts.file_type = Some(format.to_string());
+            return scanned;
+        }
+        Err(ReadFault::Unreadable(reason)) => {
             scanned.class = Class::Unreadable;
             scanned.reason = Some(reason);
             return scanned;
@@ -312,11 +444,22 @@ fn whole_seconds(secs: Option<f64>) -> Option<i64> {
     secs.filter(|s| s.is_finite()).map(|s| s.round() as i64)
 }
 
+/// Why a file's ride could not be read.
+enum ReadFault {
+    /// A GPX or TCX with no timed recording, which is not an activity.
+    NotActivity { format: &'static str },
+    /// The file does not read.
+    Unreadable(String),
+}
+
 /// Read a file's ride: a GPX or TCX by the root element at its head, decoded
 /// whole since it is text, else a FIT by a peek.
-fn read_ride(bytes: &[u8]) -> Result<ReadRide, String> {
+fn read_ride(bytes: &[u8]) -> Result<ReadRide, ReadFault> {
     if let Some(decoded) = veloq_import::read_text_ride(bytes) {
-        let (activity, format) = decoded?;
+        let (activity, format) = decoded.map_err(|fault| match fault {
+            veloq_import::TextFault::NoRecording { format } => ReadFault::NotActivity { format },
+            veloq_import::TextFault::Failed(reason) => ReadFault::Unreadable(reason),
+        })?;
         return Ok(ReadRide {
             ride: FileRide {
                 start_unix: activity.start_unix,
@@ -325,6 +468,7 @@ fn read_ride(bytes: &[u8]) -> Result<ReadRide, String> {
                 sub_sport: activity.sub_sport,
                 device_serial: activity.serial_number,
                 created_unix: activity.time_created,
+                elapsed_secs: whole_seconds(activity.totals.elapsed_secs),
             },
             format,
             records: u32::try_from(activity.samples.len()).unwrap_or(u32::MAX),
@@ -333,10 +477,10 @@ fn read_ride(bytes: &[u8]) -> Result<ReadRide, String> {
             distance_m: activity.totals.distance,
         });
     }
-    let peeked = crate::fit::peek(bytes).map_err(|e| e.to_string())?;
+    let peeked = crate::fit::peek(bytes).map_err(|e| ReadFault::Unreadable(e.to_string()))?;
     let start_unix = peeked
         .start_unix
-        .ok_or_else(|| "the file holds no start time".to_string())?;
+        .ok_or_else(|| ReadFault::Unreadable("the file holds no start time".to_string()))?;
     Ok(ReadRide {
         ride: FileRide {
             start_unix,
@@ -345,6 +489,7 @@ fn read_ride(bytes: &[u8]) -> Result<ReadRide, String> {
             sub_sport: peeked.sub_sport,
             device_serial: peeked.serial_number,
             created_unix: peeked.time_created,
+            elapsed_secs: whole_seconds(peeked.elapsed_secs),
         },
         format: "fit",
         records: peeked.records,

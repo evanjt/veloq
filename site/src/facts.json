@@ -1,4 +1,9 @@
 {
+  "agent.activities": {
+    "value": 20,
+    "from": "modules/veloqrs/rust/veloq-link-client/src/tools.rs",
+    "symbol": "MAX_ACTIVITIES"
+  },
   "app.locales": {
     "value": [
       "en-AU",
@@ -21,6 +26,21 @@
     ],
     "from": "src/i18n/types.ts",
     "symbol": "SUPPORTED_LOCALES"
+  },
+  "backup.keepMonths": {
+    "value": 12,
+    "from": "src/features/settings/lib/autobackup/backends/retention.ts",
+    "symbol": "KEEP_MONTHS"
+  },
+  "backup.keepNewest": {
+    "value": 7,
+    "from": "src/features/settings/lib/autobackup/backends/retention.ts",
+    "symbol": "KEEP_RECENT"
+  },
+  "backup.keepWeeks": {
+    "value": 8,
+    "from": "src/features/settings/lib/autobackup/backends/retention.ts",
+    "symbol": "KEEP_WEEKS"
   },
   "cli.veloq": {
     "value": "Reach the Veloq library on your phone from this computer\n\nUsage: veloq [OPTIONS] <COMMAND>\n\nCommands:\n  pair     Pair this computer with the phone: scan the code shown with Veloq\n  phones   List the phones announcing the link on this network, and the paired one\n  import   Import ride files: scan them here, send what the phone lacks, show its preview\n  export   Export the library into a folder\n  get      Ask the phone any read by its method name, with JSON params. A write is refused: use call\n  call     Call any method of the phone, reads and writes, with JSON params\n  dash     Watch the library in the terminal: twelve tabs over one held link, reads only. What was opened is kept on this computer, sealed, and shown while the phone is away\n  agent    Serve the library to an agent: a Model Context Protocol server on stdio, reads only. Pair first with `veloq pair`\n  methods  List every method, the right it needs and what it does\n  connect  Serve the Connect page on this computer and open it in the browser\n  relay    Run a relay that a phone and a computer meet through, when they cannot reach each other directly. The flags are `veloq relay --help`\n  help     Print this message or the help of the given subcommand(s)\n\nOptions:\n      --json                  Print one JSON object a line, for scripts\n      --phone <ADDR:PORT>     The phone's direct address, as Linked devices shows it, tried before the relay [env: VELOQ_LINK_PHONE]\n      --relay <URL>           A relay of your own, in place of the default\n      --stun <HOST:PORT>      A STUN server of your own, in place of the default\n      --direct-only           Never use the relay\n      --state <PATH>          The file the pairing is kept in\n      --wait-limit <SECONDS>  The longest to wait for the phone to come back, in seconds. Waits for ever when absent\n  -h, --help                  Print help\n  -V, --version               Print version\n",
@@ -82,6 +102,144 @@
     "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
     "symbol": "Cli"
   },
+  "connect.port": {
+    "value": 29171,
+    "from": "modules/veloqrs/rust/veloq-cli/src/serve.rs",
+    "symbol": "DEFAULT_PORT"
+  },
+  "curves.distances": {
+    "value": [
+      100,
+      200,
+      300,
+      400,
+      500,
+      800,
+      1000,
+      1500,
+      1609,
+      2000,
+      3000,
+      3200,
+      4000,
+      5000,
+      8000,
+      10000,
+      15000,
+      21098,
+      30000,
+      42195
+    ],
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs",
+    "symbol": "PACE_DISTANCES"
+  },
+  "curves.durations": {
+    "value": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      10,
+      12,
+      15,
+      20,
+      25,
+      30,
+      40,
+      45,
+      60,
+      75,
+      90,
+      120,
+      150,
+      180,
+      210,
+      240,
+      270,
+      300,
+      330,
+      360,
+      390,
+      420,
+      450,
+      480,
+      510,
+      540,
+      570,
+      600,
+      660,
+      720,
+      780,
+      840,
+      900,
+      960,
+      1020,
+      1080,
+      1140,
+      1200,
+      1320,
+      1440,
+      1500,
+      1560,
+      1800,
+      2100,
+      2400,
+      2700,
+      3000,
+      3300,
+      3600,
+      4500,
+      5400,
+      7200
+    ],
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs",
+    "symbol": "POWER_DURATIONS"
+  },
+  "curves.eftpFallbackPercent": {
+    "value": 95,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs",
+    "symbol": "EFTP_FRACTION"
+  },
+  "curves.eftpWindowDays": {
+    "value": 90,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs",
+    "symbol": "EFTP_WINDOW_DAYS"
+  },
+  "curves.fitFromSeconds": {
+    "value": 180,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs",
+    "symbol": "FIT_FROM_S"
+  },
+  "curves.fitToSeconds": {
+    "value": 1200,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs",
+    "symbol": "FIT_TO_S"
+  },
+  "curves.maxRideHours": {
+    "value": 24,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs",
+    "symbol": "MAX_RIDE_S"
+  },
+  "dash.copyAnswers": {
+    "value": 512,
+    "from": "modules/veloqrs/rust/veloq-cli/src/copy.rs",
+    "symbol": "MOST"
+  },
+  "debug.unlockSeconds": {
+    "value": 6,
+    "from": "src/features/settings/components/DeveloperSection.tsx",
+    "symbol": "UNLOCK_WINDOW_MS"
+  },
+  "debug.unlockTaps": {
+    "value": 5,
+    "from": "src/features/settings/components/DeveloperSection.tsx",
+    "symbol": "UNLOCK_TAPS"
+  },
   "detection.ranges": {
     "value": {
       "proximityThreshold": {
@@ -122,6 +280,54 @@
     "from": "src/features/routes/lib/detectionParams.ts",
     "symbol": "DETECTION_PARAM_RANGES"
   },
+  "fitness.defaultDays": {
+    "value": {
+      "fitness": 42,
+      "fatigue": 7
+    },
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/screens/zones.rs",
+    "symbol": "DEFAULT_FITNESS_DAYS"
+  },
+  "fitness.mostDays": {
+    "value": 365,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs",
+    "symbol": "MAX_DAYS"
+  },
+  "fitness.rampDays": {
+    "value": 7,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/fitness_series.rs",
+    "symbol": "RAMP_DAYS"
+  },
+  "form.edges": {
+    "value": {
+      "highRisk": -30,
+      "optimal": -10,
+      "greyZone": 5,
+      "fresh": 25
+    },
+    "from": "modules/veloqrs/rust/veloqrs/src/form.rs",
+    "symbol": "FORM_ZONE_BOUNDS"
+  },
+  "garmin.firstWindowDays": {
+    "value": 30,
+    "from": "modules/veloqrs/rust/veloqrs/src/net/garmin/pull.rs",
+    "symbol": "FIRST_WINDOW_DAYS"
+  },
+  "garmin.overlapDays": {
+    "value": 30,
+    "from": "modules/veloqrs/rust/veloqrs/src/net/garmin/pull.rs",
+    "symbol": "OVERLAP_DAYS"
+  },
+  "garmin.skipsToGiveUp": {
+    "value": 3,
+    "from": "modules/veloqrs/rust/veloqrs/src/net/garmin/pull.rs",
+    "symbol": "SKIPS_TO_GIVE_UP"
+  },
+  "garmin.wellnessTrailingDays": {
+    "value": 7,
+    "from": "modules/veloqrs/rust/veloqrs/src/net/garmin/pull.rs",
+    "symbol": "WELLNESS_TRAILING_DAYS"
+  },
   "hosts.authProxy": {
     "value": "https://auth.veloq.fit",
     "from": "src/features/auth/constants.ts",
@@ -152,15 +358,146 @@
     "from": "modules/veloqrs/rust/veloqrs/src/remote/import.rs",
     "symbol": "MAX_BYTES"
   },
+  "insights.asked": {
+    "value": {
+      "historyLimit": 20,
+      "rankedLimit": 50,
+      "activeWindowDays": 28,
+      "efficiencyPerSport": 5,
+      "efficiencyMinHrChangeBpm": 1,
+      "efficiencyLimit": 2,
+      "efficiencyMinEfforts": 3,
+      "hrvWindowDays": 7,
+      "sectionChangeWindowDays": 14,
+      "staleThresholdDays": 30,
+      "staleMinGainPercent": 3,
+      "staleMaxOpportunities": 3,
+      "staleMinTraversals": 2,
+      "recentPrWindowDays": 14,
+      "recentPrMinOutings": 3
+    },
+    "from": "src/features/insights/lib/insightsAsk.json",
+    "symbol": "limits"
+  },
+  "insights.confidenceWeight": {
+    "value": 30,
+    "from": "src/features/insights/lib/config.ts",
+    "symbol": "confidenceWeight"
+  },
+  "insights.efficiencyChangePercent": {
+    "value": 2,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs",
+    "symbol": "MIN_EFFICIENCY_CHANGE"
+  },
+  "insights.efficiencyDirectionEfforts": {
+    "value": 8,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs",
+    "symbol": "MIN_EFFICIENCY_DIRECTION_EFFORTS"
+  },
+  "insights.ftpFallWatts": {
+    "value": 10,
+    "from": "src/features/insights/lib/config.ts",
+    "symbol": "minFtpDeclineWatts"
+  },
+  "insights.ftpRiseWatts": {
+    "value": 5,
+    "from": "src/features/insights/lib/config.ts",
+    "symbol": "minFtpChangeWatts"
+  },
+  "insights.maxPerCategory": {
+    "value": 2,
+    "from": "src/features/insights/lib/config.ts",
+    "symbol": "maxPerCategory"
+  },
+  "insights.maxTotal": {
+    "value": 8,
+    "from": "src/features/insights/lib/config.ts",
+    "symbol": "maxTotal"
+  },
+  "insights.paceFallPercent": {
+    "value": 2,
+    "from": "src/features/insights/lib/config.ts",
+    "symbol": "minPaceDeclinePercent"
+  },
+  "insights.priorityStep": {
+    "value": 25,
+    "from": "src/features/insights/lib/config.ts",
+    "symbol": "priorityStep"
+  },
+  "insights.rankingWeight": {
+    "value": 20,
+    "from": "src/features/insights/lib/config.ts",
+    "symbol": "rankingWeight"
+  },
+  "insights.sectionStories": {
+    "value": 2,
+    "from": "src/features/insights/lib/config.ts",
+    "symbol": "sectionStories"
+  },
+  "insights.signalCeiling": {
+    "value": 2,
+    "from": "src/features/insights/lib/config.ts",
+    "symbol": "signalCeilingDelta"
+  },
+  "insights.signalFloor": {
+    "value": 0.5,
+    "from": "src/features/insights/lib/config.ts",
+    "symbol": "signalFloorDelta"
+  },
+  "insights.strengthMinSets": {
+    "value": 4,
+    "from": "src/features/insights/lib/config.ts",
+    "symbol": "strength_min_sets"
+  },
+  "insights.temporalSelfBonus": {
+    "value": 5,
+    "from": "src/features/insights/lib/config.ts",
+    "symbol": "temporalSelfBonus"
+  },
+  "insights.volumeChangePercent": {
+    "value": 15,
+    "from": "src/features/insights/lib/config.ts",
+    "symbol": "volumeChangePct"
+  },
+  "link.asksOutstanding": {
+    "value": 16,
+    "from": "modules/veloqrs/rust/veloq-link/src/request.rs",
+    "symbol": "MAX_OUTSTANDING"
+  },
+  "link.chordSeconds": {
+    "value": 1,
+    "from": "web/connect/palette.ts",
+    "symbol": "CHORD_WINDOW_MS"
+  },
+  "link.curveWindows": {
+    "value": 6,
+    "from": "modules/veloqrs/rust/veloqrs/src/remote/curve_set.rs",
+    "symbol": "MAX_WINDOWS"
+  },
+  "link.exploreMostActivities": {
+    "value": 5000,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/activity_columns.rs",
+    "symbol": "MAX_ROWS"
+  },
   "link.idleDays": {
     "value": 30,
     "from": "modules/veloqrs/rust/veloq-link/src/pairing.rs",
     "symbol": "LINK_TTL_SECS"
   },
   "link.methodCount": {
-    "value": 186,
+    "value": 189,
     "from": "web/connect/methods.json",
     "symbol": "methods"
+  },
+  "link.oldestProtocol": {
+    "value": 2,
+    "from": "modules/veloqrs/rust/veloq-link/src/request.rs",
+    "symbol": "MIN_PROTOCOL_VERSION"
+  },
+  "link.pageRows": {
+    "value": 100,
+    "from": "modules/veloqrs/rust/veloqrs/src/remote/protocol/params.rs",
+    "symbol": "MAX_PAGE"
   },
   "link.pairingSeconds": {
     "value": 120,
@@ -171,6 +508,36 @@
     "value": 4,
     "from": "web/connect/methods.json",
     "symbol": "protocol"
+  },
+  "maps.groundSeedMb": {
+    "value": 10,
+    "from": "modules/veloqrs/rust/veloqrs/src/basemap/preseed.rs",
+    "symbol": "GROUND_BUDGET_BYTES"
+  },
+  "maps.newGroundZoom": {
+    "value": 17,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/new_ground.rs",
+    "symbol": "GROUND_ZOOM"
+  },
+  "maps.smartReliefMetres": {
+    "value": 30,
+    "from": "src/features/maps/lib/cameraAngle.ts",
+    "symbol": "SMART_3D_MIN_RELIEF_M"
+  },
+  "maps.tileBudgetChoicesMb": {
+    "value": [
+      50,
+      100,
+      200,
+      400
+    ],
+    "from": "src/features/maps/lib/tileCacheBudget.ts",
+    "symbol": "TILE_CACHE_BUDGET_CHOICES_MB"
+  },
+  "maps.tileBudgetDefaultMb": {
+    "value": 50,
+    "from": "src/features/maps/lib/tileCacheBudget.ts",
+    "symbol": "DEFAULT_TILE_CACHE_BUDGET_MB"
   },
   "matching.closeMetres": {
     "value": 15,
@@ -227,10 +594,247 @@
     "from": "app.json",
     "symbol": "expo-build-properties.ios.deploymentTarget"
   },
+  "recording.accuracyBoundsMetres": {
+    "value": {
+      "min": 10,
+      "max": 100
+    },
+    "from": "src/features/recording/stores/RecordingPreferencesStore.ts",
+    "symbol": "ACCURACY_REJECT_BOUNDS_M"
+  },
+  "recording.accuracyDefaultMetres": {
+    "value": 30,
+    "from": "src/features/recording/stores/RecordingPreferencesStore.ts",
+    "symbol": "DEFAULT_ACCURACY_REJECT_THRESHOLD_M"
+  },
+  "recording.autoPauseKmh": {
+    "value": {
+      "cycling": 2,
+      "running": 1,
+      "walking": 0.5
+    },
+    "from": "src/features/recording/lib/sportCategoryDetector.ts",
+    "symbol": "DEFAULT_AUTO_PAUSE_KMH"
+  },
+  "recording.autoPauseResumeFactor": {
+    "value": 1.25,
+    "from": "src/features/recording/lib/autoPause.ts",
+    "symbol": "RESUME_HYSTERESIS_FACTOR"
+  },
+  "recording.autoPauseSpeedBoundsKmh": {
+    "value": {
+      "min": 0.5,
+      "max": 10
+    },
+    "from": "src/features/recording/stores/RecordingPreferencesStore.ts",
+    "symbol": "AUTO_PAUSE_THRESHOLD_BOUNDS_KMH"
+  },
+  "recording.autoPauseWaitBoundsSeconds": {
+    "value": {
+      "min": 1,
+      "max": 10
+    },
+    "from": "src/features/recording/stores/RecordingPreferencesStore.ts",
+    "symbol": "AUTO_PAUSE_DURATION_BOUNDS_MS"
+  },
+  "recording.autoPauseWaitSeconds": {
+    "value": 3,
+    "from": "src/features/recording/stores/RecordingPreferencesStore.ts",
+    "symbol": "DEFAULT_AUTO_PAUSE_DURATION_MS"
+  },
+  "recording.backupSeconds": {
+    "value": 15,
+    "from": "src/features/recording/lib/constants.ts",
+    "symbol": "BACKUP_INTERVAL_MS"
+  },
+  "recording.devicesPerAthlete": {
+    "value": 10,
+    "from": "oauth-proxy/src/devices.ts",
+    "symbol": "MAX_TOKENS_PER_ATHLETE"
+  },
+  "recording.deviceTokenDays": {
+    "value": 30,
+    "from": "oauth-proxy/src/devices.ts",
+    "symbol": "DEVICE_TOKEN_TTL_SECONDS"
+  },
+  "recording.elevationGainMetres": {
+    "value": 3,
+    "from": "src/features/recording/lib/elevationChange.ts",
+    "symbol": "ELEVATION_GAIN_HYSTERESIS_M"
+  },
+  "recording.forgottenHours": {
+    "value": 3,
+    "from": "modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs",
+    "symbol": "FORGOTTEN_AFTER_SECS"
+  },
+  "recording.gpsAlertSeconds": {
+    "value": 60,
+    "from": "src/features/recording/lib/constants.ts",
+    "symbol": "GPS_ALERT_MS"
+  },
+  "recording.gpsGoodMetres": {
+    "value": 5,
+    "from": "src/features/recording/lib/gpsQuality.ts",
+    "symbol": "GPS_GOOD_ACCURACY_M"
+  },
+  "recording.gpsIntervals": {
+    "value": {
+      "high": 1,
+      "balanced": 2,
+      "batterySaver": 5
+    },
+    "from": "src/features/recording/lib/gpsConfig.ts",
+    "symbol": "GPS_MODE_OPTIONS"
+  },
+  "recording.gpsWarningSeconds": {
+    "value": 20,
+    "from": "src/features/recording/lib/constants.ts",
+    "symbol": "GPS_WARNING_MS"
+  },
+  "recording.inferredRestSeconds": {
+    "value": {
+      "min": 15,
+      "max": 300
+    },
+    "from": "modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs",
+    "symbol": "INFERRED_REST_RANGE"
+  },
+  "recording.inferredRestStepSeconds": {
+    "value": 15,
+    "from": "modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs",
+    "symbol": "INFERRED_REST_STEP_SECS"
+  },
+  "recording.liveActivityEndedMinutes": {
+    "value": 15,
+    "from": "src/features/recording/lib/constants.ts",
+    "symbol": "LIVE_ACTIVITY_ENDED_DISMISS_MS"
+  },
+  "recording.liveActivityRefreshSeconds": {
+    "value": 5,
+    "from": "src/features/recording/lib/constants.ts",
+    "symbol": "LIVE_ACTIVITY_REFRESH_MS"
+  },
+  "recording.liveActivityStaleSeconds": {
+    "value": 120,
+    "from": "src/features/recording/lib/constants.ts",
+    "symbol": "LIVE_ACTIVITY_STALE_MS"
+  },
+  "recording.notificationBodyMax": {
+    "value": 60,
+    "from": "modules/veloqrs/rust/veloqrs/src/notifications.rs",
+    "symbol": "NOTIFICATION_BODY_MAX"
+  },
+  "recording.notificationFtpWatts": {
+    "value": 5,
+    "from": "modules/veloqrs/rust/veloqrs/src/notifications.rs",
+    "symbol": "MIN_FTP_STEP_WATTS"
+  },
+  "recording.notificationPlaceMax": {
+    "value": 24,
+    "from": "modules/veloqrs/rust/veloqrs/src/notifications.rs",
+    "symbol": "MAX_PLACE_NAME"
+  },
+  "recording.plateToleranceGrams": {
+    "value": 2,
+    "from": "modules/veloqrs/rust/veloqrs/src/strength/loading.rs",
+    "symbol": "ROUNDING"
+  },
+  "recording.pulledRideHours": {
+    "value": 48,
+    "from": "modules/veloqrs/rust/veloqrs/src/push/pulled.rs",
+    "symbol": "ANNOUNCE_WITHIN"
+  },
+  "recording.reanchorFixes": {
+    "value": 3,
+    "from": "src/features/recording/stores/RecordingStore.ts",
+    "symbol": "REANCHOR_AFTER"
+  },
+  "recording.restPresetsSeconds": {
+    "value": [
+      0,
+      30,
+      60,
+      90,
+      120,
+      180,
+      300
+    ],
+    "from": "src/features/recording/lib/strengthRest.ts",
+    "symbol": "REST_PRESETS_SECS"
+  },
+  "recording.sensorStaleSeconds": {
+    "value": 5,
+    "from": "src/features/recording/lib/sensorSamples.ts",
+    "symbol": "SENSOR_STALE_MS"
+  },
+  "recording.supersetRestSeconds": {
+    "value": 30,
+    "from": "modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs",
+    "symbol": "SUPERSET_REST_SECS"
+  },
+  "recording.teleportMetresPerSecond": {
+    "value": {
+      "cycling": 35,
+      "running": 12.5,
+      "walking": 8
+    },
+    "from": "src/features/recording/lib/sportCategoryDetector.ts",
+    "symbol": "MAX_PLAUSIBLE_SPEED_MS"
+  },
+  "recording.uploadBackoffCapMinutes": {
+    "value": 60,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs",
+    "symbol": "BACKOFF_CAP_MS"
+  },
+  "recording.uploadBackoffSeconds": {
+    "value": 30,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs",
+    "symbol": "BACKOFF_BASE_MS"
+  },
+  "recording.uploadRestMinutes": {
+    "value": 5,
+    "from": "modules/veloqrs/rust/veloqrs/src/net/upload_schedule.rs",
+    "symbol": "RESTING_WAIT"
+  },
+  "recording.uploadRetries": {
+    "value": 5,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs",
+    "symbol": "MAX_AUTO_RETRIES"
+  },
+  "recording.workoutImportMaxSteps": {
+    "value": 1000,
+    "from": "modules/veloqrs/rust/veloqrs/src/fit/workout.rs",
+    "symbol": "MAX_PLAYED"
+  },
   "rides.sameStartSeconds": {
     "value": 60,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/ride_identity.rs",
     "symbol": "START_TOLERANCE_SECS"
+  },
+  "rideScore.heartRateSteepness": {
+    "value": 1.92,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/ride_metrics.rs",
+    "symbol": "HR_LOAD_STEEPNESS"
+  },
+  "rideScore.holdSeconds": {
+    "value": 10,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/ride_metrics.rs",
+    "symbol": "MAX_HOLD_SECONDS"
+  },
+  "rideScore.pageSize": {
+    "value": 25,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/ride_metrics.rs",
+    "symbol": "PAGE"
+  },
+  "rideScore.rollingSeconds": {
+    "value": 30,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/ride_metrics.rs",
+    "symbol": "ROLLING_WINDOW"
+  },
+  "rideScore.zoneSlots": {
+    "value": 7,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/ride_metrics.rs",
+    "symbol": "ZONE_SLOTS"
   },
   "routes.directionMetres": {
     "value": 100,
@@ -276,6 +880,36 @@
     "value": 30,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs",
     "symbol": "TURN_WINDOW_M"
+  },
+  "seal.lanes": {
+    "value": 1,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/seal/mod.rs",
+    "symbol": "KDF_P"
+  },
+  "seal.memoryMiB": {
+    "value": 64,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/seal/mod.rs",
+    "symbol": "KDF_M_KIB"
+  },
+  "seal.mostLanes": {
+    "value": 4,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/seal/layout.rs",
+    "symbol": "MAX_P"
+  },
+  "seal.mostMemoryMiB": {
+    "value": 256,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/seal/layout.rs",
+    "symbol": "MAX_M_KIB"
+  },
+  "seal.mostPasses": {
+    "value": 16,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/seal/layout.rs",
+    "symbol": "MAX_T"
+  },
+  "seal.passes": {
+    "value": 3,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/seal/mod.rs",
+    "symbol": "KDF_T"
   },
   "sections.bestEfforts": {
     "value": 5,
@@ -388,6 +1022,66 @@
     "from": "src/shared/app/source/index.ts",
     "symbol": "sourceFor"
   },
+  "strength.diagramShades": {
+    "value": 5,
+    "from": "modules/veloqrs/rust/veloqrs/src/strength/aggregate.rs",
+    "symbol": "DIAGRAM_SHADES"
+  },
+  "strength.imbalancedRatio": {
+    "value": 2,
+    "from": "modules/veloqrs/rust/veloqrs/src/strength/aggregate.rs",
+    "symbol": "IMBALANCED_RATIO"
+  },
+  "strength.minBalanceSets": {
+    "value": 4,
+    "from": "modules/veloqrs/rust/veloqrs/src/strength/aggregate.rs",
+    "symbol": "MIN_BALANCE_SIGNAL"
+  },
+  "strength.watchRatio": {
+    "value": 1.35,
+    "from": "modules/veloqrs/rust/veloqrs/src/strength/aggregate.rs",
+    "symbol": "WATCH_RATIO"
+  },
+  "sync.activityDays": {
+    "value": 90,
+    "from": "modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs",
+    "symbol": "ACTIVITY_DAYS"
+  },
+  "sync.wellnessDays": {
+    "value": 365,
+    "from": "modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs",
+    "symbol": "WELLNESS_DAYS"
+  },
+  "sync.wellnessRefreshDays": {
+    "value": 14,
+    "from": "modules/veloqrs/rust/veloqrs/src/net/sync/bodies.rs",
+    "symbol": "WELLNESS_REFRESH_DAYS"
+  },
+  "thresholds.assumedMaxHr": {
+    "value": 190,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/screens/zones.rs",
+    "symbol": "DEFAULT_MAX_HR"
+  },
+  "thresholds.assumedRestingHr": {
+    "value": 60,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs",
+    "symbol": "ASSUMED_RESTING_HR"
+  },
+  "thresholds.implausiblePeakHr": {
+    "value": 230,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs",
+    "symbol": "MAX_PLAUSIBLE_PEAK_HR"
+  },
+  "thresholds.paceEstimateDays": {
+    "value": 90,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local/daily.rs",
+    "symbol": "PACE_ESTIMATE_DAYS"
+  },
+  "thresholds.thresholdHrPercentOfMax": {
+    "value": 87,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs",
+    "symbol": "THRESHOLD_HR_SHARE_OF_MAX"
+  },
   "uploads.automaticRetries": {
     "value": 5,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs",
@@ -402,5 +1096,50 @@
     "value": 60,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs",
     "symbol": "BACKOFF_CAP_MS"
+  },
+  "zones.defaultMaxHr": {
+    "value": 190,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/screens/zones.rs",
+    "symbol": "DEFAULT_MAX_HR"
+  },
+  "zones.heartRate": {
+    "value": [
+      60,
+      70,
+      80,
+      90,
+      100
+    ],
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/screens/zones.rs",
+    "symbol": "DEFAULT_HR_ZONE_UPPER_FRACTIONS"
+  },
+  "zones.mostEdges": {
+    "value": 10,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/zone_settings.rs",
+    "symbol": "MOST_ZONES"
+  },
+  "zones.pace": {
+    "value": [
+      77.5,
+      87.7,
+      94.3,
+      100,
+      103.4,
+      111.5
+    ],
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/zone_settings.rs",
+    "symbol": "DEFAULT_PACE_ZONE_PERCENTS"
+  },
+  "zones.power": {
+    "value": [
+      55,
+      75,
+      90,
+      105,
+      120,
+      150
+    ],
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/fitness/zone_settings.rs",
+    "symbol": "DEFAULT_POWER_ZONE_PERCENTS"
   }
 }

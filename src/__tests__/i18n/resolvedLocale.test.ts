@@ -1959,26 +1959,6 @@ vaultDescribe('streamBackfillStrings', () => {
    * renders a raw `{{count}}` next to a Download button.
    */
 
-  describe('stream consent card strings', () => {
-    describe.each(localesStreamBackfillStrings)('%s', (locale) => {
-      const feed = feedOf(locale);
-
-      it('keeps the count and megabytes the engine reports', () => {
-        for (const form of [feed.streamConsentBody_one, feed.streamConsentBody_other]) {
-          expect(form).toContain('{{count}}');
-          expect(form).toContain('{{megabytes}}');
-        }
-      });
-
-      it.each(['streamConsentTitle', 'streamConsentDownload', 'streamConsentDecline'])(
-        'carries %s',
-        (key) => {
-          expect(feed[key]).toBeTruthy();
-        }
-      );
-    });
-  });
-
   describe('stream backfill strings', () => {
     describe.each(localesStreamBackfillStrings)('%s', (locale) => {
       const settings = settingsOf(locale);
@@ -2468,4 +2448,29 @@ describe('sport names', () => {
     const named = new Set(Object.keys(enGB.activityTypes));
     expect(ACTIVITY_TYPES.filter((type) => !named.has(type))).toEqual([]);
   });
+});
+
+const NOTICE_WORDS = ['offline', 'paused', 'updating'] as const;
+
+function noticeWordsOf(locale: string): Partial<Record<(typeof NOTICE_WORDS)[number], string>> {
+  const raw = JSON.parse(fs.readFileSync(path.join(LOCALES_DIR, `${locale}.json`), 'utf8')) as {
+    notice?: Partial<Record<(typeof NOTICE_WORDS)[number], string>>;
+  };
+  return raw.notice ?? {};
+}
+
+vaultDescribe('the status notice words', () => {
+  // A regional file repeating its base's word is a guard failure, so it leaves the word to the base.
+  it.each(locales)(
+    '%s holds each notice word in its own file or inherits it from its base, one or two words long',
+    (locale) => {
+      const chain = [locale, ...(LOCALE_FALLBACKS[locale as SupportedLocale] ?? [])];
+      for (const key of NOTICE_WORDS) {
+        const holder = chain.find((name) => noticeWordsOf(name)[key] !== undefined);
+        expect(holder).toBeDefined();
+        const word = noticeWordsOf(holder!)[key]!;
+        expect(word.trim().split(/\s+/).length).toBeLessThanOrEqual(2);
+      }
+    }
+  );
 });

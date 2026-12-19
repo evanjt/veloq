@@ -6,7 +6,7 @@ import { useActivityBoundsCache } from '@/features/activity';
 import { useRouteGroups, useSectionSummaries, useRouteSettings } from '@/features/routes';
 import { useTheme, useIsOnline } from '@/shared/app';
 import { formatDateOrDash } from '@/shared/format/format';
-import { estimateRoutesDatabaseSize, getAthleteFilesSize } from '@/shared/storage/librarySize';
+import { getAthleteFilesSize } from '@/shared/storage/librarySize';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import {
@@ -20,6 +20,7 @@ import {
   readHeatmapTilesCacheSize,
   type BasemapTileSizes,
 } from '@/features/maps';
+import { settings } from 'veloqrs';
 import { engineErrorKey } from '@/shared/native/engineError';
 import { ErrorState } from '@/shared/ui/ErrorState';
 import { RowDivider } from '@/shared/ui/RowGroup';
@@ -113,13 +114,17 @@ export function DataCacheSection() {
   // The app total is the shared total the settings hub row reads too, so the
   // headline and the hub print one figure. Zero until it has answered.
   const { bytes: appStorageBytes, refresh: refreshAppStorage } = useAppStorageTotal();
-  const [routesSize, setRoutesSize] = useState(0);
+  const [library, setLibrary] = useState({ originalFilesBytes: 0, workingDataBytes: 0 });
 
   // Fetch cache sizes on mount and when caches change
   // Note: callback is intentionally stable (no deps) - it always fetches fresh data
   const refreshCacheSizes = useCallback(async () => {
-    const [routes] = await Promise.all([estimateRoutesDatabaseSize(), refreshAppStorage()]);
-    setRoutesSize(routes);
+    await refreshAppStorage();
+    const cache = settings.getCacheScreenData();
+    setLibrary({
+      originalFilesBytes: cache?.originalStoreBytes ?? 0,
+      workingDataBytes: cache?.workingDataBytes ?? 0,
+    });
   }, [refreshAppStorage]);
 
   const handleClearMapCache = useCallback(async () => {
@@ -251,7 +256,8 @@ export function DataCacheSection() {
         dateRangeText={dateRangeText}
         lastSync={cacheStats.lastSync}
         onClearMapCache={handleClearMapCache}
-        routesSize={routesSize}
+        originalFilesBytes={library.originalFilesBytes}
+        workingDataBytes={library.workingDataBytes}
         basemapTiles={basemapTiles}
         terrainCacheSize={terrainCacheSize}
         heatmapCacheSize={heatmapCacheSize}

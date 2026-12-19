@@ -7,15 +7,16 @@
 import { act, renderHook } from '@testing-library/react-native';
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
-import { FfiImportClass, FfiImportPhase } from 'veloqrs';
+import { FfiImportPhase } from 'veloqrs';
 
+import { stagedPick, installImportModule } from '@/__tests__/__shared__/importModule';
 import { useImportCollection } from '@/features/settings/hooks/useImportCollection';
 import { deleteOpenedPreview } from '@/features/settings/lib/backup/openedBackup';
 import { importPickedArchive } from '@/features/settings/lib/backup/backup';
 import {
   cancelCollectionImport,
   confirmCollectionImport,
-  readImportPreview,
+  readImportSummary,
   dropCollectionScan,
   readImportProgress,
   scanCollectionImport,
@@ -51,7 +52,7 @@ jest.mock('@/features/settings/lib/backup/openedBackup', () => ({
 }));
 jest.mock('@/shared/native/collectionImport', () => ({
   scanCollectionImport: jest.fn(),
-  readImportPreview: jest.fn(),
+  readImportSummary: jest.fn(),
   confirmCollectionImport: jest.fn(() => true),
   cancelCollectionImport: jest.fn(),
   importReadsName: jest.fn((name: string) => /\.(fit|gpx|tcx|zip|gz)$/i.test(name)),
@@ -60,9 +61,11 @@ jest.mock('@/shared/native/collectionImport', () => ({
   dropCollectionScan: jest.fn(),
 }));
 
+installImportModule();
+
 const picker = DocumentPicker.getDocumentAsync as jest.Mock;
 const scan = scanCollectionImport as jest.Mock;
-const preview = readImportPreview as jest.Mock;
+const preview = readImportSummary as jest.Mock;
 const confirm = confirmCollectionImport as jest.Mock;
 const read = readImportProgress as jest.Mock;
 const importArchive = importPickedArchive as jest.Mock;
@@ -97,14 +100,13 @@ beforeEach(() => {
     runId: 7,
     confirmed: false,
     totals,
-    kind: FfiImportClass.New,
+    possibleDuplicates: 0,
+    distance: 0,
+    elapsed: 0,
     sports: [{ sport: 'Ride', count: 2 }],
-    firstStart: 1_700_000_000,
-    lastStart: 1_700_086_400,
-    entries: [
-      { index: 0, name: 'a.fit', sport: 'Ride' },
-      { index: 1, name: 'b.fit', sport: 'Ride' },
-    ],
+    years: [],
+    undated: { new: 0, enhances: 0, held: 0 },
+    refusals: [],
   });
 });
 afterEach(() => jest.useRealTimers());
@@ -122,7 +124,7 @@ it('scans a picked zip, shows the totals and stores nothing until Import is pres
   expect(result.current.running).toBe(false);
   expect(result.current.preview?.runId).toBe(7);
   expect(result.current.preview?.totals).toEqual(totals);
-  expect(result.current.preview?.entries.map((e) => e.name)).toEqual(['a.fit', 'b.fit']);
+  expect(result.current.preview?.sports).toEqual([{ sport: 'Ride', count: 2 }]);
   expect(del).not.toHaveBeenCalled();
 
   read.mockReturnValue({ ...counts, phase: FfiImportPhase.Running, total: 3, seen: 1 });
@@ -164,9 +166,9 @@ it('discards the copies and stores nothing when the preview is dismissed', async
   expect(confirm).not.toHaveBeenCalled();
   expect(dropCollectionScan).toHaveBeenCalledTimes(1);
   expect(result.current.preview).toBeUndefined();
-  expect(del).toHaveBeenCalledWith('file:///cache/DocumentPicker/z1/rides.zip', {
-    idempotent: true,
-  });
+  const { dir } = stagedPick();
+  expect(scan.mock.calls[0][0]).toBe(`${dir}/rides.zip`);
+  expect(del).toHaveBeenCalledWith(dir, { idempotent: true });
 });
 
 it('falls back to the archive import when the zip holds no recordings', async () => {
@@ -188,31 +190,9 @@ it('falls back to the archive import when the zip holds no recordings', async ()
   await act(async () => {
     await result.current.pickArchive();
   });
-  expect(importArchive).toHaveBeenCalledWith('file:///cache/DocumentPicker/z1/rides.zip');
+  expect(importArchive).toHaveBeenCalledWith(`${stagedPick().dir}/rides.zip`);
   expect(result.current.preview).toBeUndefined();
   expect(result.current.recordPlaced).toBe(4);
-});
-
-it('pages one class of the preview on request', async () => {
-  picker.mockResolvedValue(zip);
-  const { result } = await renderHook(() => useImportCollection());
-  await act(async () => {
-    await result.current.pickArchive();
-  });
-  preview.mockReturnValue({
-    runId: 7,
-    confirmed: false,
-    totals,
-    kind: FfiImportClass.Held,
-    sports: [],
-    entries: [{ index: 0, name: 'old.fit' }],
-  });
-  await act(async () => {
-    result.current.showClass(FfiImportClass.Held);
-  });
-  expect(preview).toHaveBeenLastCalledWith(7, FfiImportClass.Held, 0, expect.any(Number));
-  expect(result.current.preview?.kind).toBe(FfiImportClass.Held);
-  expect(result.current.preview?.entries.map((e) => e.name)).toEqual(['old.fit']);
 });
 
 it('follows a job already running when the screen opens', async () => {
@@ -282,7 +262,7 @@ describe('a screen opened on a run an opened file left for the preview', () => {
     expect(scan).not.toHaveBeenCalled();
     expect(result.current.preview?.runId).toBe(7);
     expect(result.current.preview?.totals).toEqual(totals);
-    expect(result.current.preview?.entries.map((e) => e.name)).toEqual(['a.fit', 'b.fit']);
+    expect(result.current.preview?.sports).toEqual([{ sport: 'Ride', count: 2 }]);
 
     await act(async () => {
       await result.current.dismiss();

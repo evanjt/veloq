@@ -2759,6 +2759,7 @@ mod tests {
                 start_local: 1_773_479_000,
                 start_utc: Some(1_773_475_400),
                 sport: "Ride".to_string(),
+                elapsed_secs: None,
             },
         )
         .unwrap();

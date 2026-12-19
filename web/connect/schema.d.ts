@@ -1423,6 +1423,11 @@ export type FfiBackupScreenData = {
    * been written yet. Empty otherwise.
    */
   wellnessUnprotected: FfiWellnessUnprotected[];
+  /**
+   * The catch-up of downloads the library still owes, or nothing while it
+   * owes none.
+   */
+  catchUp: FfiCatchUp | null;
 };
 
 export type FfiBarKind = 'dumbbellHandle' | 'barbell' | 'ezBar';
@@ -1566,6 +1571,12 @@ export type FfiCacheScreenData = {
    * Unit: byte.
    */
   originalStoreBytes: number;
+  /**
+   * Bytes of the library file that are not kept originals: everything the
+   * phone rebuilds from them. Original files plus this is the file's size.
+   * Unit: byte.
+   */
+  workingDataBytes: number;
   activityYearCounts: FfiYearCount[];
 };
 
@@ -1881,6 +1892,50 @@ export type FfiCatalogueEmptyReason =
         /** Unit: count. */ minActivities: number;
       };
     };
+
+/**
+ * What the library still has to download to hold every activity in full: the
+ * original file and the sample series.
+ */
+export type FfiCatchUp = {
+  /**
+   * Activities the library holds that intervals.icu can serve.
+   * Unit: count.
+   */
+  total: number;
+  /**
+   * Activities still owing a download.
+   * Unit: count.
+   */
+  owed: number;
+  /**
+   * The share of `total` that owes nothing, rounded down.
+   * Unit: percent.
+   */
+  losslessPercent: number;
+  /**
+   * What the owed downloads cost.
+   * Unit: byte.
+   */
+  bytes: number;
+  /**
+   * Requests the backfill draws in a budget day, or nothing while a personal
+   * key's lifted cap leaves no daily figure.
+   * Unit: count.
+   */
+  perDay: number | null;
+  /**
+   * Whole budget days the owed downloads take at that pace, or nothing when
+   * what is left of today covers them or no daily figure holds.
+   * Unit: day.
+   */
+  daysLeft: number | null;
+  /**
+   * Whether the athlete can ask for the install's own daily share, which is
+   * larger than the pace now.
+   */
+  canGoFaster: boolean;
+};
 
 /**
  * One boundary record, reduced to its counts. `count` of `of` is the share
@@ -4051,6 +4106,72 @@ export type FfiImportEntry = {
 };
 
 /**
+ * The files an import refused for one reason.
+ */
+export type FfiImportFailureGroup = {
+  /**
+   * The reason the import recorded, empty when it recorded none.
+   */
+  reason: string;
+  /**
+   * Unit: count.
+   */
+  count: number;
+  /**
+   * The first three of them in the collection's order, as it names them.
+   */
+  names: string[];
+};
+
+/**
+ * Why an import ended before the collection did.
+ */
+export type FfiImportHalt =
+  | 'cancelled'
+  | {
+      unreadable: {
+        reason: string;
+      };
+    }
+  | 'unstorable';
+
+/**
+ * One calendar month of a scanned collection's rides.
+ */
+export type FfiImportMonth = {
+  /**
+   * From 1 for January.
+   * Unit: index.
+   */
+  month: number;
+  counts: FfiImportPeriod;
+};
+
+/**
+ * Which entries of a run's result a page lists.
+ */
+export type FfiImportOutcomeFilter = 'stored' | 'linked' | 'held' | 'possibleDuplicate' | 'failed';
+
+/**
+ * How many entries of the three classes a scan can store or skip fall in one
+ * stretch of the calendar.
+ */
+export type FfiImportPeriod = {
+  /**
+   * Unit: count.
+   */
+  new: number;
+  /**
+   * Unit: count.
+   */
+  enhances: number;
+  /**
+   * Unit: count.
+   */
+  held: number;
+};
+
+/**
  * A scanned collection's totals, and one page of one class with the span of
  * its starts and its sports.
  */
@@ -4089,6 +4210,141 @@ export type FfiImportPreview = {
 };
 
 /**
+ * The files refused for one reason.
+ */
+export type FfiImportRefusal = {
+  /**
+   * Why the files were refused: not an activity, unsupported or unreadable.
+   */
+  kind: FfiImportClass;
+  /**
+   * The reason the scan recorded, empty when it recorded none.
+   */
+  reason: string;
+  /**
+   * Unit: count.
+   */
+  count: number;
+  /**
+   * The first three of them in the collection's order, as it names them.
+   */
+  names: string[];
+};
+
+/**
+ * What an import did, in one read, for a run that has walked any entry.
+ */
+export type FfiImportResult = {
+  /**
+   * The run, which is also the id the feed filter `import_run` takes to
+   * list the rides it stored.
+   * Unit: identifier.
+   */
+  runId: number;
+  state: FfiImportRunState;
+  /**
+   * Set when the run was cancelled or ended on a fault.
+   */
+  halt: FfiImportHalt | null;
+  /**
+   * The rides stored, those stored beside a candidate among them.
+   * Unit: count.
+   */
+  stored: number;
+  /**
+   * The first start among the stored rides.
+   * Unit: epoch_second.
+   */
+  firstStart: number | null;
+  /**
+   * The last start among the stored rides.
+   * Unit: epoch_second.
+   */
+  lastStart: number | null;
+  /**
+   * The stored rides' distances added up, over those that state one.
+   * Unit: metre.
+   */
+  distance: number;
+  /**
+   * The stored rides' elapsed times added up, over those that state one.
+   * Unit: second.
+   */
+  elapsed: number;
+  /**
+   * The stored rides per sport, the commonest first.
+   */
+  sports: FfiImportSport[];
+  /**
+   * Files that filled in a ride the library already held.
+   * Unit: count.
+   */
+  linked: number;
+  /**
+   * Files the library already held.
+   * Unit: count.
+   */
+  held: number;
+  /**
+   * Rides stored although more than one held ride could be them.
+   * Unit: count.
+   */
+  possibleDuplicates: number;
+  /**
+   * Files that were not an activity or could not be read.
+   * Unit: count.
+   */
+  failed: number;
+  /**
+   * The failed files by reason, the commonest first.
+   */
+  failures: FfiImportFailureGroup[];
+  /**
+   * Files of a format the import does not read.
+   * Unit: count.
+   */
+  skipped: number;
+};
+
+/**
+ * One entry of a run's result.
+ */
+export type FfiImportResultEntry = {
+  /**
+   * The entry's place in the collection, from 0.
+   * Unit: index.
+   */
+  index: number;
+  /**
+   * The entry as the collection names it.
+   */
+  name: string;
+  /**
+   * The ride the entry stored or linked to.
+   */
+  rideId: string | null;
+  /**
+   * The ride's start.
+   * Unit: epoch_second.
+   */
+  start: number | null;
+  /**
+   * Why the file failed.
+   */
+  reason: string | null;
+  /**
+   * The held rides a possible duplicate could be, as their ids.
+   */
+  rivals: string[];
+};
+
+/**
+ * Where a past import run stands.
+ */
+export type FfiImportRunState =
+  'scanning' | 'previewed' | 'running' | 'done' | 'stopped' | 'failed';
+
+/**
  * A sport among the entries of one class, with how many.
  */
 export type FfiImportSport = {
@@ -4097,6 +4353,63 @@ export type FfiImportSport = {
    * Unit: count.
    */
   count: number;
+};
+
+/**
+ * What importing a scanned collection would do, in one read.
+ */
+export type FfiImportSummary = {
+  /**
+   * Unit: identifier.
+   */
+  runId: number;
+  /**
+   * Whether the athlete has confirmed the import.
+   */
+  confirmed: boolean;
+  totals: FfiImportTotals;
+  /**
+   * How many of the new rides could have been more than one ride the
+   * library holds, so none was chosen.
+   * Unit: count.
+   */
+  possibleDuplicates: number;
+  /**
+   * The first start among the new rides.
+   * Unit: epoch_second.
+   */
+  firstStart: number | null;
+  /**
+   * The last start among the new rides.
+   * Unit: epoch_second.
+   */
+  lastStart: number | null;
+  /**
+   * The new rides' distances added up, over those that state one.
+   * Unit: metre.
+   */
+  distance: number;
+  /**
+   * The new rides' elapsed times added up, over those that state one.
+   * Unit: second.
+   */
+  elapsed: number;
+  /**
+   * The new rides per sport, the commonest first.
+   */
+  sports: FfiImportSport[];
+  /**
+   * A row per calendar year, newest first.
+   */
+  years: FfiImportYear[];
+  /**
+   * The entries with no start, which no year holds.
+   */
+  undated: FfiImportPeriod;
+  /**
+   * The refused files by reason, the commonest first.
+   */
+  refusals: FfiImportRefusal[];
 };
 
 /**
@@ -4127,6 +4440,22 @@ export type FfiImportTotals = {
    * Unit: count.
    */
   unreadable: number;
+};
+
+/**
+ * One calendar year of a scanned collection's rides, by the ride's local
+ * start.
+ */
+export type FfiImportYear = {
+  /**
+   * Unit: index.
+   */
+  year: number;
+  counts: FfiImportPeriod;
+  /**
+   * The months the year has rides in, newest first.
+   */
+  months: FfiImportMonth[];
 };
 
 /**
@@ -4476,7 +4805,8 @@ export type FfiIntervalKind =
 export type FfiJobRun = {
   /**
    * detection, elevationBackfill, streamBackfill, cutover, passRecount,
-   * libraryCheck, partRepair or temperatureBackfill.
+   * libraryCheck, partRepair, temperatureBackfill, partRederive, sync,
+   * originalFiles, garminPull, collectionImport or backup.
    */
   job: BackgroundJob;
   /**
@@ -6913,21 +7243,63 @@ export type FfiLinkImportRef = {
 };
 
 /**
- * One ride an import stored, as the result table draws it.
+ * What `import.result` answers: what the import did. `result` is null when
+ * the import has not been scanned or no such run exists.
  */
-export type FfiLinkImportRow = {
-  key: string;
-  name: string;
-  sportType: string;
+export type FfiLinkImportResult = {
+  result: FfiImportResult | null;
+};
+
+/**
+ * Which import `import.result` reads: one the link holds by its id, or a
+ * past run of the phone's history by its run id. `importId` wins when both
+ * are given.
+ */
+export type FfiLinkImportResultAsk = {
   /**
-   * Unix seconds.
+   * Unit: identifier.
    */
-  date: WholeNumber;
+  importId: number | null;
   /**
-   * `stored`, or `duplicate` for a ride stored although more than one row
-   * could be it.
+   * Unit: identifier.
    */
-  outcome: string;
+  runId: number | null;
+};
+
+/**
+ * What `import.resultPage` answers: the entries of the page, empty when
+ * there is no such import or run.
+ */
+export type FfiLinkImportResultPage = {
+  entries: FfiImportResultEntry[];
+};
+
+/**
+ * Which page of an import's result `import.resultPage` reads: the import by
+ * its id, or a past run by its run id (`importId` wins when both are given),
+ * the outcome to list, for a failed page the one reason to narrow to (the
+ * empty string meaning none was recorded), and the page.
+ */
+export type FfiLinkImportResultPageAsk = {
+  /**
+   * Unit: identifier.
+   */
+  importId: number | null;
+  /**
+   * Unit: identifier.
+   */
+  runId: number | null;
+  filter: FfiImportOutcomeFilter;
+  reason: string | null;
+  /**
+   * Unit: count.
+   */
+  offset: number;
+  /**
+   * At most 500.
+   * Unit: count.
+   */
+  limit: number;
 };
 
 /**
@@ -6974,24 +7346,20 @@ export type FfiLinkImportStatus = {
   current: string | null;
   failures: FfiLinkImportFailure[];
   /**
-   * The keys of the rows the job stored, the first few hundred.
-   */
-  storedKeys: string[];
-  /**
-   * The keys of the stored rows that are counted in `ambiguous`.
-   */
-  ambiguousKeys: string[];
-  /**
    * The import run the job is, the id `feed.page` narrows to by
    * `filters.importRun`. None before a scan has made one.
    * Unit: identifier.
    */
   runId: number | null;
-  /**
-   * The first few hundred rides the job stored, newest start first, each
-   * with what a table needs to sort and draw it.
-   */
-  rows: FfiLinkImportRow[];
+};
+
+/**
+ * What `import.summary` answers: what importing the scanned archive would do,
+ * as the app's own preview reads it. `summary` is null until the import has
+ * been scanned.
+ */
+export type FfiLinkImportSummary = {
+  summary: FfiImportSummary | null;
 };
 
 /**
@@ -16515,6 +16883,30 @@ export type Methods = {
   'import.preview': {
     params: FfiLinkImportPreviewAsk;
     result: FfiLinkImportPreview;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: 'live';
+  };
+  'import.summary': {
+    params: FfiLinkImportRef;
+    result: FfiLinkImportSummary;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: 'live';
+  };
+  'import.result': {
+    params: FfiLinkImportResultAsk;
+    result: FfiLinkImportResult;
+    reads: never;
+    item: null;
+    clock: never;
+    hold: 'live';
+  };
+  'import.resultPage': {
+    params: FfiLinkImportResultPageAsk;
+    result: FfiLinkImportResultPage;
     reads: never;
     item: null;
     clock: never;

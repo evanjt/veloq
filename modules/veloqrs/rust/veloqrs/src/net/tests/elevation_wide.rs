@@ -10,7 +10,7 @@
 use super::*;
 use crate::net::governor::{AuthMethod, Governor, NoopPolicy};
 use crate::net::intervals::endpoints::{DEFAULT_STREAM_TYPES, ELEVATION_STREAM_TYPES};
-use crate::net::stream_backfill::{STREAM_ATTEMPT_LIMIT, STREAM_CONSENT_KEY};
+use crate::net::stream_backfill::STREAM_ATTEMPT_LIMIT;
 use crate::persistence::{
     ELEVATION_SOURCE_DEVICE, ELEVATION_STATE_FETCHED, with_persistent_engine,
 };
@@ -52,12 +52,6 @@ fn library(ids: &[&str]) -> TempDir {
     })
     .expect("engine");
     tmp
-}
-
-fn consent() {
-    with_persistent_engine(|e| e.set_setting(STREAM_CONSENT_KEY, "yes"))
-        .expect("engine")
-        .expect("consent recorded");
 }
 
 /// The thirteen series the detail charts ask for, over `points`, which
@@ -204,7 +198,6 @@ fn one_wide_answer_per_track_stocks_elevation_series_and_time() {
     let _serial = serial_global_state();
     let ids = ["i1", "i2", "i3"];
     let _tmp = library(&ids);
-    consent();
     let server = MockServer::start();
     let mut wide = Vec::new();
     for (i, id) in ids.iter().enumerate() {
@@ -360,7 +353,7 @@ fn a_stopped_stream_pass_keeps_the_elevation_ask_narrow() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_library_past_the_threshold_is_asked_wide_only_once_the_athlete_agrees() {
+fn a_library_past_the_old_threshold_is_asked_wide_with_no_answer() {
     use crate::net::stream_backfill::STREAM_CONSENT_THRESHOLD;
     let _serial = serial_global_state();
     let ids: Vec<String> = (0..=STREAM_CONSENT_THRESHOLD)
@@ -370,15 +363,10 @@ fn a_library_past_the_threshold_is_asked_wide_only_once_the_athlete_agrees() {
     let _tmp = library(&refs);
     let batch: Vec<String> = ids[..BATCH].to_vec();
 
-    assert!(
-        wide_asks(engine_install(), &batch).is_empty(),
-        "past the threshold with no answer, nothing is asked wide"
-    );
-    consent();
     assert_eq!(
         wide_asks(engine_install(), &batch).len(),
         BATCH,
-        "a recorded yes lets every owed track be asked wide"
+        "every owed track is asked wide with no ask first"
     );
 }
 

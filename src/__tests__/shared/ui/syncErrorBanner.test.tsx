@@ -304,12 +304,12 @@ describe('SyncErrorBanner', () => {
     expect(queryByTestId('sync-error-banner')).toBeNull();
     expect(queryByText('emptyState.syncError.title')).toBeNull();
     expect(queryByTestId('sync-error-banner-retry')).toBeNull();
+    expect(getByText('notice.paused')).toBeTruthy();
     expect(
       getByText(
-        /^emptyState\.syncError\.paused:\{"source":"sources\.kind\.intervals","time":"[^"]+"\}$/
+        /^emptyState\.syncError\.paused:\{"source":"sources\.kind\.intervals","time":"[^"]+"\}\. emptyState\.syncError\.pausedDetail$/
       )
     ).toBeTruthy();
-    expect(getByText('emptyState.syncError.pausedDetail')).toBeTruthy();
     expect(getByTestId('paused-sync-pill').props.accessibilityLiveRegion).toBe('polite');
   });
 

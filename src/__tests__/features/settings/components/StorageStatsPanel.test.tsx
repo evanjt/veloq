@@ -216,7 +216,7 @@ const PHONE_CAPACITY = 128_000_000_000;
 function panel(
   isDark: boolean,
   freeStorage: number | null = 50_000_000,
-  routesSize = 1_000_000,
+  workingDataBytes = 1_000_000,
   deviceCapacity: number | null = PHONE_CAPACITY
 ) {
   return render(
@@ -229,7 +229,8 @@ function panel(
       dateRangeText="range"
       lastSync={null}
       onClearMapCache={jest.fn()}
-      routesSize={routesSize}
+      originalFilesBytes={0}
+      workingDataBytes={workingDataBytes}
       terrainCacheSize={2_000_000}
       heatmapCacheSize={6_000_000}
       basemapTiles={{ totalBytes: 8_000_000, vectorBytes: 3_000_000 }}
@@ -259,7 +260,8 @@ function panelStorageUsedAndFree(
       dateRangeText="range"
       lastSync={null}
       onClearMapCache={jest.fn()}
-      routesSize={300_000_000}
+      originalFilesBytes={0}
+      workingDataBytes={300_000_000}
       terrainCacheSize={0}
       heatmapCacheSize={0}
       basemapTiles={null}
@@ -288,7 +290,8 @@ const baseProps = {
   dateRangeText: 'range',
   lastSync: null,
   onClearMapCache: jest.fn(),
-  routesSize: 100,
+  originalFilesBytes: 0,
+  workingDataBytes: 100,
   athleteFilesSize: 0,
   freeStorage: 4_000_000_000,
   terrainCacheSize: 4_000_000,
@@ -303,7 +306,10 @@ function renderPanel() {
 const LOCALES_DIR = path.join(__dirname, '../../../../i18n/locales');
 
 const SEGMENT_KEYS = [
-  'storageDatabase',
+  'storageOriginals',
+  'storageWorkingData',
+  'storageMapCache',
+  'storageLayersNote',
   'storageHeatmap',
   'storageVector',
   'storageGround',
@@ -323,7 +329,8 @@ function fullPanel(athleteFilesSize = 4_000_000) {
       dateRangeText="range"
       lastSync={null}
       onClearMapCache={jest.fn()}
-      routesSize={1_000_000}
+      originalFilesBytes={0}
+      workingDataBytes={1_000_000}
       terrainCacheSize={2_000_000}
       heatmapCacheSize={3_000_000}
       basemapTiles={{ totalBytes: 5_000_000, vectorBytes: 3_000_000 }}
@@ -426,7 +433,8 @@ describe('StorageStatsPanel', () => {
         routeMatchingEnabled: true,
         dateRangeText: 'range',
         lastSync: null,
-        routesSize: 100,
+        originalFilesBytes: 0,
+        workingDataBytes: 100,
         athleteFilesSize: 0,
         freeStorage: 1000,
       };
@@ -458,7 +466,7 @@ describe('StorageStatsPanel', () => {
           heatmapCacheSize: 0,
           basemapTiles: { totalBytes: 0, vectorBytes: 0 },
         });
-        const used = formatFileSize(baseProps.routesSize + 15_400_000);
+        const used = formatFileSize(baseProps.workingDataBytes + 15_400_000);
         expect(
           getByText(`settings.storageUsedAndFree|used=${used}|free=${formatFileSize(1000)}`)
         ).toBeTruthy();
@@ -538,7 +546,7 @@ describe('StorageStatsPanel', () => {
             'settings.storageBackups',
             'settings.storageVector',
             'settings.storagePreviews',
-            'settings.storageDatabase',
+            'settings.storageWorkingData',
           ] as const;
           const expected = labelKeys.map((key) => hues[key].toUpperCase());
           expect(getAllByTestId('storage-bar-segment').map(fill)).toEqual(expected);
@@ -552,15 +560,44 @@ describe('StorageStatsPanel', () => {
           (n.props.children as unknown[]).join('')
         );
         expect(rows).toEqual([
+          `settings.storageBackups ${formatFileSize(4_000_000)}`,
+          `settings.storageWorkingData ${formatFileSize(1_000_000)}`,
           `settings.storageHeatmap ${formatFileSize(6_000_000)}`,
           `settings.storageGround ${formatFileSize(5_000_000)}`,
-          `settings.storageBackups ${formatFileSize(4_000_000)}`,
           `settings.storageVector ${formatFileSize(3_000_000)}`,
           `settings.storagePreviews ${formatFileSize(2_000_000)}`,
-          `settings.storageDatabase ${formatFileSize(1_000_000)}`,
         ]);
         const dots = getAllByTestId('storage-legend-dot').map(fill);
-        expect(dots).toEqual(getAllByTestId('storage-bar-segment').map(fill));
+        expect([...dots].sort()).toEqual(
+          [...getAllByTestId('storage-bar-segment').map(fill)].sort()
+        );
+      });
+
+      it('shows original files and working data as two rows, never the whole library', async () => {
+        const { getAllByTestId, queryByText } = await render(
+          <StorageStatsPanel
+            {...baseProps}
+            originalFilesBytes={40_000_000}
+            workingDataBytes={25_000_000}
+          />
+        );
+        const rows = getAllByTestId('storage-legend-label').map((n) =>
+          (n.props.children as unknown[]).join('')
+        );
+        expect(rows).toContain(`settings.storageOriginals ${formatFileSize(40_000_000)}`);
+        expect(rows).toContain(`settings.storageWorkingData ${formatFileSize(25_000_000)}`);
+        expect(rows.some((row) => row.includes('storageDatabase'))).toBe(false);
+        expect(queryByText('settings.storageMapCache')).not.toBeNull();
+      });
+
+      vaultIt('shows no original files row when the library keeps none', async () => {
+        const { getAllByTestId } = await render(
+          <StorageStatsPanel {...baseProps} originalFilesBytes={0} workingDataBytes={25_000_000} />
+        );
+        const rows = getAllByTestId('storage-legend-label').map((n) =>
+          (n.props.children as unknown[]).join('')
+        );
+        expect(rows.some((row) => row.includes('storageOriginals'))).toBe(false);
       });
 
       it('draws the phone as a progress bar of Veloq, other use and free space', async () => {
@@ -1072,7 +1109,7 @@ vaultDescribe('StorageStatsPanel', () => {
             'storageVector',
             'storageGround',
             'storagePreviews',
-            'storageDatabase',
+            'storageWorkingData',
           ].map((key) => `t(settings.${key})`)
         );
       });
@@ -1149,7 +1186,8 @@ vaultDescribe('StorageStatsPanel', () => {
             dateRangeText="range"
             lastSync={null}
             onClearMapCache={jest.fn()}
-            routesSize={100}
+            originalFilesBytes={0}
+            workingDataBytes={100}
             athleteFilesSize={0}
             freeStorage={4_000_000_000}
             terrainCacheSize={4_000_000}

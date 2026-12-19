@@ -8,15 +8,15 @@
 
 import { SyncState } from 'veloqrs';
 
-import { duration } from '@/theme';
+import { duration, motionPairs } from '@/theme';
 
 /** How long a sync runs before the ring on the jobs mark turns. */
 export const SYNC_PILL_GRACE_MS = duration.grace;
 
 /**
- * How long a sync runs before it throws a notice. A routine refresh, such as
- * the one a move between tabs starts, ends well inside it and shows the ring
- * alone.
+ * How long a sync runs before it earns a line of its own. A routine refresh,
+ * such as the one a move between tabs starts, ends well inside it. Either way
+ * the sync folds nothing out: the ring on the jobs mark carries it.
  */
 export const SYNC_NOTICE_THRESHOLD_MS = 8000;
 
@@ -26,7 +26,7 @@ interface PillStatus {
   stepItemsTotal?: number | undefined;
 }
 
-/** What a sync shows: nothing, the ring on the jobs mark, or a notice. */
+/** What a sync earns: nothing, the ring on the jobs mark, or a line as well. */
 export type SyncIndicator = 'none' | 'ring' | 'notice';
 
 /**
@@ -53,25 +53,26 @@ export function syncPillVisible(status: PillStatus | null, runningMs: number): b
  * The phase of a status notice: how far it has branched out of the jobs mark,
  * how long it stays open, and how it folds back into it.
  *
- * A notice is one held state: offline, a paused sync, or a sync past its
- * threshold. Which states earn a notice is decided by the caller and passed in
- * as `held`, so this adds no rule of its own. Only one notice is out at a time.
- * A state that arrives while another is open waits for it to fold, and a state
- * that ends while its notice is open folds at once.
+ * A notice folds out by itself only for a state that needs the athlete: the
+ * device being offline, or a source refusing sign-in. Routine work, a long
+ * sync and a paused one included, never folds out; the ring on the jobs mark
+ * carries it. When each state began is passed in as `held`. Only one notice is
+ * out at a time. A state that arrives while another is open waits for it to
+ * fold, and a state that ends while its notice is open folds at once.
  */
 
-type NoticeKey = 'offline' | 'paused' | 'sync';
+export type NoticeKey = 'offline' | 'signIn' | 'job';
 
 /** The order notices take their turn in when more than one state holds. */
-const NOTICE_ORDER: readonly NoticeKey[] = ['offline', 'paused', 'sync'];
+export const NOTICE_ORDER: readonly NoticeKey[] = ['offline', 'signIn', 'job'];
 
-/** How long a notice stays open once it has branched out. */
-export const NOTICE_HOLD_MS = 5000;
+/** How long a notice stays open once it has branched out: long enough to read one short line. */
+export const NOTICE_HOLD_MS = 3000;
 
-type NoticePhase = 'branching' | 'open' | 'folding' | 'folded';
+export type NoticePhase = 'branching' | 'open' | 'folding' | 'folded';
 
 /** The moment each held state began, keyed by the state. Absent when not held. */
-type HeldNotices = Partial<Record<NoticeKey, number>>;
+export type HeldNotices = Partial<Record<NoticeKey, number>>;
 
 export interface NoticeRun {
   key: NoticeKey;
@@ -92,9 +93,8 @@ export interface NoticeState {
 export const NO_NOTICE: NoticeState = { run: null, announced: {} };
 
 function noticeDurations(reduceMotion: boolean): { branch: number; fold: number } {
-  return reduceMotion
-    ? { branch: duration.quick, fold: duration.quick }
-    : { branch: duration.standard, fold: duration.exit };
+  const { enter, exit, reduced } = motionPairs.notice;
+  return reduceMotion ? { branch: reduced, fold: reduced } : { branch: enter, fold: exit };
 }
 
 /** The phase of a notice at a moment, by the time since it began branching or ended. */
@@ -115,6 +115,24 @@ function noticeFoldedAt(run: NoticeRun, reduceMotion: boolean): number {
   const { branch, fold } = noticeDurations(reduceMotion);
   if (run.endedAt !== null) return run.endedAt + fold;
   return run.startedAt + branch + NOTICE_HOLD_MS + fold;
+}
+
+/**
+ * The next moment after `nowMs` at which the notice's phase changes, or null
+ * once it has folded, so a caller wakes only when there is something to draw.
+ */
+export function noticeNextChange(
+  run: NoticeRun,
+  nowMs: number,
+  reduceMotion: boolean
+): number | null {
+  const { branch } = noticeDurations(reduceMotion);
+  const foldedAt = noticeFoldedAt(run, reduceMotion);
+  const changes =
+    run.endedAt !== null
+      ? [foldedAt]
+      : [run.startedAt + branch, run.startedAt + branch + NOTICE_HOLD_MS, foldedAt];
+  return changes.find((at) => at > nowMs) ?? null;
 }
 
 /**

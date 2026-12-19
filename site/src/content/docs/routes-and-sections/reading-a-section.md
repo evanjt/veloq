@@ -24,7 +24,7 @@ Veloq draws a line across the road at the start of the section and another at th
 
 If you started recording a few metres late or stopped a few metres early, Veloq adds the missing ground at the speed you were going at that end. When it had to add {{fact sections.estimatedFromMetres}} metres or more, the time is marked as an **estimate**. Less than that is inside the noise of a crossing, so the time stays plain.
 
-A ride that never got close enough to a gate has no time. It still counts as a visit, but it is not ranked.
+An activity that never got close enough to a gate has no time. It still counts as a visit, but it is not ranked.
 
 ## Best efforts
 
@@ -36,4 +36,4 @@ The trend says how the latest efforts compare with the ones before. With six or 
 
 ## Confidence
 
-Each section carries a confidence score from how many other rides lie on its line, and how closely. More rides on the line, lying closer to it, raise the score.
+Each section carries a confidence score from how many other activities lie on its line, and how closely. More activities on the line, lying closer to it, raise the score.

@@ -1,5 +1,6 @@
 # Smoke Test
-# Basic sanity check that the app launches and shows either login or home screen
+# Basic sanity check that the app launches and shows either login or home screen,
+# then walks the five tabs for the jobs mark: in each title bar, and as the Map tab's control.
 
 appId: ${APP_ID}
 tags:
@@ -11,5 +12,50 @@ tags:
     file: helpers/setup-demo-mode.yaml
 
 - takeScreenshot: "screenshots/smoke-home-loaded"
+
+# Only Settings mounted the jobs mark before, so every other tab is asserted by name.
+- runFlow:
+    file: design-refs/nav/tab.yaml
+    env: { LINK: "veloq://", TARGET: "home-screen", TAB: "feed" }
+- assertVisible: { id: "background-jobs-header-item" }
+- runFlow:
+    file: design-refs/nav/tab.yaml
+    env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen", TAB: "fitness" }
+- assertVisible: { id: "background-jobs-header-item" }
+- runFlow:
+    file: design-refs/nav/tab.yaml
+    env: { LINK: "veloq://insights?tab=insights", TARGET: "insights-panel", TAB: "insights" }
+- assertVisible: { id: "background-jobs-header-item" }
+- runFlow:
+    file: design-refs/nav/tab.yaml
+    env: { LINK: "veloq://settings", TARGET: "settings-screen", TAB: "settingsTab" }
+- assertVisible: { id: "background-jobs-header-item" }
+
+# The Map tab has no title bar: the mark is the round control, and a tap grows its bar.
+- runFlow:
+    file: design-refs/nav/tab.yaml
+    env: { LINK: "veloq://map", TARGET: "map-screen", TAB: "map" }
+- assertVisible: { id: "map-jobs" }
+- tapOn: { id: "map-jobs" }
+- extendedWaitUntil:
+    visible: { id: "map-jobs-bar-line" }
+    timeout: 5000
+- tapOn: { id: "map-jobs-bar-line" }
+- extendedWaitUntil:
+    visible: { id: "background-jobs-screen" }
+    timeout: 10000
+- runFlow: helpers/go-back.yaml
+
+# Five tab switches while online raise no notice over a title.
+- repeat:
+    times: 5
+    commands:
+      - tapOn: { id: "bottom-tab-feed-glyph" }
+      - tapOn: { id: "bottom-tab-fitness-glyph" }
+      - assertNotVisible: { id: "offline-pill" }
+      - assertNotVisible: { id: "job-stopped-pill" }
+      - assertNotVisible: { id: "sign-in-refused-pill" }
+      - assertNotVisible: { id: "paused-sync-pill" }
+- tapOn: { id: "bottom-tab-feed-glyph" }
 
 - takeScreenshot: "screenshots/smoke-complete"

@@ -83,26 +83,6 @@ jest.mock('@/features/routes', () => ({
   CUTOVER_FAILURE_KEYS: { failed: { card: 'cutover.failed' } },
 }));
 
-jest.mock('@/features/settings/hooks/useStreamBackfill', () =>
-  require('@/__tests__/__shared__/moduleVariants').variants(
-    '@/features/settings/hooks/useStreamBackfill',
-    [
-      () => ({
-        useStreamBackfill: () => ({
-          awaitingConsent: true,
-          estimateRequests: 1200,
-          estimateMegabytes: 141,
-          start: jest.fn(),
-          stop: jest.fn(),
-        }),
-      }),
-      () => ({
-        useStreamBackfill: () => ({ awaitingConsent: false, start: jest.fn(), stop: jest.fn() }),
-      }),
-    ]
-  )
-);
-
 jest.mock('@/shared/app/SupportStore', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/app/SupportStore', [
     () => ({
@@ -240,7 +220,6 @@ vaultDescribe('feedOffers', () => {
     useVariant('@/shared/app/historyRange', 0);
     useVariant('@/shared/app/AuthStore', 0);
     useVariant('@/features/settings/hooks/useBackgroundJobs', 0);
-    useVariant('@/features/settings/hooks/useStreamBackfill', 0);
     useVariant('@/shared/app/SupportStore', 0);
     useVariant('@/features/home/components/SupportCard', 0);
     useVariant('react-native/Libraries/Utilities/Platform', 0);
@@ -251,7 +230,7 @@ vaultDescribe('feedOffers', () => {
 
   /**
    * Scenario: three offers on the feed each have something to ask in one session:
-   * the sections re-cut notice, the series download and the support card.
+   * the sections re-cut notice, the tour offer and the support card.
    *
    * Expected behaviour: the feed draws exactly one offer, the first in the ask
    * order, chosen from the offers' own eligibility with no card choosing for
@@ -275,7 +254,6 @@ vaultDescribe('feedOffers', () => {
 
     expect(offersDrawn()).toHaveLength(1);
     expect(screen.getByTestId('sections-changed-card')).toBeTruthy();
-    expect(screen.queryByTestId('stream-consent-card')).toBeNull();
     expect(screen.queryByTestId('stand-in-support-card')).toBeNull();
     expect(useWhatsNewStore.getState().sessionAsk).toBe('sectionsChanged');
   });
@@ -295,21 +273,22 @@ vaultDescribe('feedOffers', () => {
     await render(<FeedOffers />);
 
     expect(offersDrawn()).toHaveLength(1);
-    expect(screen.getByTestId('stream-consent-card')).toBeTruthy();
+    expect(screen.getByTestId('stand-in-support-card')).toBeTruthy();
+    expect(useWhatsNewStore.getState().sessionAsk).toBe('support');
   });
 
   it('keeps the slot with the ask that took it when an earlier one turns eligible', async () => {
     useWhatsNewStore.setState({ sectionsChangedDismissed: ['final'] });
     openLaunchSession();
     await render(<FeedOffers />);
-    expect(screen.getByTestId('stream-consent-card')).toBeTruthy();
+    expect(useWhatsNewStore.getState().sessionAsk).toBe('support');
 
     await act(async () => {
       useWhatsNewStore.setState({ sectionsChangedDismissed: [] });
     });
 
-    expect(offersDrawn()).toHaveLength(1);
-    expect(screen.getByTestId('stream-consent-card')).toBeTruthy();
+    expect(useWhatsNewStore.getState().sessionAsk).toBe('support');
+    expect(screen.queryByTestId('sections-changed-card')).toBeNull();
   });
 
   it('mounts only the card the session names, not every card to let it decide', async () => {
@@ -337,7 +316,6 @@ describe('the feed after automatic backups moved off iCloud Drive', () => {
     useVariant('@/shared/app/historyRange', 1);
     useVariant('@/shared/app/AuthStore', 1);
     useVariant('@/features/settings/hooks/useBackgroundJobs', 1);
-    useVariant('@/features/settings/hooks/useStreamBackfill', 1);
     useVariant('@/shared/app/SupportStore', 1);
     useVariant('@/features/home/components/SupportCard', 1);
     useVariant('react-native/Libraries/Utilities/Platform', 1);

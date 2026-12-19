@@ -17,23 +17,29 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
+import java.util.concurrent.atomic.AtomicBoolean
 import org.json.JSONObject
 
 /**
  * The foreground service an import holds while it runs.
  *
  * Android freezes a backgrounded app that holds no foreground service, and the engine's import
- * thread with it. This service keeps the process running for as long as the job runs, with a
- * notification that counts the files read. It reads the job through [ImportBridge] once a second
- * on a thread of its own, since no JavaScript runs out of the foreground. When the job ends it
- * stops, and if the app is not in front it posts the outcome first, so an athlete who left an
- * import running hears that it finished. The texts come from JavaScript in the athlete's
- * language, the counts filled in here.
+ * thread with it. This service keeps the process running from the copy of a pick, through its
+ * scan, to the end of the job its preview confirms, with a notification that draws the bytes
+ * copied, then the entries read, then the files stored. It reads the copy through [ImportStage]
+ * and the job through [ImportBridge] once a second on a thread of its own, since no JavaScript
+ * runs out of the foreground. While [preparing] is held the service stays between those steps,
+ * when neither the copy nor the engine has anything running. When the job ends it stops, and if
+ * the app is not in front it posts the outcome first, so an athlete who left an import running
+ * hears that it finished. The texts come from JavaScript in the athlete's language, the counts
+ * filled in here.
  */
 class ImportService : Service() {
   private var poller: HandlerThread? = null
   private var handler: Handler? = null
   private var texts: Texts = Texts.EMPTY
+  // Only a job this service watched has an outcome to post; a state an older job left has none.
+  private var sawJob = false
 
   override fun onBind(intent: Intent?): IBinder? = null
 
@@ -78,26 +84,65 @@ class ImportService : Service() {
   }
 
   private fun poll() {
+    val copied = ImportStage.progress()
+    if (copied != null) {
+      notify(PROGRESS_ID, copyNotification(copied))
+      handler?.postDelayed(::poll, POLL_MS)
+      return
+    }
     val read = ImportBridge.progress()?.let { runCatching { JSONObject(it) }.getOrNull() }
     val phase = read?.optString("phase")
     if (phase == "running") {
+      sawJob = true
       notify(PROGRESS_ID, progressNotification(read))
       handler?.postDelayed(::poll, POLL_MS)
       return
     }
-    if ((phase == "done" || phase == "stopped") && !appInFront()) {
+    if (phase == "scanning" || preparing.get()) {
+      notify(PROGRESS_ID, scanNotification(read?.takeIf { phase == "scanning" }))
+      handler?.postDelayed(::poll, POLL_MS)
+      return
+    }
+    if (sawJob && (phase == "done" || phase == "stopped") && !appInFront()) {
       notify(OUTCOME_ID, outcomeNotification(read, phase == "done"))
     }
     stopSelf()
   }
 
-  private fun progressNotification(read: JSONObject?): android.app.Notification {
-    val builder = base()
-      .setContentTitle(texts.running)
+  private fun ongoing(title: String): NotificationCompat.Builder =
+    base()
+      .setContentTitle(title)
       .setOngoing(true)
       .setOnlyAlertOnce(true)
       .setSilent(true)
       .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+
+  /** The copy's bytes against the pick's size, drawn as a bar while the size is known. */
+  private fun copyNotification(copied: ImportStage.Progress): android.app.Notification {
+    val builder = ongoing(texts.copying.ifBlank { texts.running })
+    if (copied.totalBytes <= 0) return builder.setProgress(0, 0, true).build()
+    // The bar takes an Int, so a size past 2 GB is drawn in kilobytes.
+    val scale = if (copied.totalBytes > Int.MAX_VALUE) 1024L else 1L
+    val max = (copied.totalBytes / scale).toInt()
+    return builder.setProgress(max, (copied.bytes / scale).toInt().coerceAtMost(max), false).build()
+  }
+
+  /** The scan's entries read, of the total once the collection says it. */
+  private fun scanNotification(read: JSONObject?): android.app.Notification {
+    val builder = ongoing(texts.scanning.ifBlank { texts.running })
+    if (read == null) return builder.setProgress(0, 0, true).build()
+    val total = if (read.isNull("total")) 0 else read.optInt("total")
+    val seen = read.optInt("seen")
+    builder.setContentText(texts.scanCounts(seen, total))
+    return if (total > 0) {
+      builder.setProgress(total, seen.coerceAtMost(total), false).build()
+    } else {
+      builder.setProgress(0, 0, true).build()
+    }
+  }
+
+  private fun progressNotification(read: JSONObject?): android.app.Notification {
+    val builder = ongoing(texts.running)
     if (read == null) return builder.setProgress(0, 0, true).build()
     val total = if (read.isNull("total")) 0 else read.optInt("total")
     val seen = read.optInt("seen")
@@ -162,25 +207,49 @@ class ImportService : Service() {
     return applicationInfo.icon.takeIf { it != 0 } ?: android.R.drawable.stat_sys_download
   }
 
-  /** The notification's words, with `{stored}` and `{seen}` in [counts] filled per read. */
+  /**
+   * The notification's words, with `{stored}` and `{seen}` in [counts] filled per read, and
+   * `{seen}` and `{total}` in the scan's lines.
+   */
   private data class Texts(
     val channel: String,
     val running: String,
     val done: String,
     val stopped: String,
-    private val countsTemplate: String
+    private val countsTemplate: String,
+    val copying: String,
+    val scanning: String,
+    private val scanCountsTemplate: String,
+    private val scanSeenTemplate: String
   ) {
     fun counts(read: JSONObject): String =
       countsTemplate
         .replace("{stored}", read.optInt("stored").toString())
         .replace("{seen}", read.optInt("seen").toString())
 
+    fun scanCounts(seen: Int, total: Int): String =
+      if (total > 0) {
+        scanCountsTemplate.replace("{seen}", seen.toString()).replace("{total}", total.toString())
+      } else {
+        scanSeenTemplate.replace("{seen}", seen.toString())
+      }
+
     companion object {
-      val EMPTY = Texts("", "", "", "", "")
+      val EMPTY = Texts("", "", "", "", "", "", "", "", "")
 
       fun of(intent: Intent?): Texts {
         val extra = { key: String -> intent?.getStringExtra(key).orEmpty() }
-        return Texts(extra("channel"), extra("running"), extra("done"), extra("stopped"), extra("counts"))
+        return Texts(
+          extra("channel"),
+          extra("running"),
+          extra("done"),
+          extra("stopped"),
+          extra("counts"),
+          extra("copying"),
+          extra("scanning"),
+          extra("scanCounts"),
+          extra("scanSeen")
+        )
       }
     }
   }
@@ -191,6 +260,12 @@ class ImportService : Service() {
     private const val PROGRESS_ID = 0x1e01
     private const val OUTCOME_ID = 0x1e02
     private const val POLL_MS = 1_000L
+
+    /**
+     * Held from before a pick's copy until its scan has ended, so the service stays across the
+     * moments between the copy, the scan and the preview when nothing reads as running.
+     */
+    val preparing = AtomicBoolean(false)
 
     /**
      * Hold the service for the import the engine runs. True when it was asked for; false when

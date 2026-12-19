@@ -1734,6 +1734,10 @@ interface NativeModuleInterface {
     bpm: number,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_jobs_list_data(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_layout_screens(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -2134,6 +2138,25 @@ interface NativeModuleInterface {
     name: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
+  ubrn_uniffi_veloqrs_fn_method_syncmanager_import_result(
+    uniffiSelf: bigint,
+    runId: number,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_syncmanager_import_result_page(
+    uniffiSelf: bigint,
+    runId: number,
+    filter: Uint8Array,
+    reason: Uint8Array,
+    offset: number,
+    limit: number,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_syncmanager_import_summary(
+    uniffiSelf: bigint,
+    runId: number,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_syncmanager_library_coverage(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -2182,6 +2205,11 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_fn_method_syncmanager_set_backfill_cap_lifted(
     uniffiSelf: bigint,
     lifted: number,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
+  ubrn_uniffi_veloqrs_fn_method_syncmanager_set_catch_up_faster(
+    uniffiSelf: bigint,
+    faster: number,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
   ubrn_uniffi_veloqrs_fn_method_syncmanager_set_credentials(
@@ -2762,6 +2790,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_health_backup_notice_owed(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_history_range_estimate(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_hr_zone_for(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_jobs_list_data(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_layout_screens(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_library_sources(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_library_state(): number;
@@ -2841,6 +2870,9 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_preview(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_progress(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_reads_name(): number;
+  ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_result(): number;
+  ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_result_page(): number;
+  ubrn_uniffi_veloqrs_checksum_method_syncmanager_import_summary(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_library_coverage(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_pull_all(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_pull_garmin_for_activity(): number;
@@ -2852,6 +2884,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_scan_import(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_search_remote_activities(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_set_backfill_cap_lifted(): number;
+  ubrn_uniffi_veloqrs_checksum_method_syncmanager_set_catch_up_faster(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_set_credentials(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_start_import(): number;
   ubrn_uniffi_veloqrs_checksum_method_syncmanager_sync_activities_window(): number;

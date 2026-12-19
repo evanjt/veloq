@@ -86,8 +86,3 @@ export const useTopBannerHeights = create<TopBannerHeights>((set) => ({
       return { heights };
     }),
 }));
-
-/** The banners stack, so the slot ends at the sum of their heights. */
-export function stackHeight(heights: Partial<Record<ShownBanner, number>>): number {
-  return Object.values(heights).reduce((sum, height) => sum + (height ?? 0), 0);
-}

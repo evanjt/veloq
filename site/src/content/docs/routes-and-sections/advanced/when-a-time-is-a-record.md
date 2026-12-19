@@ -1,6 +1,6 @@
 ---
 title: When a time is a record
-description: Why a ride did or did not set a personal record on a route or a section.
+description: Why an activity did or did not set a personal record on a route or a section.
 sidebar:
   order: 3
 claims:
@@ -20,12 +20,12 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/pass_rule.rs#PASS_RULE_VERSION
 ---
 
-You rode a route or a section faster than before and it did not get a record, or a ride you
+You rode a route or a section faster than before and it did not get a record, or an activity you
 expected to be slower did. This page says which times count and why.
 
 {{diagram effort-counts-for-record}}
 
-A record is your quickest counted effort in one direction, for one sport. A ride in the other
+A record is your quickest counted effort in one direction, for one sport. An activity in the other
 direction, or in another sport, is ranked on its own.
 
 A pass outside the distance band is not ranked. The laps table marks it "Outside the distance band", and it stays listed.
@@ -43,7 +43,7 @@ A section has no distance limit, because its two gates fix the ground that is ti
 
 ## On a route
 
-A route is timed over a whole ride, so a ride that cut a corner would beat the record by riding less
+A route is timed over a whole activity, so an activity that cut a corner would beat the record by riding less
 ground. To stop that, an attempt counts toward a route's record only when its distance is close to
 the route's usual distance.
 

@@ -1379,6 +1379,7 @@ export function baseResults() {
     'status.cache': {
       streamStoreBytes: 48_000_000,
       originalStoreBytes: 212_000_000,
+      workingDataBytes: 31_000_000,
       activityYearCounts: [],
     },
     'status.library': {
@@ -1443,6 +1444,7 @@ export function baseResults() {
       wellnessWrittenAt: null,
       ridesNotOnIntervals: 0,
       wellnessUnprotected: [],
+      catchUp: null,
     },
     'status.backgroundJobs': {
       runs: [],

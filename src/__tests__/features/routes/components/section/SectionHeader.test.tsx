@@ -300,7 +300,7 @@ describe('SectionHeaderRealI18n', () => {
 
       expect(getByTestId('section-direction-line-forward')).toHaveTextContent('7:10 best');
       expect(getByTestId('section-direction-record-forward')).toHaveTextContent('PR 6:49');
-      fireEvent.press(getByLabelText('PR 6:49, show the ride'));
+      fireEvent.press(getByLabelText('PR 6:49, show the activity'));
       expect(onShowRecord).toHaveBeenCalledWith('old-ride', 'forward');
     });
 

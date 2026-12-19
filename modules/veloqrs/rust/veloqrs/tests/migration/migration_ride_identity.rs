@@ -40,7 +40,7 @@ fn upgrade_from(version: u32) {
             (
                 "zoned",
                 START + 3_600,
-                r#"{"type":"Ride","start_date":"2026-03-14T09:03:20Z"}"#,
+                r#"{"type":"Ride","start_date":"2026-03-14T09:03:20Z","elapsed_time":1800}"#,
             ),
         ] {
             conn.execute(
@@ -66,6 +66,17 @@ fn upgrade_from(version: u32) {
         )
         .unwrap();
     assert_eq!(utc, Some(START));
+    let elapsed = |key: &str| -> Option<i64> {
+        conn.query_row(
+            "SELECT elapsed_secs FROM ride_identity WHERE activity_id = ?1",
+            [key],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    assert_eq!(elapsed("zoned"), Some(1800));
+    assert_eq!(elapsed("i1"), None);
+    assert_eq!(elapsed("odd"), None);
     assert_eq!(identity_of(&conn, "i1"), Some((START, Some("Ride".into()))));
     assert_eq!(
         identity_of(&conn, "src-file-aa"),
@@ -79,6 +90,7 @@ fn upgrade_from(version: u32) {
         start_local: start,
         start_utc: None,
         sport: sport.into(),
+        elapsed_secs: None,
     };
     assert_eq!(
         existing_ride_for(&conn, &ride(START + 30, "Ride")).unwrap(),

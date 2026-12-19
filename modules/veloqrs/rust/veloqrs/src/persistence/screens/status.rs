@@ -72,7 +72,55 @@ pub fn backup_screen_data(
         not_restored: count(crate::persistence::record_restore::NOT_RESTORED_KEY)?,
         names_not_restored: count(crate::persistence::record_restore::NAMES_NOT_RESTORED_KEY)?,
         record_backup_run: crate::objects::record_backup_run().map(|run| run as f64),
+        catch_up: catch_up_data_under(
+            conn,
+            crate::net::governor::backfill_allowance_now(),
+            crate::net::governor::backfill_day_today(),
+            crate::net::governor::GOVERNOR.catch_up_faster(crate::net::governor::GOVERNOR.now()),
+        )?,
     })
+}
+
+/// What the library still has to download, under the backfill's allowance as
+/// the governor holds it: `allowance` is the one a later day draws against,
+/// `today` the figure today draws with what is drawn of it, and `faster`
+/// whether the athlete already asked for the install's own share. `None` while
+/// nothing is owed, so the page shows no section.
+pub(crate) fn catch_up_data_under(
+    conn: &rusqlite::Connection,
+    allowance: crate::net::governor::Allowance,
+    today: (Option<u32>, u32),
+    faster: bool,
+) -> Result<Option<crate::FfiCatchUp>, crate::error::VeloqError> {
+    let database = |error: rusqlite::Error| crate::error::VeloqError::database(error.to_string());
+    let cover = crate::net::stream_backfill::owed_cover(conn).map_err(database)?;
+    if cover.covered == 0 {
+        return Ok(None);
+    }
+    let (_, bytes) = crate::net::stream_backfill::queue_estimate(conn).map_err(database)?;
+    let held = crate::persistence::originals::originals_linked_count(conn).map_err(database)?;
+    let narrow = |count: u64| u32::try_from(count).unwrap_or(u32::MAX);
+    let total = narrow(held).max(narrow(cover.covered));
+    let owed = narrow(cover.covered);
+    let left_today = crate::net::governor::share_left(today.0, today.1).unwrap_or_default();
+    let shipped = crate::net::governor::BACKFILL_ALLOWANCE.per_day;
+    Ok(Some(crate::FfiCatchUp {
+        total,
+        owed,
+        lossless_percent: narrow(u64::from(total - owed) * 100 / u64::from(total)),
+        bytes: bytes as f64,
+        per_day: allowance.per_day,
+        days_left: crate::net::governor::days_to_draw(
+            cover.series + cover.originals,
+            allowance,
+            left_today,
+        ),
+        can_go_faster: !faster
+            && allowance
+                .per_day
+                .zip(shipped)
+                .is_some_and(|(pace, own)| pace < own),
+    }))
 }
 
 pub(super) struct BackupStatus {
@@ -163,11 +211,20 @@ pub fn cache_screen_data(
 ) -> Result<crate::FfiCacheScreenData, crate::error::VeloqError> {
     let stream_store_bytes = crate::persistence::streams::pooled::store_bytes(conn)
         .map_err(|error| crate::error::VeloqError::database(error.to_string()))?;
+    let database = |error: rusqlite::Error| crate::error::VeloqError::database(error.to_string());
+    let original_store_bytes =
+        crate::persistence::originals::originals_bytes(conn).map_err(database)?;
+    let pages: i64 = conn
+        .query_row("PRAGMA page_count", [], |row| row.get(0))
+        .map_err(database)?;
+    let page_size: i64 = conn
+        .query_row("PRAGMA page_size", [], |row| row.get(0))
+        .map_err(database)?;
+    let library_bytes = pages.saturating_mul(page_size);
     Ok(crate::FfiCacheScreenData {
         stream_store_bytes: stream_store_bytes as f64,
-        original_store_bytes: crate::persistence::originals::originals_bytes(conn)
-            .map_err(|error| crate::error::VeloqError::database(error.to_string()))?
-            as f64,
+        original_store_bytes: original_store_bytes as f64,
+        working_data_bytes: (library_bytes - original_store_bytes).max(0) as f64,
         activity_year_counts: activity_year_counts(conn)?,
     })
 }
@@ -546,6 +603,33 @@ pub(crate) fn running_jobs(pass_recount_running: bool) -> Vec<crate::FfiRunningJ
         running.push(job(BackgroundJob::PassRecount, None, 0, 0));
     }
     running
+}
+
+/// The jobs list: every job in the registry as one row, from one SQLite
+/// snapshot on a connection that holds no engine lock.
+pub fn jobs_list_data(
+    conn: &rusqlite::Connection,
+) -> Result<crate::FfiJobsListData, crate::error::VeloqError> {
+    jobs_list_data_under(conn, &crate::persistence::job_registry::LiveJobs::now(conn))
+}
+
+/// The jobs list with the jobs' process state as `live` holds it. The owed
+/// work is counted and no statement returns a row per activity, so the read
+/// runs the same statements on any library.
+pub(crate) fn jobs_list_data_under(
+    conn: &rusqlite::Connection,
+    live: &crate::persistence::job_registry::LiveJobs,
+) -> Result<crate::FfiJobsListData, crate::error::VeloqError> {
+    use crate::persistence::job_registry::{OwedWork, job_rows};
+    use crate::persistence::job_runs::{HISTORY_SHOWN, job_run_history, job_runs};
+    let database = |error: rusqlite::Error| crate::error::VeloqError::database(error.to_string());
+    let owed = OwedWork::read(conn, live).map_err(database)?;
+    let runs = job_runs(conn).map_err(database)?;
+    Ok(crate::FfiJobsListData {
+        rows: job_rows(live, &owed, &runs),
+        daily_limit: live.daily_limit,
+        history: job_run_history(conn, HISTORY_SHOWN).map_err(database)?,
+    })
 }
 
 /// The background jobs' last runs and what they still owe, from one SQLite

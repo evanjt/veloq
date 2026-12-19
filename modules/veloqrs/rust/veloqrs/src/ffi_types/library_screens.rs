@@ -54,6 +54,39 @@ pub struct FfiBackupScreenData {
     /// does not hold wellness: the scope is off, or no wellness object has
     /// been written yet. Empty otherwise.
     pub wellness_unprotected: Vec<FfiWellnessUnprotected>,
+    /// The catch-up of downloads the library still owes, or nothing while it
+    /// owes none.
+    pub catch_up: Option<FfiCatchUp>,
+}
+
+/// What the library still has to download to hold every activity in full: the
+/// original file and the sample series.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiCatchUp {
+    /// Activities the library holds that intervals.icu can serve.
+    /// Unit: count.
+    pub total: u32,
+    /// Activities still owing a download.
+    /// Unit: count.
+    pub owed: u32,
+    /// The share of `total` that owes nothing, rounded down.
+    /// Unit: percent.
+    pub lossless_percent: u32,
+    /// What the owed downloads cost.
+    /// Unit: byte.
+    pub bytes: f64,
+    /// Requests the backfill draws in a budget day, or nothing while a personal
+    /// key's lifted cap leaves no daily figure.
+    /// Unit: count.
+    pub per_day: Option<u32>,
+    /// Whole budget days the owed downloads take at that pace, or nothing when
+    /// what is left of today covers them or no daily figure holds.
+    /// Unit: day.
+    pub days_left: Option<u32>,
+    /// Whether the athlete can ask for the install's own daily share, which is
+    /// larger than the pace now.
+    pub can_go_faster: bool,
 }
 
 /// The wellness days of one source that it could not give back after a lost
@@ -102,6 +135,10 @@ pub struct FfiCacheScreenData {
     /// Bytes the kept originals take, deflated, as the originals owner counts them.
     /// Unit: byte.
     pub original_store_bytes: f64,
+    /// Bytes of the library file that are not kept originals: everything the
+    /// phone rebuilds from them. Original files plus this is the file's size.
+    /// Unit: byte.
+    pub working_data_bytes: f64,
     pub activity_year_counts: Vec<FfiYearCount>,
 }
 

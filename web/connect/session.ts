@@ -218,6 +218,8 @@ export type Upload = {
   away?: boolean;
   /** What the phone's scan found, once it has scanned the archive. */
   preview?: ImportPreview | null;
+  /** The import the phone holds this upload as, once it has begun one. */
+  importId?: number;
   /** What the phone's import job reports, once the athlete confirmed the preview. */
   job: Methods['import.status']['result'] | null;
   error: string | null;

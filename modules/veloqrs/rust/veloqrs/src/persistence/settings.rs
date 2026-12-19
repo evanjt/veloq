@@ -253,6 +253,9 @@ pub mod settings_keys {
     /// Whether the athlete lifted the backfill's day cap (`1`, else `0` or
     /// empty). It lifts nothing unless the held credential is a personal key.
     pub const REQUEST_BUDGET_BACKFILL_CAP_LIFTED: &str = "__request_budget_backfill_cap_lifted";
+    /// Whether the athlete asked an upgrade's catch-up to draw at the install's
+    /// own daily share (`1`, else `0` or empty).
+    pub const REQUEST_BUDGET_CATCH_UP_FASTER: &str = "__request_budget_catch_up_faster";
 }
 
 /// The request budget the settings rows hold, from any connection. `None`
@@ -288,6 +291,8 @@ pub fn request_budget_from(
         ladder_step: number(settings_keys::REQUEST_BUDGET_LADDER_STEP)?,
         upgrade_day,
         backfill_cap_lifted: setting_from(conn, settings_keys::REQUEST_BUDGET_BACKFILL_CAP_LIFTED)?
+            .is_some_and(|raw| raw == "1"),
+        catch_up_faster: setting_from(conn, settings_keys::REQUEST_BUDGET_CATCH_UP_FASTER)?
             .is_some_and(|raw| raw == "1"),
     }))
 }
@@ -340,6 +345,10 @@ pub fn set_request_budget_on(
         (
             settings_keys::REQUEST_BUDGET_BACKFILL_CAP_LIFTED,
             u8::from(stored.backfill_cap_lifted).to_string(),
+        ),
+        (
+            settings_keys::REQUEST_BUDGET_CATCH_UP_FASTER,
+            u8::from(stored.catch_up_faster).to_string(),
         ),
     ]
     .map(|(key, value)| (key.to_string(), value));
@@ -981,8 +990,9 @@ mod tests {
             ladder_step: 2,
             upgrade_day: chrono::NaiveDate::from_ymd_opt(2026, 3, 3),
             backfill_cap_lifted: true,
+            catch_up_faster: true,
         };
-        assert_eq!(set_request_budget_on(&engine.db, &held).unwrap(), 8);
+        assert_eq!(set_request_budget_on(&engine.db, &held).unwrap(), 9);
         drop(engine);
 
         let reopened = PersistentEngine::new(path.to_str().unwrap()).unwrap();
@@ -998,9 +1008,10 @@ mod tests {
             asked_until: None,
             backfill_today: 413,
             backfill_cap_lifted: false,
+            catch_up_faster: false,
             ..held
         };
-        assert_eq!(set_request_budget_on(&reopened.db, &cleared).unwrap(), 4);
+        assert_eq!(set_request_budget_on(&reopened.db, &cleared).unwrap(), 5);
         assert_eq!(request_budget_from(&reopened.db).unwrap(), Some(cleared));
     }
 

@@ -7,6 +7,10 @@ import {
   type FfiImportHistoryRun,
   type FfiImportPreview,
   type FfiImportProgress,
+  type FfiImportOutcomeFilter,
+  type FfiImportResult,
+  type FfiImportResultEntry,
+  type FfiImportSummary,
   type FfiImportScan,
 } from 'veloqrs';
 
@@ -40,6 +44,34 @@ export const readImportPreview = (
   offset: number,
   limit: number
 ): FfiImportPreview | undefined => sync.importPreview(runId, kind, offset, limit);
+
+/**
+ * What importing a scanned run would do: its totals by class, the new rides' span, distance, time
+ * and sports, a row per year and month, and the refused files by reason. Absent when there is no
+ * such run.
+ */
+export const readImportSummary = (runId: number): FfiImportSummary | undefined =>
+  sync.importSummary(runId);
+
+/**
+ * What an import did, in one read: its state and halt, the rides stored with their span, distance,
+ * time and sports, the linked and held counts, the possible duplicates, and the failures by
+ * reason. Absent when there is no such run.
+ */
+export const readImportResult = (runId: number): FfiImportResult | undefined =>
+  sync.importResult(runId);
+
+/**
+ * One page of a run's result under an outcome filter, at most 500 entries. Stored rides and
+ * possible duplicates come newest first. `reason` narrows a failed page to one reason.
+ */
+export const readImportResultPage = (
+  runId: number,
+  filter: FfiImportOutcomeFilter,
+  offset: number,
+  limit: number,
+  reason?: string
+): FfiImportResultEntry[] => sync.importResultPage(runId, filter, reason, offset, limit);
 
 /**
  * Store what the scanned run classed new or enhances, held running out of the foreground like a

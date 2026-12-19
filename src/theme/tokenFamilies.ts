@@ -224,6 +224,7 @@ export const ROLE_FAMILIES: Record<string, TokenFamily> = {
   'sport-strength-3': 'mark',
   'sport-other': 'mark',
   'storage-database': 'mark',
+  'storage-originals': 'mark',
   'storage-heatmap': 'mark',
   'storage-vector': 'mark',
   'storage-ground': 'mark',

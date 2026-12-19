@@ -75,27 +75,27 @@ describe('fitnessImportsUncounted', () => {
   it('says the figures include the rides worked out on this phone, and not that they are left out', async () => {
     const tree = await render(card(2, 0));
     const line = tree.getByTestId('fitness-imports');
-    expect(line).toHaveTextContent(/include 2 imported rides/);
+    expect(line).toHaveTextContent(/include 2 imported activities/);
     expect(line).toHaveTextContent(/worked out on this phone/);
     expect(line).not.toHaveTextContent(/left out/);
   });
 
   it('uses the singular form for one included ride', async () => {
     const tree = await render(card(1, 0));
-    expect(tree.getByTestId('fitness-imports')).toHaveTextContent(/include 1 imported ride /);
+    expect(tree.getByTestId('fitness-imports')).toHaveTextContent(/include 1 imported activity /);
   });
 
   it('names the rides still left out in the same line', async () => {
     const tree = await render(card(2, 1));
     const line = tree.getByTestId('fitness-imports');
-    expect(line).toHaveTextContent(/include 2 imported rides/);
-    expect(line).toHaveTextContent(/1 imported ride is shown as a ride and left out/);
+    expect(line).toHaveTextContent(/include 2 imported activities/);
+    expect(line).toHaveTextContent(/1 imported activity is shown as an activity and left out/);
   });
 
   it('says only what is left out when no ride is included', async () => {
     const tree = await render(card(0, 2));
     const line = tree.getByTestId('fitness-imports');
-    expect(line).toHaveTextContent(/^2 imported rides are shown as rides and left out/);
+    expect(line).toHaveTextContent(/^2 imported activities are shown as activities and left out/);
     expect(line).not.toHaveTextContent(/include/);
   });
 

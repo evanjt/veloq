@@ -30,6 +30,7 @@ import { Stack } from '@/shared/ui/Stack';
 import { RangeBar } from '@/shared/ui/RangeBar';
 import { addDaysToDay } from '@/shared/time/startDate';
 import { colors, controlHeight, darkColors, iconSize, layout, spacing, typography } from '@/theme';
+import { useImportRunDay } from '../hooks/useImportRunDay';
 import { FEED_GROUP_LABELS, type FeedGroup } from '../lib/feedActivityGroups';
 import {
   feedFilterChips,
@@ -75,6 +76,7 @@ interface FeedFilterPanelProps {
   libraryLabels?: readonly FfiLibraryLabel[] | undefined;
   onToggleLabel: (label: string) => void;
   onClearName: () => void;
+  onClearImport: () => void;
 }
 
 const dayOf = epochDayKeyUtc;
@@ -145,16 +147,21 @@ function MeasureRow({
 export function useFeedFilterChips(filter: FeedFilter): FeedFilterChip[] {
   const { t } = useTranslation();
   const isMetric = useMetricSystem();
+  const runDay = useImportRunDay(filter.importRun);
   return useMemo(
     () =>
       feedFilterChips(filter, {
+        importRun: () =>
+          runDay
+            ? t('feed.filter.importRun', { date: formatDateSpan(runDay, null) })
+            : t('feed.filter.importRunUnknown'),
         date: (range) => formatDateSpan(range.oldest, range.newest),
         distance: (range) =>
           `${formatDistance(range.low, isMetric)} – ${formatDistance(range.high, isMetric)}`,
         duration: (range) => `${formatDuration(range.low)} – ${formatDuration(range.high)}`,
         sport: (group) => t(FEED_GROUP_LABELS[group]),
       }),
-    [filter, isMetric, t]
+    [filter, isMetric, runDay, t]
   );
 }
 
@@ -171,6 +178,7 @@ export function FeedFilterPanel({
   libraryLabels,
   onToggleLabel,
   onClearName,
+  onClearImport,
 }: FeedFilterPanelProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -240,9 +248,10 @@ export function FeedFilterPanel({
       else if (chip.kind === 'duration') onDuration(null);
       else if (chip.kind === 'sport' && chip.group) onToggleGroup(chip.group);
       else if (chip.kind === 'label' && chip.value !== undefined) onToggleLabel(chip.value);
+      else if (chip.kind === 'import') onClearImport();
       else onClearName();
     },
-    [onRange, onDistance, onDuration, onToggleGroup, onToggleLabel, onClearName]
+    [onRange, onDistance, onDuration, onToggleGroup, onToggleLabel, onClearName, onClearImport]
   );
 
   const surface = isDark ? darkColors.surface : colors.surface;

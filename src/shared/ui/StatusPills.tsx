@@ -1,42 +1,94 @@
 /**
- * The status pills with nothing to count: the device being offline, and a sync
- * the engine has paused and will resume on its own.
+ * The status pills with nothing to count: the device being offline, a source
+ * refusing sign-in, and a sync the engine has paused and will resume on its own.
  */
 
 import React from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { FfiSourceKind } from 'veloqrs';
+import { FfiSourceKind, FfiSyncErrorReason, type FfiSourceFailure } from 'veloqrs';
 
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { useStoppedJobs } from '@/shared/app/stoppedJobs';
 import { useIsOnline, useNetwork } from '@/shared/app/NetworkContext';
 import { formatClockOrDate } from '@/shared/format/format';
-import { SOURCE_NAME_KEY } from '@/shared/format/syncErrorReason';
+import { SOURCE_NAME_KEY, syncErrorLine } from '@/shared/format/syncErrorReason';
 import { useSyncHealth } from '@/shared/native/useSyncHealth';
-import { FloatingPill } from './FloatingPill';
+import { FloatingPill, type StatusNotice } from './FloatingPill';
 
 /**
- * Shows while the provider's indicator is the pill: after the offline
- * reading's delay, until the hold ends and the badge takes over, and not a
- * render past the device coming back.
+ * The offline notice, from the offline reading's delay until the device comes
+ * back. How long it stays out is the notice phase's to decide.
  */
-export function OfflinePill() {
+export function useOfflineNotice(): StatusNotice | null {
   const { t } = useTranslation();
   const { offlineIndicator } = useNetwork();
 
-  if (offlineIndicator !== 'pill') return null;
+  if (offlineIndicator === 'none') return null;
 
-  const title = t('emptyState.offline.title');
+  const title = t('notice.offline');
   const detail = t('emptyState.offline.description');
-  return (
-    <FloatingPill
-      icon="cloud-off-outline"
-      title={title}
-      detail={detail}
-      announcement={`${title}. ${detail}`}
-      testID="offline-pill"
-    />
-  );
+  return {
+    icon: 'cloud-off-outline',
+    title,
+    detail,
+    announcement: `${title}. ${detail}`,
+    testID: 'offline-pill',
+  };
+}
+
+/**
+ * The offline notice as a standalone pill: while the provider's indicator is
+ * the pill, after the offline reading's delay and until its hold ends.
+ */
+export function OfflinePill() {
+  const { offlineIndicator } = useNetwork();
+  const notice = useOfflineNotice();
+
+  if (offlineIndicator !== 'pill' || notice === null) return null;
+  return <FloatingPill {...notice} />;
+}
+
+/**
+ * The first connected source whose last run was refused its sign-in, or null
+ * while every source signs in. It needs the athlete, so it folds out of the
+ * jobs mark once and then rests on the mark as its error ring.
+ */
+export function useSignInRefused(): FfiSourceFailure | null {
+  const { failed } = useSyncHealth();
+  return failed.find((failure) => failure.reason === FfiSyncErrorReason.Unauthorized) ?? null;
+}
+
+/** The refused sign-in's notice, naming the source that refused it. */
+export function useSignInNotice(): StatusNotice | null {
+  const { t } = useTranslation();
+  const refused = useSignInRefused();
+
+  if (refused === null) return null;
+
+  const title = syncErrorLine(t, refused.kind, refused.reason);
+  return {
+    icon: 'account-alert-outline',
+    title,
+    announcement: title,
+    testID: 'sign-in-refused-pill',
+  };
+}
+
+/** The notice for background jobs that ended early, while any rests stopped. */
+export function useStoppedJobNotice(): StatusNotice | null {
+  const { t } = useTranslation();
+  const count = useStoppedJobs((s) => s.count);
+
+  if (count === 0) return null;
+
+  const title = t('backgroundJobs.headerStopped', { count });
+  return {
+    icon: 'progress-alert',
+    title,
+    announcement: title,
+    testID: 'job-stopped-pill',
+  };
 }
 
 /**
@@ -56,24 +108,31 @@ export function usePausedSync(): { until: number; source: FfiSourceKind | null }
   return { until: pausedUntilMs, source: pausedSource };
 }
 
-export function PausedSyncPill() {
+/** The paused sync's notice, while the sync waits out its pause. */
+export function usePausedNotice(): StatusNotice | null {
   const { t } = useTranslation();
   const paused = usePausedSync();
 
   if (paused === null) return null;
 
-  const title = t('emptyState.syncError.paused', {
+  // The title is the short word; the sentence with the source and the time is
+  // spoken with it, so the athlete hears what the word leaves out.
+  const title = t('notice.paused');
+  const sentence = t('emptyState.syncError.paused', {
     source: t(SOURCE_NAME_KEY[paused.source ?? FfiSourceKind.Intervals]),
     time: formatClockOrDate(paused.until),
   });
-  const detail = t('emptyState.syncError.pausedDetail');
-  return (
-    <FloatingPill
-      icon="timer-sand"
-      title={title}
-      detail={detail}
-      announcement={`${title}. ${detail}`}
-      testID="paused-sync-pill"
-    />
-  );
+  const detail = `${sentence}. ${t('emptyState.syncError.pausedDetail')}`;
+  return {
+    icon: 'timer-sand',
+    title,
+    detail,
+    announcement: `${title}. ${detail}`,
+    testID: 'paused-sync-pill',
+  };
+}
+
+export function PausedSyncPill() {
+  const notice = usePausedNotice();
+  return notice === null ? null : <FloatingPill {...notice} />;
 }

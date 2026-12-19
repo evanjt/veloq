@@ -22,6 +22,7 @@ export const NEVER_BACKUP = {
   wellnessWrittenAt: null,
   ridesNotOnIntervals: 0,
   wellnessUnprotected: [],
+  catchUp: null,
 };
 
 /** A library whose last backup reached two destinations, with 96 of its 120 rides backed up. */

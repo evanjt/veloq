@@ -4,14 +4,13 @@ import { Directory } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 import {
-  FfiImportClass,
   FfiImportOrigin,
   FfiImportPhase,
+  FfiImportRunState,
   type FfiArchiveImport,
-  type FfiImportEntry,
   type FfiImportHalt,
   type FfiImportHistoryRun,
-  type FfiImportPreview,
+  type FfiImportSummary,
   type FfiImportProgress,
   type FfiImportScan,
 } from 'veloqrs';
@@ -22,16 +21,33 @@ import { describeBackupFailure } from '@/features/settings/lib/backup/backupFail
 import { openStrengthImport, STRENGTH_FILE } from '@/shared/app/openStrengthImport';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import {
+  holdScan,
+  releaseScan,
+  scanEnded,
+  scanInHand,
+  type ScanInHand,
+  type ScanOutcome,
+} from '@/features/settings/lib/scanInHand';
+import {
   cancelCollectionImport,
   confirmCollectionImport,
   dropCollectionScan,
   importReadsName,
   readImportHistory,
-  readImportPreview,
+  readImportSummary,
   readImportProgress,
   scanCollectionImport,
 } from '@/shared/native/collectionImport';
-import { keepImportRunning } from '@/shared/native/importService';
+import {
+  cancelStageImport,
+  isStageCancelled,
+  keepImportRunning,
+  readStageProgress,
+  releaseImportPreparing,
+  stageImport,
+  type StageProgress,
+  type StageSource,
+} from '@/shared/native/importService';
 import { isFolderUnavailableError, openBookmarkedFolder } from '@/shared/native/backupFolder';
 import {
   folderDisplayName,
@@ -42,13 +58,13 @@ import {
   type KeptImportFolder,
 } from '@/shared/native/importFolder';
 import { pickDirectory } from '@/shared/native/pickDirectory';
-import { IMPORT_STAGING_DIR, isPickerCopy } from '@/shared/storage/cacheFiles';
+import { IMPORT_STAGING_DIR } from '@/shared/storage/cacheFiles';
 
 /** How often a running import is read again, in milliseconds. */
 const FOLLOW_MS = 1000;
 
-/** Entries of one class read for the preview at a time. */
-const PAGE = 20;
+/** How often the copy and the scan before a preview are read again, in milliseconds. */
+const PREPARE_MS = 250;
 
 /** Past runs listed on the screen. */
 const HISTORY_RUNS = 20;
@@ -56,70 +72,17 @@ const HISTORY_RUNS = 20;
 /** Free space kept beyond what the pick weighs, for the library's own rows and the scan. */
 const HEADROOM_BYTES = 50 * 1024 * 1024;
 
-/** The scanned run on screen: its totals, the class shown and the entries read of it so far. */
-export interface ImportPreview {
-  runId: number;
-  totals: FfiImportPreview['totals'];
-  kind: FfiImportClass;
-  firstStart?: number | undefined;
-  lastStart?: number | undefined;
-  sports: FfiImportPreview['sports'];
-  entries: FfiImportEntry[];
-  /** Whether the class holds entries beyond those read. */
-  hasMore: boolean;
+/** What a running scan has read: the entries so far and, once the walk has ended, the total. */
+export interface ScanRead {
+  seen: number;
+  total?: number | undefined;
 }
 
-/** Page of a class: totals and entries read for one run. */
-function pageOf(
-  runId: number,
-  totals: ImportPreview['totals'],
-  kind: FfiImportClass
-): ImportPreview {
-  const page = readImportPreview(runId, kind, 0, PAGE);
-  return {
-    runId,
-    totals,
-    kind,
-    firstStart: page?.firstStart,
-    lastStart: page?.lastStart,
-    sports: page?.sports ?? [],
-    entries: page?.entries ?? [],
-    hasMore: (page?.entries.length ?? 0) < classCount(totals, kind),
-  };
-}
-
-/** The preview a scanned run holds, or nothing when the engine has no such run. */
-function previewOfRun(runId: number): ImportPreview | undefined {
-  const totals = readImportPreview(runId, FfiImportClass.New, 0, 1)?.totals;
-  return totals ? pageOf(runId, totals, firstClass(totals)) : undefined;
-}
-
-function classCount(totals: ImportPreview['totals'], kind: FfiImportClass): number {
-  switch (kind) {
-    case FfiImportClass.New:
-      return totals.new;
-    case FfiImportClass.Enhances:
-      return totals.enhances;
-    case FfiImportClass.Held:
-      return totals.held;
-    case FfiImportClass.NotActivity:
-      return totals.notActivity;
-    case FfiImportClass.Unsupported:
-      return totals.unsupported;
-    default:
-      return totals.unreadable;
-  }
-}
-
-/** The class the preview opens on: the first that holds something the import would store, else held. */
-function firstClass(totals: ImportPreview['totals']): FfiImportClass {
-  if (totals.new > 0) return FfiImportClass.New;
-  if (totals.enhances > 0) return FfiImportClass.Enhances;
-  return FfiImportClass.Held;
-}
+/** The scanned run on screen: the engine's summary of what importing it would do. */
+export type ImportPreview = FfiImportSummary;
 
 /** Entries that are recordings the library reads, whatever the scan made of them. */
-function readableTotal(totals: ImportPreview['totals']): number {
+function readableTotal(totals: FfiImportSummary['totals']): number {
   return totals.new + totals.enhances + totals.held + totals.notActivity;
 }
 
@@ -159,25 +122,43 @@ function exportProgress(
 /** Why an archive import did not go in, as the line the screen shows. */
 type ImportFailure = ReturnType<typeof describeBackupFailure>;
 
-async function stage(uris: { uri: string; name: string }[]): Promise<string> {
+/** A fresh directory under the staging directory for one pick, as a `file://` uri. */
+function stagingDir(): string {
   const cacheDir = FileSystem.cacheDirectory;
   if (!cacheDir) throw new Error('Device storage not available');
-  const dir = `${cacheDir}${IMPORT_STAGING_DIR}${Date.now().toString(36)}${Math.random()
+  return `${cacheDir}${IMPORT_STAGING_DIR}${Date.now().toString(36)}${Math.random()
     .toString(36)
     .slice(2, 8)}`;
-  await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
-  for (const { uri, name } of uris) {
-    const to = `${dir}/${name}`;
-    if (name.includes('/')) {
-      await FileSystem.makeDirectoryAsync(to.slice(0, to.lastIndexOf('/')), {
-        intermediates: true,
-      });
-    }
-    // A picker copy is the app's own to move; a folder's entries belong to the athlete.
-    if (isPickerCopy(uri)) await FileSystem.moveAsync({ from: uri, to });
-    else await FileSystem.copyAsync({ from: uri, to });
+}
+
+/**
+ * Copy the pick into the hand's staging directory, then scan it. Cancel is read between the two
+ * and after the scan, so a scan that ends as Cancel is pressed leaves no run behind.
+ */
+async function stageAndScan(
+  target: { dir: string; scanUri: string; origin: FfiImportOrigin },
+  sources: StageSource[],
+  cancel: ScanInHand['cancel']
+): Promise<ScanOutcome> {
+  try {
+    await stageImport(sources, target.dir);
+  } catch (error) {
+    return isStageCancelled(error) || cancel.requested
+      ? { kind: 'cancelled' }
+      : { kind: 'failed', error };
   }
-  return dir;
+  if (cancel.requested) return { kind: 'cancelled' };
+  let scanned: FfiImportScan | undefined;
+  try {
+    scanned = await scanCollectionImport(target.scanUri, target.origin);
+  } catch {
+    scanned = undefined;
+  }
+  if (cancel.requested) {
+    if (scanned?.runId !== undefined) dropCollectionScan(scanned.runId);
+    return { kind: 'cancelled' };
+  }
+  return { kind: 'scanned', scanned };
 }
 
 function lastSegment(uri: string): string {
@@ -185,7 +166,7 @@ function lastSegment(uri: string): string {
 }
 
 /** A file under a picked folder: where it is, its path below the folder and its size. */
-type FolderFile = { uri: string; name: string; size: number };
+type FolderFile = StageSource;
 
 /**
  * The children of a picked Android folder that are folders, listed, or null when the child is a
@@ -238,7 +219,7 @@ async function hasSpaceFor(bytes: number): Promise<boolean> {
 
 /**
  * The same walk over a folder picked on iOS. The picker's grant on the folder reaches everything
- * under it for as long as the process runs, which covers the copies `stage` then makes.
+ * under it for as long as the process runs, which covers the copies the staging then makes.
  */
 function readableTreeFiles(dir: Directory, prefix = ''): FolderFile[] {
   const found: FolderFile[] = [];
@@ -311,30 +292,41 @@ async function keptFolderWalk(kept: KeptImportFolder): Promise<FolderWalk | null
 }
 
 /**
- * A collection import from a pick: files, an archive or a folder. The pick is
- * scanned first and nothing is stored: the preview holds the totals by class and pages of each,
- * and Import stores what the scan classed new or enhances. The running job is read once a second
- * until it settles, and a screen opened on a job already running follows it. A screen opened on
- * the run of a file opened into the app shows that run's preview instead of picking. Every copy
+ * A collection import from a pick: files, an archive or a folder. The pick is copied into the
+ * staging directory by the native module and scanned, its bytes copied and entries read drawn as
+ * they go, and nothing is stored: the preview holds the totals by class and pages of each, and
+ * Import stores what the scan classed new or enhances. The service holds the process from before
+ * the copy until the scan ends, and the job's own hold takes over from Import. The running job is
+ * read once a second until it settles, and a screen opened on a job already running follows it;
+ * one opened on a copy or scan in hand joins it and opens its preview when it ends. A screen opened
+ * on the run of a file opened into the app shows that run's preview instead of picking. Every copy
  * the pick made, and the folder an opened file's run was kept in, is deleted when the job ends,
  * is cancelled, is dismissed or never starts.
  */
 export function useImportCollection(openedRunId?: number) {
   // A job outlives the screen: opening it again starts from the job's counts and goes on following.
-  const [joined] = useState(() => {
+  // So do a copy and a scan, which the screen joins in the same way.
+  const [opening] = useState(() => {
     const held = readImportProgress();
-    return held?.phase === FfiImportPhase.Running ? held : undefined;
+    if (held?.phase === FfiImportPhase.Running) return { joined: held, joinedScan: null };
+    const reading: ScanRead | undefined =
+      held?.phase === FfiImportPhase.Scanning ? { seen: held.seen, total: held.total } : undefined;
+    const joinedScan: ScanInHand | 'engine' | null = scanInHand() ?? (reading ? 'engine' : null);
+    return { joined: undefined, joinedScan, reading };
   });
+  const { joined, joinedScan } = opening;
   const [progress, setProgress] = useState<FfiImportProgress | undefined>(joined);
   const [running, setRunning] = useState(joined !== undefined);
-  const [scanning, setScanning] = useState(false);
+  const [scanning, setScanning] = useState(joinedScan !== null);
+  const [copy, setCopy] = useState<StageProgress | undefined>();
+  const [scanRead, setScanRead] = useState<ScanRead | undefined>(opening.reading);
   const [refused, setRefused] = useState(false);
   const [lowSpace, setLowSpace] = useState(false);
   const [noFiles, setNoFiles] = useState(false);
   const [recordPlaced, setRecordPlaced] = useState<number | undefined>();
   const [failure, setFailure] = useState<ImportFailure | null>(null);
   const [preview, setPreview] = useState<ImportPreview | undefined>(() =>
-    openedRunId === undefined || joined ? undefined : previewOfRun(openedRunId)
+    openedRunId === undefined || joined || joinedScan ? undefined : readImportSummary(openedRunId)
   );
   const [history, setHistory] = useState<FfiImportHistoryRun[]>(() =>
     readImportHistory(HISTORY_RUNS)
@@ -347,11 +339,40 @@ export function useImportCollection(openedRunId?: number) {
   const openedRun = useRef<number | undefined>(openedRunId);
   const openSheet = useSheetOpener();
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const prepareTimer = useRef<ReturnType<typeof setInterval> | null>(null);
+  // A copy or scan that ends after the screen has gone is left in hand for the next screen.
+  const mounted = useRef(true);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const stopFollowing = useCallback(() => {
     if (timer.current) clearInterval(timer.current);
     timer.current = null;
   }, []);
+
+  const stopPreparing = useCallback(() => {
+    if (prepareTimer.current) clearInterval(prepareTimer.current);
+    prepareTimer.current = null;
+  }, []);
+
+  /** The copy's bytes while it runs, else the scan's entries read once the engine reports them. */
+  const readPreparing = useCallback(() => {
+    const copied = readStageProgress();
+    setCopy(copied ?? undefined);
+    if (copied) return;
+    const now = readImportProgress();
+    if (now?.phase === FfiImportPhase.Scanning) setScanRead({ seen: now.seen, total: now.total });
+  }, []);
+
+  const watchPreparing = useCallback(() => {
+    readPreparing();
+    if (!prepareTimer.current) prepareTimer.current = setInterval(readPreparing, PREPARE_MS);
+  }, [readPreparing]);
 
   const deleteCopies = useCallback(async () => {
     const held = copies.current;
@@ -387,7 +408,13 @@ export function useImportCollection(openedRunId?: number) {
     }
   }, [deleteCopies, refreshHistory, stopFollowing]);
 
-  useEffect(() => stopFollowing, [stopFollowing]);
+  useEffect(
+    () => () => {
+      stopFollowing();
+      stopPreparing();
+    },
+    [stopFollowing, stopPreparing]
+  );
 
   const follow = useCallback(() => {
     setRunning(true);
@@ -409,69 +436,20 @@ export function useImportCollection(openedRunId?: number) {
     setPreview(undefined);
   }, []);
 
-  const readPage = useCallback(
-    (runId: number, kind: FfiImportClass, offset: number) =>
-      readImportPreview(runId, kind, offset, PAGE),
-    []
-  );
-
-  const openPreview = useCallback(
-    (runId: number, totals: ImportPreview['totals']) => {
-      const kind = firstClass(totals);
-      const page = readPage(runId, kind, 0);
-      setPreview({
-        runId,
-        totals,
-        kind,
-        firstStart: page?.firstStart,
-        lastStart: page?.lastStart,
-        sports: page?.sports ?? [],
-        entries: page?.entries ?? [],
-        hasMore: (page?.entries.length ?? 0) < classCount(totals, kind),
-      });
-    },
-    [readPage]
-  );
+  /** Open the summary the engine holds of a scanned run; false when it holds none. */
+  const openPreview = useCallback((runId: number) => {
+    const summary = readImportSummary(runId);
+    setPreview(summary);
+    return summary !== undefined;
+  }, []);
 
   // A screen opened on a run the engine no longer holds has nothing to show and a folder to delete.
   const checkedRun = useRef(false);
   useEffect(() => {
     if (checkedRun.current) return;
     checkedRun.current = true;
-    if (openedRunId !== undefined && !joined && !preview) void deleteCopies();
-  }, [openedRunId, joined, preview, deleteCopies]);
-
-  const showClass = useCallback(
-    (kind: FfiImportClass) => {
-      setPreview((held) => {
-        if (!held) return held;
-        const page = readPage(held.runId, kind, 0);
-        return {
-          ...held,
-          kind,
-          firstStart: page?.firstStart,
-          lastStart: page?.lastStart,
-          sports: page?.sports ?? [],
-          entries: page?.entries ?? [],
-          hasMore: (page?.entries.length ?? 0) < classCount(held.totals, kind),
-        };
-      });
-    },
-    [readPage]
-  );
-
-  const morePreview = useCallback(() => {
-    setPreview((held) => {
-      if (!held || !held.hasMore) return held;
-      const page = readPage(held.runId, held.kind, held.entries.length);
-      const entries = [...held.entries, ...(page?.entries ?? [])];
-      return {
-        ...held,
-        entries,
-        hasMore: !!page?.entries.length && entries.length < classCount(held.totals, held.kind),
-      };
-    });
-  }, [readPage]);
+    if (openedRunId !== undefined && !joined && !joinedScan && !preview) void deleteCopies();
+  }, [openedRunId, joined, joinedScan, preview, deleteCopies]);
 
   // The engine reads what the zip is: an export restores its record and rides, with the recovery
   // key asked when it is sealed, and a zip of recordings starts the file job this then follows.
@@ -505,35 +483,143 @@ export function useImportCollection(openedRunId?: number) {
     [deleteCopies, follow]
   );
 
-  /** Scan the collection at `uri` and open its preview. A zip the scan finds no recording in is
-   *  a library export or a record, which the archive import restores. */
-  const scanPick = useCallback(
-    async (uri: string, origin: FfiImportOrigin, archive: boolean) => {
-      let scanned: FfiImportScan | undefined;
-      try {
-        scanned = await scanCollectionImport(uri, origin);
-      } catch {
-        scanned = undefined;
-      }
+  /** Open the preview of what the scan read. A zip the scan finds no recording in is a library
+   *  export or a record, which the archive import restores. */
+  const finishScan = useCallback(
+    async (scanned: FfiImportScan | undefined, hand: ScanInHand) => {
       const nothingRead =
         !scanned || scanned.runId === undefined || readableTotal(scanned.totals) === 0;
-      if (archive && nothingRead) {
-        setScanning(false);
-        await beginArchive(uri);
+      setScanning(false);
+      if (hand.archive && nothingRead && hand.scanUri) {
+        await beginArchive(hand.scanUri);
         return;
       }
-      setScanning(false);
       if (!scanned || scanned.runId === undefined) {
         if (scanned?.halt) setProgress(stoppedProgress(scanned.halt));
         else setRefused(true);
         await deleteCopies();
         return;
       }
-      openPreview(scanned.runId, scanned.totals);
+      if (openPreview(scanned.runId)) {
+        folderInUse.current = hand.folder;
+      } else {
+        setRefused(true);
+        await deleteCopies();
+      }
       refreshHistory();
     },
     [beginArchive, deleteCopies, openPreview, refreshHistory]
   );
+
+  /**
+   * Draw the copy and scan in `hand` until it ends, then act on how it ended: open its preview,
+   * or return to the pick state with its copy deleted. A screen that has gone by then leaves it in
+   * hand, and the next screen opened settles it.
+   */
+  const settleScan = useCallback(
+    async (hand: ScanInHand) => {
+      setScanning(true);
+      watchPreparing();
+      const outcome = await hand.outcome;
+      if (!mounted.current) return;
+      stopPreparing();
+      releaseScan(hand);
+      copies.current = hand.dir ? [hand.dir] : [];
+      folderInUse.current = null;
+      setCopy(undefined);
+      setScanRead(undefined);
+      switch (outcome.kind) {
+        case 'scanned':
+          await finishScan(outcome.scanned, hand);
+          return;
+        case 'taken-up': {
+          setScanning(false);
+          const newest = readImportHistory(1)[0];
+          const left =
+            newest &&
+            (outcome.runId === undefined || newest.runId === outcome.runId) &&
+            !newest.confirmed &&
+            newest.state === FfiImportRunState.Previewed
+              ? readImportSummary(newest.runId)
+              : undefined;
+          if (left) setPreview(left);
+          else await deleteCopies();
+          refreshHistory();
+          return;
+        }
+        case 'failed':
+          setScanning(false);
+          setFailure(describeBackupFailure(outcome.error));
+          await deleteCopies();
+          return;
+        default:
+          setScanning(false);
+          await deleteCopies();
+      }
+    },
+    [deleteCopies, finishScan, refreshHistory, stopPreparing, watchPreparing]
+  );
+
+  const joinedOnce = useRef(false);
+  useEffect(() => {
+    if (joinedOnce.current || !joinedScan) return;
+    joinedOnce.current = true;
+    void settleScan(
+      joinedScan === 'engine'
+        ? { archive: false, folder: null, cancel: { requested: false }, outcome: scanEnded() }
+        : joinedScan
+    );
+  }, [joinedScan, settleScan]);
+
+  /**
+   * Copy `sources` into a fresh staging directory and scan them, unless the device has no room for
+   * them. `archive` is one zip, scanned where it lands.
+   */
+  const stageAndOpen = useCallback(
+    async (
+      sources: StageSource[],
+      origin: FfiImportOrigin,
+      archive: boolean,
+      folder: ScanInHand['folder']
+    ) => {
+      if (!(await hasSpaceFor(sources.reduce((sum, source) => sum + source.size, 0)))) {
+        reset([]);
+        setLowSpace(true);
+        return;
+      }
+      const dir = stagingDir();
+      reset([dir]);
+      const scanUri = archive && sources[0] ? `${dir}/${sources[0].name}` : dir;
+      const cancel = { requested: false };
+      const hand: ScanInHand = {
+        dir,
+        scanUri,
+        origin,
+        archive,
+        folder,
+        cancel,
+        outcome: stageAndScan({ dir, scanUri, origin }, sources, cancel),
+      };
+      holdScan(hand);
+      await settleScan(hand);
+    },
+    [reset, settleScan]
+  );
+
+  /**
+   * Hold the service from before the copy until the scan ends, with the screen preparing
+   * throughout. The hold is let go once the scan has ended, whichever screen settles it.
+   */
+  const preparing = useCallback(async (work: () => Promise<void>) => {
+    setScanning(true);
+    keepImportRunning(true);
+    try {
+      await work();
+    } finally {
+      releaseImportPreparing();
+      if (mounted.current && !scanInHand()) setScanning(false);
+    }
+  }, []);
 
   const confirm = useCallback(() => {
     if (!preview) return;
@@ -570,9 +656,10 @@ export function useImportCollection(openedRunId?: number) {
   const pick = useCallback(
     async (options: DocumentPicker.DocumentPickerOptions, gather: boolean) => {
       if (busy) return;
+      // The pick is read where it lies: copying it is the app's own step, drawn as it goes.
       const result = await DocumentPicker.getDocumentAsync({
-        copyToCacheDirectory: true,
         ...options,
+        copyToCacheDirectory: false,
       });
       if (result.canceled || !result.assets?.length) return;
       const assets = result.assets;
@@ -583,30 +670,10 @@ export function useImportCollection(openedRunId?: number) {
         await openStrengthImport(openSheet, firstAsset);
         return;
       }
-      setScanning(true);
-      try {
-        if (!(await hasSpaceFor(assets.reduce((sum, a) => sum + (a.size ?? 0), 0)))) {
-          reset([]);
-          setLowSpace(true);
-          setScanning(false);
-          await Promise.all(
-            assets.map((a) => FileSystem.deleteAsync(a.uri, { idempotent: true }).catch(() => {}))
-          );
-          return;
-        }
-        if (!gather) {
-          reset(isPickerCopy(firstAsset.uri) ? [firstAsset.uri] : []);
-          await scanPick(firstAsset.uri, FfiImportOrigin.Picker, true);
-          return;
-        }
-        const dir = await stage(assets.map((a) => ({ uri: a.uri, name: a.name })));
-        reset([dir]);
-        await scanPick(dir, FfiImportOrigin.Picker, false);
-      } finally {
-        setScanning(false);
-      }
+      const sources = assets.map((a) => ({ uri: a.uri, name: a.name, size: a.size ?? 0 }));
+      await preparing(() => stageAndOpen(sources, FfiImportOrigin.Picker, !gather, null));
     },
-    [busy, openSheet, reset, scanPick]
+    [busy, openSheet, preparing, stageAndOpen]
   );
 
   const pickFiles = useCallback(() => pick({ multiple: true, type: '*/*' }, true), [pick]);
@@ -617,29 +684,20 @@ export function useImportCollection(openedRunId?: number) {
   );
 
   const scanFolder = useCallback(
-    async (found: FolderWalk) => {
-      setScanning(true);
-      try {
+    (found: FolderWalk) =>
+      preparing(async () => {
         const files = await found.walk();
         if (!files.length) {
           reset([]);
           setNoFiles(true);
           return;
         }
-        if (!(await hasSpaceFor(files.reduce((sum, f) => sum + f.size, 0)))) {
-          reset([]);
-          setLowSpace(true);
-          return;
-        }
-        const dir = await stage(files);
-        reset([dir]);
-        folderInUse.current = { uri: found.uri, name: found.name };
-        await scanPick(dir, FfiImportOrigin.Folder, false);
-      } finally {
-        setScanning(false);
-      }
-    },
-    [reset, scanPick]
+        await stageAndOpen(files, FfiImportOrigin.Folder, false, {
+          uri: found.uri,
+          name: found.name,
+        });
+      }),
+    [preparing, reset, stageAndOpen]
   );
 
   const pickFolder = useCallback(
@@ -680,6 +738,17 @@ export function useImportCollection(openedRunId?: number) {
     cancelCollectionImport();
   }, []);
 
+  /**
+   * Stop the copy or the scan before the preview. Its staged copy is deleted and the screen returns
+   * to the pick state once it has stopped.
+   */
+  const cancelPrepare = useCallback(() => {
+    const hand = scanInHand();
+    if (hand) hand.cancel.requested = true;
+    if (readStageProgress()) cancelStageImport();
+    else cancelCollectionImport();
+  }, []);
+
   /** Leave a settled job's result: the screen returns to the pick state over a fresh history. */
   const finish = useCallback(() => {
     setProgress(undefined);
@@ -691,6 +760,8 @@ export function useImportCollection(openedRunId?: number) {
     progress,
     running,
     scanning,
+    copy,
+    scanRead,
     refused,
     lowSpace,
     noFiles,
@@ -705,12 +776,11 @@ export function useImportCollection(openedRunId?: number) {
     keptFolderGone,
     importAgain,
     forgetFolder,
-    showClass,
-    morePreview,
     confirm,
     dismiss,
     dropRun,
     cancel,
+    cancelPrepare,
     finish,
   };
 }

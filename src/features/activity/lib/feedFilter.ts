@@ -1,11 +1,11 @@
 /**
  * What narrows the feed, and the one answer to whether anything does.
  *
- * A name, a sport chip, a distance or a duration range is answered by the
- * engine's search over the whole library, and a date range by its own windowed
- * read. Every filter is additive. Either way the feed is narrowed, so the panel
- * that sets them stays on screen, the count shows and an empty result is the
- * athlete's filter rather than an empty library.
+ * A name, a sport chip, a distance, a duration, a label or an import run is
+ * answered by the engine's search over the whole library, and a date range by
+ * its own windowed read. Every filter is additive. Either way the feed is
+ * narrowed, so the panel that sets them stays on screen, the count shows and an
+ * empty result is the athlete's filter rather than an empty library.
  */
 
 import { FEED_GROUPS, type FeedGroup } from './feedActivityGroups';
@@ -25,30 +25,55 @@ export interface FeedFilter {
   duration: NumericRange | null;
   /** The library's labels chosen, spelt as it holds them. An activity carrying any one matches. */
   labels: ReadonlySet<string>;
+  /** The import run the feed is narrowed to, by its id. Set from a link, never from the panel. */
+  importRun: number | null;
 }
 
-/** A name, a sport chip, a distance, a duration or a label is on, so the engine's search read lists the feed. */
+/**
+ * A name, a sport chip, a distance, a duration, a label or an import run is on, so the engine's
+ * search read lists the feed.
+ */
 export function isFeedSearch({
   searchText,
   groups,
   distance,
   duration,
   labels,
+  importRun,
 }: Omit<FeedFilter, 'range'>): boolean {
   return (
     searchText.trim().length > 0 ||
     groups.size > 0 ||
     distance !== null ||
     duration !== null ||
-    labels.size > 0
+    labels.size > 0 ||
+    importRun !== null
   );
 }
 
-/** The engine's filter record for the chosen labels, or nothing to send when none is chosen. */
-export function feedFilterLabelsQuery({ labels }: Pick<FeedFilter, 'labels'>): {
-  filters?: { labels: string[] };
+/**
+ * The engine's filter record for the chosen labels and import run, or nothing to
+ * send when neither is chosen.
+ */
+export function feedFilterEngineQuery({
+  labels,
+  importRun,
+}: Pick<FeedFilter, 'labels' | 'importRun'>): {
+  filters?: { labels?: string[]; importRun?: number };
 } {
-  return labels.size > 0 ? { filters: { labels: [...labels] } } : {};
+  const filters = {
+    ...(labels.size > 0 && { labels: [...labels] }),
+    ...(importRun !== null && { importRun }),
+  };
+  return Object.keys(filters).length > 0 ? { filters } : {};
+}
+
+/**
+ * The import run a route parameter names, or null when it is absent or is not a run id. Ids
+ * start at 1, so 0, a sign, a fraction and any text are all no run.
+ */
+export function importRunFromParam(value: string | undefined): number | null {
+  return value !== undefined && /^[1-9]\d*$/.test(value) ? Number(value) : null;
 }
 
 /** The chosen labels with one switched: chosen when it was not, cleared when it was. */
@@ -121,7 +146,7 @@ export function feedFilterBoundsQuery({
   };
 }
 
-type FeedFilterChipKind = 'date' | 'distance' | 'duration' | 'sport' | 'label' | 'name';
+type FeedFilterChipKind = 'import' | 'date' | 'distance' | 'duration' | 'sport' | 'label' | 'name';
 
 export interface FeedFilterChip {
   kind: FeedFilterChipKind;
@@ -133,6 +158,7 @@ export interface FeedFilterChip {
 }
 
 interface ChipFormat {
+  importRun: () => string;
   date: (range: FeedRange) => string;
   distance: (range: NumericRange) => string;
   duration: (range: NumericRange) => string;
@@ -140,12 +166,14 @@ interface ChipFormat {
 }
 
 /**
- * The chips naming what is set, in the order the collapsed row shows them: date,
- * distance, duration, each sport, each label, then the name. A filter that is not set has none.
+ * The chips naming what is set, in the order the collapsed row shows them: the
+ * import run, date, distance, duration, each sport, each label, then the name. A
+ * filter that is not set has none.
  */
 export function feedFilterChips(filter: FeedFilter, format: ChipFormat): FeedFilterChip[] {
   const name = filter.searchText.trim();
   return [
+    ...(filter.importRun !== null ? [{ kind: 'import' as const, label: format.importRun() }] : []),
     ...(filter.range ? [{ kind: 'date' as const, label: format.date(filter.range) }] : []),
     ...(filter.distance
       ? [{ kind: 'distance' as const, label: format.distance(filter.distance) }]

@@ -49,7 +49,8 @@ fn pending(conn: &Connection, after: &str, limit: usize) -> rusqlite::Result<Vec
     .collect()
 }
 
-fn owed_count(conn: &Connection) -> rusqlite::Result<i64> {
+/// Kept originals whose temperature has not been read yet.
+pub(crate) fn owed_count(conn: &Connection) -> rusqlite::Result<i64> {
     conn.query_row(
         "SELECT COUNT(*) FROM activity_bodies b
          WHERE EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = b.activity_id)
@@ -197,6 +198,11 @@ pub(crate) fn temperature_all(engine: &mut PersistentEngine, limit: usize) -> Ba
 const BATCH: usize = 25;
 
 static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the temperature pass is reading originals now.
+pub(crate) fn running() -> bool {
+    RUNNING.load(std::sync::atomic::Ordering::SeqCst)
+}
 
 /// Add the temperature the kept originals hold on a thread of its own, a batch
 /// at a time. It reads only what is stored, so it needs no credential; with

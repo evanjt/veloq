@@ -226,6 +226,12 @@ const mockedGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
 
 function engineWhoseTileClear(outcome: 'goes' | 'fails') {
   return {
+    getCacheScreenData: jest.fn(() => ({
+      streamStoreBytes: 0,
+      originalStoreBytes: 0,
+      workingDataBytes: 0,
+      activityYearCounts: [],
+    })),
     cancelHeatmapWork: jest.fn(() => false),
     clearHeatmapTiles: jest.fn(() =>
       outcome === 'goes'

@@ -1239,13 +1239,27 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
           testID: 'pill',
         },
       },
+      {
+        name: 'anchored',
+        props: {
+          icon: 'cloud-off-outline',
+          title: 'Offline',
+          detail: 'Sync resumes when you are back online',
+          anchored: {
+            from: { x: 124, y: -4, width: 40, height: 40 },
+            to: { width: 120, height: 32 },
+            out: true,
+          },
+          testID: 'pill',
+        },
+      },
     ],
   }),
   entry<Record<string, never>>({
     id: 'floating-pill-stack',
     title: 'FloatingPillStack',
     source: 'src/shared/ui/FloatingPillStack.tsx',
-    note: 'The offline, paused and sync pills read their stores, so with nothing to report the stack draws nothing.',
+    note: 'Draws the one notice that is out beside the jobs mark that published its box, or with no mark in front from the header row, and nothing when there is nothing to report.',
     render: () => (
       <View style={{ height: 24 }}>
         <FloatingPillStack />

@@ -262,20 +262,23 @@ fn the_summary_is_the_detail_read_summary() {
 
 /// Scenario: a page asks where the import stands.
 ///
-/// Expected behaviour: the answer names the rows that were stored and the rows
-/// stored beside a candidate, with the count of the second, so a page can open
-/// them.
+/// Expected behaviour: the answer carries the counts and the run, and no list
+/// of the rides stored: the result page read lists them.
 #[test]
-fn the_import_status_names_the_rows_it_stored() {
+fn the_import_status_answers_counts_and_no_rows() {
     let engine = engine_with_rides();
     let got = reply(
         &engine,
         r#"{"id":4,"method":"import.status","params":{"importId":4000000000}}"#,
     );
-    let status = &got["result"];
+    let status = got["result"].as_object().expect("status");
     assert!(status["ambiguous"].is_u64(), "{got}");
-    assert!(status["storedKeys"].is_array(), "{got}");
-    assert!(status["ambiguousKeys"].is_array(), "{got}");
+    for gone in ["rows", "storedKeys", "ambiguousKeys"] {
+        assert!(
+            !status.contains_key(gone),
+            "{gone} is still answered: {got}"
+        );
+    }
 }
 
 /// An engine holding three rides an import stored under file keys, the first
@@ -348,60 +351,42 @@ fn engine_with_import_run() -> (PersistentEngine, i64) {
     (engine, run_id)
 }
 
-/// Scenario: a finished import stored three rides and the page draws them in
-/// a table it can sort.
+/// Scenario: a finished import stored three rides, one beside a candidate, and
+/// the page lists them by outcome.
 ///
-/// Expected behaviour: the status answers each stored row with its key, name,
-/// start, sport and outcome, newest start first, so the page reads nothing per
-/// row; the file that only linked to a held ride is not among them.
+/// Expected behaviour: `import.resultPage` by run id pages the stored rides
+/// with their ids, the possible duplicates alone with the
+/// rides they could be, and the file that only linked to a held ride under its
+/// own outcome; a run that does not exist answers no entries.
 #[test]
-fn the_import_status_answers_each_stored_row_with_its_name_start_and_sport() {
+fn the_result_page_lists_the_entries_of_each_outcome() {
     let (engine, run_id) = engine_with_import_run();
-    let status = import_status_of(
-        &engine.db,
-        Some(crate::remote::import::Stage::Scanned {
-            run_id,
-            confirmed: true,
-        }),
-    )
-    .expect("status");
-    let rows: Vec<(String, i64, String, String)> = status
-        .rows
-        .iter()
-        .map(|row| {
-            (
-                row.name.clone(),
-                row.date.0,
-                row.sport_type.clone(),
-                row.outcome.clone(),
-            )
-        })
-        .collect();
+    let page = |run: i64, filter: &str, offset: u32, limit: u32| {
+        let request = json!({
+            "id": 7,
+            "method": "import.resultPage",
+            "params": {"runId": run, "filter": filter, "offset": offset, "limit": limit}
+        });
+        reply(&engine, &request.to_string())["result"]["entries"].clone()
+    };
+    let stored = page(run_id, "stored", 0, 10);
+    assert_eq!(stored.as_array().map(Vec::len), Some(3), "{stored}");
+    let second = page(run_id, "stored", 1, 10);
+    assert_eq!(second.as_array().map(Vec::len), Some(2), "{second}");
     assert_eq!(
-        rows,
-        vec![
-            (
-                "Canal loop".into(),
-                1_737_040_000,
-                "Run".into(),
-                "stored".into()
-            ),
-            (
-                "Hill repeats".into(),
-                1_736_940_000,
-                "Ride".into(),
-                "stored".into()
-            ),
-            (
-                "Lane swim".into(),
-                1_736_840_000,
-                "Swim".into(),
-                "duplicate".into()
-            ),
-        ]
+        page(run_id, "possibleDuplicate", 0, 10)
+            .as_array()
+            .map(Vec::len),
+        Some(1)
     );
-    assert_eq!(status.rows[0].key, status.stored_keys[1]);
-    assert_eq!(status.run_id, u32::try_from(run_id).ok());
+    assert_eq!(
+        page(run_id, "linked", 0, 10).as_array().map(Vec::len),
+        Some(1)
+    );
+    assert_eq!(
+        page(run_id + 99, "stored", 0, 10).as_array().map(Vec::len),
+        Some(0)
+    );
 }
 
 /// Scenario: the page opens the rides one import added in the activity list.
@@ -1110,8 +1095,9 @@ fn sample_params(method: &str) -> &'static str {
             r#"{"startDate":0,"endDate":2000000000,"sportTypes":["Ride"],"distanceBand":"all","limit":50}"#
         }
         "geo.routeLines" | "geo.sections" | "heatmap.progress" => "{}",
-        "import.status" => r#"{"importId":1}"#,
+        "import.status" | "import.summary" | "import.result" => r#"{"importId":1}"#,
         "import.preview" => r#"{"importId":1,"kind":"new","offset":0,"limit":10}"#,
+        "import.resultPage" => r#"{"importId":1,"filter":"stored","offset":0,"limit":10}"#,
         "import.check" => r#"{"sha256s":[]}"#,
         "geo.track"
         | "geo.activityOverlay"
@@ -8417,6 +8403,9 @@ const NEVER_KEPT: &[&str] = &[
     "export.estimate",
     "import.status",
     "import.preview",
+    "import.summary",
+    "import.result",
+    "import.resultPage",
     "import.check",
     "strength.readSession",
     "sync.changes",

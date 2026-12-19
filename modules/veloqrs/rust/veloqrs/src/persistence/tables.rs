@@ -413,8 +413,8 @@ static TABLES: &[Table] = &[
     claimed(
         "ride_parts",
         Mirror,
-        "which source gave each part of a ride and since when, written with the part and gone with \
-         it; the sets of a session recorded on the phone outlive a derived clear, and so does \
+        "which source gave each part of a ride and since when, the version of the derivation that \
+         wrote it and the version the re-derive pass last looked at it under, written with the part and gone with it; the sets of a session recorded on the phone outlive a derived clear, and so does \
          the row that names the phone as theirs",
         "ride_parts.part = 'strength' AND EXISTS (SELECT 1 FROM strength_sessions s \
          WHERE s.kind = 'finished' AND s.activity_key = ride_parts.activity_id)",

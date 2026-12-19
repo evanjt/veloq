@@ -17,9 +17,8 @@
 //! first and settled as they land (see
 //! [`recorded_climbs`](crate::persistence::recorded_climbs)).
 //!
-//! A library past [`ORIGINAL_CONSENT_THRESHOLD`] activities owed starts only
-//! after the athlete's recorded yes to the large download
-//! ([`STREAM_CONSENT_KEY`](crate::net::stream_backfill::STREAM_CONSENT_KEY)), the same one the stream backfill asks.
+//! The pass starts with no ask at any size; the governor's backfill pace limits
+//! how many files it draws in a day, and only the athlete's stop holds it.
 
 use crate::net::LiveSource;
 use crate::net::governor::Lane;
@@ -45,11 +44,6 @@ const FETCH_CONCURRENCY: usize = 4;
 /// Consecutive connectivity failures that end the pass: one whole batch.
 const MAX_CONSECUTIVE_FAILURES: usize = BATCH;
 
-/// Activities owed at or below which the automatic start needs no answer. The
-/// stream backfill's figure.
-pub const ORIGINAL_CONSENT_THRESHOLD: usize =
-    crate::net::stream_backfill::STREAM_CONSENT_THRESHOLD as usize;
-
 /// The source recorded on a kept file.
 pub const ORIGINAL_SOURCE: crate::persistence::SourceKind =
     crate::persistence::SourceKind::Intervals;
@@ -67,6 +61,12 @@ pub fn owed_original_bytes(count: u64) -> u64 {
 }
 
 static RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// Whether a pass is downloading original files now.
+pub(crate) fn running() -> bool {
+    RUNNING.load(Ordering::SeqCst)
+}
+
 static REENCODING: AtomicBool = AtomicBool::new(false);
 
 /// Activities one re-encode batch holds the engine for.
@@ -257,20 +257,18 @@ async fn drain(
 
 /// Whether the automatic start should run a pass over the whole library. The
 /// download permission is the one the stream pass reads: the athlete's stop
-/// holds this pass too, and an ask outstanding holds it until a yes.
+/// holds this pass too.
 pub(crate) fn should_autostart(owed: usize, permission: SeriesPermission, running: bool) -> bool {
     owed > 0 && !running && permission == SeriesPermission::Granted
 }
 
-/// Whether the few files a corrected activity's climb waits on may be asked
-/// for. They go ahead of an outstanding ask while they are few enough, and
+/// Whether the files a corrected activity's climb waits on may be asked for:
 /// never past the athlete's stop.
 fn climbs_may_start(waiting: usize, permission: SeriesPermission) -> bool {
     waiting > 0
         && match permission {
             SeriesPermission::Held => false,
             SeriesPermission::Granted => true,
-            SeriesPermission::AwaitingConsent => waiting <= ORIGINAL_CONSENT_THRESHOLD,
         }
 }
 
@@ -337,8 +335,7 @@ fn settle_local_climbs(install: u64) {
 /// Start a pass in the background when the library owes originals or a
 /// corrected activity owes its recorded climb, after the stream backfill has
 /// finished with the connection. Called after a sync settles and after a stream
-/// pass ends. Past the consent threshold only the files the climbs wait on are
-/// asked for, while those are few enough.
+/// pass ends.
 ///
 /// Answers whether a pass was started.
 pub fn autostart_original_backfill() -> bool {
@@ -417,6 +414,11 @@ fn run_pass(install: u64, session: &LiveSource, whole: bool, permission: SeriesP
         applied.absent,
         stopped
     );
+    // A kept file is something the re-derive pass can write a served ride's
+    // rounded series from, and keeping it made the ride owed again.
+    if applied.kept > 0 {
+        crate::net::import::rebuild::start_rederive_pass();
+    }
 }
 
 #[cfg(test)]

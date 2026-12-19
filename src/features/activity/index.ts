@@ -54,6 +54,7 @@ export { useLibraryLabels, refreshLibraryLabels } from './hooks/useLibraryLabels
 export { storableTimeStreams } from '@/shared/demo/activity/streams';
 export {
   clampNumericRange,
+  importRunFromParam,
   isFeedFiltered,
   isFeedSearch,
   measureBounds,

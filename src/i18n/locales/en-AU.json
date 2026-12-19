@@ -50,7 +50,7 @@
     "unplacedActivityPending": "Fetching the activities your backup mentions",
     "noBackupsAtDestination": "No backups at this destination, sorry.",
     "recordRestored": "Your names, sections and routes are back. Their activities are coming down again.",
-    "recordRestoredGarmin": "Your names, sections and routes are back. Their rides are placed as Garmin's rides come down.",
+    "recordRestoredGarmin": "Your names, sections and routes are back. Their activities are placed as Garmin's activities come down.",
     "unplacedRecords_one": "{{count}} item from your backup can't be restored just yet.",
     "unplacedRecords_other": "{{count}} items from your backup can't be restored just yet.",
     "namesNotRestored_one": "{{count}} route name didn't come back, because its route was merged into another.",
@@ -168,10 +168,7 @@
       "failedBody": "The last sync pulled up before any arrived.",
       "emptyTitle": "No activities yet, mate",
       "emptyBody": "Activities come from your intervals.icu account, or record one right here."
-    },
-    "streamConsentTitle": "Grab the missing activity data and original files?",
-    "streamConsentBody_one": "{{count}} activity is missing its recorded data or original file. Grabbing it uses about {{megabytes}} MB.",
-    "streamConsentBody_other": "{{count}} activities are missing their recorded data or original files. Grabbing them uses about {{megabytes}} MB."
+    }
   },
   "fitness": {
     "noData": "No fitness data yet",
@@ -234,8 +231,8 @@
     "routeOverlay": {
       "empty": "No saved routes for this sport just yet."
     },
-    "signInDescription": "Recording needs a library, so the ride's got somewhere to go.",
-    "writePermissionLocalOnly": "Recording works without it. The ride stays on this device till you grant upload access."
+    "signInDescription": "Recording needs a library, so the activity's got somewhere to go.",
+    "writePermissionLocalOnly": "Recording works without it. The activity stays on this device till you grant upload access."
   },
   "routeDetail": {
     "routeNotFound": "Can't find that route"
@@ -309,8 +306,8 @@
     "previewSuspended": "Elevation update in progress. Try again in a tick.",
     "previewRefusedBusy": "A preview's already running.",
     "previewRefusedFailed": "The preview couldn't get going.",
-    "exportPrivacyNoSuggestion": "Not enough rides yet to suss out where home is.",
-    "groupingNothingToGroup": "No rides with a track to group just yet",
+    "exportPrivacyNoSuggestion": "Not enough activities yet to suss out where home is.",
+    "groupingNothingToGroup": "No activities with a track to group just yet",
     "groupingFailed": "The grouping didn't finish. Move a knob to have another go."
   },
   "stats": {

@@ -693,6 +693,28 @@ impl PersistentEngine {
         activity_id: &str,
         series: &StreamDto,
     ) -> SqlResult<bool> {
+        self.write_stored_series(activity_id, std::slice::from_ref(series), None)
+    }
+
+    /// Write a ride's series again as the current code derives them from
+    /// `origin`, in the index the ride's series are stored in, and stamp the
+    /// series as `origin`'s at the current version. A stored kind `series`
+    /// does not carry is kept. False when the series pack to nothing.
+    pub(crate) fn rederive_stored_series(
+        &mut self,
+        activity_id: &str,
+        series: &[StreamDto],
+        origin: Origin,
+    ) -> SqlResult<bool> {
+        self.write_stored_series(activity_id, series, Some(origin))
+    }
+
+    fn write_stored_series(
+        &mut self,
+        activity_id: &str,
+        series: &[StreamDto],
+        origin: Option<Origin>,
+    ) -> SqlResult<bool> {
         let tracked: bool = self.db.query_row(
             "SELECT EXISTS (SELECT 1 FROM gps_tracks WHERE activity_id = ?1)",
             params![activity_id],
@@ -703,12 +725,11 @@ impl PersistentEngine {
         } else {
             SeriesIndex::Samples
         };
-        let one = std::slice::from_ref(series);
-        if pack_activity_streams(one, index).is_empty() {
+        if pack_activity_streams(series, index).is_empty() {
             return Ok(false);
         }
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
-        self.write_activity_streams(activity_id, one, index, None)?;
+        self.write_activity_streams(activity_id, series, index, origin)?;
         tx.commit()?;
         self.invalidate_perf_cache();
         Ok(true)

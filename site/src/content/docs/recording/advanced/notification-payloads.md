@@ -1,0 +1,98 @@
+---
+title: Notifications and what they send
+description: Which notifications Veloq can post, which libraries can have them, how a notification's sentence is chosen, and what leaves the phone to make one.
+sidebar:
+  order: 4
+claims:
+  - says: A library that is signed in to intervals.icu with OAuth gets pushes from a server, and a Garmin library has local alerts only, when the phone itself pulls a ride.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/library/capabilities.rs
+  - says: A library signed in by a personal API key, a files-only library and the demo have no activity notifications.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/library/capabilities.rs
+  - says: A ride the phone pulls itself is announced only when it started recently.
+    proof: modules/veloqrs/rust/veloqrs/src/push/pulled.rs#ANNOUNCE_WITHIN
+  - says: The sentence is built on the phone, and the first of the achievements that holds is used.
+    proof: modules/veloqrs/rust/veloqrs/src/notifications.rs#pick_highlight
+  - says: The body is cut to a number of characters, and a place name to a smaller number.
+    proof: modules/veloqrs/rust/veloqrs/src/notifications.rs#NOTIFICATION_BODY_MAX
+  - says: A strength session says which muscles it worked, whatever the two switches say.
+    proof: modules/veloqrs/rust/veloqrs/src/notifications.rs
+  - says: A fitness step counts only when FTP rises by at least a number of watts over a trailing window, on the first ride of the day it first holds.
+    proof: modules/veloqrs/rust/veloqrs/src/notifications.rs#MIN_FTP_STEP_WATTS
+  - says: A second alert for one ride is posted only when it says something new.
+    proof: modules/veloqrs/rust/veloqrs/src/push/runs.rs#posts_again
+  - says: The server keeps the athlete id, platform and push token for a limited time, and at most a number of devices for each athlete.
+    proof: oauth-proxy/src/devices.ts#DEVICE_TOKEN_TTL_SECONDS
+  - says: The push carries the event type, the athlete id and the activity id, and nothing else.
+    proof: oauth-proxy/src/pushMessages.ts#pushDataFor
+  - says: The server remembers an event it has handled, so a repeat is not pushed twice.
+    proof: oauth-proxy/src/webhook.ts
+  - says: Fitness, wellness, achievement and settings events sync quietly and show nothing.
+    proof: oauth-proxy/src/webhook.ts
+  - says: On an iPhone a notification extension rewrites the plain push into the sentence.
+    proof: push/ios/VeloqPushExtension/NotificationService.swift
+---
+
+A Veloq notification is built on the phone, from your own library, and the server that delivers it never sees what it says. This page lists the kinds, who can have them, how a sentence is chosen and what travels.
+
+## The kinds
+
+| Kind | When | Needs the Veloq switch | Server involved |
+|---|---|---|---|
+| New activity | A ride arrives | Yes | With intervals.icu OAuth, yes. With Garmin, no |
+| Recording in progress | You are recording | The phone's permission only | No |
+| Recording interrupted | Android closed the app mid-ride | The phone's permission only | No |
+| Rest over | A rest ends in a strength workout | The phone's permission only | No |
+| A linked browser asks to connect | A paired browser wakes the phone | Its own flow | Yes, with an opaque id |
+
+## Which libraries can have activity notifications
+
+- **intervals.icu by OAuth.** The server tells the phone, so the phone can be told while Veloq is closed.
+- **Garmin connection.** Local only: no token leaves the phone. The phone announces a ride when it pulls the ride itself, which it does while the app is open. It does not poll while it is closed. A ride counts only if it started in the last {{fact recording.pulledRideHours}} hours, since the first pull reaches back months and those rides are history, not news.
+- **intervals.icu by personal API key.** None. The app says: "{{label notifications.settings.requiresOAuth}}"
+- **Files only.** None. "{{label notifications.settings.requiresRideSource}}"
+- **Apple Health, Health Connect.** None on their own. Beside a source that can notify, a health workout of the last {{fact recording.pulledRideHours}} hours is announced too, when a launch or a return to the app reads it.
+- **Demo.** None.
+
+## Turning them on
+
+Open **{{label navigation.settings}}**, then **{{label notifications.settings.title}}** and choose **{{label notifications.settings.enable}}**. With a source that pushes, the privacy notice comes first and you accept it with **{{label notifications.privacy.accept}}**, then the phone asks its own permission. Two further switches, **{{label notifications.settings.sectionPr}}** and **{{label notifications.settings.fitnessMilestone}}**, are on by default.
+
+## How the sentence is chosen
+
+Veloq goes down this list for the ride and uses the first line that holds. A word in double braces stands for a name or a time that Veloq fills in.
+
+1. A record on a named route: "{{label notifications.activityBody.routePr}}", with how much faster when it is known.
+2. A record on one section: "{{label notifications.activityBody.sectionPr}}".
+3. Records on several sections: "{{label notifications.activityBody.sectionPrMany}}".
+4. A record on a route with no name: "{{label notifications.activityBody.routePrUnnamed}}".
+5. Faster than usual on a named route: "{{label notifications.activityBody.fasterOnRoute}}".
+6. A fitness milestone.
+7. Otherwise the plain "{{label notifications.activityRecorded.title}}" over the ride's name.
+
+Lines 1 to 4 need **{{label notifications.settings.sectionPr}}** on. The titles are **{{label notifications.activityPr.title}}**, **{{label notifications.activityFaster.title}}** and **{{label notifications.activityRecorded.title}}**. The body is cut to {{fact recording.notificationBodyMax}} characters, since that is about what an Android lock screen shows before it collapses the line, and a route or section name inside it to {{fact recording.notificationPlaceMax}}, or fewer when the body would otherwise run over. With route matching off there are no route or section lines.
+
+A strength session says **{{label notifications.activityBody.strengthMuscles}}** whatever the two switches say.
+
+### Milestones
+
+- **FTP** counts when it has risen by at least {{fact recording.notificationFtpWatts}} W over the last thirty days. It is said once, on the first ride of the day on which the rise first holds, so a day's second ride does not repeat it.
+- **Running and swimming pace** count on the day whose reading improved the trend, past the dead band of the trend table. Again, only the day's first run or swim can carry it.
+
+### One alert for each ride
+
+A ride that already has an alert gets a second one only when it says something new, such as a record found after the plain entry was posted. An identical one is never posted twice, so a dismissed entry does not come back.
+
+## What leaves the phone
+
+{{diagram alert-is-posted}}
+
+For a library that is pushed, the phone gives the server a **push token, its platform and the athlete id**. The server keeps them for {{fact recording.deviceTokenDays}} days, renews them once half that time has passed as the app opens, and holds at most {{fact recording.devicesPerAthlete}} devices for an athlete.
+
+When intervals.icu tells the server about a ride, the server sends the phone the event name, the athlete id and the activity id, with on an iPhone the title and body of the plain line and what a tap needs to open the ride. The message goes through Expo, then Apple or Google. The server remembers an event it has handled for a few minutes, so a repeat is not pushed twice. **The sentence is never on the server.**
+
+- **iPhone.** The server sends a plain "Activity Recorded", and a notification extension on the phone rewrites it into the sentence, which is possible even after you force-quit the app. If the rewrite fails, the plain line stands.
+- **Android.** A silent push wakes a worker, which builds the text. A registration made by an older version, with no credential, gets a visible push instead. After a force stop, Android delivers nothing until the app is opened again.
+- **Fitness, wellness, achievement and settings events** sync quietly and show nothing.
+- **Turning notifications off** removes the token. If the server cannot be reached the app says so, and the record lapses after {{fact recording.deviceTokenDays}} days anyway.
+
+The phone also asks Expo for a push token. Veloq has not yet checked the iPhone side end to end, and an iPhone may show two entries for one upload.

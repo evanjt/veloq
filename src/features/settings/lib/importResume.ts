@@ -5,14 +5,18 @@
  * run's next entry with nothing picked. A copy the app made for the pick, gathered into the
  * staging directory or taken by the document picker, was the app's to delete when its import
  * ended, and the process that held that duty is gone, so the copy is deleted here once the
- * taken-up job ends.
+ * taken-up job ends. A scan a kill cut short goes on the same way, held out of the foreground until
+ * it ends, and its copy is the import screen's: the scan's preview reads from it, so it is handed
+ * to the next screen opened rather than deleted.
  */
 
 import * as FileSystem from 'expo-file-system/legacy';
 import { FfiImportPhase } from 'veloqrs';
 
 import { debug } from '@/shared/debug/debug';
+import { holdTakenUpScan, newestRunScanning } from '@/features/settings/lib/scanInHand';
 import { readImportProgress, resumeCollectionImport } from '@/shared/native/collectionImport';
+import { keepImportRunning } from '@/shared/native/importService';
 import { isImportCopyPath } from '@/shared/storage/cacheFiles';
 
 const log = debug.create('ImportResume');
@@ -40,12 +44,17 @@ function deleteWhenEnded(path: string): void {
  */
 export function resumeImportAtLaunch(): string | null {
   let path: string | null;
+  // The run a kill left is the newest: whether it was scanning is read before it goes on.
+  const scan = newestRunScanning();
   try {
     path = resumeCollectionImport();
   } catch (error) {
     log.warn('An import left running was not taken up:', error);
     return null;
   }
-  if (path && isImportCopyPath(path)) deleteWhenEnded(path);
+  if (path && scan) {
+    keepImportRunning(true);
+    holdTakenUpScan(path);
+  } else if (path && isImportCopyPath(path)) deleteWhenEnded(path);
   return path;
 }

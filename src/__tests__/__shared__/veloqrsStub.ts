@@ -830,6 +830,7 @@ export const settings = {
   getBackupScreenData: jest.fn(),
   getCacheScreenData: jest.fn(),
   getBackgroundJobsData: jest.fn(),
+  getJobsListData: jest.fn(),
   exportPrivacyPreview: jest.fn(),
   engineInstall: jest.fn(),
   getSetting: jest.fn(() => undefined),
@@ -965,6 +966,7 @@ export const strength = {
 };
 
 export const sync = {
+  setCatchUpFaster: jest.fn(),
   setSyncCredentials: jest.fn(),
   clearSyncCredentials: jest.fn(),
   syncNow: jest.fn(),
@@ -1002,6 +1004,9 @@ export const sync = {
     failures: [],
   })),
   importHistory: jest.fn(() => []),
+  importSummary: jest.fn(() => undefined),
+  importResult: jest.fn(() => undefined),
+  importResultPage: jest.fn(() => []),
   dropImportScan: jest.fn(() => false),
 };
 

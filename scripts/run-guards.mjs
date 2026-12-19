@@ -917,6 +917,13 @@ const GUARDS = [
     catches: 'a Title Case label beside sentence-case ones, so one term reads two ways',
   },
   {
+    name: 'lint:generic-ride',
+    kind: 'style',
+    cmd: node('lint-generic-ride.mjs'),
+    catches:
+      'English copy, docs or release notes calling an activity a ride, which reads wrong over a run, a swim or a walk',
+  },
+  {
     name: 'lint:locale-ellipsis',
     kind: 'style',
     cmd: node('lint-locale-ellipsis.mjs'),

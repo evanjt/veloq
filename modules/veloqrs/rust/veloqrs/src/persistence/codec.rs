@@ -1367,6 +1367,35 @@ pub fn decode_list_series(bytes: &[u8]) -> Option<Vec<Option<Vec<f64>>>> {
     members.next().is_none().then_some(out)
 }
 
+/// Whether a stored series blob holds every sample as it arrived: the checked
+/// or float frame [`encode_series_exact`] writes, or a list series. A blob in
+/// the unchecked [`SERIES_TAG`] frame was rounded to its kind's fixed scale
+/// before the exact form existed, so its values may not be the ones served.
+pub(crate) fn series_blob_is_exact(bytes: &[u8]) -> bool {
+    matches!(
+        bytes.first(),
+        Some(&(SERIES_CRC_TAG | SERIES_FLOAT_TAG | SERIES_LIST_TAG))
+    )
+}
+
+/// The scale a series blob in the unchecked [`SERIES_TAG`] frame was rounded
+/// at, the counts per unit its header records. `None` for a blob in any other
+/// frame or one whose header does not read.
+pub(crate) fn rounded_series_scale(bytes: &[u8]) -> Option<f64> {
+    let body = unframe(SERIES_TAG, bytes)?;
+    let mut pos = 0usize;
+    read_varint(body, &mut pos)?;
+    let scale = read_varint(body, &mut pos)?;
+    (scale > 0).then_some(scale as f64)
+}
+
+/// Whether a stored track blob holds every point as it arrived: the frame
+/// [`serialize_track_points`] writes now. The quantised frames before it
+/// rounded each axis.
+pub(crate) fn track_blob_is_exact(bytes: &[u8]) -> bool {
+    bytes.first() == Some(&EXACT_TRACK_TAG)
+}
+
 /// Decode [`encode_series`] output. `None` on anything truncated, malformed or
 /// not a series blob; never panics on foreign bytes.
 pub fn decode_series(bytes: &[u8]) -> Option<Vec<Option<f64>>> {

@@ -689,6 +689,45 @@ pub(crate) fn walk_indexes(
     walk.path(root, 0).map(|_| ())
 }
 
+/// How many entries the walk of `root` will number, when the collection says
+/// so without being walked: the files of a folder holding no archive, or the
+/// files of a zip's central directory. `None` for anything else, since an
+/// archive nested in the collection opens only when the walk reaches it.
+pub fn entry_total(root: &Path) -> Option<u64> {
+    if std::fs::metadata(root).ok()?.is_dir() {
+        let mut listing = Vec::new();
+        list(root, root, &mut listing).ok()?;
+        let mut total = 0_u64;
+        for (relative, _) in listing {
+            if is_litter(&relative) {
+                continue;
+            }
+            if matches!(named(&relative), Named::Zip | Named::Tar | Named::Gzip) {
+                return None;
+            }
+            total += 1;
+        }
+        return Some(total);
+    }
+    if named(&root.file_name()?.to_string_lossy()) != Named::Zip {
+        return None;
+    }
+    let archive = zip::ZipArchive::new(BufReader::new(File::open(root).ok()?)).ok()?;
+    let mut total = 0_u64;
+    for i in 0..archive.len() {
+        let name = archive.name_for_index(i)?.ok()?;
+        let name = name.as_ref();
+        if name.ends_with('/') || is_litter(name) {
+            continue;
+        }
+        if matches!(named(name), Named::Zip | Named::Tar | Named::Gzip) {
+            return None;
+        }
+        total += 1;
+    }
+    Some(total)
+}
+
 /// What the collection is, so a checkpoint is read back only against the same
 /// one: the digest of a file's bytes, and for a directory the digest of every
 /// file's relative path and size.

@@ -59,5 +59,130 @@
       { "text": "typed", "dropOut": "typed-out" }
     ],
     "end": "end"
+  },
+  "wellness-day-resolves": {
+    "title": "title",
+    "steps": [
+      { "text": "order", "dropOut": null },
+      { "text": "holds", "dropOut": "holds-out" },
+      { "text": "whole", "dropOut": null }
+    ],
+    "end": "end"
+  },
+  "activity-on-heatmap": {
+    "title": "title",
+    "steps": [
+      { "text": "track", "dropOut": null },
+      { "text": "visible", "dropOut": "visible-out" },
+      { "text": "drawn", "dropOut": null },
+      { "text": "coloured", "dropOut": null }
+    ],
+    "end": "end"
+  },
+  "map-picks-satellite": {
+    "title": "title",
+    "steps": [
+      { "text": "chosen", "dropOut": null },
+      { "text": "online", "dropOut": "online-out" },
+      { "text": "sharp", "dropOut": "sharp-out" }
+    ],
+    "end": "end"
+  },
+  "map-opens-in-3d": {
+    "title": "title",
+    "steps": [
+      { "text": "mode", "dropOut": "mode-out" },
+      { "text": "relief", "dropOut": "relief-out" },
+      { "text": "dem", "dropOut": "dem-out" }
+    ],
+    "end": "end"
+  },
+  "map-tile-answered": {
+    "title": "title",
+    "steps": [
+      { "text": "store", "dropOut": "store-out" },
+      { "text": "host", "dropOut": "host-out" }
+    ],
+    "end": "end"
+  },
+  "new-ground-measured": {
+    "title": "title",
+    "steps": [
+      { "text": "order", "dropOut": null },
+      { "text": "tiles", "dropOut": null },
+      { "text": "earlier", "dropOut": "earlier-out" },
+      { "text": "share", "dropOut": null }
+    ],
+    "end": "end"
+  },
+  "which-load-is-used": {
+    "title": "title",
+    "steps": [
+      { "text": "power", "dropOut": "power-out" },
+      { "text": "heart-rate", "dropOut": "heart-rate-out" },
+      { "text": "pace", "dropOut": "pace-out" }
+    ],
+    "end": "end"
+  },
+  "insight-is-chosen": {
+    "title": "title",
+    "steps": [
+      { "text": "recent", "dropOut": "recent-out" },
+      { "text": "repeated", "dropOut": "repeated-out" },
+      { "text": "scored", "dropOut": null },
+      { "text": "kind-cap", "dropOut": "kind-cap-out" },
+      { "text": "total-cap", "dropOut": "total-cap-out" }
+    ],
+    "end": "end"
+  },
+  "auto-pause-decides": {
+    "title": "title",
+    "steps": [
+      { "text": "moved", "dropOut": "moved-out" },
+      { "text": "slow", "dropOut": "slow-out" },
+      { "text": "waited", "dropOut": "waited-out" },
+      { "text": "pause", "dropOut": null }
+    ],
+    "end": "end"
+  },
+  "interrupted-ride-returns": {
+    "title": "title",
+    "steps": [
+      { "text": "saved", "dropOut": null },
+      { "text": "closed", "dropOut": null },
+      { "text": "opened", "dropOut": "opened-out" },
+      { "text": "held", "dropOut": "held-out" },
+      { "text": "choice", "dropOut": "choice-out" }
+    ],
+    "end": "end"
+  },
+  "plates-are-chosen": {
+    "title": "title",
+    "steps": [
+      { "text": "fixed", "dropOut": null },
+      { "text": "bar", "dropOut": "bar-out" },
+      { "text": "plates", "dropOut": "plates-out" }
+    ],
+    "end": "end"
+  },
+  "alert-is-posted": {
+    "title": "title",
+    "steps": [
+      { "text": "source", "dropOut": "source-out" },
+      { "text": "recent", "dropOut": "recent-out" },
+      { "text": "sentence", "dropOut": null },
+      { "text": "new", "dropOut": "new-out" }
+    ],
+    "end": "end"
+  },
+  "import-from-a-folder": {
+    "title": "title",
+    "steps": [
+      { "text": "scan", "dropOut": "scan-out" },
+      { "text": "have", "dropOut": null },
+      { "text": "preview", "dropOut": "preview-out" },
+      { "text": "store", "dropOut": "store-out" }
+    ],
+    "end": "end"
   }
 }

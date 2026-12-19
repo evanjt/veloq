@@ -77,6 +77,20 @@ pub struct FfiBackgroundJobsData {
     pub staged_history: Option<FfiStagedHistory>,
 }
 
+/// The jobs list: every engine job in one row shape, the day's request share
+/// and the newest past runs.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiJobsListData {
+    /// Every job the engine runs, one row each, in a fixed order.
+    pub rows: Vec<crate::persistence::job_registry::FfiJobRow>,
+    /// What the backfill has drawn of today's allowance and when it resets.
+    /// `None` where the governor only paces.
+    pub daily_limit: Option<crate::net::governor::FfiDailyLimit>,
+    /// The newest past runs, newest first, sync included.
+    pub history: Vec<crate::persistence::job_runs::JobRunEntry>,
+}
+
 /// A job or sync in flight, with what it reports of itself.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]

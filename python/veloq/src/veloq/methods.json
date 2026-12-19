@@ -2568,6 +2568,42 @@
     },
     {
       "clock": [],
+      "doc": "What importing a scanned archive would do, in one read: its entries counted by class, how many new rides could have been more than one ride the phone holds, the new rides' first and last start, distance, elapsed time and sports, a row per calendar year and month of the ride's local start newest first, the entries with no start, and the refused files grouped by reason with the first three names of each. Null until the import has been scanned.",
+      "hold": "live",
+      "item": null,
+      "name": "import.summary",
+      "params": "FfiLinkImportRef",
+      "reads": [],
+      "result": "FfiLinkImportSummary",
+      "scope": "read",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "What an import did, in one read: its state and why it halted, the rides stored with their first and last start, distance, elapsed time and sports, the files that filled in a held ride, the files already held, the rides stored beside candidates, the failed files grouped by reason with the first three names of each, and the files skipped. Asked by import id, or by run id for a past run. Null when there is no such scanned import.",
+      "hold": "live",
+      "item": null,
+      "name": "import.result",
+      "params": "FfiLinkImportResultAsk",
+      "reads": [],
+      "result": "FfiLinkImportResult",
+      "scope": "read",
+      "write": false
+    },
+    {
+      "clock": [],
+      "doc": "One page of the entries an import did, by outcome: the rides stored with their start, newest first, the possible duplicates with the held rides they could be, the files that filled in a held ride, the files already held, or the failed files, narrowed to one reason when it names one. At most 500 an answer. Asked by import id, or by run id for a past run; empty when there is no such scanned import.",
+      "hold": "live",
+      "item": null,
+      "name": "import.resultPage",
+      "params": "FfiLinkImportResultPageAsk",
+      "reads": [],
+      "result": "FfiLinkImportResultPage",
+      "scope": "read",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "Stores what the scan of an import classed new or enhances, once the athlete has confirmed its preview. Refused while another import or a Garmin pull runs.",
       "hold": null,
       "item": null,

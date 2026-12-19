@@ -743,7 +743,7 @@ export function FitnessPane({
     </Card>
   );
   const overview = (
-    <div className="fitness-overview" id="fitness-overview">
+    <div className="fitness-overview" id="fitness-overview" data-testid="fitness-overview">
       <Slot<Wellness> slot="wellness" panels={panels} draw={(data) => <Tiles data={data} />} />
       <Slot<Screen>
         slot="screen"

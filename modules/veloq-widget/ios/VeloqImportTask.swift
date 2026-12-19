@@ -8,7 +8,7 @@ import UserNotifications
 /// iOS suspends the app and the import thread waits at its next engine call
 /// until the app returns. A processing task is the window the system grants
 /// for longer work, so the app asks for one when it goes to the background
-/// with a job running. When it is granted, the engine wakes for the window,
+/// with a pick being copied or scanned, or a job running. When it is granted, the engine wakes for the window,
 /// the job goes on, and the outcome is posted as a local notification. A run
 /// the system never grants is taken up at the next launch.
 ///
@@ -37,6 +37,8 @@ enum VeloqImportTask {
   static let identifier = (Bundle.main.bundleIdentifier ?? "com.veloq.app") + ".import"
 
   private static let textsKey = "veloq.import.noticeTexts"
+  private static let preparingLock = NSLock()
+  private static var preparingHeld = false
   private static let outcomeNotificationId = "veloq.import.outcome"
   private static let pollSeconds: TimeInterval = 1
   private static let quietDeadlineMs: UInt32 = 5_000
@@ -52,6 +54,28 @@ enum VeloqImportTask {
     UserDefaults.standard.dictionary(forKey: textsKey) as? [String: String]
   }
 
+  /// Held from before a pick's copy until its scan has ended, so the task is
+  /// asked for between the copy, the scan and the preview, when nothing reads
+  /// as running.
+  static func setPreparing(_ held: Bool) {
+    preparingLock.lock()
+    preparingHeld = held
+    preparingLock.unlock()
+  }
+
+  private static var isPreparing: Bool {
+    preparingLock.lock()
+    defer { preparingLock.unlock() }
+    return preparingHeld
+  }
+
+  /// Whether a copy, a scan or a job is under way, from the engine's `read`.
+  private static func busy(_ read: [String: Any]?) -> Bool {
+    let phase = read?["phase"] as? String
+    return phase == "running" || phase == "scanning" || isPreparing
+      || VeloqImportStage.shared.isActive
+  }
+
   static func register() {
     BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: nil) { task in
       guard let processing = task as? BGProcessingTask else {
@@ -62,12 +86,12 @@ enum VeloqImportTask {
     }
   }
 
-  /// Request the task when the job runs and its texts are kept. The read is a
-  /// database read, so it is made off the main thread.
+  /// Request the task when a copy, a scan or a job runs and its texts are
+  /// kept. The read is a database read, so it is made off the main thread.
   static func scheduleIfRunning() {
     guard texts() != nil else { return }
     DispatchQueue.global(qos: .utility).async {
-      guard progress()?["phase"] as? String == "running" else { return }
+      guard busy(progress()) else { return }
       schedule()
     }
   }
@@ -109,7 +133,7 @@ enum VeloqImportTask {
         return
       }
       var last = progress()
-      while last?["phase"] as? String == "running" {
+      while busy(last) {
         Thread.sleep(forTimeInterval: pollSeconds)
         if finish.isClaimed { return }
         last = progress()
@@ -117,7 +141,7 @@ enum VeloqImportTask {
       guard finish.claim() else { return }
       let phase = last?["phase"] as? String
       if phase == "done" || phase == "stopped", let last { postOutcome(last, done: phase == "done") }
-      if phase != "running" { UserDefaults.standard.removeObject(forKey: textsKey) }
+      if !busy(last) { UserDefaults.standard.removeObject(forKey: textsKey) }
       VeloqWidgetRefreshTask.quietEngineIfInBackground(deadlineMs: quietDeadlineMs)
       task.setTaskCompleted(success: true)
     }

@@ -36,13 +36,13 @@ The split sensitivity is the share of traffic a branch must carry before it coun
 
 ## 3. Only visible boundaries survive
 
-A cut between two stretches stays only where the branch is itself a section. A cut nobody could see on the map would end a section for no reason you could point to. Turnarounds, loop mouths and places where many rides start or stop are the exceptions, since each is a visible reason to end.
+A cut between two stretches stays only where the branch is itself a section. A cut nobody could see on the map would end a section for no reason you could point to. Turnarounds, loop mouths and places where many activities start or stop are the exceptions, since each is a visible reason to end.
 
 Sections are disjoint by construction. No overlap is removed afterwards.
 
 ## 4. Support
 
-A stretch becomes a section when enough rides cover it, and the number depends on its length:
+A stretch becomes a section when enough activities cover it, and the number depends on its length:
 
 | Length | Visits needed |
 |---|---|
@@ -55,7 +55,7 @@ A library of more than {{fact sections.visitTiers.libraryOver}} activities needs
 
 ## 5. Geometry
 
-Each ride's piece of the stretch is reduced to one pass. The detector picks the medoid, the ride closest to all the others, and draws the section along that ride's own points. The other passes are measured against that line for the section's confidence and spread. A section is always ground someone rode. It is never an average, and never stitched from several rides.
+Each activity's piece of the stretch is reduced to one pass. The detector picks the medoid, the activity closest to all the others, and draws the section along that activity's own points. The other passes are measured against that line for the section's confidence and spread. A section is always ground someone rode. It is never an average, and never stitched from several activities.
 
 ## One pool
 

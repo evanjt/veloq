@@ -75,7 +75,7 @@ jest.mock('@/shared/native/engine', () =>
 
 jest.mock('@/shared/native/useSyncStatus', () =>
   require('../__shared__/moduleVariants').variants('@/shared/native/useSyncStatus', [
-    () => ({ useSyncState: () => null, useSyncStatus: () => null }),
+    () => ({ useSyncState: () => null, useSyncStatus: () => null, useTrackStage: () => null }),
     () => jest.requireActual('@/shared/native/useSyncStatus'),
   ])
 );
@@ -180,6 +180,7 @@ jest.mock('@/shared/app/TopSafeAreaContext', () =>
     () => ({
       useTopSafeArea: () => ({ screenEdges: [] }),
       useScreenSafeAreaEdges: () => [],
+      useWindowInsets: () => ({ top: 40, bottom: 0, left: 0, right: 0 }),
     }),
     () => jest.requireActual('@/shared/app/TopSafeAreaContext'),
   ])
@@ -1159,7 +1160,7 @@ describe('fitnessBestEffortsTrophy', () => {
     expect(screen.queryAllByTestId('fitness-best-efforts-shine')).toHaveLength(shines);
   });
 
-  it('carries the jobs mark in the title bar, before the best-efforts button', async () => {
+  it('carries the jobs mark at the far right of the title bar, after the best-efforts button', async () => {
     (getEngine as jest.MockedFunction<typeof getEngine>).mockReturnValue(
       engineFitness as unknown as ReturnType<typeof getEngine>
     );
@@ -1169,7 +1170,7 @@ describe('fitnessBestEffortsTrophy', () => {
       .findAll((node) => typeof node.props.testID === 'string' && typeof node.type === 'string')
       .map((node) => node.props.testID as string);
     expect(ids).toContain('background-jobs-header-item');
-    expect(ids.indexOf('background-jobs-header-item')).toBeLessThan(
+    expect(ids.indexOf('background-jobs-header-item')).toBeGreaterThan(
       ids.indexOf('fitness-best-efforts-button')
     );
   });

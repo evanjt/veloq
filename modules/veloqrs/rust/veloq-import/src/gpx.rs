@@ -7,6 +7,7 @@
 //! it names one of the sports the library knows.
 
 use super::xml_ride::{self, Item, Point};
+use crate::TextFault;
 use crate::fit::FitActivity;
 
 /// The profile's Sport number for a GPX track type, `None` when the type is
@@ -22,10 +23,11 @@ fn sport_of(track_type: &str) -> Option<u8> {
     }
 }
 
-pub(crate) fn parse(bytes: &[u8]) -> Result<FitActivity, String> {
+pub(crate) fn parse(bytes: &[u8]) -> Result<FitActivity, TextFault> {
     let mut points = Vec::new();
     let mut current: Option<Point> = None;
     let mut sport = None;
+    let mut route_points = false;
     xml_ride::scan(bytes, |stack, item| {
         let name = stack.last().map_or("", String::as_str);
         match item {
@@ -53,11 +55,17 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<FitActivity, String> {
                     sport = sport.or_else(|| sport_of(text));
                 }
             }
+            Item::Start(_) if matches!(name, "rtept" | "wpt") => route_points = true,
             _ => {}
         }
-    })?;
+    })
+    .map_err(TextFault::Failed)?;
     if points.is_empty() {
-        return Err("the GPX holds no track points".to_string());
+        return Err(if route_points {
+            TextFault::NoRecording { format: "gpx" }
+        } else {
+            TextFault::Failed("the GPX holds no track points".to_string())
+        });
     }
-    xml_ride::activity(points, sport)
+    xml_ride::activity(points, sport, "gpx")
 }

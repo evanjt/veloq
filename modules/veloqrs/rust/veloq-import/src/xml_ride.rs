@@ -9,6 +9,7 @@
 //! none of whose points has a time has no start and is refused, as a FIT with
 //! no date is.
 
+use crate::TextFault;
 use crate::fit::{FitActivity, FitSample, FitTotals, mean};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
@@ -129,15 +130,24 @@ fn valid_fix(lat: f64, lon: f64) -> bool {
 /// the file's own cumulative figure when every sample carries one, else the
 /// sum of the great-circle steps between fixes. Moving time is the elapsed
 /// span, since neither format records a timer.
-pub(crate) fn activity(points: Vec<Point>, sport: Option<u8>) -> Result<FitActivity, String> {
+///
+/// `format` names the document the points came from, for the refusal of a
+/// document whose points carry no time.
+pub(crate) fn activity(
+    points: Vec<Point>,
+    sport: Option<u8>,
+    format: &'static str,
+) -> Result<FitActivity, TextFault> {
     let timed: Vec<&Point> = points.iter().filter(|p| p.time.is_some()).collect();
     let (Some(first), Some(last)) = (timed.first(), timed.last()) else {
-        return Err("the file carries no timestamps".to_string());
+        return Err(TextFault::NoRecording { format });
     };
     let (start_unix, offset) = first.time.unwrap_or_default();
     let end_unix = last.time.map_or(start_unix, |t| t.0);
     if end_unix < start_unix {
-        return Err("the file's points run backwards in time".to_string());
+        return Err(TextFault::Failed(
+            "the file's points run backwards in time".to_string(),
+        ));
     }
     let from_file = timed.iter().all(|p| p.distance.is_some());
 
@@ -219,7 +229,7 @@ mod tests {
             .enumerate()
             .map(|(i, (lat, lon))| fix(i as i64, *lat, *lon))
             .collect();
-        let ride = activity(points, None).expect("a timed track builds");
+        let ride = activity(points, None, "gpx").expect("a timed track builds");
         let expected: f64 = fixes.windows(2).map(|w| haversine(w[0], w[1])).sum();
         let walked = ride
             .samples

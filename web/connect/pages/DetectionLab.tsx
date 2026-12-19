@@ -227,7 +227,7 @@ function Lab({ route, saved }: { route: Route; saved: DetectionSettings }) {
   );
 
   return (
-    <section id="detection-lab">
+    <section id="detection-lab" data-testid="detection-lab">
       <div className="lab-top">
         <p className="lab-subtitle">{t('connectPage.detectionLab.subtitle')}</p>
         {header}

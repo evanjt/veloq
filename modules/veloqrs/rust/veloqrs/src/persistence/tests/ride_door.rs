@@ -41,6 +41,7 @@ fn ride(start: i64) -> RideIdentity {
         start_local: start,
         start_utc: None,
         sport: "Ride".to_string(),
+        elapsed_secs: None,
     }
 }
 

@@ -59,7 +59,7 @@ const ENTRY_ROUTES: readonly RegExp[] = [
   /^(record|recordings|routes)$/,
   /^oauth\/callback$/,
   /^(settings|account|about|display-settings|cache-settings|summary-card-settings)$/,
-  /^(notification-settings|backup-settings|linked-devices)$/,
+  /^(notification-settings|backup-settings|linked-devices|recording-data-fields)$/,
 ];
 
 /** The developer screens, which a link opens only for a developer. */

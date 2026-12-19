@@ -6,9 +6,9 @@ sidebar:
 claims:
   - says: A trim must keep at least five points of the section's line.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/editing.rs#trimmed_line
-  - says: A merge rebuilds the kept section's passes against its own line over the rides of both sections.
+  - says: A merge rebuilds the kept section's passes against its own line over the activities of both sections.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/merging.rs
-  - says: A merge can leave out rides that never pass over the kept line, and the preview lists them before anything is written.
+  - says: A merge can leave out activities that never pass over the kept line, and the preview lists them before anything is written.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/merging.rs#merge_preview
   - says: A section can be switched off and back on.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/editing/enabled.rs
@@ -28,9 +28,9 @@ Drag the start and end handles to cut the section where you want it. A trim has 
 
 ## Merge
 
-Two sections that are really one road can be joined. Choose **{{label sections.mergeSections}}** and pick the other section. Veloq rebuilds the kept section over the rides of both.
+Two sections that are really one road can be joined. Choose **{{label sections.mergeSections}}** and pick the other section. Veloq rebuilds the kept section over the activities of both.
 
-Before it writes anything, the preview lists the rides a merge would leave out. Those are rides with no pass over the kept line. The ride stays in your library. It is just not counted on that section.
+Before it writes anything, the preview lists the activities a merge would leave out. Those are activities with no pass over the kept line. The activity stays in your library. It is just not counted on that section.
 
 ## Switch off
 

@@ -12,6 +12,7 @@
 
 import React from 'react';
 import { View, StyleSheet, Animated } from 'react-native';
+import type { ViewInstance } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { colors, colorWithOpacity, darkColors, type MapPalette, spacing } from '@/theme';
 import { mapControlSet } from '../../lib/mapControlColumnLayout';
@@ -83,7 +84,12 @@ function ColumnButton({
 export interface MapJobsMark {
   label: string;
   glyph: React.ReactNode;
+  /** A press on the mark: it grows or folds the bar. */
   open: () => void;
+  /** The bar a press grows, drawn over the screen; it has its own place. */
+  bar?: React.ReactNode;
+  /** Receives the button's view and its layouts, so notices branch out of it. */
+  anchor?: { attach: (node: ViewInstance | null) => void; onLayout: () => void };
 }
 
 interface MapControlStackProps {
@@ -334,14 +340,22 @@ export function MapControlStack({
           switch (button) {
             case 'jobs':
               return jobsMark ? (
-                <ColumnButton
+                <View
                   key={button}
-                  testID="map-jobs"
-                  onPress={closing(jobsMark.open)}
-                  accessibilityLabel={jobsMark.label}
+                  testID="map-jobs-anchor"
+                  ref={jobsMark.anchor?.attach}
+                  onLayout={jobsMark.anchor?.onLayout}
+                  collapsable={false}
                 >
-                  {jobsMark.glyph}
-                </ColumnButton>
+                  <ColumnButton
+                    testID="map-jobs"
+                    onPress={closing(jobsMark.open)}
+                    accessibilityLabel={jobsMark.label}
+                  >
+                    {jobsMark.glyph}
+                  </ColumnButton>
+                  {jobsMark.bar}
+                </View>
               ) : null;
             case 'locate':
               return (

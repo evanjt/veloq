@@ -1,0 +1,10 @@
+# One design reference screen, run on its own so a hang names it.
+appId: ${APP_ID}
+---
+- runFlow:
+    file: ../../helpers/capture-design-ref.yaml
+    env:
+      LINK: "veloq://recording-data-fields"
+      TARGET: "recording-data-fields-screen"
+      READY: "data-fields-header-gps"
+      NAME: "recording-data-fields"

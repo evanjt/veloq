@@ -79,15 +79,13 @@ appId: ${APP_ID}
 - runFlow:
     file: shot.yaml
     env: { NAME: "recording-settings", ID: "recording-settings-screen", PAGES: "2" }
-# The second page leaves the link above the fold.
-- scrollUntilVisible:
-    element: { id: "settings-data-fields-link" }
-    direction: UP
-    timeout: 15000
-- tapOn: { id: "settings-data-fields-link" }
+# The screen itself is captured by screens/recording-data-fields.yaml. A scroll up to its link
+# after the second page skips the screen, so the sheet is reached through the deep link.
 - runFlow:
-    file: shot.yaml
-    env: { NAME: "recording-data-fields", ID: "recording-data-fields-screen" }
+    file: ../../helpers/open-link.yaml
+    env:
+      LINK: "veloq://recording-data-fields"
+      TARGET: "recording-data-fields-screen"
 - scrollUntilVisible:
     element: { id: "settings-tile-.*-0" }
     direction: UP

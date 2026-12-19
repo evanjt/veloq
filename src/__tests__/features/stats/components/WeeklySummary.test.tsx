@@ -193,7 +193,7 @@ describe('WeeklySummary', () => {
       }
     });
 
-    vaultIt('spaces the loading cells as the totals they become', () => {
+    it('draws no loading skeleton for a read that has not answered', () => {
       const pending: TrainingCardsRead = {
         windows: trainingWindows(new Date()),
         data: NO_TRAINING_CARDS,
@@ -204,15 +204,8 @@ describe('WeeklySummary', () => {
       const view = render(<WeeklySummary training={pending} />, { wrapper });
 
       const hidden = { includeHiddenElements: true };
-      const grid = StyleSheet.flatten(
-        view.getByTestId('weekly-summary-skeleton-stats', hidden).props.style
-      );
-      expect(grid.rowGap).toBe(spacing.sm);
-      const cells = view.getAllByTestId('weekly-summary-skeleton-cell', hidden);
-      expect(cells).toHaveLength(4);
-      for (const cell of cells) {
-        expect(StyleSheet.flatten(cell.props.style).marginBottom ?? 0).toBe(0);
-      }
+      expect(view.queryByTestId('weekly-summary-skeleton', hidden)).toBeNull();
+      expect(view.getByTestId('weekly-summary-empty')).toBeTruthy();
     });
   });
 

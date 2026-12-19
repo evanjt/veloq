@@ -30,6 +30,7 @@ fn ride(start: i64, sport: &str) -> RideIdentity {
         start_local: start,
         start_utc: None,
         sport: sport.to_string(),
+        elapsed_secs: None,
     }
 }
 
@@ -85,9 +86,9 @@ fn a_start_within_a_minute_with_the_same_sport_is_the_row() {
         Existing::Nothing
     );
     assert_eq!(
-        existing_ride_for(&engine.db, &ride(START, "VirtualRide")).unwrap(),
+        existing_ride_for(&engine.db, &ride(START, "Run")).unwrap(),
         Existing::Nothing,
-        "another sport is another ride"
+        "a sport of another family is another ride"
     );
 }
 
@@ -300,4 +301,134 @@ fn a_body_with_no_start_date_has_no_utc_start() {
         )
         .unwrap();
     assert_eq!(utc, Some(START));
+}
+
+/// A stored body of `sport` that lasted `elapsed` seconds.
+fn timed(engine: &PersistentEngine, key: &str, start: i64, sport: &str, elapsed: i64) {
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, ?2, ?3)",
+            rusqlite::params![
+                key,
+                start,
+                format!(r#"{{"type":"{sport}","elapsed_time":{elapsed}}}"#)
+            ],
+        )
+        .unwrap();
+}
+
+fn lasting(mut identity: RideIdentity, elapsed: i64) -> RideIdentity {
+    identity.elapsed_secs = Some(elapsed);
+    identity
+}
+
+#[test]
+fn an_indoor_ride_named_differently_by_two_sources_is_one_ride() {
+    let engine = engine();
+    body(&engine, "i1", START, "VirtualRide");
+
+    assert_eq!(
+        existing_ride_for(&engine.db, &ride(START + 20, "Ride")).unwrap(),
+        Existing::One("i1".into())
+    );
+}
+
+#[test]
+fn strength_named_differently_by_two_sources_is_one_ride() {
+    let engine = engine();
+    body(&engine, "i1", START, "Workout");
+
+    assert_eq!(
+        existing_ride_for(&engine.db, &ride(START, "WeightTraining")).unwrap(),
+        Existing::One("i1".into())
+    );
+}
+
+#[test]
+fn a_sport_of_another_family_is_another_ride() {
+    let engine = engine();
+    body(&engine, "i1", START, "Run");
+
+    assert_eq!(
+        existing_ride_for(&engine.db, &ride(START, "Ride")).unwrap(),
+        Existing::Nothing
+    );
+}
+
+#[test]
+fn the_elapsed_time_picks_between_two_rides_of_one_family() {
+    let engine = engine();
+    timed(&engine, "long", START, "VirtualRide", 3_600);
+    timed(&engine, "short", START + 10, "VirtualRide", 1_800);
+
+    assert_eq!(
+        existing_ride_for(&engine.db, &lasting(ride(START + 5, "Ride"), 3_590)).unwrap(),
+        Existing::One("long".into())
+    );
+    assert_eq!(
+        existing_ride_for(&engine.db, &lasting(ride(START + 5, "Ride"), 1_795)).unwrap(),
+        Existing::One("short".into())
+    );
+    assert_eq!(
+        existing_ride_for(&engine.db, &ride(START + 5, "Ride")).unwrap(),
+        Existing::Ambiguous(vec!["long".into(), "short".into()]),
+        "an arrival with no elapsed time is not narrowed"
+    );
+    assert_eq!(
+        existing_ride_for(&engine.db, &lasting(ride(START + 5, "Ride"), 2_700)).unwrap(),
+        Existing::Ambiguous(vec!["long".into(), "short".into()]),
+        "an elapsed time near neither narrows to none"
+    );
+}
+
+#[test]
+fn two_rides_both_near_the_elapsed_time_stay_ambiguous() {
+    let engine = engine();
+    timed(&engine, "a", START, "VirtualRide", 3_600);
+    timed(&engine, "b", START + 10, "VirtualRide", 3_610);
+
+    assert_eq!(
+        existing_ride_for(&engine.db, &lasting(ride(START + 5, "Ride"), 3_605)).unwrap(),
+        Existing::Ambiguous(vec!["a".into(), "b".into()])
+    );
+}
+
+#[test]
+fn the_exact_sport_wins_over_the_same_family() {
+    let engine = engine();
+    body(&engine, "exact", START, "Ride");
+    body(&engine, "family", START + 5, "VirtualRide");
+
+    assert_eq!(
+        existing_ride_for(&engine.db, &ride(START, "Ride")).unwrap(),
+        Existing::One("exact".into())
+    );
+}
+
+#[test]
+fn a_row_keeps_the_elapsed_time_of_its_body() {
+    let engine = engine();
+    timed(&engine, "i1", START, "Ride", 1_234);
+    body(&engine, "i2", START + 500, "Ride");
+    let elapsed = |key: &str| -> Option<i64> {
+        engine
+            .db
+            .query_row(
+                "SELECT elapsed_secs FROM ride_identity WHERE activity_id = ?1",
+                [key],
+                |row| row.get(0),
+            )
+            .unwrap()
+    };
+    assert_eq!(elapsed("i1"), Some(1_234));
+    assert_eq!(elapsed("i2"), None);
+    engine
+        .db
+        .execute(
+            "UPDATE activity_bodies SET raw = '{\"type\":\"Ride\",\"elapsed_time\":99}' WHERE activity_id = 'i1'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(elapsed("i1"), Some(99));
 }
