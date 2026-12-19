@@ -2179,6 +2179,67 @@ fn a_scan_stores_nothing_and_confirming_stores_only_what_is_new() {
     );
 }
 
+/// Scenario: the library holds two rides a third file could be, and a
+/// collection holds that file beside a ride of a known length.
+///
+/// Expected behaviour: each entry keeps the ride's distance, elapsed time and
+/// local start, the file that could be either held ride is classed new and
+/// names both as its rivals, and after confirming the entry still names them.
+#[test]
+fn a_scan_keeps_each_rides_length_start_and_rivals() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_scan_facts.db");
+    let install = crate::persistence::engine_install();
+    let held = TempDir::new().unwrap();
+    write(held.path(), "a.fit", &ride_at(-50));
+    write(held.path(), "b.fit", &ride_at(50));
+    assert_eq!(run(install, held.path()).stored, 2);
+    let held_keys = keys(install);
+    let files = TempDir::new().unwrap();
+    write(files.path(), "c.fit", &ride_at(0));
+    write(files.path(), "far.fit", &ride_at(36_000));
+
+    let scanned = scan_of(install, files.path(), Origin::Picker);
+    let run_id = scanned.scan.run_id;
+
+    let entries = preview_of(install, run_id, Class::New).entries;
+    assert_eq!(entries.len(), 2);
+    let ride = outdoor_ride();
+    for entry in &entries {
+        assert_eq!(entry.facts.distance_m, Some(174.0), "{}", entry.path);
+        assert_eq!(entry.facts.elapsed_s, Some(30), "{}", entry.path);
+        let start = entry.facts.start_utc.expect("a start");
+        assert_eq!(
+            entry.facts.start_local,
+            Some(start + ride.utc_offset_secs),
+            "{}",
+            entry.path
+        );
+    }
+    let [near, far] = entries.as_slice() else {
+        unreachable!()
+    };
+    assert_eq!(
+        (near.path.as_str(), far.path.as_str()),
+        ("c.fit", "far.fit")
+    );
+    let mut rivals = near.rivals.clone();
+    rivals.sort();
+    let mut expected = held_keys;
+    expected.sort();
+    assert_eq!(rivals, expected);
+    assert!(far.rivals.is_empty());
+
+    confirmed(install, run_id);
+
+    let stored = preview_of(install, run_id, Class::New).entries;
+    let mut rivals = stored[0].rivals.clone();
+    rivals.sort();
+    assert_eq!(rivals, expected, "the result names the rides it resembled");
+    assert!(stored[1].rivals.is_empty());
+    assert_eq!(stored[0].facts.distance_m, Some(174.0));
+}
+
 /// Scenario: the library holds a ride synced from intervals.icu with no track,
 /// and the athlete scans the ride's own file.
 ///

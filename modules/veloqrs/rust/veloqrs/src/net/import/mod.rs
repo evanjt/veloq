@@ -582,7 +582,7 @@ pub fn preview(
 }
 
 /// A scanned run's totals by class, and one page of one class with its span.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Preview {
     pub run: import_runs::Run,
     pub counts: ClassCounts,
@@ -938,6 +938,7 @@ fn unread(idx: u64, name: String, outcome: Outcome, reason: Option<String>) -> E
         activity_id: None,
         reason,
         facts: FileFacts::default(),
+        rivals: Vec::new(),
     }
 }
 
@@ -998,15 +999,20 @@ fn prepare_any(
 
 /// What a decoded file says about its ride.
 fn facts_of(prepared: &Prepared) -> FileFacts {
-    let elapsed_s = serde_json::from_str::<serde_json::Value>(&prepared.body.raw)
-        .ok()
+    let raw = serde_json::from_str::<serde_json::Value>(&prepared.body.raw).ok();
+    let elapsed_s = raw
+        .as_ref()
         .and_then(|raw| raw.get("elapsed_time").and_then(serde_json::Value::as_i64));
+    let distance_m = raw
+        .as_ref()
+        .and_then(|raw| raw.get("distance").and_then(serde_json::Value::as_f64));
     FileFacts {
         file_type: Some(prepared.format.to_string()),
         start_utc: Some(prepared.start_unix),
         start_local: Some(prepared.identity.start_local),
         sport: Some(prepared.sport.clone()),
         elapsed_s,
+        distance_m,
         device_serial: prepared.identity.device_serial,
         created_unix: prepared.identity.created_unix,
     }
@@ -1040,6 +1046,7 @@ fn read_file(
         activity_id: Some(key.clone()),
         reason: None,
         facts: FileFacts::default(),
+        rivals: Vec::new(),
     };
     if holds(&key) || holds_source(&digest) {
         progress.already_stored += 1;
@@ -1102,6 +1109,7 @@ fn store_decoded(
         }
         Placed::New { rivals } => {
             ambiguous = !rivals.is_empty();
+            record.rivals = rivals;
             settle(e, &key, Kept::Table { source: file }, &bytes, prepared)
         }
     };

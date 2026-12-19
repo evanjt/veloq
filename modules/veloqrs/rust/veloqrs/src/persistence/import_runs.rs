@@ -196,19 +196,21 @@ pub struct Run {
 }
 
 /// What a file said about its ride, kept beside its digest.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct FileFacts {
     pub file_type: Option<String>,
     pub start_utc: Option<i64>,
     pub start_local: Option<i64>,
     pub sport: Option<String>,
     pub elapsed_s: Option<i64>,
+    /// The ride's length in metres.
+    pub distance_m: Option<f64>,
     pub device_serial: Option<u64>,
     pub created_unix: Option<i64>,
 }
 
 /// One entry of a run as it is recorded.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct EntryRecord {
     /// The entry's number in the collection's walk.
     pub idx: u64,
@@ -222,6 +224,8 @@ pub struct EntryRecord {
     pub activity_id: Option<String>,
     pub reason: Option<String>,
     pub facts: FileFacts,
+    /// The held rows a ride stored beside them could also be.
+    pub rivals: Vec<String>,
 }
 
 /// An entry of a run as a list of them reads it.
@@ -236,7 +240,7 @@ pub struct ListedEntry {
 }
 
 /// A file the library has read, by its digest.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Seen {
     pub sha256: String,
     pub outcome: String,
@@ -337,11 +341,13 @@ pub fn record_entry(
     // An entry a scan recorded keeps its class and what the scan read of it.
     conn.prepare_cached(
         "INSERT INTO import_entries
-             (run_id, idx, path, size, sha256, outcome, reason)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             (run_id, idx, path, size, sha256, outcome, reason, rivals)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT (run_id, idx) DO UPDATE SET
              path = excluded.path, size = excluded.size, sha256 = excluded.sha256,
-             outcome = excluded.outcome, reason = excluded.reason",
+             outcome = excluded.outcome, reason = excluded.reason,
+             rivals = CASE WHEN excluded.outcome IN ('stored', 'ambiguous')
+                           THEN excluded.rivals ELSE import_entries.rivals END",
     )?
     .execute(params![
         run_id,
@@ -351,6 +357,7 @@ pub fn record_entry(
         entry.sha256,
         entry.outcome.token(),
         entry.reason,
+        joined(&entry.rivals),
     ])?;
     if let Some(sha256) = &entry.sha256 {
         note_seen(conn, run_id, sha256, entry, now)?;
@@ -556,6 +563,7 @@ pub fn seen(conn: &Connection, sha256: &str) -> SqlResult<Option<Seen>> {
                     start_local: row.get(6)?,
                     sport: row.get(7)?,
                     elapsed_s: row.get(8)?,
+                    distance_m: None,
                     device_serial: row
                         .get::<_, Option<i64>>(9)?
                         .and_then(|v| u64::try_from(v).ok()),
@@ -668,7 +676,7 @@ impl ClassCounts {
 }
 
 /// One entry as a scan records it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ScannedEntry {
     pub idx: u64,
     pub path: String,
@@ -681,8 +689,15 @@ pub struct ScannedEntry {
     /// What the file would give the row it enhances: `original`, `track`,
     /// `series`.
     pub adds: Vec<String>,
+    /// The held rows a file placed as new could also be.
+    pub rivals: Vec<String>,
     pub reason: Option<String>,
     pub facts: FileFacts,
+}
+
+/// Activity ids as one comma-separated column, `None` for none.
+fn joined(ids: &[String]) -> Option<String> {
+    (!ids.is_empty()).then(|| ids.join(","))
 }
 
 /// Start a scan of the collection of `digest`, read at `path`, as a run of its
@@ -713,11 +728,12 @@ pub fn record_scanned(
     now: i64,
 ) -> SqlResult<()> {
     let adds = (!entry.adds.is_empty()).then(|| entry.adds.join(","));
+    let rivals = joined(&entry.rivals);
     conn.prepare_cached(
         "INSERT OR REPLACE INTO import_entries
              (run_id, idx, path, size, sha256, class, activity_id, start_utc, sport, adds,
-              reason)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+              reason, start_local, elapsed_s, distance_m, rivals)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
     )?
     .execute(params![
         run_id,
@@ -731,6 +747,10 @@ pub fn record_scanned(
         entry.facts.sport,
         adds,
         entry.reason,
+        entry.facts.start_local,
+        entry.facts.elapsed_s,
+        entry.facts.distance_m,
+        rivals,
     ])?;
     let Some(sha256) = &entry.sha256 else {
         return Ok(());
@@ -750,6 +770,7 @@ pub fn record_scanned(
         activity_id: entry.activity_id.clone(),
         reason: entry.reason.clone(),
         facts: entry.facts.clone(),
+        rivals: Vec::new(),
     };
     note_seen(conn, run_id, sha256, &record, now)
 }
@@ -793,7 +814,8 @@ pub fn scanned_page(
     limit: u32,
 ) -> SqlResult<Vec<ScannedEntry>> {
     let mut stmt = conn.prepare_cached(
-        "SELECT idx, path, size, sha256, activity_id, start_utc, sport, adds, reason
+        "SELECT idx, path, size, sha256, activity_id, start_utc, sport, adds, reason,
+                start_local, elapsed_s, distance_m, rivals
          FROM import_entries WHERE run_id = ?1 AND class = ?2
          ORDER BY idx LIMIT ?3 OFFSET ?4",
     )?;
@@ -801,6 +823,7 @@ pub fn scanned_page(
         params![run_id, class.token(), i64::from(limit), i64::from(offset)],
         |row| {
             let adds: Option<String> = row.get(7)?;
+            let rivals: Option<String> = row.get(12)?;
             Ok(ScannedEntry {
                 idx: u64::try_from(row.get::<_, i64>(0)?.max(0)).unwrap_or(0),
                 path: row.get(1)?,
@@ -813,10 +836,16 @@ pub fn scanned_page(
                 adds: adds
                     .map(|adds| adds.split(',').map(str::to_owned).collect())
                     .unwrap_or_default(),
+                rivals: rivals
+                    .map(|rivals| rivals.split(',').map(str::to_owned).collect())
+                    .unwrap_or_default(),
                 reason: row.get(8)?,
                 facts: FileFacts {
                     start_utc: row.get(5)?,
                     sport: row.get(6)?,
+                    start_local: row.get(9)?,
+                    elapsed_s: row.get(10)?,
+                    distance_m: row.get(11)?,
                     ..FileFacts::default()
                 },
             })

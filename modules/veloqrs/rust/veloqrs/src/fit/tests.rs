@@ -877,7 +877,19 @@ mod peek_tests {
             time_created: activity.time_created,
             records: u32::try_from(activity.samples.len()).unwrap(),
             positioned: activity.samples.iter().any(|s| s.position.is_some()),
+            elapsed_secs: activity.totals.elapsed_secs,
+            distance: activity.totals.distance,
         }
+    }
+
+    fn multisport_of_two_distances() -> Vec<u8> {
+        let mut ride = outdoor_ride();
+        ride.legs.push(Leg {
+            sport: 1,
+            sub_sport: 0,
+            totals: ride.totals.clone(),
+        });
+        ride.to_fit()
     }
 
     /// Scenario: rides recorded outdoors, indoors, by a device that names its
@@ -902,6 +914,9 @@ mod peek_tests {
             let data = ride.to_fit();
             assert_eq!(peek(&data).unwrap(), decoded(&data));
         }
+        let summed = peek(&multisport_of_two_distances()).unwrap();
+        assert_eq!(summed.distance, Some(348.0));
+        assert_eq!(summed.elapsed_secs, Some(60.0));
         assert!(peek(&outdoor_ride().to_fit()).unwrap().positioned);
         assert!(!peek(&indoor_ride().to_fit()).unwrap().positioned);
     }

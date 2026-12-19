@@ -57,6 +57,7 @@ mod migration_import_runs;
 mod migration_activity_body_crc;
 mod migration_stream_exact_codec;
 
+mod migration_import_entry_facts;
 mod migration_import_scan;
 mod migration_library_id;
 mod migration_pack_state;

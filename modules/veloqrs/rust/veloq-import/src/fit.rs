@@ -119,7 +119,7 @@ fn refuse_short_header(data: &[u8]) -> Result<(), FitParseError> {
 /// records: the same start, sport, clock and device figures
 /// [`parse_fit_activity`] reads, with a count of the records and whether any
 /// carries a position.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct FitPeek {
     /// The first session's start, else the first record's time.
     pub start_unix: Option<i64>,
@@ -133,6 +133,10 @@ pub struct FitPeek {
     pub records: u32,
     /// Whether a record carries a valid position.
     pub positioned: bool,
+    /// The wall-clock seconds of every session, summed.
+    pub elapsed_secs: Option<f64>,
+    /// The metres of every session, summed.
+    pub distance: Option<f64>,
 }
 
 /// The `record` message's position fields, by number.
@@ -233,6 +237,9 @@ fn peek_stream(mut input: &[u8]) -> Result<FitPeek, FitParseError> {
     }
     out.start_unix = sessions.first().and_then(|s| s.start).or(first_record);
     out.sport = common_sport(&sessions);
+    let totals = combine_totals(&sessions);
+    out.elapsed_secs = totals.elapsed_secs;
+    out.distance = totals.distance;
     out.sub_sport = sessions.first().and_then(|s| s.sub_sport);
     out.serial_number = file.serial_number;
     out.time_created = file.time_created;

@@ -129,6 +129,7 @@ fn unread(idx: u64, path: String, class: Class, reason: Option<String>) -> Scann
         class,
         activity_id: None,
         adds: Vec::new(),
+        rivals: Vec::new(),
         reason,
         facts: FileFacts::default(),
     }
@@ -154,6 +155,7 @@ fn classify(idx: u64, entry: Entry, digests: &mut HashSet<String>) -> ScannedEnt
         class: Class::Held,
         activity_id: Some(file_source_key_of_digest(&digest)),
         adds: Vec::new(),
+        rivals: Vec::new(),
         reason: None,
         facts: FileFacts::default(),
     };
@@ -192,7 +194,8 @@ fn classify(idx: u64, entry: Entry, digests: &mut HashSet<String>) -> ScannedEnt
         start_utc: Some(read.ride.start_unix),
         start_local: Some(identity.start_local),
         sport: Some(identity.sport.clone()),
-        elapsed_s: None,
+        elapsed_s: read.elapsed_s,
+        distance_m: read.distance_m,
         device_serial: read.ride.device_serial,
         created_unix: read.ride.created_unix,
     };
@@ -207,7 +210,10 @@ fn classify(idx: u64, entry: Entry, digests: &mut HashSet<String>) -> ScannedEnt
             Placed::Held(row) | Placed::Declared(row) | Placed::Same(row) => {
                 Some((adds(conn, &row, &read)?, row))
             }
-            Placed::New { .. } => None,
+            Placed::New { rivals } => {
+                scanned.rivals = rivals;
+                None
+            }
         })
     });
     match matched {
@@ -296,6 +302,14 @@ struct ReadRide {
     format: &'static str,
     records: u32,
     positioned: bool,
+    elapsed_s: Option<i64>,
+    distance_m: Option<f64>,
+}
+
+/// A duration as the whole seconds the store keeps, as the store's own
+/// `elapsed_time` reads.
+fn whole_seconds(secs: Option<f64>) -> Option<i64> {
+    secs.filter(|s| s.is_finite()).map(|s| s.round() as i64)
 }
 
 /// Read a file's ride: a GPX or TCX by the root element at its head, decoded
@@ -315,6 +329,8 @@ fn read_ride(bytes: &[u8]) -> Result<ReadRide, String> {
             format,
             records: u32::try_from(activity.samples.len()).unwrap_or(u32::MAX),
             positioned: activity.samples.iter().any(|s| s.position.is_some()),
+            elapsed_s: whole_seconds(activity.totals.elapsed_secs),
+            distance_m: activity.totals.distance,
         });
     }
     let peeked = crate::fit::peek(bytes).map_err(|e| e.to_string())?;
@@ -333,6 +349,8 @@ fn read_ride(bytes: &[u8]) -> Result<ReadRide, String> {
         format: "fit",
         records: peeked.records,
         positioned: peeked.positioned,
+        elapsed_s: whole_seconds(peeked.elapsed_secs),
+        distance_m: peeked.distance,
     })
 }
 

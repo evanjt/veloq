@@ -330,6 +330,7 @@ fn engine_with_import_run() -> (PersistentEngine, i64) {
         activity_id: None,
         reason: None,
         facts: FileFacts::default(),
+        rivals: Vec::new(),
     };
     for (idx, (digest, outcome)) in [
         (&digests[0], Outcome::Stored),
