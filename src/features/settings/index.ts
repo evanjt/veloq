@@ -80,6 +80,7 @@ export {
   ActivityHistoryRow,
   BackgroundJobsActivityBar,
   BackgroundJobsHeaderItem,
+  useBackgroundJobsMapMark,
   BackupHistoryScreen,
   BackupDestinations,
   BackupExport,
@@ -141,3 +142,6 @@ export type { ThresholdEditorInput } from './lib/thresholdEditor';
 export { LicensesScreen } from './components/LicensesScreen';
 export { useAppStorageBytes } from './hooks/useAppStorageBytes';
 export { AccountInitials } from './components/AccountInitials';
+export { CrashLogSheet } from './components/CrashLogSheet';
+export { useCrashLog } from './hooks/useCrashLog';
+export { AccountScreen } from './components/AccountScreen';

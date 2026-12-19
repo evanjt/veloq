@@ -5,18 +5,22 @@
  * so the buttons, their order and the layout that sizes the column are written once.
  */
 import React from 'react';
-import { Animated, StyleSheet, View } from 'react-native';
+import { Animated, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import {
+  MAP_CONTROL_EDGE,
   MAP_CONTROL_GAP,
   MapControlButton,
   MapLayersButton,
+  type MapLayersMenuContent,
   mapControlColumnLayout,
   mapControlSet,
 } from '@/features/maps';
 
-import { layers as layerZ, layout } from '@/theme';
+import { useMapSheetHost } from '@/shared/app/MapSheetHost';
+import { useMapChromeFade } from '@/shared/app/mapSheetMode';
+import { layers as layerZ } from '@/theme';
 
 /** Which optional buttons the column holds. The layers button is always drawn. */
 interface DetailMapControlFlags {
@@ -53,6 +57,8 @@ interface DetailMapControlColumnProps extends DetailMapControlFlags {
   /** Whether the layers menu is open, and the button that opens and closes it. */
   layersOpen?: boolean | undefined;
   onToggleLayers: () => void;
+  /** What the layers button opens, drawn in the popup layer. */
+  layersMenu?: MapLayersMenuContent | undefined;
   /** The rotation the compass shows, which the map keeps in step with its bearing. */
   bearing: Animated.Value;
   onResetOrientation: () => void;
@@ -68,6 +74,7 @@ export function DetailMapControlColumn({
   compassShown,
   layersOpen = false,
   onToggleLayers,
+  layersMenu,
   bearing,
   onResetOrientation,
   onOpenFullscreen,
@@ -77,8 +84,16 @@ export function DetailMapControlColumn({
     compassShown,
     fullscreen: fullscreen && !!onOpenFullscreen,
   });
+  // With the card at Full the map is not first, so its buttons go.
+  const fade = useMapChromeFade(useMapSheetHost()?.key);
   return (
-    <View testID={`${testIDPrefix}-controls`} style={[styles.column, { top, maxHeight, width }]}>
+    <Animated.View
+      testID={`${testIDPrefix}-controls`}
+      pointerEvents={fade.pointerEvents}
+      accessibilityElementsHidden={fade.accessibilityElementsHidden}
+      importantForAccessibility={fade.importantForAccessibility}
+      style={[styles.column, { top, maxHeight, width, opacity: fade.opacity }]}
+    >
       {buttons.map((button) => {
         switch (button) {
           case 'layers':
@@ -88,6 +103,7 @@ export function DetailMapControlColumn({
                 testID={`${testIDPrefix}-layers`}
                 open={layersOpen}
                 onPress={onToggleLayers}
+                menu={layersMenu}
               />
             );
           case 'fullscreen':
@@ -116,7 +132,7 @@ export function DetailMapControlColumn({
             return null;
         }
       })}
-    </View>
+    </Animated.View>
   );
 }
 
@@ -127,7 +143,7 @@ const styles = StyleSheet.create({
     // The caller sets `top`, which clears the status bar and the header, and `maxHeight`, which
     // keeps the column inside the map and wraps the rest into columns to its left.
     position: 'absolute',
-    right: layout.cardMargin,
+    right: MAP_CONTROL_EDGE,
     gap: MAP_CONTROL_GAP,
     // Further columns go to the left, so the first stays on the map's edge.
     flexWrap: 'wrap-reverse',

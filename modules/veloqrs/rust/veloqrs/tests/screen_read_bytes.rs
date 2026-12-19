@@ -417,6 +417,7 @@ fn startup(v: FfiStartupData) -> Lowered {
         sparklines,
         remote_search,
         feed_card_blocks => |v: &FfiStartupData| v.feed_card_blocks.len(),
+        has_new_best_efforts,
     )
 }
 

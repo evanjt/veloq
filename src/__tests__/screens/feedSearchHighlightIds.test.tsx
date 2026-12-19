@@ -23,6 +23,11 @@ import { requestSyncRefresh } from '@/shared/native/syncRefresh';
 
 // The default text size, where the cards are pinned and the search section
 // opens the list header.
+jest.mock('@/shared/app/NetworkContext', () => ({
+  ...jest.requireActual('@/shared/app/NetworkContext'),
+  useNetwork: () => ({ isOnline: true, offlineIndicator: 'none' }),
+}));
+
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   ...jest.requireActual('react-native/Libraries/Utilities/useWindowDimensions'),
   __esModule: true,

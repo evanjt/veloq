@@ -369,7 +369,8 @@ function LoginScreenContent() {
             />
             <View
               style={[styles.intervalsLinks, largeText && styles.intervalsLinksWrap]}
-              testID="login-intervals-links">
+              testID="login-intervals-links"
+            >
               <Txt role="caption" tone="secondary">
                 intervals.icu:
               </Txt>

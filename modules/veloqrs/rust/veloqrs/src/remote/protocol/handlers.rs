@@ -806,7 +806,7 @@ pub(super) fn feed_sparklines(conn: &Connection, ask: Value) -> Result<Value, St
 
 pub(super) fn feed_filter_bounds(conn: &Connection, ask: Value) -> Result<Value, String> {
     let _: FfiLinkNoAsk = params(ask)?;
-    let bounds = crate::persistence::screens::pooled::feed_filter_bounds(conn)
+    let bounds = crate::persistence::screens::pooled::feed_filter_bounds(conn, &[])
         .map_err(|error| error.to_string())?;
     to_result(&bounds)
 }

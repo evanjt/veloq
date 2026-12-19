@@ -3053,7 +3053,8 @@ describe('the connect page schema follows the engine', () => {
       .sort();
     // A value past 2^53 would lose digits as a JSON number. These records hold
     // an instant in epoch milliseconds or seconds, which stays exact until the year 287396,
-    // or a stored geometry version number.
+    // a stored geometry version number, or a history row id, which counts
+    // up from one.
     // A record added to a method that carries a count or an id of this width
     // is a decision to make here, not a surprise on a page.
     expect(wide).toEqual([
@@ -3062,6 +3063,7 @@ describe('the connect page schema follows the engine', () => {
       'FfiDirectionStats',
       'FfiGarminPull',
       'FfiJobRun',
+      'FfiJobRunEntry',
       'FfiLibraryCheck',
       'FfiLinkActivityPreview',
       'FfiLinkImportRow',
@@ -3070,6 +3072,7 @@ describe('the connect page schema follows the engine', () => {
       'FfiNearbyPlace',
       'FfiRetiredSection',
       'FfiRoutePerformance',
+      'FfiRunningJob',
       'FfiSectionPerformanceRecord',
     ]);
   });

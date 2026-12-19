@@ -295,15 +295,18 @@ describe('recording settings tile order', () => {
     expect(view.getAllByText('recording.tileOrderDescription')).toHaveLength(1);
   });
 
-  vaultIt('puts Add in the mode header below the cap, with only the tiles in the grid', async () => {
-    useRecordingPreferences.setState({ dataFields: { gps: ['speed', 'distance'] } });
-    const view = await render(<RecordingDataFieldsScreen />);
-    const header = view.getByTestId('data-fields-header-gps');
-    expect(within(header).getByTestId('settings-add-gps')).toBeTruthy();
-    const grid = view.getByTestId('data-fields-grid-gps');
-    expect(within(grid).queryByTestId('settings-add-gps')).toBeNull();
-    expect(within(grid).getByTestId('settings-tile-gps-1')).toBeTruthy();
-  });
+  vaultIt(
+    'puts Add in the mode header below the cap, with only the tiles in the grid',
+    async () => {
+      useRecordingPreferences.setState({ dataFields: { gps: ['speed', 'distance'] } });
+      const view = await render(<RecordingDataFieldsScreen />);
+      const header = view.getByTestId('data-fields-header-gps');
+      expect(within(header).getByTestId('settings-add-gps')).toBeTruthy();
+      const grid = view.getByTestId('data-fields-grid-gps');
+      expect(within(grid).queryByTestId('settings-add-gps')).toBeNull();
+      expect(within(grid).getByTestId('settings-tile-gps-1')).toBeTruthy();
+    }
+  );
 
   vaultIt('fits the default four tiles of each mode in two rows', async () => {
     const view = await render(<RecordingDataFieldsScreen />);

@@ -17,6 +17,7 @@ import hashlib
 import json
 import os
 import re
+import queue
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,8 @@ import pytest
 
 ENGINE = os.environ.get("VELOQ_TEST_ENGINE")
 REQUIRED = os.environ.get("VELOQ_REQUIRE_ENGINE") == "1"
+# Seconds the test engine may take to answer one line before the test fails.
+ANSWER_WITHIN = 60.0
 
 TABLE = json.loads((Path(__file__).resolve().parents[3] / "web/connect/methods.json").read_text())
 RIGHTS = list(dict.fromkeys(method["scope"] for method in TABLE["methods"]))
@@ -49,22 +52,40 @@ def needs(reason):
 class Engine:
     """The test engine as a process, driven one line at a time."""
 
-    def __init__(self, folder: Path):
+    def __init__(self, folder: Path, command=None, answer_within: float = ANSWER_WITHIN):
+        self.answer_within = answer_within
         self.process = subprocess.Popen(
-            [ENGINE, str(folder)],
+            command or [ENGINE, str(folder)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
             bufsize=1,
         )
-        ready = self.process.stdout.readline().split()
+        self.lines = queue.Queue()
+        threading.Thread(target=self.pump, daemon=True).start()
+        ready = self.next_line("ready").split()
         assert ready[:1] == ["ready"], ready
         self.address = f"127.0.0.1:{ready[1]}"
+
+    def pump(self):
+        for line in self.process.stdout:
+            self.lines.put(line)
+        self.lines.put(None)
+
+    def next_line(self, waiting_for: str) -> str:
+        """The engine's next line, or a failure when it says nothing within its bound."""
+        try:
+            line = self.lines.get(timeout=self.answer_within)
+        except queue.Empty:
+            self.process.kill()
+            pytest.fail(f"the engine said nothing for {self.answer_within} s, waiting for {waiting_for}")
+        assert line is not None, f"the engine ended, waiting for {waiting_for}"
+        return line
 
     def command(self, line: str) -> str:
         self.process.stdin.write(line + "\n")
         self.process.stdin.flush()
-        reply = self.process.stdout.readline().strip()
+        reply = self.next_line(line).strip()
         assert not reply.startswith("error"), f"{line}: {reply}"
         return reply
 
@@ -81,6 +102,22 @@ class Engine:
                 self.process.wait(timeout=20)
             except subprocess.TimeoutExpired:
                 self.process.kill()
+
+
+def test_an_engine_that_never_answers_fails_its_test_within_the_bound(tmp_path):
+    silent = [sys.executable, "-c", "import time; print('ready 1', flush=True); time.sleep(300)"]
+    stuck = Engine(tmp_path, command=silent, answer_within=1.0)
+    try:
+        with pytest.raises(pytest.fail.Exception, match="said nothing"):
+            stuck.command("invite anything")
+    finally:
+        stuck.close()
+
+
+def test_an_engine_that_never_says_ready_fails_its_test_within_the_bound(tmp_path):
+    silent = [sys.executable, "-c", "import time; time.sleep(300)"]
+    with pytest.raises(pytest.fail.Exception, match="waiting for ready"):
+        Engine(tmp_path, command=silent, answer_within=1.0)
 
 
 @pytest.fixture

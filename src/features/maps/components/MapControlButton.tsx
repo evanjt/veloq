@@ -32,6 +32,12 @@ export const MAP_CONTROL_SIZE = controlHeight.button;
 /** The gap between two map buttons, so their hit slops never overlap. */
 export const MAP_CONTROL_GAP = gapBetweenTargets(MAP_CONTROL_SIZE);
 
+/**
+ * The distance from a screen's right edge to a round button on its map. The header's trailing
+ * button sits at the same 16 dp, so a column of these lines up under it on every map.
+ */
+export const MAP_CONTROL_EDGE = layout.screenPadding;
+
 interface MapControlButtonProps {
   /** What a screen reader announces. Required: an icon has no text of its own. */
   accessibilityLabel: string;

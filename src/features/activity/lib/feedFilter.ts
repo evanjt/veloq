@@ -70,6 +70,11 @@ export interface MeasureBounds {
   max: number;
 }
 
+/** The span between a minimum and a maximum, or null while they leave nothing to draw a bar across. */
+export function measureBounds(min?: number, max?: number): MeasureBounds | null {
+  return min !== undefined && max !== undefined && max > min ? { min, max } : null;
+}
+
 /**
  * The range two handles name over the library's span, or null while both rest
  * on its ends, which is no filter at all.
@@ -81,6 +86,21 @@ export function numericRangeFor(
 ): NumericRange | null {
   if (low <= bounds.min && high >= bounds.max) return null;
   return { low, high };
+}
+
+/**
+ * A range set under one span, fitted to another. The same range comes back
+ * when it already fits or there is no span to fit, and null when it lies
+ * wholly outside the new span, where nothing could pass it.
+ */
+export function clampNumericRange(
+  range: NumericRange | null,
+  bounds: MeasureBounds | null
+): NumericRange | null {
+  if (!range || !bounds) return range;
+  if (range.low >= bounds.min && range.high <= bounds.max) return range;
+  if (range.high < bounds.min || range.low > bounds.max) return null;
+  return { low: Math.max(range.low, bounds.min), high: Math.min(range.high, bounds.max) };
 }
 
 /** The engine's inclusive bounds on a feed read: metres and moving seconds. */

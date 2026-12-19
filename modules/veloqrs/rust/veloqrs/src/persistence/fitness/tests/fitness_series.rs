@@ -966,10 +966,11 @@ fn served_ride(engine: &PersistentEngine, id: &str, at: i64, load: f64) {
         .unwrap();
 }
 
+/// What one day of the fortnight reads: fitness, fatigue, ramp rate and the source mark.
+type DayReading = (Option<f64>, Option<f64>, Option<f64>, Option<String>);
+
 /// The figures and mark each day of the fortnight reads.
-fn read_days(
-    engine: &PersistentEngine,
-) -> Vec<(Option<f64>, Option<f64>, Option<f64>, Option<String>)> {
+fn read_days(engine: &PersistentEngine) -> Vec<DayReading> {
     use crate::persistence::wellness::pooled::wellness_days;
 
     wellness_days(&engine.db, &day(0), &day(13))

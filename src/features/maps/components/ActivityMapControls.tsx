@@ -1,4 +1,4 @@
-import { Animated, View } from 'react-native';
+import { Animated } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { getStyleIcon, type MapStyleType } from './mapStyles';
@@ -10,15 +10,11 @@ import {
 } from '../lib/mapControlColumnLayout';
 import { styles } from './ActivityMapView.styles';
 import { detailMapLayerRows } from './DetailMapLayers';
-import { layout, type MapPalette } from '@/theme';
+import { useMapSheetHost } from '@/shared/app/MapSheetHost';
+import { useMapChromeFade } from '@/shared/app/mapSheetMode';
+import { type MapPalette } from '@/theme';
 import { DivergingKeyScale } from './DivergingKeyScale';
-import {
-  MapLayersButton,
-  MapLayersMenu,
-  layersMenuPlacement,
-  useLayersMenu,
-  type MapLayerRow,
-} from './MapLayersMenu';
+import { MapLayersButton, useLayersMenu, type MapLayerRow } from './MapLayersMenu';
 
 const NO_ROWS: MapLayerRow[] = [];
 
@@ -116,12 +112,17 @@ export function ActivityMapControls({
     context: [...gradientRows, ...contextRows],
   });
   const buttons = mapControlSet('activity', { compassShown, fullscreen: enableFullscreen });
+  // With the card at Full the map is not first, so its buttons go.
+  const fade = useMapChromeFade(useMapSheetHost()?.key);
 
   return (
     <>
-      <View
+      <Animated.View
         testID="activity-map-controls"
-        style={[styles.controlsContainer, { top, maxHeight, width }]}
+        pointerEvents={fade.pointerEvents}
+        accessibilityElementsHidden={fade.accessibilityElementsHidden}
+        importantForAccessibility={fade.importantForAccessibility}
+        style={[styles.controlsContainer, { top, maxHeight, width, opacity: fade.opacity }]}
       >
         {buttons.map((button) => {
           switch (button) {
@@ -132,6 +133,12 @@ export function ActivityMapControls({
                   testID="activity-map-layers"
                   open={layers.open}
                   onPress={layers.toggle}
+                  menu={{
+                    testID: 'activity-map-layers-menu',
+                    rows,
+                    isDark,
+                    onClose: layers.close,
+                  }}
                 />
               );
             case 'fullscreen':
@@ -160,17 +167,7 @@ export function ActivityMapControls({
               return null;
           }
         })}
-      </View>
-      {layers.open ? (
-        <MapLayersMenu
-          testID="activity-map-layers-menu"
-          backdropTestID="activity-map-layers-backdrop"
-          rows={rows}
-          isDark={isDark}
-          onClose={layers.close}
-          {...layersMenuPlacement(top, 0, layout.cardMargin)}
-        />
-      ) : null}
+      </Animated.View>
     </>
   );
 }

@@ -10,7 +10,7 @@ import {
   type SwipeableTab,
   SwipeableTabs,
 } from '@/shared/ui';
-import { Stack as UiStack } from '@/shared/ui/Stack';
+import { TabHeaderActions } from '@/shared/ui/TabHeaderActions';
 import { Badge } from '@/shared/ui/Badge';
 import {
   aboutInsights,
@@ -503,11 +503,11 @@ function InsightsScreenContent() {
   );
 
   // The title is the native header's. Its trailing items say the screen is a beta, a 2026-04-11
-  // decision, and open what the active page is about.
+  // decision, and open what the active page is about, then the jobs mark last, as on every tab.
   const headerOptions = useMemo(
     () => ({
       headerRight: () => (
-        <UiStack row gap="xs">
+        <TabHeaderActions>
           <Badge
             tone="neutral"
             text={t('insights.beta')}
@@ -519,7 +519,7 @@ function InsightsScreenContent() {
             title={t('insights.aboutTitle')}
             explanation={aboutInsights(t, activeTab, wellnessKind, intervalsServed, scoredRides)}
           />
-        </UiStack>
+        </TabHeaderActions>
       ),
     }),
     [isDark, t, activeTab, wellnessKind, intervalsServed, scoredRides]

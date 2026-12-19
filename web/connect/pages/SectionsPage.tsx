@@ -569,8 +569,8 @@ function SectionTable({
     id: row.id,
     label: row.name ?? t(NO_NAME),
   }));
-  // The list pane opens on the name and the three figures a section is chosen by; the rest are
-  // under Columns.
+  // The list pane opens on the name, the distance and the traversals, which fit its width beside
+  // a name column of its own minimum; the rest are under Columns.
   const columns: Column<ListRow>[] = [
     {
       key: 'name',
@@ -605,6 +605,7 @@ function SectionTable({
       header: t('connectPage.sections.best'),
       numeric: true,
       sortable: true,
+      defaultHidden: true,
       cell: (row) => (row.best === null ? null : attemptTime(row.best)),
     },
     {

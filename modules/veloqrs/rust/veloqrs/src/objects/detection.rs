@@ -3,9 +3,9 @@ use crate::persistence::attempts::Release;
 use crate::persistence::persistent_engine_ffi::SECTION_DETECTION_HANDLE;
 use crate::persistence::sections::DetectionRefusal;
 use crate::persistence::sections::detection_slot::{
-    DetectionPoll, LAST_DETECTION_OUTCOME, OUTCOME_COMPLETE, OUTCOME_ERROR, OUTCOME_IDLE,
-    RUN_OUTCOMES, SLOT_WAIT_LIMIT, START_WINDOW_CANCELLED, SlotDriver, SlotWait, StartWindow,
-    claim_detect_guarded, outcome_status, recorded_run_outcome, settle_ended_run,
+    DetectionPoll, FailedRun, LAST_DETECTION_OUTCOME, OUTCOME_COMPLETE, OUTCOME_ERROR,
+    OUTCOME_IDLE, RUN_OUTCOMES, SLOT_WAIT_LIMIT, START_WINDOW_CANCELLED, SlotDriver, SlotWait,
+    StartWindow, claim_detect_guarded, outcome_status, recorded_run_outcome, settle_ended_run,
     start_window_open, wait_on_slot_with,
 };
 use crate::persistence::start::{FfiStartOutcome, FfiStartResult};
@@ -192,7 +192,7 @@ fn poll_detection_once_inner(
             // The worker thread died without sending (panic or early
             // abort). The handle is cleared so the next start() can run,
             // otherwise detection is blocked for the rest of the session.
-            let pool = handle_guard.as_ref().map_or((0, 0), |h| h.progress.pool());
+            let failed = FailedRun::of(handle_guard.as_ref());
             slot.mark_ending();
             if cancelled {
                 // A run that was asked to stop did what it was told, so the
@@ -205,7 +205,7 @@ fn poll_detection_once_inner(
                     handle_guard,
                     &slot,
                     OUTCOME_ERROR,
-                    Some(pool),
+                    Some(failed),
                     Release::failed(
                         FfiStartOutcome::Failed,
                         Some("the detection thread died without a result"),
@@ -220,7 +220,7 @@ fn poll_detection_once_inner(
                 .as_ref()
                 .map(|h| h.worker_apply())
                 .unwrap_or(crate::persistence::WorkerApply::Caller);
-            let pool = handle_guard.as_ref().map_or((0, 0), |h| h.progress.pool());
+            let failed = FailedRun::of(handle_guard.as_ref());
             slot.mark_ending();
             if worker_apply == crate::persistence::WorkerApply::Landed {
                 settle_ended_run(handle_guard, &slot, OUTCOME_COMPLETE, None, Release::Done);
@@ -232,7 +232,7 @@ fn poll_detection_once_inner(
                     handle_guard,
                     &slot,
                     OUTCOME_ERROR,
-                    Some(pool),
+                    Some(failed),
                     Release::failed(
                         FfiStartOutcome::Failed,
                         Some("the run did not apply on its worker"),

@@ -33,6 +33,21 @@ pub(crate) fn fold_name(name: &str) -> String {
     out
 }
 
+/// The key a list orders a shown name by. A typed name orders by its fold and
+/// comes first. A handle, the section or route word and a number that the
+/// engine mints for an unnamed row, orders after every typed name by that
+/// number, so "Section 9" precedes "Section 10". `handle` is the engine's own
+/// reader of a handle, which returns its number or `None` for a typed name.
+pub(crate) fn name_order(
+    shown: &str,
+    handle: impl Fn(&str) -> Option<u32>,
+) -> (Option<u32>, String) {
+    match handle(shown) {
+        Some(number) => (Some(number), String::new()),
+        None => (None, fold_name(shown)),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::fold_name;

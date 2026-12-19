@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { View, StyleSheet } from 'react-native';
+import { View, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import { useMetricSystem } from '@/shared/app';
 import { formatPercent } from '@/shared/format';
 import type { ParseKeys, TFunction } from 'i18next';
@@ -67,30 +67,50 @@ const STAT_METRIC: Record<SummaryStat, TrendMetric> = {
   tss: 'weekTss',
 };
 
+/** A no-break space, so a subtitle not yet known still holds its line. */
+const RESERVED_LINE = '\u00A0';
+
 const NO_TOTALS: PeriodTotals = { count: 0, duration: 0, distance: 0, tss: 0 };
 
 /**
- * The title names the period with its dates, and the subtitle sets the comparison beside the
- * numbers it qualifies. A week reads without its year, the longer ranges with it.
+ * The title is the dates the period covers and the subtitle the dates it is compared with, each
+ * one line in every range, so choosing a range moves nothing. The selected segment already names
+ * the period, so its words go to the accessible name alone. A shared year is written once; a
+ * week reads without a year.
  */
 function getTimeRangeLabel(
   range: TimeRange,
   t: TFunction,
   comparison: SummaryComparison | null
-): { title: string; subtitle: string | undefined } {
+): { title: string; subtitle: string; titleLabel: string; subtitleLabel: string } {
   const keys = RANGE_LABEL_KEYS[range];
-  if (!comparison) return { title: t(keys.current), subtitle: undefined };
-  const format = range === 'week' ? formatShortDate : formatFullDate;
-  const span = (start: Date, end: Date) =>
-    t('stats.calendarRange', { start: format(start), end: format(end) });
+  if (!comparison) {
+    return { title: t(keys.current), subtitle: '', titleLabel: t(keys.current), subtitleLabel: '' };
+  }
+  const span = (start: Date, end: Date) => {
+    if (range === 'week') {
+      return t('stats.calendarRange', {
+        start: formatShortDate(start),
+        end: formatShortDate(end),
+      });
+    }
+    return t('stats.calendarRange', {
+      start:
+        start.getFullYear() === end.getFullYear() ? formatShortDate(start) : formatFullDate(start),
+      end: formatFullDate(end),
+    });
+  };
   // A week is named whole, though its totals run to now.
-  const titleSpan =
+  const title =
     range === 'week'
       ? span(getMonday(comparison.currentStart), getSunday(comparison.currentStart))
       : span(comparison.currentStart, comparison.currentEnd);
+  const previous = span(comparison.previousStart, comparison.previousEnd);
   return {
-    title: `${t(keys.current)} · ${titleSpan}`,
-    subtitle: `${t(keys.previous)} (${span(comparison.previousStart, comparison.previousEnd)})`,
+    title,
+    subtitle: t('stats.vsSpan', { span: previous }),
+    titleLabel: `${t(keys.current)}, ${title}`,
+    subtitleLabel: `${t(keys.previous)}, ${previous}`,
   };
 }
 
@@ -110,7 +130,7 @@ function statDelta(stat: SummaryStat, move: StatMove | null): StatTileDelta | un
 function StatsGridSkeleton() {
   return (
     <SkeletonGroup testID="weekly-summary-skeleton">
-      <View style={styles.statsGrid}>
+      <View style={styles.statsGrid} testID="weekly-summary-skeleton-stats">
         {[0, 1, 2, 3].map((cell) => (
           <View key={cell} testID="weekly-summary-skeleton-cell" style={styles.statItem}>
             <Shimmer
@@ -120,7 +140,7 @@ function StatsGridSkeleton() {
             />
             <Shimmer
               width="40%"
-              height={typography.caption.lineHeight}
+              height={typography.label.lineHeight}
               borderRadius={layout.borderRadiusXs}
               style={styles.statLabelPlaceholder}
             />
@@ -140,6 +160,12 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
   const { t } = useTranslation();
   const isMetric = useMetricSystem();
   const [timeRange, setTimeRange] = useState<TimeRange>('week');
+  // The tallest the totals have been, so an empty, failed or loading range fills the same box.
+  const [bodyHeight, setBodyHeight] = useState(0);
+  const onBodyLayout = (event: LayoutChangeEvent) => {
+    const height = event.nativeEvent.layout.height;
+    setBodyHeight((held) => (height > held ? height : held));
+  };
 
   // Every range's two windows, totals and moves come from the fitness screen
   // read, judged once by the engine, so a tap between ranges reads nothing
@@ -163,7 +189,14 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
 
   const header = (
     <View style={styles.header}>
-      <CardHeader title={labels.title} subtitle={labels.subtitle} testID="weekly-summary-header" />
+      <CardHeader
+        title={labels.title}
+        subtitle={labels.subtitle === '' ? RESERVED_LINE : labels.subtitle}
+        titleLabel={labels.titleLabel}
+        subtitleLabel={labels.subtitleLabel === '' ? undefined : labels.subtitleLabel}
+        singleLine
+        testID="weekly-summary-header"
+      />
       <PeriodPicker
         testID="weekly-summary-range"
         value={timeRange}
@@ -178,22 +211,30 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
     return (
       <View style={styles.container} testID="weekly-summary">
         {header}
-        {readError != null ? (
-          <ErrorState
-            variant="inline"
-            error={readError}
-            onRetry={retry}
-            testID="weekly-summary-failed"
-          />
-        ) : (
-          <EmptyState
-            variant="inline"
-            testID="weekly-summary-empty"
-            title={
-              currentNotDownloaded ? t('stats.rangeNotDownloaded') : t('stats.noActivitiesInPeriod')
-            }
-          />
-        )}
+        <View
+          testID="weekly-summary-body"
+          style={{ minHeight: bodyHeight }}
+          onLayout={onBodyLayout}
+        >
+          {readError != null ? (
+            <ErrorState
+              variant="inline"
+              error={readError}
+              onRetry={retry}
+              testID="weekly-summary-failed"
+            />
+          ) : (
+            <EmptyState
+              variant="inline"
+              testID="weekly-summary-empty"
+              title={
+                currentNotDownloaded
+                  ? t('stats.rangeNotDownloaded')
+                  : t('stats.noActivitiesInPeriod')
+              }
+            />
+          )}
+        </View>
       </View>
     );
   }
@@ -202,37 +243,39 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
     <View style={styles.container} testID="weekly-summary">
       {header}
 
-      {isLoading ? (
-        <StatsGridSkeleton />
-      ) : (
-        <>
-          {/* Stats grid */}
-          <View style={styles.statsGrid}>
-            {(
-              [
-                ['count', String(currentStats.count), t('stats.activities')],
-                ['duration', formatDurationHuman(currentStats.duration), t('activity.duration')],
+      <View testID="weekly-summary-body" style={{ minHeight: bodyHeight }} onLayout={onBodyLayout}>
+        {isLoading ? (
+          <StatsGridSkeleton />
+        ) : (
+          <>
+            {/* Stats grid */}
+            <View style={styles.statsGrid} testID="weekly-summary-stats">
+              {(
                 [
-                  'distance',
-                  formatDistance(currentStats.distance, isMetric),
-                  t('activity.distance'),
-                ],
-                ['tss', formatLoad(currentStats.tss), t('metrics.load')],
-              ] as const
-            ).map(([stat, value, label]) => (
-              <View key={stat} style={styles.statItem}>
-                <StatTile
-                  testID={`weekly-summary-${stat}`}
-                  size="md"
-                  label={label}
-                  value={value}
-                  delta={statDelta(stat, comparison?.moves[stat] ?? null)}
-                />
-              </View>
-            ))}
-          </View>
-        </>
-      )}
+                  ['count', String(currentStats.count), t('stats.activities')],
+                  ['duration', formatDurationHuman(currentStats.duration), t('activity.duration')],
+                  [
+                    'distance',
+                    formatDistance(currentStats.distance, isMetric),
+                    t('activity.distance'),
+                  ],
+                  ['tss', formatLoad(currentStats.tss), t('metrics.load')],
+                ] as const
+              ).map(([stat, value, label]) => (
+                <View key={stat} testID={`weekly-summary-cell-${stat}`} style={styles.statItem}>
+                  <StatTile
+                    testID={`weekly-summary-${stat}`}
+                    size="md"
+                    label={label}
+                    value={value}
+                    delta={statDelta(stat, comparison?.moves[stat] ?? null)}
+                  />
+                </View>
+              ))}
+            </View>
+          </>
+        )}
+      </View>
     </View>
   );
 }
@@ -245,12 +288,12 @@ const styles = StyleSheet.create({
   statsGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    rowGap: spacing.sm,
     marginHorizontal: -spacing.xs,
   },
   statItem: {
     width: '50%',
     paddingHorizontal: spacing.xs,
-    marginBottom: spacing.sm,
   },
   statLabelPlaceholder: {
     marginTop: spacing.xxs,

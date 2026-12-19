@@ -5704,7 +5704,21 @@
           "items": {
             "$ref": "#/$defs/FfiJobRun"
           },
-          "description": "The last run of each job that has run on this install."
+          "description": "The last run of each job that has run on this install, sync included."
+        },
+        "running": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiRunningJob"
+          },
+          "description": "Every job and sync in flight at the read, sync first."
+        },
+        "history": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiJobRunEntry"
+          },
+          "description": "The newest past runs, newest first, sync included."
         },
         "detectionAwaiting": {
           "anyOf": [
@@ -5820,6 +5834,8 @@
       },
       "required": [
         "runs",
+        "running",
+        "history",
         "detectionAwaiting",
         "cutoverOwed",
         "streamDaysToFinish",
@@ -5833,7 +5849,7 @@
         "stagedHistory"
       ],
       "additionalProperties": false,
-      "description": "What the background jobs have done and still owe, read once each time a job\nsettles or activities land. The running progress is not here: it moves on\nevery item and stays on the routes status poll."
+      "description": "What the background jobs have done, run now and still owe, read once each\ntime a job settles or activities land. `running` is what is in flight at\nthe read; the progress of each item stays on the routes status poll, which\nticks."
     },
     "FfiBackupDestination": {
       "type": "object",
@@ -11446,6 +11462,82 @@
       ],
       "additionalProperties": false,
       "description": "One job's last run. A job leaves at zero the counts it has no measure of."
+    },
+    "FfiJobRunEntry": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/WholeNumber",
+          "description": "The row's own id, unique within the history."
+        },
+        "job": {
+          "$ref": "#/$defs/BackgroundJob"
+        },
+        "startedAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WholeNumber"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the run started, in epoch milliseconds. `None` for a job that\ndoes not say, and for a run an upgrade carried over."
+        },
+        "finishedAt": {
+          "$ref": "#/$defs/WholeNumber",
+          "description": "When the run finished, in epoch milliseconds."
+        },
+        "outcome": {
+          "$ref": "#/$defs/RunOutcome"
+        },
+        "handled": {
+          "type": "number",
+          "unit": "count"
+        },
+        "added": {
+          "type": "number",
+          "unit": "count"
+        },
+        "changed": {
+          "type": "number",
+          "unit": "count"
+        },
+        "retired": {
+          "type": "number",
+          "unit": "count"
+        },
+        "failed": {
+          "type": "number",
+          "unit": "count"
+        },
+        "cause": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SyncCause"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What started a sync. `None` for every other job."
+        }
+      },
+      "required": [
+        "id",
+        "job",
+        "startedAt",
+        "finishedAt",
+        "outcome",
+        "handled",
+        "added",
+        "changed",
+        "retired",
+        "failed",
+        "cause"
+      ],
+      "additionalProperties": false,
+      "description": "One past run, as the history lists it."
     },
     "FfiLabelChange": {
       "type": "object",
@@ -25203,6 +25295,67 @@
       "additionalProperties": false,
       "description": "Everything the Routes screen asks for in one call. The order, the search and\nthe filters are arguments because they have to be applied before the page is\ntaken: a sort over the page returns the longest route of the first fifty,\nnot of the library."
     },
+    "FfiRunningJob": {
+      "type": "object",
+      "properties": {
+        "job": {
+          "$ref": "#/$defs/BackgroundJob"
+        },
+        "phase": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The phase or step the job is on, by its token, or `None` for a job\nthat names none."
+        },
+        "done": {
+          "type": "number",
+          "description": "What the run has done of `total`.",
+          "unit": "count"
+        },
+        "total": {
+          "type": "number",
+          "description": "What the run set out to do, zero when it does not say.",
+          "unit": "count"
+        },
+        "cause": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SyncCause"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What started a sync. `None` for every other job."
+        },
+        "startedAt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WholeNumber"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the run started, in epoch milliseconds, when the job says."
+        }
+      },
+      "required": [
+        "job",
+        "phase",
+        "done",
+        "total",
+        "cause",
+        "startedAt"
+      ],
+      "additionalProperties": false,
+      "description": "A job or sync in flight, with what it reports of itself."
+    },
     "FfiSavedView": {
       "type": "object",
       "properties": {
@@ -31886,6 +32039,9 @@
       ],
       "additionalProperties": false,
       "description": "A home the athlete can confirm, and how sure the guess is."
+    },
+    "SyncCause": {
+      "type": "string"
     },
     "SyncState": {
       "type": "string",

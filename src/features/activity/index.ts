@@ -52,7 +52,13 @@ export { FeedFilterPanel, useFeedFilterChips } from './components/FeedFilterPane
 export { useFeedFilterBounds } from './hooks/useFeedFilterBounds';
 export { useLibraryLabels, refreshLibraryLabels } from './hooks/useLibraryLabels';
 export { storableTimeStreams } from '@/shared/demo/activity/streams';
-export { isFeedFiltered, isFeedSearch, toggleFeedLabel } from './lib/feedFilter';
+export {
+  clampNumericRange,
+  isFeedFiltered,
+  isFeedSearch,
+  measureBounds,
+  toggleFeedLabel,
+} from './lib/feedFilter';
 export type { NumericRange } from './lib/feedFilter';
 export { CARD_HEIGHT, CARD_MARGIN, SECONDARY_ROW_SLOP } from './lib/cardLayout';
 export {

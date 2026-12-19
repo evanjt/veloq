@@ -1,7 +1,7 @@
 # Local Backup. Backup Now
 # US-X2: "Backup Now" succeeds with local backend (writes .veloqdb, updates
 #        "Last backup" timestamp, shows success message)
-# US-X3: the export row's text says what an export holds, home included
+# US-X3: the export page's text says what an export holds and that home is not trimmed
 #
 # Companion script: scripts/verify-backup-export.sh pulls the file from the
 # emulator and asserts it's a valid SQLite DB with the expected tables.
@@ -89,7 +89,7 @@ tags:
 # What an export holds is drawn as text above the export button.
 - assertVisible:
     id: "backup-export-info"
-    text: "Export saves everything, including your home location.*"
+    text: "Export saves everything as a .zip.*still show where you live.*"
 - takeScreenshot: "screenshots/backup-export-info"
 
 - assertNotVisible:

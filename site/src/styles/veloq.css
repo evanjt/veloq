@@ -109,3 +109,109 @@
   outline: var(--focus-width) solid var(--colour-focus-ring);
   outline-offset: var(--focus-offset);
 }
+
+/*
+ * The flow charts (site/src/diagrams.ts): a list of boxes joined by arrows, with the line for a
+ * ride that drops out beside its box, or under it where the screen is narrow.
+ */
+.diagram {
+  margin: 1.5rem 0;
+}
+
+.diagram-title {
+  font-weight: 700;
+  margin-bottom: 0.75rem;
+}
+
+.diagram-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.diagram-step {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: stretch;
+  margin: 0;
+}
+
+.diagram-step::after,
+.diagram-end::before {
+  content: '';
+  position: absolute;
+  left: 1.25rem;
+  bottom: -1.25rem;
+  border: 0.4rem solid transparent;
+  border-top-color: var(--colour-border-strong);
+}
+
+.diagram-box,
+.diagram-end {
+  padding: 0.6rem 0.9rem;
+  border: 1px solid var(--colour-border-strong);
+  border-radius: 0.5rem;
+  background: var(--colour-surface-tinted);
+  color: var(--colour-text-primary);
+  flex: 1 1 14rem;
+}
+
+.diagram-out {
+  padding: 0.6rem 0.9rem;
+  border: 1px dashed var(--colour-border-strong);
+  border-radius: 0.5rem;
+  color: var(--colour-text-secondary);
+  flex: 1 1 10rem;
+}
+
+.diagram-end {
+  position: relative;
+  margin: 1.5rem 0 0;
+  border-color: var(--colour-action-primary);
+}
+
+.diagram-end::before {
+  top: -1.25rem;
+  bottom: auto;
+}
+
+/* A docs picture has a light and a dark drawing, and the reader's theme shows one. */
+.walk,
+.gallery {
+  display: block;
+  margin: var(--web-space-lg) 0;
+}
+
+.walk img,
+.gallery img {
+  display: block;
+  max-width: min(100%, 22rem);
+  height: auto;
+  border: 1px solid var(--colour-border);
+  border-radius: var(--web-radius-md);
+}
+
+.walk figcaption {
+  margin-top: var(--web-space-sm);
+  color: var(--colour-text-secondary);
+}
+
+.walk-dark,
+.gallery-dark {
+  display: none !important;
+}
+
+:root[data-theme='dark'] .walk-light,
+:root[data-theme='dark'] .gallery-light {
+  display: none !important;
+}
+
+:root[data-theme='dark'] .walk-dark,
+:root[data-theme='dark'] .gallery-dark {
+  display: block !important;
+}

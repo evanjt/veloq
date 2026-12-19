@@ -112,6 +112,7 @@ pub fn clear_damaged(conn: &Connection) -> SqlResult<()> {
 /// is the library's own connection. Returns the check, `None` when the engine
 /// is suspended and this thread may not wait.
 pub fn run_check(conn: &Connection, db_path: &str) -> Option<LibraryCheck> {
+    let started_at = crate::persistence::attempts::now_ms();
     let started = Instant::now();
     let finding = {
         let _read = crate::persistence::suspension::begin_read()?;
@@ -149,6 +150,7 @@ pub fn run_check(conn: &Connection, db_path: &str) -> Option<LibraryCheck> {
             retired: 0,
             failed: u32::from(finding.is_some()),
         },
+        Some(started_at),
     );
     last_check(conn).ok().flatten()
 }

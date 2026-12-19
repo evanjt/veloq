@@ -62,6 +62,7 @@ const PROPER_WORDS = new Set([
   'OAuth',
   'OpenStreetMap',
   'Pilates',
+  'Python',
   'Romanian',
   'Settings',
   'Siff',

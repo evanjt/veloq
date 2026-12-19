@@ -22,6 +22,8 @@ claims:
 
 A route is a group of whole rides. Two rides are put in a group when every test below passes.
 
+{{diagram ride-becomes-route}}
+
 ## The tests, in order
 
 1. **Length.** Each ride is at least {{fact matching.minRouteMetres}} metres long.
@@ -37,15 +39,15 @@ The score is then a straight line between two distances:
 
 | Mean distance | Score |
 |---|---|
-| {{fact matching.closeMetres}} m or less | 100% |
-| {{fact matching.farMetres}} m or more | 0% |
+| {{fact matching.closeMetres}} m or less | 100% <!-- figure: the end of the score's own scale, not a tunable --> |
+| {{fact matching.farMetres}} m or more | 0% <!-- figure: the end of the score's own scale, not a tunable --> |
 | between | in proportion |
 
-Rides at or above {{fact matching.minMatchPercent}} percent are candidates for the same group. Under 70 percent a match is called partial and carries no direction.
+Rides at or above {{fact matching.minMatchPercent}} percent are candidates for the same group. Under {{fact matching.partialPercent}} percent a match is called partial and carries no direction.
 
 ## Direction
 
-Direction compares two pairings of endpoints: start to start and end to end, against start to end and end to start. It calls a pair reverse only when the second pairing is closer by at least 100 metres. Otherwise it says same. Two loops are always same.
+Direction compares two pairings of endpoints: start to start and end to end, against start to end and end to start. It calls a pair reverse only when the second pairing is closer by at least {{fact matching.reverseMarginMetres}} metres. Otherwise it says same. Two loops are always same.
 
 ## Groups
 

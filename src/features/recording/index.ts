@@ -150,3 +150,5 @@ export {
   type KeypadState,
 } from './lib/keypadEntry';
 export { StrengthImportSheet } from './components/StrengthImportSheet';
+export { StrengthSetSheet } from './screens/StrengthSetSheet';
+export { RecordingDataFieldsScreen } from './screens/RecordingDataFieldsScreen';

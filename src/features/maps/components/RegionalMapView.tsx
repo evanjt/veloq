@@ -5,9 +5,9 @@ import { StatusBar } from 'expo-status-bar';
 import { useMapPreferences } from '@/features/settings/light';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import { darkColors, mapPalette, spacing } from '@/theme';
+import { darkColors, mapPalette } from '@/theme';
 import { getActivityCategory, sportMarkColour, type SportFamily } from '../lib/activityCategories';
-import { MAP_CONTROL_SIZE } from './MapControlButton';
+import { MAP_CONTROL_EDGE, MAP_CONTROL_SIZE } from './MapControlButton';
 import {
   TERRAIN_3D_CONFIG,
   type MapStyleChoice,
@@ -52,6 +52,7 @@ import {
   type MapSectionPreview,
   type MapActivityPreview,
   MapControlStack,
+  type MapJobsMark,
   ClusterCountOverlay,
   type ClusterCountOverlayRef,
   useMapHandlers,
@@ -93,7 +94,7 @@ import { useSetOwnParams } from '@/shared/app/useSetOwnParams';
  *    re-upload the point set.
  */
 /** The control column's width from the map's right edge, which a fit keeps clear of. */
-const MAP_TAB_CONTROL_FOOTPRINT = spacing.md + MAP_CONTROL_SIZE;
+const MAP_TAB_CONTROL_FOOTPRINT = MAP_CONTROL_EDGE + MAP_CONTROL_SIZE;
 const NO_SECTIONS: MapSection[] = [];
 
 export interface RegionalMapViewProps {
@@ -103,6 +104,8 @@ export interface RegionalMapViewProps {
   useActivityPreview?: (activityId: string | null) => MapActivityPreview;
   /** Reads the route page's head for the route whose sheet is open, null while none is */
   useRoutePreview?: (routeId: string | null) => MapRoutePreview;
+  /** Reads the jobs mark the control column draws first, null for none */
+  useJobsMark?: () => MapJobsMark | null;
   /** Activities to display */
   activities: ActivityBoundsItem[];
   /** Routes the map can draw, which decides whether the routes button shows */
@@ -137,11 +140,13 @@ const withoutSectionPreview = (): MapSectionPreview => NO_SECTION_PREVIEW;
 const NO_ACTIVITY_PREVIEW: MapActivityPreview = { records: [] };
 const withoutActivityPreview = (): MapActivityPreview => NO_ACTIVITY_PREVIEW;
 const withoutRoutePreview = (): MapRoutePreview => NO_ROUTE_PREVIEW;
+const withoutJobsMark = (): MapJobsMark | null => null;
 
 export function RegionalMapView({
   useRoutePreview = withoutRoutePreview,
   useSectionPreview = withoutSectionPreview,
   useActivityPreview = withoutActivityPreview,
+  useJobsMark = withoutJobsMark,
   activities,
   routeCount = 0,
   routeLines,
@@ -240,6 +245,7 @@ export function RegionalMapView({
   }, [routeLines, selectedRouteId]);
   const routePreview = useRoutePreview(selectedRoute?.routeId ?? null);
   const sectionPreview = useSectionPreview(selectedSection?.id ?? null);
+  const jobsMark = useJobsMark();
   const activityPreview = useActivityPreview(selected?.activity.id ?? null);
   const surfaceRef = useRef<MapSurfaceRef>(null);
 
@@ -715,6 +721,7 @@ export function RegionalMapView({
 
       {/* The control column, locate and layers; the style is a row of the layers menu. */}
       <MapControlStack
+        jobsMark={jobsMark}
         top={mapTopControlsBottom(insets.top)}
         isDark={isDark}
         is3DMode={is3DMode}

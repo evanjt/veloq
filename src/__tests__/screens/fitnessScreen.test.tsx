@@ -46,6 +46,11 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { PaperProvider } from 'react-native-paper';
 import { statedForm } from '../__shared__/statedForm';
 
+jest.mock('@/shared/app/NetworkContext', () => ({
+  ...jest.requireActual('@/shared/app/NetworkContext'),
+  useNetwork: () => ({ isOnline: true, offlineIndicator: 'none' }),
+}));
+
 jest.mock('veloqrs', () =>
   require('../__shared__/moduleVariants').variants('veloqrs', [
     () =>
@@ -70,7 +75,7 @@ jest.mock('@/shared/native/engine', () =>
 
 jest.mock('@/shared/native/useSyncStatus', () =>
   require('../__shared__/moduleVariants').variants('@/shared/native/useSyncStatus', [
-    () => ({ useSyncState: () => null }),
+    () => ({ useSyncState: () => null, useSyncStatus: () => null }),
     () => jest.requireActual('@/shared/native/useSyncStatus'),
   ])
 );
@@ -389,6 +394,7 @@ jest.mock('@/shared/ui', () =>
           Card: jest.requireActual('@/shared/ui/Card').Card,
           Button: jest.requireActual('@/shared/ui/Button').Button,
           Spinner: View,
+          IconButton: jest.requireActual('@/shared/ui/IconButton').IconButton,
           ScreenSafeAreaView: View,
           useBottomClearance: () => 0,
           useScrollEndInset: () => 0,
@@ -403,6 +409,7 @@ jest.mock('@/shared/ui', () =>
           Card: jest.requireActual('@/shared/ui/Card').Card,
           Button: jest.requireActual('@/shared/ui/Button').Button,
           Spinner: View,
+          IconButton: jest.requireActual('@/shared/ui/IconButton').IconButton,
           ScreenSafeAreaView: View,
           useBottomClearance: () => 0,
           useScrollEndInset: () => 0,
@@ -416,6 +423,7 @@ jest.mock('@/shared/ui', () =>
           Button: jest.requireActual('@/shared/ui/Button').Button,
           Card: jest.requireActual('@/shared/ui/Card').Card,
           Spinner: jest.requireActual('@/shared/ui/Spinner').Spinner,
+          IconButton: jest.requireActual('@/shared/ui/IconButton').IconButton,
           ScreenSafeAreaView: View,
           useBottomClearance: () => 0,
           useScrollEndInset: () => 0,
@@ -1149,6 +1157,21 @@ describe('fitnessBestEffortsTrophy', () => {
 
     expect(screen.getAllByTestId('fitness-best-efforts-button').length).toBeGreaterThan(0);
     expect(screen.queryAllByTestId('fitness-best-efforts-shine')).toHaveLength(shines);
+  });
+
+  it('carries the jobs mark in the title bar, before the best-efforts button', async () => {
+    (getEngine as jest.MockedFunction<typeof getEngine>).mockReturnValue(
+      engineFitness as unknown as ReturnType<typeof getEngine>
+    );
+    await mountScreenFitnessScreenReads();
+
+    const ids = screen.root
+      .findAll((node) => typeof node.props.testID === 'string' && typeof node.type === 'string')
+      .map((node) => node.props.testID as string);
+    expect(ids).toContain('background-jobs-header-item');
+    expect(ids.indexOf('background-jobs-header-item')).toBeLessThan(
+      ids.indexOf('fitness-best-efforts-button')
+    );
   });
 });
 

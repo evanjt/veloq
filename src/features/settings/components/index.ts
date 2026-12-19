@@ -2,7 +2,7 @@ export { ActivitySyncRow } from './ActivitySyncRow';
 export { DebugScreen } from './DebugScreen';
 export { ActivityHistoryRow } from './ActivityHistoryRow';
 export { BackgroundJobsActivityBar, BackgroundJobsList } from './BackgroundJobsActivityBar';
-export { BackgroundJobsHeaderItem } from './BackgroundJobsHeaderItem';
+export { BackgroundJobsHeaderItem, useBackgroundJobsMapMark } from './BackgroundJobsHeaderItem';
 export { RemoteLinkHeaderItem } from './RemoteLinkHeaderItem';
 export { BackupDestinations } from './backup/BackupDestinations';
 export { BackupExport } from './backup/BackupExport';

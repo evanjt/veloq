@@ -1215,6 +1215,7 @@ function Laps({
       <DataTable
         label={t('connectPage.sections.laps')}
         tableId="section-laps"
+        data-testid="section-laps"
         labels={labels}
         columns={columns}
         rows={rows}

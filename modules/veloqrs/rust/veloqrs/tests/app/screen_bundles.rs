@@ -2321,6 +2321,7 @@ fn startup_matches_the_calls_it_replaces() {
         sparklines,
         remote_search,
         feed_card_blocks,
+        has_new_best_efforts,
     } = s.engine.startup_data(
         p.current_start as i64,
         p.current_end as i64,
@@ -2333,6 +2334,10 @@ fn startup_matches_the_calls_it_replaces() {
     assert!(
         !remote_search,
         "the bundle carries the answer it was asked with"
+    );
+    assert!(
+        !has_new_best_efforts,
+        "a library with no judged bests has none new"
     );
     assert_eq!(
         feed_card_blocks

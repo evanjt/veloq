@@ -84,6 +84,37 @@ tags:
       - assertVisible:
           id: "activity-map-layers"
 
+      # At Full the card comes first: the header keeps back and the title, the
+      # map's buttons go, and a drag down that starts on the card's content
+      # brings it to Half, where they come back.
+      - swipe:
+          from:
+            id: "map-sheet-handle"
+          direction: UP
+          duration: 400
+      - extendedWaitUntil:
+          visible:
+            id: "map-sheet-handle"
+            text: ".*Full"
+          timeout: 10000
+      - assertNotVisible:
+          id: "activity-overflow-menu"
+      - assertNotVisible:
+          id: "activity-map-layers"
+      - swipe:
+          start: 30%, 55%
+          end: 30%, 90%
+          duration: 400
+      - extendedWaitUntil:
+          visible:
+            id: "map-sheet-handle"
+            text: ".*Half"
+          timeout: 10000
+      - assertVisible:
+          id: "activity-overflow-menu"
+      - assertVisible:
+          id: "activity-map-layers"
+
       # A card raised over the whole map comes down on back, with the screen kept.
       - swipe:
           from:

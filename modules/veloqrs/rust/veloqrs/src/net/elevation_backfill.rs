@@ -83,6 +83,7 @@
 //! in this process is accepted, and the next launch begins unpaused with no
 //! code to clear it, so a forgotten pause can never strand the migration.
 
+mod reduce;
 mod sources;
 use crate::net::backfill_pass::{self, BATCH, Ended, PassState, Ran, RunGuard};
 use crate::net::governor::{Lane, UPGRADE_DAY_BACKFILL_SHARE};
@@ -107,6 +108,7 @@ use crate::persistence::{
     with_persistent_engine_for,
 };
 use crate::poison::Recover;
+use reduce::*;
 use rusqlite::{Result as SqlResult, params};
 pub use sources::*;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
@@ -972,99 +974,6 @@ enum Fetched {
     Failed(NetError),
 }
 
-/// Reduce an elevation-only response to the store step's cases.
-///
-/// A response with no altitude series at all cannot be read here: with the
-/// coordinates left out of the request there is nothing to tell "upstream has
-/// no altitude for this ride" from "upstream answered with nothing at all",
-/// and those end differently, one permanently and one on the next run. It
-/// comes back as [`Fetched::Empty`], which sends that activity to the whole
-/// track ask, where the coordinates settle it.
-fn reduce_altitudes(parsed: Option<ParsedStreams>) -> Fetched {
-    let Some(parsed) = parsed else {
-        return Fetched::Empty;
-    };
-    if !parsed.altitude.iter().any(|e| e.is_finite()) {
-        return Fetched::NoAltitude;
-    }
-    Fetched::Altitudes(parsed.altitude)
-}
-
-/// Reduce a whole-track response to the store step's cases. Coordinates and
-/// altitude already share one index space, so a sample's elevation is the one
-/// at its own index or none at all.
-fn reduce(parsed: ParsedStreams) -> Fetched {
-    if parsed.latlng.is_empty() {
-        return Fetched::Empty;
-    }
-    let usable = parsed.altitude.iter().any(|e| e.is_finite());
-    if !usable || parsed.latlng.len() < 2 {
-        return Fetched::NoAltitude;
-    }
-    let points = crate::net::tracks::run::parsed_points(&parsed.latlng, &parsed.altitude);
-    let times = track_times(&parsed);
-    Fetched::Elevated(points, times)
-}
-
-/// One track's answer to the whole series set, reduced to the index space its
-/// coordinates make.
-struct WideAnswer {
-    /// The coordinates upstream holds, null samples dropped.
-    latlng: Vec<[f64; 2]>,
-    /// The altitude the device recorded, one per coordinate.
-    altitude: Vec<f64>,
-    /// The series the stream store keeps, in the same index space.
-    streams: Vec<StreamDto>,
-    /// What the answer says about the clock in the same index space.
-    clock: TrackClock,
-}
-
-impl WideAnswer {
-    fn has_altitude(&self) -> bool {
-        self.altitude.iter().any(|e| e.is_finite())
-    }
-
-    /// The track the answer describes, a sample's elevation the one at its own
-    /// index or none.
-    fn points(&self) -> Vec<GpsPoint> {
-        crate::net::tracks::run::parsed_points(&self.latlng, &self.altitude)
-    }
-}
-
-/// Reduce an answer to the whole series set to the store step's cases.
-///
-/// With coordinates in it the answer is read whole. Without any it is read
-/// on the elevation ask's terms, since that is all it can say: its altitude
-/// is in upstream's own index, matched against the stored track by length,
-/// and nothing in it is addressable as a series. An answer with neither
-/// settles nothing, the same as an empty whole-track ask.
-fn reduce_wide(raw: Vec<StreamDto>) -> Fetched {
-    let streams = storable_series(&raw);
-    let carries_altitude = raw
-        .iter()
-        .any(|s| s.kind == "altitude" || s.kind == "fixed_altitude");
-    let parsed = parse_streams(raw);
-    if parsed.misaligned.iter().any(|m| m.series == "latlng") {
-        return Fetched::Failed(NetError::Decode(
-            "latlng misaligned in the series answer".to_string(),
-        ));
-    }
-    if parsed.latlng.is_empty() {
-        return if carries_altitude {
-            reduce_altitudes(Some(parsed))
-        } else {
-            Fetched::Empty
-        };
-    }
-    let clock = track_clock(&parsed);
-    Fetched::Wide(WideAnswer {
-        latlng: parsed.latlng,
-        altitude: parsed.altitude,
-        streams,
-        clock,
-    })
-}
-
 /// Fetch one batch, naming each activity by the id upstream knows it by. The
 /// results stay keyed by the local key.
 async fn fetch_batch(
@@ -1135,6 +1044,7 @@ pub fn run_elevation_backfill(transport: &Transport, athlete_id: &str) -> Backfi
 /// pass ended. The rest are asked for by a pass that ran its queue without
 /// being stopped.
 fn run_in_slot(_slot: RunGuard, install: u64, session: &LiveSource) -> BackfillRun {
+    let started_at = crate::persistence::attempts::now_ms();
     let (run, stopped) = run_queue(install, session);
     settle_held_elevation(install);
     if matches!(run, BackfillRun::Finished(_)) && !stopped {
@@ -1143,7 +1053,7 @@ fn run_in_slot(_slot: RunGuard, install: u64, session: &LiveSource) -> BackfillR
     if let BackfillRun::Finished(outcome) = &run {
         fold_landed_elevation(install, outcome);
     }
-    record_run(install, &run);
+    record_run(install, &run, started_at);
     run
 }
 
@@ -1190,7 +1100,7 @@ fn fold_landed_elevation(install: u64, outcome: &BackfillOutcome) -> bool {
 
 /// The pass's one exit: the last-run summary is written here, from the phase
 /// the pass settled on, so no early return can skip it.
-fn record_run(install: u64, run: &BackfillRun) {
+fn record_run(install: u64, run: &BackfillRun, started_at: i64) {
     let ended = match run {
         BackfillRun::Refused => Ended::Refused,
         BackfillRun::Failed(_) => Ended::Failed,
@@ -1205,6 +1115,7 @@ fn record_run(install: u64, run: &BackfillRun) {
     backfill_pass::record_run(
         install,
         BackgroundJob::ElevationBackfill,
+        started_at,
         &ended,
         backfill_progress().phase,
         (BACKFILL_PHASE_PAUSED, RunOutcome::Paused),

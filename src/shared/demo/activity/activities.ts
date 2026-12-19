@@ -1,5 +1,6 @@
 import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
 import {
+  getDemoOpenedAt,
   getDemoReferenceDate,
   formatLocalISOString,
   generateActivityId,
@@ -10,7 +11,7 @@ import { getTrainingDay } from '@/shared/demo/fitness/periodization';
 
 import type { ApiActivity, ApiWellness, ApiAthlete } from './types';
 import { generateSkylineBytes } from './skyline';
-import { generateStableTestActivities } from './stableActivities';
+import { generateStableTestActivities, RECORD_ROUTE_ID } from './stableActivities';
 
 const DEMO_ATHLETE: ApiAthlete = {
   id: 'demo',
@@ -89,6 +90,7 @@ function generateActivityName(
 function generateActivities(): ApiActivity[] {
   const activities: ApiActivity[] = [];
   const referenceDate = getDemoReferenceDate();
+  const openedAt = getDemoOpenedAt().getTime();
   let globalActivityIndex = 0;
 
   interface RouteTemplate {
@@ -346,14 +348,14 @@ function generateActivities(): ApiActivity[] {
     ];
   }
 
-  function pushActivity(
+  function buildActivity(
     id: string,
     date: Date,
     template: RouteTemplate,
     session: SessionType,
     ctx: ReturnType<typeof getTrainingDay>,
     rng: () => number
-  ) {
+  ): ApiActivity & { _routeId: string | null } {
     const fitnessRatio = ctx.ftpWatts / 250;
     const perf = fitnessRatio * ctx.formFactor * (0.97 + rng() * 0.06);
 
@@ -440,13 +442,24 @@ function generateActivities(): ApiActivity[] {
       _routeId: template.route,
     };
     a.skyline_chart_bytes = generateSkylineBytes(zoneTimes, hrZoneSecs, createSeededRandom(id));
-    activities.push(a);
-    lastRoute = template.route;
+    return a;
   }
 
-  // The library ends the evening before the reference day, so the feed never lists a ride that
-  // starts later than the moment demo mode is opened.
-  for (let daysAgo = 365; daysAgo >= 1; daysAgo--) {
+  // The opening day never draws a ride on the record route, since a ride there would be dated
+  // after the record and become the newest on its route.
+  const offRecordRoute = [...templates.keys()].filter(
+    (i) => templates[i]?.route !== RECORD_ROUTE_ID
+  );
+
+  // The library reaches the reference day. That day is never a rest day: its rest rolls are
+  // still drawn, so its random sequence has the same shape as every other day, and the results
+  // are ignored. A ride dated that day is kept only once it has ended by the moment demo opened,
+  // so the feed never shows a ride that is still under way.
+  for (let daysAgo = 365; daysAgo >= 0; daysAgo--) {
+    const isOpenDay = daysAgo === 0;
+    const keepsRide = (ride: ApiActivity, start: Date) =>
+      !isOpenDay || start.getTime() + ride.elapsed_time * 1000 <= openedAt;
+
     const date = addLocalDays(referenceDate, -daysAgo);
     const dateStr = formatLocalDate(date);
     const dayRandom = createSeededRandom(dateStr + '-activity');
@@ -455,13 +468,13 @@ function generateActivities(): ApiActivity[] {
     const ctx = getTrainingDay(daysAgo, dateStr);
 
     if (ctx.isLifeGap || ctx.isIllness) {
-      if (dayRandom() < ctx.restDayProbability) {
+      if (dayRandom() < ctx.restDayProbability && !isOpenDay) {
         continue;
       }
     }
 
     const spontaneousRest = dayRandom() < ctx.restDayProbability;
-    if (spontaneousRest) {
+    if (spontaneousRest && !isOpenDay) {
       continue;
     }
 
@@ -513,9 +526,17 @@ function generateActivities(): ApiActivity[] {
       }
     }
 
+    if (isOpenDay && template.route === RECORD_ROUTE_ID) {
+      template = selectTemplate(offRecordRoute, dayRandom, session);
+    }
+
     const activityId = generateActivityId(dateStr, globalActivityIndex);
-    globalActivityIndex++;
-    pushActivity(activityId, date, template, session, ctx, dayRandom);
+    const ride = buildActivity(activityId, date, template, session, ctx, dayRandom);
+    if (keepsRide(ride, date)) {
+      activities.push(ride);
+      globalActivityIndex++;
+      lastRoute = template.route;
+    }
 
     if (dayRandom() < ctx.doubleDayProbability) {
       const pmDate = new Date(date);
@@ -523,10 +544,17 @@ function generateActivities(): ApiActivity[] {
       const pmSession: SessionType =
         session === 'interval' || session === 'tempo' ? 'recovery' : 'endurance';
       const pmSport = template.type === 'Ride' ? [5, 6, 7] : [0, 2, 3, 4];
-      const pmTemplate = selectTemplate(pmSport, dayRandom, pmSession);
+      let pmTemplate = selectTemplate(pmSport, dayRandom, pmSession);
+      if (isOpenDay && pmTemplate.route === RECORD_ROUTE_ID) {
+        pmTemplate = selectTemplate(offRecordRoute, dayRandom, pmSession);
+      }
       const pmId = generateActivityId(dateStr, globalActivityIndex);
-      globalActivityIndex++;
-      pushActivity(pmId, pmDate, pmTemplate, pmSession, ctx, dayRandom);
+      const pmRide = buildActivity(pmId, pmDate, pmTemplate, pmSession, ctx, dayRandom);
+      if (keepsRide(pmRide, pmDate)) {
+        activities.push(pmRide);
+        globalActivityIndex++;
+        lastRoute = pmTemplate.route;
+      }
     }
   }
 

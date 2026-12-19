@@ -33,6 +33,7 @@ import { colors, controlHeight, darkColors, iconSize, layout, spacing, typograph
 import { FEED_GROUP_LABELS, type FeedGroup } from '../lib/feedActivityGroups';
 import {
   feedFilterChips,
+  measureBounds,
   numericRangeFor,
   type FeedFilter,
   type FeedFilterChip,
@@ -80,10 +81,6 @@ const dayOf = epochDayKeyUtc;
 
 const daysBetween = (from: string, to: string) =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
-
-function measureBounds(min?: number, max?: number): MeasureBounds | null {
-  return min !== undefined && max !== undefined && max > min ? { min, max } : null;
-}
 
 interface MeasureRowProps {
   testID: string;

@@ -1240,15 +1240,24 @@ export type FfiAttemptHistograms = {
 export type FfiAvailability = 'supplied' | 'computed' | 'absent';
 
 /**
- * What the background jobs have done and still owe, read once each time a job
- * settles or activities land. The running progress is not here: it moves on
- * every item and stays on the routes status poll.
+ * What the background jobs have done, run now and still owe, read once each
+ * time a job settles or activities land. `running` is what is in flight at
+ * the read; the progress of each item stays on the routes status poll, which
+ * ticks.
  */
 export type FfiBackgroundJobsData = {
   /**
-   * The last run of each job that has run on this install.
+   * The last run of each job that has run on this install, sync included.
    */
   runs: FfiJobRun[];
+  /**
+   * Every job and sync in flight at the read, sync first.
+   */
+  running: FfiRunningJob[];
+  /**
+   * The newest past runs, newest first, sync included.
+   */
+  history: FfiJobRunEntry[];
   /**
    * Stored activities no detect has seen. `None` when it cannot be counted,
    * which must not read as nothing left to do.
@@ -4500,6 +4509,51 @@ export type FfiJobRun = {
    * Unit: count.
    */
   failed: number;
+};
+
+/**
+ * One past run, as the history lists it.
+ */
+export type FfiJobRunEntry = {
+  /**
+   * The row's own id, unique within the history.
+   */
+  id: WholeNumber;
+  job: BackgroundJob;
+  /**
+   * When the run started, in epoch milliseconds. `None` for a job that
+   * does not say, and for a run an upgrade carried over.
+   */
+  startedAt: WholeNumber | null;
+  /**
+   * When the run finished, in epoch milliseconds.
+   */
+  finishedAt: WholeNumber;
+  outcome: RunOutcome;
+  /**
+   * Unit: count.
+   */
+  handled: number;
+  /**
+   * Unit: count.
+   */
+  added: number;
+  /**
+   * Unit: count.
+   */
+  changed: number;
+  /**
+   * Unit: count.
+   */
+  retired: number;
+  /**
+   * Unit: count.
+   */
+  failed: number;
+  /**
+   * What started a sync. `None` for every other job.
+   */
+  cause: SyncCause | null;
 };
 
 /**
@@ -11479,6 +11533,36 @@ export type FfiRoutesScreenQuery = {
 };
 
 /**
+ * A job or sync in flight, with what it reports of itself.
+ */
+export type FfiRunningJob = {
+  job: BackgroundJob;
+  /**
+   * The phase or step the job is on, by its token, or `None` for a job
+   * that names none.
+   */
+  phase: string | null;
+  /**
+   * What the run has done of `total`.
+   * Unit: count.
+   */
+  done: number;
+  /**
+   * What the run set out to do, zero when it does not say.
+   * Unit: count.
+   */
+  total: number;
+  /**
+   * What started a sync. `None` for every other job.
+   */
+  cause: SyncCause | null;
+  /**
+   * When the run started, in epoch milliseconds, when the job says.
+   */
+  startedAt: WholeNumber | null;
+};
+
+/**
  * A page the athlete named and kept.
  */
 export type FfiSavedView = {
@@ -15005,6 +15089,8 @@ export type SuggestedHome = {
    */
   endpointShare: number;
 };
+
+export type SyncCause = string;
 
 /**
  * The lifecycle state TypeScript renders.

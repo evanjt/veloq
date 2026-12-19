@@ -2,7 +2,9 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTheme } from '@/shared/app';
 import { Icon } from '@/shared/ui/Icon';
-import { Txt } from '@/shared/ui/Txt';
+import { FitText } from '@/shared/ui/FitText';
+import { textStyle } from '@/shared/ui/Txt';
+import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { colors, darkColors, layout } from '@/theme';
 import { nameInitials } from '../lib/profileEntry';
 
@@ -36,15 +38,13 @@ export function AccountInitials({ name, iconSize }: AccountInitialsProps) {
         { backgroundColor: isDark ? darkColors.actionPrimary : colors.actionPrimary },
       ]}
     >
-      <Txt
-        role="bodyBold"
-        dense
-        numberOfLines={1}
-        style={{ color: colors.textOnFill }}
+      <FitText
+        maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+        style={[textStyle('bodyBold', 'primary', isDark), { color: colors.textOnFill }]}
         testID="settings-profile-initials"
       >
         {initials}
-      </Txt>
+      </FitText>
     </View>
   );
 }

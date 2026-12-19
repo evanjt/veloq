@@ -74,7 +74,7 @@ pub(super) const SHIPPED_ROUTE_WORDS: [&str; 10] = [
 
 /// The number a stored name shows, when it reads as a route word and a
 /// number, bare or behind a sport as released builds once minted it.
-pub(super) fn label_number(name: &str, route_word: &str) -> Option<u32> {
+pub(crate) fn label_number(name: &str, route_word: &str) -> Option<u32> {
     let (label, digits) = name.rsplit_once(' ')?;
     let number: u32 = digits.parse().ok().filter(|n: &u32| *n > 0)?;
     if number.to_string() != digits {

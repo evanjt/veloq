@@ -722,6 +722,10 @@ function performanceData(
   distance: number,
   sport: string
 ): Result<'section.performance'> {
+  // The second quickest attempt cut the corner: a tenth short of the section's usual distance,
+  // outside the five per cent band, so it is shown and never the record.
+  const shortcutId =
+    attempts.length > 3 ? [...attempts].sort((x, y) => x.time - y.time)[1]?.a.id : undefined;
   const records = attempts.map(({ a, time }) => ({
     activityId: a.id,
     activityName: a.name,
@@ -731,8 +735,8 @@ function performanceData(
         id: `${a.id}-0`,
         activityId: a.id,
         time,
-        pace: distance / time,
-        distance,
+        pace: (a.id === shortcutId ? distance * 0.9 : distance) / time,
+        distance: a.id === shortcutId ? distance * 0.9 : distance,
         direction: 'forward',
         startIndex: 40,
         endIndex: 160,
@@ -740,7 +744,7 @@ function performanceData(
         avgPower: a.avgPower,
         coverage: 1,
         excluded: false,
-        outsideDistanceBand: false,
+        outsideDistanceBand: a.id === shortcutId,
         matchPercentage: 96,
         isRecord: false,
         estimated: false,
@@ -865,7 +869,7 @@ function performanceData(
         count: attempts.length,
         avgSpeed: distance / average,
         avgPaceText: null,
-        outsideBandCount: 0,
+        outsideBandCount: shortcutId === undefined ? 0 : 1,
       },
       reverseStats: null,
     },
@@ -882,7 +886,7 @@ function performanceData(
         direction: 'forward',
         isBest: t.time === fastest,
         avgPower: t.a.avgPower,
-        outsideDistanceBand: false,
+        outsideDistanceBand: t.a.id === shortcutId,
         matchPercentage: 96,
         offScale: 'none' as const,
         recordGapSecs: t.time - fastest,

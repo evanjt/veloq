@@ -10,7 +10,9 @@
 # released however it ends. The walks, the checks at each step and the crop are in
 # scripts/capture-docs-walks.ts; `--check` performs and judges the walks and writes nothing.
 #
-# The pictures land in site/src/assets/walks/<walk>.png and what each was taken from in
+# The pictures land in site/src/assets/walks/<walk>.png, and with `--theme dark` as
+# <walk>--dark.png beside it. Take the light run first: a dark run joins the record of the light
+# picture of the same sources, and a page shows both. What each was taken from is in
 # site/src/captures.json. `npx tsx scripts/capture-docs-walks.ts --stale` lists the pictures
 # whose sources changed since.
 

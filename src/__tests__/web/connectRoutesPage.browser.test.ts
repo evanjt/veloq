@@ -4,7 +4,7 @@
  *
  * Expected behaviour: the list and the map are side by side and their boxes do not meet; the map
  * stays inside the window however long the list is; a route's page opens its map beside the
- * chart with three views of its attempts and a table below whose rows stay on one line; excluding
+ * chart with four views of its attempts and a table below whose rows stay on one line; excluding
  * two attempts from the table sends two writes and shows one toast with an undo; nothing is
  * logged as an error.
  *
@@ -155,11 +155,11 @@ describeWithChromium.each(SIZES)('the routes pages at $width by $height', (size)
   );
 
   it(
-    'opens a route with its map beside three views of its attempts and a table whose rows stay on one line',
+    'opens a route with its map beside four views of its attempts and a table whose rows stay on one line',
     async () => {
       await open(
         '#/route/route-0',
-        `document.querySelectorAll('#detail-chart [data-kit=segmented] button').length === 3`
+        `document.querySelectorAll('#detail-chart [data-kit=segmented] button').length === 4`
       );
       const map = await connect.evaluate<Box>(boxOf('#detail-map'));
       const chart = await connect.evaluate<Box>(boxOf('#detail-chart'));
@@ -171,7 +171,7 @@ describeWithChromium.each(SIZES)('the routes pages at $width by $height', (size)
       const views = await connect.evaluate<string[]>(
         `[...document.querySelectorAll('#detail-chart [data-kit=segmented] button')].map((view) => view.textContent)`
       );
-      expect(views).toEqual(['Over time', 'Spread', 'Ahead or behind']);
+      expect(views).toEqual(['Over time', 'Spread', 'Behind best', 'Efforts']);
 
       await connect.until(
         `document.querySelectorAll('#route-attempts tbody tr[data-row]').length > 3`

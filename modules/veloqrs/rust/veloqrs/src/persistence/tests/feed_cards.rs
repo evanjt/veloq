@@ -489,7 +489,7 @@ fn test_feed_filter_bounds_span_the_library_over_positive_distance_and_time() {
     );
 
     let bounds =
-        crate::persistence::screens::pooled::feed_filter_bounds(&engine.db).expect("bounds");
+        crate::persistence::screens::pooled::feed_filter_bounds(&engine.db, &[]).expect("bounds");
     let bounds = crate::FfiFeedFilterBounds {
         figures: Vec::new(),
         sports: Vec::new(),
@@ -508,6 +508,75 @@ fn test_feed_filter_bounds_span_the_library_over_positive_distance_and_time() {
             ..Default::default()
         }
     );
+}
+
+/// Scenario: runs up to 21 km and rides up to 180 km in one library.
+///
+/// Expected behaviour: with the Run family chosen the distance and duration
+/// bounds read over the runs only, with Run and Ride together over both, and
+/// with no family over the whole library. A family nothing is in leaves both
+/// bounds absent, and the dates and facets still span the library.
+#[test]
+fn test_feed_filter_bounds_follow_the_chosen_sport_families() {
+    use crate::FfiSportFamily::{Ride, Run, Water};
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(
+        &mut engine,
+        &[
+            (
+                "run-short",
+                NOW - 3 * DAY,
+                r#"{"id":"run-short","type":"Run","distance":5000.0,"moving_time":1500}"#,
+            ),
+            (
+                "run-long",
+                NOW - 2 * DAY,
+                r#"{"id":"run-long","type":"Run","distance":21000.0,"moving_time":6000}"#,
+            ),
+            (
+                "ride-short",
+                NOW - DAY,
+                r#"{"id":"ride-short","type":"Ride","distance":30000.0,"moving_time":3600}"#,
+            ),
+            (
+                "ride-long",
+                NOW,
+                r#"{"id":"ride-long","type":"Ride","distance":180000.0,"moving_time":21600}"#,
+            ),
+        ],
+    );
+    let read = |families: &[crate::FfiSportFamily]| {
+        crate::persistence::screens::pooled::feed_filter_bounds(&engine.db, families)
+            .expect("bounds")
+    };
+
+    let run = read(&[Run]);
+    assert_eq!(
+        (run.min_distance, run.max_distance),
+        (Some(5_000.0), Some(21_000.0))
+    );
+    assert_eq!(
+        (run.min_moving_time, run.max_moving_time),
+        (Some(1_500.0), Some(6_000.0))
+    );
+    assert_eq!(run.oldest_ts, Some((NOW - 3 * DAY) as f64));
+    assert_eq!(run.sports.len(), 2);
+
+    let both = read(&[Run, Ride]);
+    assert_eq!(
+        (both.min_distance, both.max_distance),
+        (Some(5_000.0), Some(180_000.0))
+    );
+
+    let none = read(&[]);
+    assert_eq!(
+        (none.min_distance, none.max_distance),
+        (Some(5_000.0), Some(180_000.0))
+    );
+
+    let empty = read(&[Water]);
+    assert_eq!((empty.min_distance, empty.max_distance), (None, None));
+    assert_eq!((empty.min_moving_time, empty.max_moving_time), (None, None));
 }
 
 /// Scenario: a library holds rides and a run on two devices, only some of
@@ -542,7 +611,7 @@ fn test_feed_filter_bounds_answer_figure_extremes_and_facets() {
     );
 
     let bounds =
-        crate::persistence::screens::pooled::feed_filter_bounds(&engine.db).expect("bounds");
+        crate::persistence::screens::pooled::feed_filter_bounds(&engine.db, &[]).expect("bounds");
 
     let range = |figure| {
         bounds
@@ -576,7 +645,7 @@ fn test_feed_filter_bounds_answer_figure_extremes_and_facets() {
 fn test_feed_filter_bounds_are_absent_on_an_empty_library() {
     let engine = PersistentEngine::in_memory().expect("engine");
     let bounds =
-        crate::persistence::screens::pooled::feed_filter_bounds(&engine.db).expect("bounds");
+        crate::persistence::screens::pooled::feed_filter_bounds(&engine.db, &[]).expect("bounds");
     assert_eq!(bounds, crate::FfiFeedFilterBounds::default());
 }
 
@@ -599,7 +668,7 @@ fn test_feed_filter_bounds_leave_distance_and_time_absent_without_any() {
         )],
     );
     let bounds =
-        crate::persistence::screens::pooled::feed_filter_bounds(&engine.db).expect("bounds");
+        crate::persistence::screens::pooled::feed_filter_bounds(&engine.db, &[]).expect("bounds");
     assert_eq!(bounds.oldest_ts, Some(NOW as f64));
     assert_eq!(bounds.newest_ts, Some(NOW as f64));
     assert_eq!(bounds.min_distance, None);

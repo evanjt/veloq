@@ -63,10 +63,40 @@ pub(crate) fn record_run_outcome(slot: &crate::persistence::CheckpointSlot, outc
     }
 }
 
+/// What a run that ended without applying leaves for its row: when it started,
+/// `None` when no run was held, and the pool its load found as `(size,
+/// unreadable)`.
+pub(crate) struct FailedRun {
+    pub(crate) started_at: Option<i64>,
+    pub(crate) pool: (u32, u32),
+}
+
+impl FailedRun {
+    /// The failed run the handle held, or an empty pool with no start when
+    /// there was none.
+    pub(crate) fn of(handle: Option<&crate::persistence::SectionDetectionHandle>) -> Self {
+        match handle {
+            Some(handle) => Self {
+                started_at: Some(handle.progress.started_at),
+                pool: handle.progress.pool(),
+            },
+            None => Self {
+                started_at: None,
+                pool: (0, 0),
+            },
+        }
+    }
+}
+
 /// File the run row of a run that ended in error. Takes the engine write lock,
 /// so it is called with the slot lock released.
-pub(crate) fn write_failed_run(slot: &crate::persistence::CheckpointSlot, pool: (u32, u32)) {
-    crate::persistence::sections::detection::record_failed_run(slot.install(), pool.0, pool.1);
+pub(crate) fn write_failed_run(slot: &crate::persistence::CheckpointSlot, run: FailedRun) {
+    crate::persistence::sections::detection::record_failed_run(
+        slot.install(),
+        run.started_at,
+        run.pool.0,
+        run.pool.1,
+    );
 }
 
 /// Put the record back to "nothing has finished here".
@@ -389,12 +419,12 @@ pub(crate) fn settle_ended_run(
     guard: std::sync::MutexGuard<'_, Option<crate::persistence::SectionDetectionHandle>>,
     slot: &Arc<crate::persistence::CheckpointSlot>,
     verdict: u8,
-    failed_pool: Option<(u32, u32)>,
+    failed_run: Option<FailedRun>,
     release: Release,
 ) {
     drop(guard);
-    if let Some(pool) = failed_pool {
-        write_failed_run(slot, pool);
+    if let Some(run) = failed_run {
+        write_failed_run(slot, run);
     }
     settle_claimed_detect(slot, release);
     let mut guard = SECTION_DETECTION_HANDLE.lock_recover();
@@ -429,7 +459,6 @@ pub(crate) fn settle_finished_worker_with(
     let cancelled =
         handle.get_progress().0 == crate::persistence::sections::detection::PHASE_CANCELLED;
     let applied = handle.worker_apply() == crate::persistence::WorkerApply::Landed;
-    let pool = handle.progress.pool();
     let verdict = if cancelled {
         OUTCOME_IDLE
     } else if applied {
@@ -437,18 +466,18 @@ pub(crate) fn settle_finished_worker_with(
     } else {
         OUTCOME_ERROR
     };
-    let (failed_pool, release) = if cancelled || applied {
+    let (failed_run, release) = if cancelled || applied {
         (None, Release::Done)
     } else {
         (
-            Some(pool),
+            Some(FailedRun::of(Some(handle))),
             Release::failed(
                 FfiStartOutcome::Failed,
                 Some("the detection worker ended without applying"),
             ),
         )
     };
-    settle_ended_run(guard, slot, verdict, failed_pool, release);
+    settle_ended_run(guard, slot, verdict, failed_run, release);
     after_slot_clear();
 }
 

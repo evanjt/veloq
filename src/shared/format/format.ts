@@ -695,6 +695,15 @@ export function formatClockOrDate(epochMs: number, now: Date = new Date()): stri
   return formatDateIn(date, { month: 'short', day: 'numeric' }, locale);
 }
 
+/** The day a moment falls on, written out for a heading above that day's rows. */
+export function formatDayHeading(epochMs: number): string {
+  return formatDateIn(
+    new Date(epochMs),
+    { weekday: 'long', month: 'short', day: 'numeric' },
+    getIntlLocale()
+  );
+}
+
 /**
  * A `YYYY-MM-DD` day as local midnight, anything else as `Date` reads it.
  *

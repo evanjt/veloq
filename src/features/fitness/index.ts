@@ -49,5 +49,6 @@ export {
 } from './lib/fitnessLayout';
 export type { SmoothingSheetInput } from './lib/smoothingSheet';
 export { FitnessHeaderMenu } from './components/FitnessHeaderMenu';
-export { useBestEffortsVisit } from './hooks/useBestEffortsVisit';
-export { useCalendarDayLine } from './hooks/useCalendarDayLine';
+export { useBestEffortsVisit, useBestEffortsVisits } from './hooks/useBestEffortsVisit';
+export { useCalendarDayPanel } from './hooks/useCalendarDayPanel';
+export type { CalendarPanelCell } from './hooks/useCalendarDayPanel';

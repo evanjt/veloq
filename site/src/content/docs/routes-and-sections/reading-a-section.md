@@ -20,7 +20,7 @@ A section's page is a list of every time you crossed it, put in order.
 
 ## How a time is taken
 
-Veloq draws a line across the road at the start of the section and another at the end. Your time is how long you took between the two. It does not matter where your device happened to log a point, because the crossing is worked out between the two points either side of the line.
+Veloq draws a line across the road at the start of the section and another at the end. Your time is how long you took between the two. It does not matter where your device happened to log a point, because the crossing is worked out between the two points either side of the line. <!-- figure: a count of the fixes either side of a crossing, not a constant -->
 
 If you started recording a few metres late or stopped a few metres early, Veloq adds the missing ground at the speed you were going at that end. When it had to add {{fact sections.estimatedFromMetres}} metres or more, the time is marked as an **estimate**. Less than that is inside the noise of a crossing, so the time stays plain.
 
@@ -32,7 +32,7 @@ The page lists the quickest {{fact sections.bestEfforts}} efforts for each direc
 
 ## The trend
 
-The trend says how the latest efforts compare with the ones before. With six or more efforts it sets the median of the latest three against the median of the three before. With three to five it sets the latest against the first. With fewer than three it says nothing, since two points are not a trend.
+The trend says how the latest efforts compare with the ones before. With six or more efforts it sets the median of the latest three against the median of the three before. With three to five it sets the latest against the first. With fewer than three it says nothing, since two points are not a trend. <!-- figure: the sentence counts efforts, not a constant -->
 
 ## Confidence
 

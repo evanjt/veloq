@@ -71,7 +71,7 @@ export { stroke } from './stroke';
 export { navigationTheme } from './navigationTheme';
 export { floatingLayers, layers } from './layers';
 export { gapBetweenTargets, minTapTarget, slopToMinTapTarget } from './tapTarget';
-export { typography } from './typography';
+export { typography, scaledType } from './typography';
 export { faceWeight } from './typography';
 export {
   FAMILY_BARS,

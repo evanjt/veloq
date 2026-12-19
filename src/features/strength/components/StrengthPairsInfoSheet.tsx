@@ -2,7 +2,10 @@ import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
+import { useLocalSearchParams } from 'expo-router';
 
+import { useTheme } from '@/shared/app';
+import { goBack } from '@/shared/app/navigation';
 import { Divider, SheetHeader } from '@/shared/ui';
 import { colors, darkColors, layout, spacing, stroke, typography } from '@/theme';
 
@@ -12,19 +15,13 @@ import { balanceStatusLabelKey } from '../lib/formatting';
 /** The measured bands a ratio can fall in, lowest first. */
 const BAND_STATUSES = ['balanced', 'watch', 'imbalanced'] as const;
 
-interface StrengthPairsInfoSheetProps {
-  isDark: boolean;
-  onClose: () => void;
-  /** The engine's minimum for a judged pair, or `null` when the route arrived without it. */
-  minBalanceWeightedSets: number | null;
-}
-
-/** The pairs the balance view compares, how sets are weighted and the bands that name a ratio's range, shown in the pairs info sheet route. */
-export function StrengthPairsInfoSheet({
-  isDark,
-  onClose,
-  minBalanceWeightedSets,
-}: StrengthPairsInfoSheetProps) {
+/** The pairs the balance view compares, how sets are weighted and the bands that name a ratio's range, with the engine's pair minimum read from the `minSignal` route parameter, shown in the pairs info sheet route. */
+export function StrengthPairsInfoSheet() {
+  const { isDark } = useTheme();
+  const { minSignal } = useLocalSearchParams<{ minSignal?: string }>();
+  const parsed = minSignal === undefined ? NaN : Number(minSignal);
+  const minBalanceWeightedSets = Number.isFinite(parsed) ? parsed : null;
+  const onClose = () => goBack();
   const { t } = useTranslation();
 
   return (

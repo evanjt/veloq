@@ -8,6 +8,7 @@ import { spawnSync } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { haversineDistance } from '@/shared/geo/distance';
+import { formatLocalDate } from '@/shared/time/localDay';
 
 const MAESTRO_DIR = path.resolve(__dirname, '../../../.maestro');
 
@@ -110,7 +111,13 @@ const RECORD_ID = 'demo-test-7';
 
 const MARGIN = 0.9;
 
-type Routed = { id: string; start_date_local: string; moving_time: number; _routeId?: string };
+type Routed = {
+  id: string;
+  start_date_local: string;
+  moving_time: number;
+  elapsed_time: number;
+  _routeId?: string;
+};
 
 const activities = getActivities() as unknown as Routed[];
 
@@ -402,18 +409,47 @@ describe('demoRecordActivity', () => {
   });
 
   describe('the demo library on any day', () => {
-    const days = Array.from({ length: 21 }, (_, i) => new Date(2027, 0, 4 + i, 0, 5));
+    const days = Array.from({ length: 21 }, (_, i) => new Date(2027, 0, 4 + i));
+    const at = (day: Date, hours: number, minutes: number) =>
+      new Date(day.getFullYear(), day.getMonth(), day.getDate(), hours, minutes);
+    const openings = days.flatMap((day) => [
+      at(day, 0, 5),
+      at(day, 6, 59),
+      at(day, 12, 0),
+      at(day, 23, 30),
+    ]);
+    const endOf = (a: Routed) => new Date(a.start_date_local).getTime() + a.elapsed_time * 1000;
+    const ymd = (day: Date) => formatLocalDate(day);
+    const dayOf = (a: Routed) => a.start_date_local.slice(0, 10);
 
-    it.each(days)('starts no activity on the day it is opened (%s)', (day) => {
-      const startOfDay = new Date(day.getFullYear(), day.getMonth(), day.getDate()).getTime();
-      const late = activitiesOn(day).filter(
-        (a) => new Date(a.start_date_local).getTime() >= startOfDay
-      );
+    it.each(openings)('ends no activity after the moment demo was opened (%s)', (opened) => {
+      const late = activitiesOn(opened).filter((a) => endOf(a) > opened.getTime());
       expect(late.map((a) => `${a.id} ${a.start_date_local}`)).toEqual([]);
     });
 
+    it.each(days)('holds no ride on the reference day when opened at 06:59 (%s)', (day) => {
+      const today = activitiesOn(at(day, 6, 59)).filter((a) => dayOf(a) === ymd(day));
+      expect(today.map((a) => `${a.id} ${a.start_date_local}`)).toEqual([]);
+    });
+
+    it.each(days)('holds a ride on the reference day when opened at 23:30 (%s)', (day) => {
+      const today = activitiesOn(at(day, 23, 30)).filter((a) => dayOf(a) === ymd(day));
+      expect(today.length).toBeGreaterThan(0);
+    });
+
+    it.each(days)(
+      'gives the days before the reference day the same rides at noon and at 23:30 (%s)',
+      (day) => {
+        const before = (opened: Date) =>
+          activitiesOn(opened)
+            .filter((a) => dayOf(a) < ymd(day))
+            .map((a) => `${a.id} ${a.start_date_local}`);
+        expect(before(at(day, 23, 30))).toEqual(before(at(day, 12, 0)));
+      }
+    );
+
     it.each(days)('keeps the record ride the newest on its route (%s)', (day) => {
-      const all = activitiesOn(day);
+      const all = activitiesOn(at(day, 23, 30));
       const holder = all.find((a) => a.id === RECORD_ID)!;
       const newer = all.filter(
         (a) =>

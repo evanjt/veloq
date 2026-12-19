@@ -258,6 +258,9 @@ function run(app: App, file: string, commands: Command[] = readFlow(file)) {
       case 'swipe': {
         const swipe = args as { start: string; end: string };
         const startY = Number(swipe.start.split(',')[1].trim().replace('%', ''));
+        const endY = Number(swipe.end.split(',')[1].trim().replace('%', ''));
+        // A swipe up on the login screen moves its content, which brings the demo button into view.
+        if (app.screen === 'login' && endY < startY) app.scrolled = true;
         // The form is the lower part of the review, under the map hero.
         if (app.screen === 'review' && startY > 50) app.scrolled = true;
         break;

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   I18nManager,
+  PixelRatio,
   View,
   StyleSheet,
   ScrollView,
@@ -30,9 +31,11 @@ import {
   layout,
   spacing,
   typography,
+  scaledType,
   stroke,
 } from '@/theme';
 import { PressTarget } from '@/shared/ui/PressTarget';
+import { FIT_MIN_FONT_SCALE } from '@/shared/ui/FitText';
 import { layoutTabStrip, neededTabWidths, scrollOffsetToShow } from '@/shared/ui/tabStripLayout';
 import { pagerPanDecision, type PagerScrollerEdges } from '@/shared/ui/pagerPanDecision';
 import {
@@ -109,13 +112,21 @@ function tabBadgeTone(isActive: boolean): BadgeTone {
   return isActive ? 'count' : 'neutral';
 }
 
+/** The label's size and line height at `scale` of the tab type, for a strip that shrinks to fit. */
+function scaledLabel(isActive: boolean, scale: number) {
+  const base = isActive ? typography.bodySmallBold : typography.bodySmall;
+  return scaledType(base, scale);
+}
+
 function TabContent({
   tab,
   isActive,
   isDark,
   testID,
   onLayout,
+  labelScale = 1,
 }: {
+  labelScale?: number;
   tab: SwipeableTab;
   isActive: boolean;
   isDark: boolean;
@@ -126,11 +137,13 @@ function TabContent({
   return (
     <View testID={testID} style={styles.tabContent} onLayout={onLayout}>
       <Text
-        // The tabs share the width with `flex: 1`, so a label wider than its
-        // share used to wrap mid-word: five tabs at 1080 wide gave "Insight"
-        // over "s". Truncating says the same thing and stays a row.
         numberOfLines={1}
-        style={[styles.tabText, isActive && styles.tabTextActive, { color: ink }]}
+        style={[
+          styles.tabText,
+          isActive && styles.tabTextActive,
+          { color: ink },
+          labelScale < 1 && scaledLabel(isActive, labelScale),
+        ]}
       >
         {tab.label}
       </Text>
@@ -196,10 +209,17 @@ export function SwipeableTabs({
   const [contentWidths, setContentWidths] = useState<number[]>([]);
   const available = pageWidth - spacing.md * 2;
   const stripLayout = useMemo(
-    () => layoutTabStrip(neededTabWidths(contentWidths, tabCount, TAB_PADDING), available),
+    () =>
+      layoutTabStrip(
+        neededTabWidths(contentWidths, tabCount, TAB_PADDING),
+        available,
+        TAB_PADDING,
+        FIT_MIN_FONT_SCALE,
+        PixelRatio.get()
+      ),
     [contentWidths, tabCount, available]
   );
-  const { scrolls, widths: tabWidths, offsets: tabOffsets, contentWidth } = stripLayout;
+  const { scrolls, labelScale, widths: tabWidths, offsets: tabOffsets, contentWidth } = stripLayout;
   const scrollRef = useRef<ScrollViewInstance>(null);
 
   const handleContentLayout = useCallback((index: number, event: LayoutChangeEvent) => {
@@ -468,6 +488,7 @@ export function SwipeableTabs({
                         tab={tab}
                         isActive={isActive}
                         isDark={isDark}
+                        labelScale={labelScale}
                         testID={`tab-content-${tab.key}`}
                       />
                     </PressTarget>
@@ -490,13 +511,13 @@ export function SwipeableTabs({
             </>
           ) : (
             <>
-              {tabs.map((tab) => {
+              {tabs.map((tab, index) => {
                 const isActive = activeTab === tab.key;
                 return (
                   <PressTarget
                     key={tab.key}
                     testID={`tab-${tab.key}`}
-                    style={styles.tab}
+                    style={{ ...styles.tab, flex: 0, width: tabWidths[index] }}
                     onPress={() => handleTabPress(tab.key)}
                     accessibilityRole="tab"
                     accessibilityState={{ selected: isActive }}
@@ -506,6 +527,7 @@ export function SwipeableTabs({
                       tab={tab}
                       isActive={isActive}
                       isDark={isDark}
+                      labelScale={labelScale}
                       testID={`tab-content-${tab.key}`}
                     />
                   </PressTarget>

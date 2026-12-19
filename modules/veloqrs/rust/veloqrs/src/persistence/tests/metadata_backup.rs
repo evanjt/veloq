@@ -610,6 +610,8 @@ const SOURCE_STATE: &str = "a source's last answer is this device's own and no b
 const SIGNED_IN_HERE: &str = "how the athlete signs in is a fact of this device's own credential: \
     the sign-in that precedes a restore writes the scheme it used, and the record does not \
     overwrite it";
+const RAN_HERE: &str = "a past run is this device's own and no backup carries it: the sync and \
+    the detection after the restore write their own runs, and no reader dates the library by them";
 const REFILLED_BY_SYNC: &str = "the means a lap averaged before an earlier build pruned its series: \
     the library keeps every series now, so the sync after the restore fetches it and the \
     lap means are worked out from it again";
@@ -645,6 +647,10 @@ const ALLOWED: &[Allowed] = &[
     ("evidence_cache", "updated_at", DETECTED_HERE),
     ("job_runs", "finished_at", DETECTED_HERE),
     ("job_runs", "handled", DETECTED_HERE),
+    ("job_run_log", ROWS, RAN_HERE),
+    ("job_run_log", "added", RAN_HERE),
+    ("job_run_log", "finished_at", RAN_HERE),
+    ("job_run_log", "started_at", RAN_HERE),
     ("remote_identity", ROWS, HANDSET),
     ("remote_spent", ROWS, HANDSET),
     ("link_wakes", ROWS, HANDSET),

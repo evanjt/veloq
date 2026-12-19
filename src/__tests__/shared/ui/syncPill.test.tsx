@@ -3,9 +3,20 @@ import { StyleSheet } from 'react-native';
 import { act, render } from '@testing-library/react-native';
 import { FfiHoldCause, SyncState, FfiSyncStep, FfiTrackStep, type FfiTrackStage } from 'veloqrs';
 import { SyncPill, SYNC_MESSAGE_HOLD_MS } from '@/shared/ui/SyncPill';
-import { SYNC_PILL_GRACE_MS, syncPillVisible } from '@/shared/ui/syncPillVisible';
+import {
+  advanceNotice,
+  NO_NOTICE,
+  noticePhase,
+  NOTICE_HOLD_MS,
+  SYNC_NOTICE_THRESHOLD_MS,
+  SYNC_PILL_GRACE_MS,
+  syncIndicator,
+  syncPillVisible,
+  type NoticeRun,
+  type NoticeState,
+} from '@/shared/ui/syncPillVisible';
 import { getEngine } from '@/shared/native/engine';
-import { brand, colors, darkColors, motionPresets, stroke } from '@/theme';
+import { brand, colors, darkColors, duration, motionPresets, stroke } from '@/theme';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('@/shared/native/engine', () =>
@@ -85,7 +96,7 @@ async function wait(ms: number) {
 
 async function renderPastGrace() {
   const view = await render(<SyncPill />);
-  await wait(SYNC_PILL_GRACE_MS);
+  await wait(SYNC_NOTICE_THRESHOLD_MS);
   return view;
 }
 
@@ -213,7 +224,7 @@ describe('syncPill', () => {
       stepItemsDone: 1234,
       stepItemsTotal: 5678,
     };
-    const { getByTestId } = await render(<SyncPill />);
+    const { getByTestId } = await renderPastGrace();
 
     const message = getByTestId('sync-progress-pill-title');
     expect(message.props.numberOfLines).toBeUndefined();
@@ -294,7 +305,7 @@ describe('syncPill', () => {
       stepItemsDone: 12,
       stepItemsTotal: 40,
     };
-    const { getByTestId } = await render(<SyncPill />);
+    const { getByTestId } = await renderPastGrace();
 
     await wait(100);
     await announce({ ...status, stepItemsDone: 13 });
@@ -331,7 +342,7 @@ describe('syncPill', () => {
     status = { state: SyncState.Syncing, completed: 1, total: 8, step: FfiSyncStep.Census };
     const { queryByTestId } = await render(<SyncPill />);
 
-    await wait(SYNC_PILL_GRACE_MS - 1);
+    await wait(SYNC_NOTICE_THRESHOLD_MS - 1);
     expect(queryByTestId('sync-progress-pill')).toBeNull();
 
     await wait(1);
@@ -344,12 +355,12 @@ describe('syncPill', () => {
 
     await wait(1000);
     await announce({ state: SyncState.Idle });
-    await wait(SYNC_PILL_GRACE_MS + SYNC_MESSAGE_HOLD_MS);
+    await wait(SYNC_NOTICE_THRESHOLD_MS + SYNC_MESSAGE_HOLD_MS);
 
     expect(queryByTestId('sync-progress-pill')).toBeNull();
   });
 
-  vaultTest('a step that counts items draws at once', async () => {
+  vaultTest('a step that counts items waits for the threshold', async () => {
     status = {
       state: SyncState.Syncing,
       completed: 5,
@@ -358,7 +369,10 @@ describe('syncPill', () => {
       stepItemsDone: 0,
       stepItemsTotal: 30,
     };
-    const { getByTestId } = await render(<SyncPill />);
+    const { getByTestId, queryByTestId } = await render(<SyncPill />);
+    expect(queryByTestId('sync-progress-pill')).toBeNull();
+
+    await wait(SYNC_NOTICE_THRESHOLD_MS);
 
     expect(getByTestId('sync-progress-pill-detail').props.children).toBe('5/8 · 0/30');
   });
@@ -379,7 +393,7 @@ describe('syncPill', () => {
 
     await wait(1000);
     await announce({ state: SyncState.Idle });
-    await wait(SYNC_PILL_GRACE_MS);
+    await wait(SYNC_NOTICE_THRESHOLD_MS);
 
     expect(queryByTestId('sync-progress-pill')).toBeNull();
   });
@@ -438,19 +452,32 @@ vaultDescribe('syncPillVisible', () => {
     expect(syncPillVisible(census, 1000)).toBe(false);
   });
 
-  test('the same step shows once the grace period has passed', () => {
-    expect(syncPillVisible(census, SYNC_PILL_GRACE_MS - 1)).toBe(false);
-    expect(syncPillVisible(census, SYNC_PILL_GRACE_MS)).toBe(true);
+  test('the same step shows once the notice threshold has passed', () => {
+    expect(syncPillVisible(census, SYNC_NOTICE_THRESHOLD_MS - 1)).toBe(false);
+    expect(syncPillVisible(census, SYNC_NOTICE_THRESHOLD_MS)).toBe(true);
   });
 
-  test('a step with an item count shows at once', () => {
+  test('a step with an item count waits for the threshold too', () => {
     const remaining = {
       state: SyncState.Syncing,
       step: FfiSyncStep.RemainingActivities,
       stepItemsDone: 0,
       stepItemsTotal: 40,
     };
-    expect(syncPillVisible(remaining, 0)).toBe(true);
+    expect(syncPillVisible(remaining, 0)).toBe(false);
+    expect(syncIndicator(remaining, SYNC_PILL_GRACE_MS)).toBe('ring');
+    expect(syncPillVisible(remaining, SYNC_NOTICE_THRESHOLD_MS)).toBe(true);
+  });
+
+  test('a refresh under the threshold shows the ring and no notice', () => {
+    expect(syncIndicator(census, 0)).toBe('none');
+    expect(syncIndicator(census, SYNC_PILL_GRACE_MS)).toBe('ring');
+    expect(syncIndicator(census, SYNC_NOTICE_THRESHOLD_MS - 1)).toBe('ring');
+    expect(syncIndicator(census, SYNC_NOTICE_THRESHOLD_MS)).toBe('notice');
+  });
+
+  test('work that needs the athlete raises a notice at once', () => {
+    expect(syncIndicator({ state: SyncState.Idle }, 0, true)).toBe('notice');
   });
 
   test('a step with a zero count is still a quiet one', () => {
@@ -464,4 +491,160 @@ vaultDescribe('syncPillVisible', () => {
       expect(syncPillVisible(null, 99_999)).toBe(false);
     }
   );
+});
+
+describe('noticePhase', () => {
+  const SINCE = 1000;
+  const BRANCH = duration.standard;
+  const FOLD = duration.exit;
+
+  function syncRun(overrides: Partial<NoticeRun> = {}): NoticeRun {
+    return { key: 'sync', since: SINCE, startedAt: SINCE, endedAt: null, ...overrides };
+  }
+
+  test('the offline hold is five seconds', () => {
+    expect(NOTICE_HOLD_MS).toBe(5000);
+  });
+
+  test('a notice branches for the standard duration, then stays open for the hold', () => {
+    const run = syncRun();
+    expect(noticePhase(run, SINCE, false)).toBe('branching');
+    expect(noticePhase(run, SINCE + BRANCH - 1, false)).toBe('branching');
+    expect(noticePhase(run, SINCE + BRANCH, false)).toBe('open');
+    expect(noticePhase(run, SINCE + BRANCH + NOTICE_HOLD_MS - 1, false)).toBe('open');
+  });
+
+  test('a notice folds for the exit duration once the hold ends, then is folded', () => {
+    const run = syncRun();
+    const foldStart = SINCE + BRANCH + NOTICE_HOLD_MS;
+    expect(noticePhase(run, foldStart, false)).toBe('folding');
+    expect(noticePhase(run, foldStart + FOLD - 1, false)).toBe('folding');
+    expect(noticePhase(run, foldStart + FOLD, false)).toBe('folded');
+  });
+
+  test('a state that ends while the notice is branching folds at once', () => {
+    const run = syncRun({ endedAt: SINCE + 100 });
+    expect(noticePhase(run, SINCE + 100, false)).toBe('folding');
+    expect(noticePhase(run, SINCE + 100 + FOLD - 1, false)).toBe('folding');
+    expect(noticePhase(run, SINCE + 100 + FOLD, false)).toBe('folded');
+  });
+
+  test('a state that ends while the notice is open folds at once', () => {
+    const endedAt = SINCE + BRANCH + 2000;
+    const run = syncRun({ endedAt });
+    expect(noticePhase(run, endedAt, false)).toBe('folding');
+    expect(noticePhase(run, endedAt + FOLD, false)).toBe('folded');
+  });
+
+  test('a notice that is out keeps its place while its state holds', () => {
+    const first = advanceNotice(NO_NOTICE, { sync: SINCE }, SINCE, false);
+    const later = advanceNotice(first, { sync: SINCE, offline: 3000 }, 3000, false);
+    expect(later.run?.key).toBe('sync');
+    expect(later.run?.endedAt).toBeNull();
+  });
+
+  test('a state that arrives while a notice is open branches once that notice has folded', () => {
+    const held = { sync: SINCE, offline: 3000 };
+    const withOffline = advanceNotice(
+      advanceNotice(NO_NOTICE, { sync: SINCE }, SINCE, false),
+      held,
+      3000,
+      false
+    );
+    const foldedAt = SINCE + BRANCH + NOTICE_HOLD_MS + FOLD;
+
+    expect(advanceNotice(withOffline, held, foldedAt - 1, false).run?.key).toBe('sync');
+
+    const next = advanceNotice(withOffline, held, foldedAt, false);
+    expect(next.run).toEqual({ key: 'offline', since: 3000, startedAt: foldedAt, endedAt: null });
+    expect(noticePhase(next.run!, foldedAt, false)).toBe('branching');
+  });
+
+  test('a notice whose state ends while open folds at once, then the waiting state branches', () => {
+    const first = advanceNotice(NO_NOTICE, { sync: SINCE }, SINCE, false);
+    const withOffline = advanceNotice(first, { sync: SINCE, offline: 2000 }, 2000, false);
+    const ended = advanceNotice(withOffline, { offline: 2000 }, 3000, false);
+    expect(ended.run?.endedAt).toBe(3000);
+    expect(noticePhase(ended.run!, 3000, false)).toBe('folding');
+
+    const next = advanceNotice(ended, { offline: 2000 }, 3000 + FOLD, false);
+    expect(next.run).toEqual({
+      key: 'offline',
+      since: 2000,
+      startedAt: 3000 + FOLD,
+      endedAt: null,
+    });
+  });
+
+  test('a state that has had its notice is not shown again while it still holds', () => {
+    const first = advanceNotice(NO_NOTICE, { sync: SINCE }, SINCE, false);
+    const foldedAt = SINCE + BRANCH + NOTICE_HOLD_MS + FOLD;
+    const after: NoticeState = advanceNotice(first, { sync: SINCE }, foldedAt + 500, false);
+    expect(after.run?.key).toBe('sync');
+    expect(noticePhase(after.run!, foldedAt + 500, false)).toBe('folded');
+    expect(after.announced).toEqual({ sync: SINCE });
+  });
+
+  test('a state that ends after its notice has folded does not fold the notice again', () => {
+    const first = advanceNotice(NO_NOTICE, { sync: SINCE }, SINCE, false);
+    const foldedAt = SINCE + BRANCH + NOTICE_HOLD_MS + FOLD;
+    const after = advanceNotice(first, {}, foldedAt + 500, false);
+    expect(after.run?.endedAt).toBeNull();
+    expect(noticePhase(after.run!, foldedAt + 500, false)).toBe('folded');
+  });
+});
+
+vaultDescribe('noticePhase under reduce motion and three held states', () => {
+  const SINCE = 1000;
+
+  function foldedAt(startedAt: number, reduceMotion: boolean): number {
+    const branch = reduceMotion ? duration.quick : duration.standard;
+    const fold = reduceMotion ? duration.quick : duration.exit;
+    return startedAt + branch + NOTICE_HOLD_MS + fold;
+  }
+
+  test('reduce motion branches and folds for the quick duration and holds for the same five seconds', () => {
+    const state = advanceNotice(NO_NOTICE, { sync: SINCE }, SINCE, true);
+    const run = state.run!;
+    expect(noticePhase(run, SINCE + duration.quick - 1, true)).toBe('branching');
+    expect(noticePhase(run, SINCE + duration.quick, true)).toBe('open');
+    expect(noticePhase(run, SINCE + duration.quick + NOTICE_HOLD_MS, true)).toBe('folding');
+    expect(noticePhase(run, foldedAt(SINCE, true), true)).toBe('folded');
+  });
+
+  test('reduce motion folds at the quick duration when the state ends while open', () => {
+    const state = advanceNotice(NO_NOTICE, { sync: SINCE }, SINCE, true);
+    const endedAt = SINCE + duration.quick + 2000;
+    const ended = advanceNotice(state, {}, endedAt, true);
+    expect(noticePhase(ended.run!, endedAt + duration.quick - 1, true)).toBe('folding');
+    expect(noticePhase(ended.run!, endedAt + duration.quick, true)).toBe('folded');
+  });
+
+  test.each([false, true])(
+    'offline, paused and sync held at once take their turns in that order (reduce motion %s)',
+    (reduceMotion) => {
+      const held = { offline: SINCE, paused: SINCE, sync: SINCE };
+      const order: string[] = [];
+      let state: NoticeState = NO_NOTICE;
+      let now = SINCE;
+      for (let i = 0; i < 3; i++) {
+        state = advanceNotice(state, held, now, reduceMotion);
+        order.push(state.run!.key);
+        now = foldedAt(state.run!.startedAt, reduceMotion);
+      }
+      expect(order).toEqual(['offline', 'paused', 'sync']);
+    }
+  );
+
+  test('the second notice starts when the first has folded, not when its state arrived', () => {
+    const held = { offline: SINCE, paused: SINCE, sync: SINCE };
+    const first = advanceNotice(NO_NOTICE, held, SINCE, false);
+    const second = advanceNotice(first, held, foldedAt(SINCE, false), false);
+    expect(second.run).toEqual({
+      key: 'paused',
+      since: SINCE,
+      startedAt: foldedAt(SINCE, false),
+      endedAt: null,
+    });
+  });
 });

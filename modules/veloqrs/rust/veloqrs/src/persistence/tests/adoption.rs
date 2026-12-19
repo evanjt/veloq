@@ -306,20 +306,24 @@ fn a_sync_that_links_two_rides_leaves_intervals_numbers_on_them_and_none_of_velo
     assert_eq!(body["name"], "Long ride");
     assert!(engine.activity_metrics[&third].training_load.is_some());
 
-    assert_eq!(
+    assert!(
         count(
             &engine,
             "SELECT COUNT(*) FROM wellness WHERE source = 'veloq'"
-        ),
-        0
+        ) > 0,
+        "the unserved ride keeps its days in Veloq's series"
     );
-    assert_eq!(
-        count(
-            &engine,
-            "SELECT COUNT(*) FROM wellness WHERE ctl IS NOT NULL OR atl IS NOT NULL"
-        ),
-        0,
-        "no fitness or fatigue is left from Veloq's series"
+    let first_day_ctl: f64 = engine
+        .db
+        .query_row(
+            "SELECT ctl FROM wellness WHERE ctl IS NOT NULL ORDER BY date LIMIT 1",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(
+        (first_day_ctl - 61.0 * (1.0 - (-1.0_f64 / 42.0).exp())).abs() < 1e-9,
+        "the first served day folds intervals.icu's load, not Veloq's: {first_day_ctl}"
     );
     assert_eq!(
         count(
@@ -716,11 +720,12 @@ fn a_wellness_page_serving_a_folded_day_replaces_it_and_refolds_the_days_after()
 /// so the day holds Veloq's fitness series and eFTP, older than any window a
 /// wellness sync asks for. Then the first intervals.icu page serves one of its
 /// rides.
-/// Expected behaviour: the old day keeps Veloq's eFTP, no day shows Veloq's
-/// load, and the ride intervals.icu serves keeps none of the figures Veloq wrote.
+/// Expected behaviour: the old ride the page does not serve keeps its day in
+/// Veloq's series and its eFTP, and the ride intervals.icu serves keeps none of
+/// the figures Veloq wrote.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn an_old_day_loses_veloqs_load_and_keeps_its_eftp_when_an_intervals_page_arrives() {
+fn an_old_ride_no_page_serves_keeps_its_day_and_eftp_when_an_intervals_page_arrives() {
     let (_dir, mut engine) = garmin_only_library();
     let base = crate::fit::synthetic::outdoor_ride().start_unix;
     let old = (chrono::Utc::now().timestamp() - 400 * DAY - base).div_euclid(DAY);
@@ -764,17 +769,13 @@ fn an_old_day_loses_veloqs_load_and_keeps_its_eftp_when_an_intervals_page_arrive
     sync_page(&mut engine, &[("i501".to_owned(), stub)]);
 
     let (ctl, raw) = held(&engine);
-    assert_eq!(ctl, None, "the old day keeps Veloq's load");
+    assert!(
+        ctl.is_some(),
+        "the old ride no holder serves keeps its day in Veloq's series"
+    );
     assert!(
         raw.is_some_and(|raw| raw.contains("\"source\":\"veloq\"")),
         "the old day keeps Veloq's eFTP"
-    );
-    assert_eq!(
-        count(
-            &engine,
-            "SELECT COUNT(*) FROM wellness WHERE ctl IS NOT NULL OR atl IS NOT NULL"
-        ),
-        0
     );
     let body = body_of(&engine, &garmin_source_key(RIDES[0]));
     for key in crate::persistence::fitness::ride_metrics::BODY_KEYS {

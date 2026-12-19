@@ -278,14 +278,15 @@ jobs:
       # failure here.
       - name: Run Python package tests against the engine
         if: matrix.partition == 1
+        timeout-minutes: 10
         working-directory: python/veloq
         run: |
           cargo build --manifest-path ../../modules/veloqrs/rust/Cargo.toml -p veloqrs --example link_test_engine
           cargo build --manifest-path ../../modules/veloqrs/rust/Cargo.toml -p veloq-cli -p veloq-link-client --bins --examples
           python3 -m venv /tmp/veloq-venv
-          /tmp/veloq-venv/bin/pip install --quiet 'maturin>=1.9.4,<2' 'pytest>=8'
-          VIRTUAL_ENV=/tmp/veloq-venv /tmp/veloq-venv/bin/maturin develop --quiet
-          /tmp/veloq-venv/bin/python -m pytest -q -p no:cacheprovider
+          /tmp/veloq-venv/bin/pip install --quiet 'maturin>=1.9.4,<2' 'pytest>=8' 'pytest-timeout>=2.3'
+          VIRTUAL_ENV=/tmp/veloq-venv /tmp/veloq-venv/bin/maturin develop
+          /tmp/veloq-venv/bin/python -m pytest -v --durations=0 -p no:cacheprovider
         env:
           VELOQ_TEST_ENGINE: ${{ github.workspace }}/modules/veloqrs/rust/target/debug/examples/link_test_engine
           VELOQ_BIN: ${{ github.workspace }}/modules/veloqrs/rust/target/debug/veloq

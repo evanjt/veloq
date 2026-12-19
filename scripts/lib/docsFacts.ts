@@ -16,7 +16,8 @@
  *
  * Every page lists its claims, an empty list when it makes none. `checkDocs` fails when the facts
  * file no longer matches the tree, when a page names a fact that does not exist, when a page lists
- * no claims, and when a claim cites a path or symbol that is gone. `changedCitations` lists the
+ * no claims, when a claim cites a path or symbol that is gone, and when a page types a figure with
+ * a unit instead of taking it from a fact. `changedCitations` lists the
  * pages whose cited files changed after the page was last committed, for a person to read again.
  *
  * The command's help is read by the command line's own test, which compares every `cli.` entry of
@@ -50,7 +51,8 @@ interface Scale {
 /** Reads a value out of one file's text. */
 interface TextReader {
   symbol: string;
-  read(text: string): unknown;
+  /** `file` reads another file of the tree by its path from the root, for a value two files give. */
+  read(text: string, file: (path: string) => string): unknown;
 }
 
 /** Reads a value out of a TypeScript module's exports. */
@@ -172,6 +174,75 @@ export function rustDefault(type: string, field: string): TextReader {
   };
 }
 
+/** The body of `fn NAME`, from its opening brace to the matching close. */
+function rustFnBody(text: string, name: string): string {
+  const start = text.search(new RegExp(`\\bfn\\s+${name}\\b`));
+  if (start === -1) throw new Error(`no fn ${name}`);
+  const open = text.indexOf('{', start);
+  let depth = 0;
+  for (let at = open; at < text.length; at += 1) {
+    if (text[at] === '{') depth += 1;
+    else if (text[at] === '}' && --depth === 0) return text.slice(open + 1, at);
+  }
+  throw new Error(`fn ${name} is not closed`);
+}
+
+/** A function whose body is one literal. */
+export function rustFnLiteral(name: string): TextReader {
+  return {
+    symbol: name,
+    read(text) {
+      return evalRustExpr(rustFnBody(text, name).trim());
+    },
+  };
+}
+
+/**
+ * The visit rule of a function with a `match` on length that gives each tier's visits, and a
+ * `match` on the library's size that gives the bonus: each tier's upper edge and visits, and the
+ * library size past which the bonus is added.
+ */
+export function rustTiers(name: string): TextReader {
+  return {
+    symbol: name,
+    read(text) {
+      const body = rustFnBody(text, name);
+      const tiers = [...body.matchAll(/\bd\s+if\s+d\s*<\s*([\d_.]+)\s*=>\s*(\d+)/g)];
+      const block = /\bbase\b[^=]*=\s*match[^{]*\{([\s\S]*?)\}\s*;/.exec(body)?.[1] ?? '';
+      const rest = /\b_\s*=>\s*(\d+)/.exec(block);
+      const bonus = /\b\d+\s*\.\.=\s*(\d+)\s*=>\s*0\s*,\s*_\s*=>\s*(\d+)/.exec(body);
+      const fallback = rest?.[1];
+      if (tiers.length === 0 || fallback === undefined || !bonus) {
+        throw new Error(`fn ${name} is not a length tier rule`);
+      }
+      const out: Record<string, number> = {};
+      tiers.forEach((tier, index) => {
+        out[`edge${index + 1}`] = Number(tier[1]!.replace(/_/g, ''));
+      });
+      tiers.forEach((tier, index) => {
+        out[`visits${index + 1}`] = Number(tier[2]);
+      });
+      out[`visits${tiers.length + 1}`] = Number(fallback);
+      out.libraryOver = Number(bonus[1]);
+      out.libraryExtra = Number(bonus[2]);
+      return out;
+    },
+  };
+}
+
+/** The first integer literal of a function body that follows `needle`. */
+export function rustLiteralIn(fn: string, needle: RegExp): TextReader {
+  return {
+    symbol: `${fn}`,
+    read(text) {
+      const found = needle.exec(rustFnBody(text, fn));
+      const expr = found?.[1];
+      if (expr === undefined) throw new Error(`fn ${fn} has no ${needle}`);
+      return evalRustExpr(expr);
+    },
+  };
+}
+
 /** A value out of a JSON file. */
 export function jsonValue(symbol: string, read: (json: unknown) => unknown): TextReader {
   return {
@@ -256,6 +327,31 @@ const ENGINE = `${RUST}/veloqrs/src`;
 const LINK = `${RUST}/veloq-link/src`;
 const MATCHING = `${RUST}/tracematch/src/lib.rs`;
 const SECTIONS = `${RUST}/tracematch/src/sections/mod.rs`;
+const UNIFIED = `${RUST}/tracematch/src/sections/unified.rs`;
+const MATCHING_RS = `${RUST}/tracematch/src/matching.rs`;
+const EDITING = `${ENGINE}/persistence/sections/editing.rs`;
+const DETECTION_PARAMS = 'src/features/routes/lib/detectionParams.ts';
+
+/**
+ * The detector's grid cell, from the rule that sets it: the share of the proximity distance it is
+ * set to, held between a floor and a ceiling, applied to the default proximity.
+ */
+const sectionCell: TextReader = {
+  symbol: 'cluster_cell_size',
+  read(text, file) {
+    const found =
+      /fn\s+cluster_cell_size[^{]*\{[^}]*?proximity_threshold\s*\*\s*([\d.]+)\)\.clamp\(([\d.]+),\s*([\d.]+)\)/.exec(
+        text
+      );
+    if (!found) throw new Error('no cluster_cell_size rule');
+    const proximity = rustDefault('SectionConfig', 'proximity_threshold').read(
+      file(SECTIONS),
+      file
+    );
+    if (typeof proximity !== 'number') throw new Error('the default proximity is not a number');
+    return Math.min(Math.max(proximity * Number(found[1]), Number(found[2])), Number(found[3]));
+  },
+};
 
 /**
  * Every figure a page may take by id. An id names what the figure is in the page's terms, with the
@@ -325,6 +421,13 @@ export const FACTS: FactSpec[] = [
     { times: 1 / 60_000 }
   ),
 
+  // Rides from several sources.
+  textFact(
+    'rides.sameStartSeconds',
+    `${ENGINE}/persistence/ride_identity.rs`,
+    rustConst('START_TOLERANCE_SECS')
+  ),
+
   // Routes and sections.
   textFact('matching.closeMetres', MATCHING, rustDefault('MatchConfig', 'perfect_threshold')),
   textFact('matching.farMetres', MATCHING, rustDefault('MatchConfig', 'zero_threshold')),
@@ -339,6 +442,12 @@ export const FACTS: FactSpec[] = [
     MATCHING,
     rustDefault('MatchConfig', 'max_distance_diff_ratio'),
     { times: 100 }
+  ),
+  textFact('matching.partialPercent', MATCHING_RS, rustConst('PARTIAL_MATCH_PERCENTAGE')),
+  textFact(
+    'matching.reverseMarginMetres',
+    MATCHING_RS,
+    rustLiteralIn('determine_direction_by_endpoints', /min_direction_diff\s*=\s*([\d_.]+)/)
   ),
   textFact('matching.endpointMetres', MATCHING, rustDefault('MatchConfig', 'endpoint_threshold')),
   textFact(
@@ -373,6 +482,18 @@ export const FACTS: FactSpec[] = [
     rustConst('DIRECTION_M')
   ),
   textFact(
+    'routes.recordBandPercent',
+    `${ENGINE}/persistence/records.rs`,
+    rustConst('ROUTE_BAND_CYCLING_RUNNING'),
+    { times: 100 }
+  ),
+  textFact(
+    'routes.recordBandOtherPercent',
+    `${ENGINE}/persistence/records.rs`,
+    rustConst('ROUTE_BAND_OTHER'),
+    { times: 100 }
+  ),
+  textFact(
     'sections.proximityMetres',
     SECTIONS,
     rustDefault('SectionConfig', 'proximity_threshold')
@@ -383,6 +504,23 @@ export const FACTS: FactSpec[] = [
     rustDefault('SectionConfig', 'min_section_length')
   ),
   textFact('sections.minVisits', SECTIONS, rustDefault('SectionConfig', 'min_activities')),
+  textFact(
+    'sections.maxLengthMetres',
+    SECTIONS,
+    rustDefault('SectionConfig', 'max_section_length')
+  ),
+  textFact('sections.divergenceShare', SECTIONS, rustFnLiteral('default_divergence_threshold')),
+  textFact('sections.divergencePercent', SECTIONS, rustFnLiteral('default_divergence_threshold'), {
+    times: 100,
+  }),
+  textFact('sections.cellMetres', UNIFIED, sectionCell),
+  textFact('sections.visitTiers', UNIFIED, rustTiers('required_visits_for_length')),
+  textFact(
+    'sections.minTrimPoints',
+    EDITING,
+    rustLiteralIn('trimmed_line', /end\s*-\s*start\s*\+\s*1\s*<\s*(\d+)/)
+  ),
+  moduleFact('detection.ranges', DETECTION_PARAMS, tsExport('DETECTION_PARAM_RANGES')),
   textFact(
     'sections.bestEfforts',
     `${ENGINE}/persistence/sections/progress.rs`,
@@ -432,7 +570,9 @@ export async function readFacts(
       if (spec.kind === 'text') {
         const path = join(root, spec.from);
         if (!existsSync(path)) throw new Error('the file is gone');
-        raw = spec.reader.read(readFileSync(path, 'utf8'));
+        raw = spec.reader.read(readFileSync(path, 'utf8'), (other) =>
+          readFileSync(join(root, other), 'utf8')
+        );
       } else {
         const module = (await import(pathToFileURL(join(root, spec.from)).href)) as Record<
           string,
@@ -482,15 +622,23 @@ interface Page {
   path: string;
   claims: Claim[] | undefined;
   body: string;
+  /** The lines before the body, so a problem names the line in the file. */
+  bodyStart: number;
 }
 
 function readPage(path: string, text: string): Page {
   const match = /^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/.exec(text);
   const [, frontText, body] = match ?? [];
-  if (frontText === undefined || body === undefined) return { path, claims: undefined, body: text };
+  if (frontText === undefined || body === undefined)
+    return { path, claims: undefined, body: text, bodyStart: 0 };
   const front = loadYaml(frontText);
   const claims = isRecord(front) ? front.claims : undefined;
-  return { path, claims: Array.isArray(claims) ? (claims as Claim[]) : undefined, body };
+  return {
+    path,
+    claims: Array.isArray(claims) ? (claims as Claim[]) : undefined,
+    body,
+    bodyStart: text.slice(0, text.length - body.length).split('\n').length - 1,
+  };
 }
 
 function pageFiles(root: string): string[] {
@@ -560,6 +708,44 @@ function tokenProblems(page: Page, facts: Facts): string[] {
   return problems;
 }
 
+const NUMBER_WORDS = 'zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve';
+const FIGURE_UNITS = 'metres?|meters?|m|km|percent|degrees?|visits?|points?|activities|seconds?';
+
+/** A numeral or a number word with a unit after it, or a numeral with a percent sign. */
+const TYPED_FIGURE = new RegExp(
+  `(?<![\\w.])(?:\\d[\\d,]*(?:\\.\\d+)?|${NUMBER_WORDS})\\s*(?:%|(?:${FIGURE_UNITS})(?![\\w]))`,
+  'gi'
+);
+
+/** A deliberate exception: a comment giving the reason the figure is typed. */
+const FIGURE_REASON = /<!--\s*figure:\s*(\S[^]*?)\s*-->/;
+
+/**
+ * The figures a page types by hand: a number with a unit in its prose, outside code, front matter
+ * and fact tokens. Each is a figure the tree owns or a figure the page may keep only with a reason.
+ */
+function figureProblems(page: Page): string[] {
+  const problems: string[] = [];
+  let fenced = false;
+  page.body.split('\n').forEach((line, index) => {
+    if (/^\s*(```|~~~)/.test(line)) {
+      fenced = !fenced;
+      return;
+    }
+    if (fenced || FIGURE_REASON.test(line)) return;
+    const prose = line
+      .replace(/<!--[^]*?-->/g, ' ')
+      .replace(/`[^`]*`/g, ' ')
+      .replace(/\{\{[^}]*\}\}/g, ' FACT ');
+    for (const found of prose.matchAll(TYPED_FIGURE)) {
+      problems.push(
+        `${page.path}:${page.bodyStart + index + 1}: types the figure "${found[0]}": take it from a fact, or mark the line <!-- figure: why it is typed -->`
+      );
+    }
+  });
+  return problems;
+}
+
 /** The command that writes the facts file. */
 export const REGENERATE = 'npx tsx scripts/docs-facts.ts';
 
@@ -595,6 +781,7 @@ export async function checkDocs(root: string, specs: FactSpec[] = FACTS): Promis
   }
   for (const page of pages(root)) {
     problems.push(...claimProblems(root, page));
+    problems.push(...figureProblems(page));
     if (committed) problems.push(...tokenProblems(page, committed));
   }
   return problems;

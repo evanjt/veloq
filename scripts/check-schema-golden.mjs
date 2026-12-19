@@ -3,6 +3,9 @@
 // version, `tests/fixtures/schema/v<N>_fresh.txt`. A schema version raised without writing that
 // file passes every other commit check and fails only the migration tests, a batch later.
 //
+// It reads the working tree on purpose: it opens the few named files of the schema and its goldens
+// by path under `--root`, not a walk of tracked sources, and a root given for a test holds no index.
+//
 // Usage: node scripts/check-schema-golden.mjs [--root DIR]
 
 import { existsSync, readFileSync } from 'node:fs';

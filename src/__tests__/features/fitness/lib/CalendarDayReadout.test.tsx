@@ -3,9 +3,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import React from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { RangeCoverage } from 'veloqrs';
-import { useCalendarDayLine } from '@/features/fitness/hooks/useCalendarDayLine';
+import { useCalendarDayPanel } from '@/features/fitness/hooks/useCalendarDayPanel';
 import { initialiseI18n } from '@/i18n';
-import { calendarDayReadout } from '@/features/fitness/lib/calendarDayReadout';
+import {
+  calendarDayCells,
+  calendarPanelMetrics,
+  latestStoredDay,
+  calendarDayReadout,
+} from '@/features/fitness/lib/calendarDayReadout';
 import { CardHeader } from '@/shared/ui/CardHeader';
 import type { WellnessData } from '@/types';
 import { colors, darkColors } from '@/theme';
@@ -79,17 +84,21 @@ const mockGetWellnessDays = jest.fn();
 
 let mockIsDark = false;
 
-/** The line the calendar grid's header carries, read from the hook the heatmap calls. */
-function DayLine({ date }: { date: string | null }) {
-  const line = useCalendarDayLine(date, '2026-05-01', '2026-06-10');
-  return <Text testID="calendar-day-line">{line}</Text>;
+/** The panel the calendar grid draws, read from the hook the heatmap calls. */
+function DayPanel({ date }: { date: string | null }) {
+  const panel = useCalendarDayPanel(date, '2026-05-01', '2026-06-10');
+  return (
+    <Text testID="calendar-day-panel">
+      {panel ? [panel.date, ...panel.cells.map((c) => `${c.label} ${c.value}`)].join(' | ') : ''}
+    </Text>
+  );
 }
 
 async function show(date: string | null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const element = (d: string | null) => (
     <QueryClientProvider client={client}>
-      <DayLine date={d} />
+      <DayPanel date={d} />
     </QueryClientProvider>
   );
   const view = await render(element(date));
@@ -97,7 +106,7 @@ async function show(date: string | null) {
 }
 
 const line = () => {
-  const text = screen.getByTestId('calendar-day-line').props.children;
+  const text = screen.getByTestId('calendar-day-panel').props.children;
   return Array.isArray(text) ? text.join('') : text;
 };
 
@@ -151,12 +160,14 @@ describe('CalendarDayLine', () => {
     });
   });
 
-  describe('CalendarDayLine', () => {
-    it('names the load figures and the logged values of the selected day', async () => {
+  describe('useCalendarDayPanel', () => {
+    it('names the load figures and the logged values of the selected day, absent where unread', async () => {
       await show('2026-06-01');
 
       expect(await screen.findByText(/Fitness 50/)).toBeTruthy();
-      expect(line()).toMatch(/Fatigue 60 · Form -10 · HRV 62 · Resting HR 48$/);
+      expect(line()).toBe(
+        '2026-06-01 | Fitness 50 | Fatigue 60 | Form -10 | HRV 62 | Resting HR 48'
+      );
     });
 
     it('prints the form text the engine stated under the percentage setting', async () => {
@@ -175,34 +186,31 @@ describe('CalendarDayLine', () => {
       await show('2026-06-01');
 
       expect(await screen.findByText(/Fitness 50/)).toBeTruthy();
-      expect(line()).toMatch(/Form \+20% · /);
+      expect(line()).toContain('Form +20%');
     });
 
-    it('prints the signed form text the engine stated otherwise', async () => {
-      mockGetWellnessDays.mockReturnValue({
-        days: [{ date: '2026-06-01', ctl: 50.4, atl: 39.6, sportLoad: [] }],
-        coverage: RangeCoverage.Loaded,
-        form: [10],
-        formZone: ['greyZone'],
-        formText: ['+10'],
-        tsbText: ['+10'],
-        fitnessText: ['50'],
-        fatigueText: ['40'],
-        formAsPercent: false,
-        formZoneEdges: [-30, -10, 5, 25],
-      });
-      await show('2026-06-01');
+    it('draws the same cells for a day with less logged, with absent marks', async () => {
+      const { show: reselect } = await show('2026-06-01');
+      await screen.findByText(/Fitness 50/);
+      const cellsOf = () =>
+        line()
+          .split(' | ')
+          .slice(1)
+          .map((c: string) => c.split(' ')[0]);
+      const full = cellsOf();
+      await reselect('2026-06-02');
 
-      expect(await screen.findByText(/Fitness 50/)).toBeTruthy();
-      expect(line()).toMatch(/Form \+10 · /);
+      expect(await screen.findByText(/Fitness 51/)).toBeTruthy();
+      expect(cellsOf()).toEqual(full);
+      expect(line()).toContain('HRV --');
+      expect(line()).toContain('Resting HR --');
     });
 
-    it('says when a day has no wellness logged', async () => {
-      await show('2026-06-02');
+    it('shows the latest stored day while nothing is selected', async () => {
+      await show(null);
 
-      expect(screen.queryByText(/No wellness logged/)).toBeNull();
-      expect(await screen.findByText(/No wellness logged/)).toBeTruthy();
-      expect(line()).toContain('Fitness 51');
+      expect(await screen.findByText(/Fitness 51/)).toBeTruthy();
+      expect(line()).toMatch(/^2026-06-02 \|/);
     });
 
     it('reads the window once across several selected days', async () => {
@@ -211,15 +219,8 @@ describe('CalendarDayLine', () => {
       await reselect('2026-06-02');
       await reselect('2026-06-03');
 
-      expect(await screen.findByText(/No wellness logged/)).toBeTruthy();
+      expect(await screen.findByText(/^2026-06-03/)).toBeTruthy();
       expect(mockGetWellnessDays).toHaveBeenCalledTimes(1);
-    });
-
-    vaultIt('states nothing while no day is selected', async () => {
-      await show(null);
-
-      expect(mockGetWellnessDays).not.toHaveBeenCalledTimes(0);
-      expect(screen.queryByText(/Fitness/)).toBeNull();
     });
   });
 
@@ -274,6 +275,75 @@ describe('CalendarDayLine', () => {
     vaultIt('answers null for a day with no stored row', () => {
       expect(calendarDayReadout(undefined)).toBeNull();
     });
+  });
+});
+
+describe('calendarDayCells', () => {
+  /**
+   * Scenario: the panel under the calendar grid draws one cell per metric, and which
+   * metrics exist is settled from the whole window, never from the selected day.
+   *
+   * Expected behaviour: every day gets the same keys in the same order, a value the
+   * day lacks is null, and a metric absent from the whole window has no cell.
+   */
+  const full = day({
+    fitnessText: '50',
+    fatigueText: '60',
+    formText: '-10',
+    hrv: 62,
+    restingHR: 48,
+    sleepSecs: 7 * 3600,
+    sleepScore: 80,
+    weight: 70,
+  });
+  const sparse = day({ id: '2026-06-11', fitnessText: '51' });
+
+  it('gives a full day and an empty day the same cells in the same order', () => {
+    const metrics = calendarPanelMetrics([full, sparse]);
+    const a = calendarDayCells(metrics, calendarDayReadout(full));
+    const b = calendarDayCells(metrics, calendarDayReadout(sparse));
+    const none = calendarDayCells(metrics, calendarDayReadout(undefined));
+
+    expect(a.map((c) => c.metric)).toEqual([
+      'fitness',
+      'fatigue',
+      'form',
+      'hrv',
+      'restingHR',
+      'sleepSecs',
+      'sleepScore',
+      'weight',
+    ]);
+    expect(b.map((c) => c.metric)).toEqual(a.map((c) => c.metric));
+    expect(none.map((c) => c.metric)).toEqual(a.map((c) => c.metric));
+    expect(b.find((c) => c.metric === 'fatigue')?.value).toBeNull();
+    expect(none.every((c) => c.value === null)).toBe(true);
+    expect(a.find((c) => c.metric === 'hrv')?.value).toBe(62);
+  });
+
+  it('has no cell for a metric no day of the window reads', () => {
+    const metrics = calendarPanelMetrics([sparse, day({ id: '2026-06-12', hrv: 55 })]);
+
+    expect(metrics).toEqual(['fitness', 'hrv']);
+    expect(calendarDayCells(metrics, calendarDayReadout(full)).map((c) => c.metric)).toEqual([
+      'fitness',
+      'hrv',
+    ]);
+  });
+
+  it('has no cells for an empty window', () => {
+    expect(calendarPanelMetrics([])).toEqual([]);
+  });
+
+  it('names the latest stored day of the window', () => {
+    const days = new Map([
+      ['2026-06-03', day({ id: '2026-06-03' })],
+      ['2026-06-09', day({ id: '2026-06-09' })],
+      ['2026-06-05', day({ id: '2026-06-05' })],
+    ]);
+
+    expect(latestStoredDay(days)).toBe('2026-06-09');
+    expect(latestStoredDay(new Map())).toBeNull();
   });
 });
 

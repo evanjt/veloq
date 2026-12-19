@@ -11,13 +11,14 @@
 
 import React from 'react';
 import { AccessibilityInfo, Platform, StyleSheet } from 'react-native';
-import { fireEvent, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SyncState, FfiSyncStep } from 'veloqrs';
 
 import { pillStack } from '@/shared/app/TopSafeAreaContext';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { getEngine } from '@/shared/native/engine';
+import { SYNC_NOTICE_THRESHOLD_MS } from '@/shared/ui/syncPillVisible';
 import { FloatingPill } from '@/shared/ui/FloatingPill';
 import { FloatingPillStack } from '@/shared/ui/FloatingPillStack';
 import { SyncErrorBanner } from '@/shared/ui/SyncErrorBanner';
@@ -53,6 +54,7 @@ jest.mock('@/shared/app', () => ({
 let mockOffline = false;
 let mockBadge = false;
 jest.mock('@/shared/app/NetworkContext', () => ({
+  useIsOnline: () => !mockOffline && !mockBadge,
   useNetwork: () => ({
     isOnline: !mockOffline && !mockBadge,
     offlineIndicator: mockBadge ? 'badge' : mockOffline ? 'pill' : 'none',
@@ -96,9 +98,20 @@ async function laidOut(testID: string, height: number): Promise<void> {
   });
 }
 
+/** Let a running sync pass the point from which it shows its pill. */
+async function passSyncNoticeThreshold(): Promise<void> {
+  await act(async () => {
+    jest.advanceTimersByTime(SYNC_NOTICE_THRESHOLD_MS);
+  });
+}
+
 function top(testID: string): number {
   return StyleSheet.flatten(screen.getByTestId(testID).props.style).top;
 }
+
+afterEach(() => {
+  jest.useRealTimers();
+});
 
 beforeEach(() => {
   (getEngine as jest.Mock).mockReturnValue(engine);
@@ -138,9 +151,11 @@ describe('pillStack', () => {
 
 describe('the status pill stack', () => {
   it('draws the offline and the sync pill at different tops when both show', async () => {
+    jest.useFakeTimers();
     mockOffline = true;
     mockSyncing = true;
     await render(<FloatingPillStack />);
+    await passSyncNoticeThreshold();
     expect(screen.getByTestId('offline-pill')).toBeTruthy();
     expect(screen.getByTestId('sync-progress-pill')).toBeTruthy();
 
@@ -183,8 +198,10 @@ describe('the status pill stack', () => {
   });
 
   it('wraps the sync label and keeps the counts whole at 360dp and large text', async () => {
+    jest.useFakeTimers();
     mockSyncing = true;
     await render(<FloatingPillStack />);
+    await passSyncNoticeThreshold();
 
     const title = screen.getByTestId('sync-progress-pill-title');
     expect(title.props.numberOfLines).toBeUndefined();

@@ -390,6 +390,7 @@ pub(crate) fn repair_from_pack_with(
     dek: &Dek,
     source: &dyn OriginalSource,
 ) -> Result<Pass, String> {
+    let started_at = crate::persistence::attempts::now_ms();
     let rides = crate::persistence::seal::pack_restore::packed_rides(bytes, dek)?;
     let now = chrono::Utc::now().timestamp();
     if let Err(e) = part_repairs::take_notes(&engine.db, now) {
@@ -403,7 +404,7 @@ pub(crate) fn repair_from_pack_with(
             tally(&mut pass, id, part, outcome);
         }
     }
-    finish(&engine.db, &pass);
+    finish(&engine.db, &pass, started_at);
     Ok(pass)
 }
 
@@ -489,9 +490,13 @@ impl Walk {
 }
 
 /// Record the run, when it looked at anything.
-fn finish(conn: &Connection, pass: &Pass) {
+fn finish(conn: &Connection, pass: &Pass, started_at: i64) {
     if pass.handled > 0 {
-        record_job_run(conn, &pass.run(crate::persistence::attempts::now_ms()));
+        record_job_run(
+            conn,
+            &pass.run(crate::persistence::attempts::now_ms()),
+            Some(started_at),
+        );
     }
 }
 
@@ -508,9 +513,10 @@ pub(crate) fn repair_all_from(
     limit: usize,
     source: &dyn OriginalSource,
 ) -> Pass {
+    let started_at = crate::persistence::attempts::now_ms();
     let mut walk = Walk::default();
     while walk.next(repair_batch(engine, walk.after.as_ref(), limit, source)) {}
-    finish(&engine.db, &walk.total);
+    finish(&engine.db, &walk.total, started_at);
     walk.total
 }
 
@@ -567,6 +573,7 @@ fn spawn_pass() -> crate::persistence::start::FfiStartOutcome {
     }
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-repair", move || {
+        let started_at = crate::persistence::attempts::now_ms();
         let mut walk = Walk::default();
         while let Some(Ok(filled)) =
             crate::persistence::with_persistent_engine_for(install, |engine| {
@@ -587,7 +594,7 @@ fn spawn_pass() -> crate::persistence::start::FfiStartOutcome {
             std::thread::yield_now();
         }
         crate::persistence::with_persistent_engine_for(install, |engine| {
-            finish(&engine.db, &walk.total);
+            finish(&engine.db, &walk.total, started_at);
         });
         if walk.total.repaired() {
             crate::observer::notify(crate::observer::Announcement::ActivitiesStored);

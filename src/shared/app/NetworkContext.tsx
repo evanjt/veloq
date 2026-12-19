@@ -13,6 +13,8 @@ import { onlineManager } from '@tanstack/react-query';
 
 import { connectivity } from 'veloqrs';
 
+import { NOTICE_HOLD_MS } from '@/shared/ui/syncPillVisible';
+
 interface NetworkContextValue {
   /** Whether device has network connectivity */
   isOnline: boolean;
@@ -24,7 +26,7 @@ interface NetworkContextValue {
   hasReading: boolean;
   /**
    * What the offline state draws. `'pill'` trails `isOnline` going false by
-   * `OFFLINE_BANNER_DELAY_MS`, `'badge'` follows `OFFLINE_PILL_HOLD_MS` later and
+   * `OFFLINE_BANNER_DELAY_MS`, `'badge'` follows `NOTICE_HOLD_MS` later and
    * stays for the rest of the spell, and an online reading returns `'none'` on
    * the same render.
    */
@@ -58,12 +60,6 @@ export const OFFLINE_DEBOUNCE_MS = 1500;
  * two together put it up four seconds after the drop.
  */
 export const OFFLINE_BANNER_DELAY_MS = 2500;
-
-/**
- * How long the offline pill stays up before it settles into the badge. The
- * spell goes on, so something has to say so after the pill has gone.
- */
-export const OFFLINE_PILL_HOLD_MS = 5000;
 
 /**
  * Hand the edge to Rust as well as to TanStack.
@@ -138,7 +134,7 @@ export function NetworkProvider({ children }: { children: ReactNode }) {
         bannerTimerRef.current = setTimeout(() => {
           bannerTimerRef.current = null;
           if (!cancelled) setStage('badge');
-        }, OFFLINE_PILL_HOLD_MS);
+        }, NOTICE_HOLD_MS);
       }, OFFLINE_BANNER_DELAY_MS);
     };
 

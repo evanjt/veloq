@@ -307,14 +307,12 @@ describe('Row action at large text', () => {
   const mockFontScale = { value: 1 };
 
   beforeEach(() => {
-    jest
-      .spyOn(require('react-native'), 'useWindowDimensions')
-      .mockImplementation(() => ({
-        width: 360,
-        height: 800,
-        scale: 3,
-        fontScale: mockFontScale.value,
-      }));
+    jest.spyOn(require('react-native'), 'useWindowDimensions').mockImplementation(() => ({
+      width: 360,
+      height: 800,
+      scale: 3,
+      fontScale: mockFontScale.value,
+    }));
   });
   afterEach(() => jest.restoreAllMocks());
 

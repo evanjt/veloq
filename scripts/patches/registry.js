@@ -48,6 +48,14 @@ const ENTRIES = [
     checked: true,
     linkedTree: false,
   },
+  {
+    id: 'screens-sheet-slide',
+    package: 'react-native-screens',
+    consequence:
+      'A build here would report no Android sheet position between stops, so the map layers jump as the sheet settles rather than fade with the drag.',
+    checked: true,
+    linkedTree: false,
+  },
 ];
 
 module.exports = ENTRIES.map((entry) => ({

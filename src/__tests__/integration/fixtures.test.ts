@@ -124,3 +124,48 @@ describe('the demo record activity older than the default range', () => {
     expect(record!.moving_time).toBeLessThanOrEqual(fastestRival * MARGIN);
   });
 });
+
+type TimedActivity = { id: string; start_date_local: string; elapsed_time: number };
+
+function libraryOpenedAt(opened: Date): TimedActivity[] {
+  jest.useFakeTimers({ now: opened, doNotFake: ['setTimeout', 'setInterval', 'setImmediate'] });
+  let loaded: TimedActivity[] = [];
+  try {
+    jest.isolateModules(() => {
+      const demo: typeof import('@/shared/demo/activity') = require('@/shared/demo/activity');
+      loaded = demo.getActivities() as unknown as TimedActivity[];
+    });
+  } finally {
+    jest.useRealTimers();
+  }
+  return loaded;
+}
+
+function endMs(a: TimedActivity): number {
+  return new Date(a.start_date_local).getTime() + a.elapsed_time * 1000;
+}
+
+/**
+ * Scenario: the This week card totals the rides dated in the week the calendar
+ * is in. Demo opened on a Monday evening has no ride to total unless the
+ * library reaches the day it was opened.
+ *
+ * Expected behaviour: the library holds the rides of the day demo is opened
+ * that have ended by that moment, and none still under way.
+ */
+describe('the demo library on the day it is opened', () => {
+  const MONDAY = '2027-01-04';
+
+  it('holds a ride from that day when it is opened in the evening', () => {
+    const opened = new Date(2027, 0, 4, 20, 0);
+    const today = libraryOpenedAt(opened).filter((a) => a.start_date_local.startsWith(MONDAY));
+    expect(today.length).toBeGreaterThan(0);
+    expect(today.filter((a) => endMs(a) > opened.getTime())).toEqual([]);
+  });
+
+  it('holds no ride from that day when it is opened before the first ride starts', () => {
+    const opened = new Date(2027, 0, 4, 6, 59);
+    const today = libraryOpenedAt(opened).filter((a) => a.start_date_local.startsWith(MONDAY));
+    expect(today.map((a) => `${a.id} ${a.start_date_local}`)).toEqual([]);
+  });
+});

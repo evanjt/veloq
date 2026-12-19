@@ -181,12 +181,15 @@ pub(crate) fn summary<P: PassPhase>(
 pub(crate) fn record_run<P: PassPhase>(
     install: u64,
     job: BackgroundJob,
+    started_at: i64,
     ended: &Ended,
     phase: P,
     interrupted: (P, RunOutcome),
 ) {
     if let Some(run) = summary(job, ended, phase, interrupted, now_ms()) {
-        let _ = with_persistent_engine_for(install, |engine| record_job_run(&engine.db, &run));
+        let _ = with_persistent_engine_for(install, |engine| {
+            record_job_run(&engine.db, &run, Some(started_at))
+        });
     }
 }
 

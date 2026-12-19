@@ -2,7 +2,8 @@
  * The collection import screen: choose files, an archive or a folder, read what the
  * pick holds in a preview (the totals by class, a page of each class, Import and Discard), then
  * follow the job's total, counts, the entry in hand and, at the end, each file that failed and
- * why. A cancel keeps what is stored.
+ * why. A cancel keeps what is stored. The screen is in one of five states at a time, and every
+ * state but the first pins its primary action in a bar under the scrolling body.
  */
 
 import React from 'react';
@@ -20,8 +21,9 @@ import {
 
 import { formatFullDate } from '@/shared/format/format';
 import { navigateTo } from '@/shared/app/navigation';
-import { Button, PressTarget, Row } from '@/shared/ui';
+import { Button, NavRow, Row, ScreenScrollView } from '@/shared/ui';
 import { colors, darkColors, spacing, typography } from '@/theme';
+import { settingsStyles } from './settingsStyles';
 
 import { useImportCollection, type ImportPreview } from '../hooks/useImportCollection';
 
@@ -29,6 +31,22 @@ interface ImportCollectionProps {
   isDark: boolean;
   /** The run an opened file left for the preview, when the screen is opened on one. */
   runId?: number | undefined;
+}
+
+type ImportState = 'pick' | 'preparing' | 'preview' | 'running' | 'result';
+
+/** The one state the screen is in, from what the hook holds. */
+function importState(input: {
+  preview: ImportPreview | undefined;
+  scanning: boolean;
+  running: boolean;
+  progress: FfiImportProgress | undefined;
+}): ImportState {
+  if (input.preview) return 'preview';
+  if (input.scanning) return 'preparing';
+  if (input.running) return 'running';
+  if (input.progress && input.progress.phase !== FfiImportPhase.Idle) return 'result';
+  return 'pick';
 }
 
 function titleKey(progress: FfiImportProgress) {
@@ -80,8 +98,10 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
     dismiss,
     dropRun,
     cancel,
+    finish,
   } = useImportCollection(runId);
-  const busy = running || scanning || preview !== undefined;
+  const state = importState({ preview, scanning, running, progress });
+  const picking = state === 'pick';
   const text = isDark ? styles.textLight : undefined;
   const secondary = isDark ? styles.textSecondaryDark : styles.textSecondary;
 
@@ -136,155 +156,214 @@ export function ImportCollection({ isDark, runId }: ImportCollectionProps) {
         ? t('importCollection.unstorable')
         : null;
 
+  const runLabel =
+    state === 'preview'
+      ? history.find((run) => run.runId === preview?.runId)?.label
+      : state === 'running' || state === 'result'
+        ? history[0]?.label
+        : undefined;
+  const header =
+    state === 'preparing'
+      ? t('importCollection.scanning')
+      : state === 'preview'
+        ? (runLabel ?? t('importCollection.previewTitle'))
+        : (runLabel ?? (progress ? t(titleKey(progress)) : ''));
+
   return (
-    <View testID="import-collection">
-      <Text style={[styles.intro, secondary]}>{t('importCollection.intro')}</Text>
-      <View style={styles.buttons}>
-        <Button
-          testID="import-collection-files"
-          label={t('importCollection.chooseFiles')}
-          onPress={pickFiles}
-          disabled={busy}
-        />
-        <Button
-          testID="import-collection-archive"
-          label={t('importCollection.chooseArchive')}
-          onPress={pickArchive}
-          disabled={busy}
-          variant="secondary"
-        />
-        <Button
-          testID="import-collection-folder"
-          label={t('importCollection.chooseFolder')}
-          onPress={pickFolder}
-          disabled={busy}
-          variant="secondary"
-        />
-        <Button
-          testID="import-collection-link-browser"
-          label={t('filesSource.linkBrowserButton')}
-          onPress={() => navigateTo('/linked-devices')}
-          variant="secondary"
-          icon="laptop"
-        />
-        {keptFolder ? (
-          <Button
-            testID="import-collection-again"
-            label={t('importCollection.importAgain', { name: keptFolder.name })}
-            onPress={importAgain}
-            disabled={busy}
+    <View testID="import-collection" style={styles.screen}>
+      {picking ? null : (
+        <Text testID="import-collection-header" style={[styles.header, text]} numberOfLines={2}>
+          {header}
+        </Text>
+      )}
+      <ScreenScrollView
+        testID="import-collection-body"
+        style={styles.body}
+        contentContainerStyle={settingsStyles.scrollContent}
+      >
+        {picking ? (
+          <>
+            <Text style={[styles.intro, secondary]}>{t('importCollection.intro')}</Text>
+            <View style={styles.buttons}>
+              <Button
+                testID="import-collection-files"
+                label={t('importCollection.chooseFiles')}
+                onPress={pickFiles}
+              />
+              <Button
+                testID="import-collection-archive"
+                label={t('importCollection.chooseArchive')}
+                onPress={pickArchive}
+                variant="secondary"
+              />
+              <Button
+                testID="import-collection-folder"
+                label={t('importCollection.chooseFolder')}
+                onPress={pickFolder}
+                variant="secondary"
+              />
+              <Button
+                testID="import-collection-link-browser"
+                label={t('filesSource.linkBrowserButton')}
+                onPress={() => navigateTo('/linked-devices')}
+                variant="secondary"
+                icon="laptop"
+              />
+              {keptFolder ? (
+                <Button
+                  testID="import-collection-again"
+                  label={t('importCollection.importAgain', { name: keptFolder.name })}
+                  onPress={importAgain}
+                />
+              ) : null}
+            </View>
+            {keptFolder && keptFolderGone ? (
+              <Text testID="import-collection-folder-gone" style={[styles.line, secondary]}>
+                {t('importCollection.folderGone', { name: keptFolder.name })}
+              </Text>
+            ) : null}
+            {lowSpace ? (
+              <Text testID="import-collection-low-space" style={[styles.line, secondary]}>
+                {t('importCollection.lowSpace')}
+              </Text>
+            ) : null}
+            {noFiles ? (
+              <Text testID="import-collection-no-files" style={[styles.line, secondary]}>
+                {t('importCollection.noFiles')}
+              </Text>
+            ) : null}
+            {refused ? (
+              <Text testID="import-collection-refused" style={[styles.line, secondary]}>
+                {t('importCollection.refused')}
+              </Text>
+            ) : null}
+            {failure ? (
+              <Text testID="import-collection-failure" style={[styles.line, secondary]}>
+                {failure.kind === 'key' ? t(failure.key) : failure.message}
+              </Text>
+            ) : null}
+            <HistoryList runs={history} secondary={secondary} text={text} drop={dropRun} />
+          </>
+        ) : null}
+        {state === 'preparing' ? (
+          <Text testID="import-collection-scanning" style={[styles.line, secondary]}>
+            {t('importCollection.scanning')}
+          </Text>
+        ) : null}
+        {state === 'preview' && preview ? (
+          <PreviewPanel
+            preview={preview}
+            secondary={secondary}
+            text={text}
+            showClass={showClass}
+            more={morePreview}
           />
         ) : null}
-      </View>
-      {keptFolder && keptFolderGone ? (
-        <Text testID="import-collection-folder-gone" style={[styles.line, secondary]}>
-          {t('importCollection.folderGone', { name: keptFolder.name })}
-        </Text>
-      ) : null}
-      {lowSpace ? (
-        <Text testID="import-collection-low-space" style={[styles.line, secondary]}>
-          {t('importCollection.lowSpace')}
-        </Text>
-      ) : null}
-      {noFiles ? (
-        <Text testID="import-collection-no-files" style={[styles.line, secondary]}>
-          {t('importCollection.noFiles')}
-        </Text>
-      ) : null}
-      {scanning ? (
-        <Text testID="import-collection-scanning" style={[styles.line, secondary]}>
-          {t('importCollection.scanning')}
-        </Text>
-      ) : null}
-      {preview ? (
-        <PreviewPanel
-          preview={preview}
-          secondary={secondary}
-          text={text}
-          showClass={showClass}
-          more={morePreview}
-          confirm={confirm}
-          dismiss={dismiss}
-        />
-      ) : null}
-      {refused ? (
-        <Text testID="import-collection-refused" style={[styles.line, secondary]}>
-          {t('importCollection.refused')}
-        </Text>
-      ) : null}
-      {failure ? (
-        <Text testID="import-collection-failure" style={[styles.line, secondary]}>
-          {failure.kind === 'key' ? t(failure.key) : failure.message}
-        </Text>
-      ) : null}
-      {progress && progress.phase !== FfiImportPhase.Idle ? (
-        <View testID="import-collection-progress">
-          <Row>
-            <Text style={[styles.title, text]}>{t(titleKey(progress))}</Text>
-          </Row>
-          <Row testID="import-collection-summary">
-            <Text style={[styles.label, text]}>
-              {progress.total !== undefined
-                ? t('importCollection.storedOfTotal', {
-                    stored: progress.stored,
-                    total: progress.total,
-                  })
-                : t('importCollection.storedOfSeen', {
-                    stored: progress.stored,
-                    seen: progress.seen,
-                  })}
-            </Text>
-          </Row>
-          {counts.map(({ name, label, value }) => (
-            <Row key={name} testID={`import-collection-${name}`}>
-              <Text style={[styles.label, secondary]}>{label}</Text>
-              <Text style={[styles.value, text]}>{value}</Text>
+        {state === 'preview' && refused ? (
+          <Text testID="import-collection-refused" style={[styles.line, secondary]}>
+            {t('importCollection.refused')}
+          </Text>
+        ) : null}
+        {state !== 'pick' && failure ? (
+          <Text testID="import-collection-failure" style={[styles.line, secondary]}>
+            {failure.kind === 'key' ? t(failure.key) : failure.message}
+          </Text>
+        ) : null}
+        {progress && (state === 'running' || state === 'result') ? (
+          <View testID="import-collection-progress">
+            <Row>
+              <Text style={[styles.title, text]}>{t(titleKey(progress))}</Text>
             </Row>
-          ))}
-          {recordPlaced !== undefined ? (
-            <Row testID="import-collection-record">
-              <Text style={[styles.label, secondary]}>{t('importCollection.recordPlaced')}</Text>
-              <Text style={[styles.value, text]}>{recordPlaced}</Text>
-            </Row>
-          ) : null}
-          {running && progress.current ? (
-            <Text testID="import-collection-current" style={[styles.line, secondary]}>
-              {t('importCollection.current')}: {progress.current}
-            </Text>
-          ) : null}
-          {haltText ? (
-            <Text testID="import-collection-halt" style={[styles.line, secondary]}>
-              {haltText}
-            </Text>
-          ) : null}
-          {running ? (
-            <Button
-              testID="import-collection-cancel"
-              label={t('importCollection.cancel')}
-              onPress={cancel}
-              variant="ghost"
-            />
-          ) : null}
-          {failureListShown ? (
-            <View testID="import-collection-failures">
-              <Text style={[styles.title, text]}>
-                {t('importCollection.failedHeading', { failed: progress.failed })}
+            <Row testID="import-collection-summary">
+              <Text style={[styles.label, text]}>
+                {progress.total !== undefined
+                  ? t('importCollection.storedOfTotal', {
+                      stored: progress.stored,
+                      total: progress.total,
+                    })
+                  : t('importCollection.storedOfSeen', {
+                      stored: progress.stored,
+                      seen: progress.seen,
+                    })}
               </Text>
-              {progress.failures.map((failure, index) => (
-                <Text key={`${failure.name}-${index}`} style={[styles.line, secondary]}>
-                  {failure.name}: {failure.reason}
+            </Row>
+            {counts.map(({ name, label, value }) => (
+              <Row key={name} testID={`import-collection-${name}`}>
+                <Text style={[styles.label, secondary]}>{label}</Text>
+                <Text style={[styles.value, text]}>{value}</Text>
+              </Row>
+            ))}
+            {recordPlaced !== undefined ? (
+              <Row testID="import-collection-record">
+                <Text style={[styles.label, secondary]}>{t('importCollection.recordPlaced')}</Text>
+                <Text style={[styles.value, text]}>{recordPlaced}</Text>
+              </Row>
+            ) : null}
+            {running && progress.current ? (
+              <Text testID="import-collection-current" style={[styles.line, secondary]}>
+                {t('importCollection.current')}: {progress.current}
+              </Text>
+            ) : null}
+            {haltText ? (
+              <Text testID="import-collection-halt" style={[styles.line, secondary]}>
+                {haltText}
+              </Text>
+            ) : null}
+            {failureListShown ? (
+              <View testID="import-collection-failures">
+                <Text style={[styles.title, text]}>
+                  {t('importCollection.failedHeading', { failed: progress.failed })}
                 </Text>
-              ))}
-            </View>
-          ) : null}
-        </View>
+                {progress.failures.map((failure, index) => (
+                  <Text key={`${failure.name}-${index}`} style={[styles.line, secondary]}>
+                    {failure.name}: {failure.reason}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
+          </View>
+        ) : null}
+      </ScreenScrollView>
+      {state === 'preview' && preview ? (
+        <ActionBar>
+          <Button
+            testID="import-collection-confirm"
+            label={t('importCollection.importAction')}
+            onPress={confirm}
+            disabled={preview.totals.new + preview.totals.enhances === 0}
+          />
+          <Button
+            testID="import-collection-discard"
+            label={t('importCollection.discard')}
+            onPress={dismiss}
+            variant="secondary"
+          />
+        </ActionBar>
       ) : null}
-      <HistoryList
-        runs={history.filter((run) => run.runId !== preview?.runId)}
-        secondary={secondary}
-        text={text}
-        drop={dropRun}
-      />
+      {state === 'running' ? (
+        <ActionBar>
+          <Button
+            testID="import-collection-cancel"
+            label={t('importCollection.cancel')}
+            onPress={cancel}
+            variant="secondary"
+          />
+        </ActionBar>
+      ) : null}
+      {state === 'result' ? (
+        <ActionBar>
+          <Button testID="import-collection-done" label={t('common.done')} onPress={finish} />
+        </ActionBar>
+      ) : null}
+    </View>
+  );
+}
+
+/** The primary and secondary action of a state, pinned under the scrolling body. */
+function ActionBar({ children }: { children: React.ReactNode }) {
+  return (
+    <View testID="import-collection-actions" style={styles.actions}>
+      {children}
     </View>
   );
 }
@@ -342,21 +421,10 @@ interface PreviewPanelProps {
   text: object | undefined;
   showClass: (kind: FfiImportClass) => void;
   more: () => void;
-  confirm: () => void;
-  dismiss: () => void;
 }
 
-function PreviewPanel({
-  preview,
-  secondary,
-  text,
-  showClass,
-  more,
-  confirm,
-  dismiss,
-}: PreviewPanelProps) {
+function PreviewPanel({ preview, secondary, text, showClass, more }: PreviewPanelProps) {
   const { t } = useTranslation();
-  const storable = preview.totals.new + preview.totals.enhances;
   return (
     <View testID="import-collection-preview">
       <Text style={[styles.title, text]}>{t('importCollection.previewTitle')}</Text>
@@ -364,20 +432,13 @@ function PreviewPanel({
         const count = preview.totals[field];
         if (count === 0) return null;
         return (
-          // press-area: a tally line that picks which class the preview lists
-          <PressTarget
+          <NavRow
             key={field}
             testID={`import-collection-class-${field}`}
-            accessibilityRole="button"
+            title={t(label)}
+            subtitle={String(count)}
             onPress={() => showClass(kind)}
-          >
-            <Row>
-              <Text style={[styles.label, kind === preview.kind ? text : secondary]}>
-                {t(label)}
-              </Text>
-              <Text style={[styles.value, text]}>{count}</Text>
-            </Row>
-          </PressTarget>
+          />
         );
       })}
       {preview.firstStart !== undefined && preview.lastStart !== undefined ? (
@@ -411,25 +472,15 @@ function PreviewPanel({
           variant="ghost"
         />
       ) : null}
-      <View style={styles.buttons}>
-        <Button
-          testID="import-collection-confirm"
-          label={t('importCollection.importAction')}
-          onPress={confirm}
-          disabled={storable === 0}
-        />
-        <Button
-          testID="import-collection-discard"
-          label={t('importCollection.discard')}
-          onPress={dismiss}
-          variant="secondary"
-        />
-      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  body: { flex: 1 },
+  header: { ...typography.bodyBold, paddingHorizontal: spacing.md, paddingBottom: spacing.sm },
+  actions: { gap: spacing.sm, paddingHorizontal: spacing.md, paddingVertical: spacing.md },
   intro: { ...typography.body, paddingHorizontal: spacing.md, paddingBottom: spacing.md },
   buttons: { gap: spacing.sm, paddingHorizontal: spacing.md, paddingBottom: spacing.md },
   title: { ...typography.bodyBold, paddingHorizontal: spacing.md, paddingTop: spacing.md },

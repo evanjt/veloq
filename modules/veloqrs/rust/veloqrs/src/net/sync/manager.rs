@@ -41,6 +41,11 @@ pub(super) fn sync_hold(
 /// sends nothing: every foreground asks for a sync, and each of those would
 /// otherwise start a run whose steps are deferred.
 pub(crate) fn start_full_sync(force: bool) -> FfiStartResult {
+    start_full_sync_for(force, SyncCause::Schedule)
+}
+
+/// Start the default sync, recording `cause` as what started it.
+pub(crate) fn start_full_sync_for(force: bool, cause: SyncCause) -> FfiStartResult {
     if let Some(held) = sync_hold(
         &crate::net::governor::GOVERNOR,
         SYNC_SERVICE.deferred_until(),
@@ -61,7 +66,7 @@ pub(crate) fn start_full_sync(force: bool) -> FfiStartResult {
         }
         return held;
     }
-    let session = match SYNC_SERVICE.try_start_for(SyncRequest::Full { force }) {
+    let session = match SYNC_SERVICE.try_start_caused(SyncRequest::Full { force }, cause) {
         Ok(session) => session,
         Err(refusal) => return refusal.into(),
     };
@@ -90,6 +95,15 @@ pub(crate) fn start_resumed_sync() -> FfiStartResult {
 /// starts it here again when the run holding the slot finishes, so the caller
 /// asks once.
 pub(super) fn start_window_sync(oldest: String, newest: String) -> FfiStartOutcome {
+    start_window_sync_for(oldest, newest, SyncCause::Navigation)
+}
+
+/// Start a sync of one date window, recording `cause` as what started it.
+pub(super) fn start_window_sync_for(
+    oldest: String,
+    newest: String,
+    cause: SyncCause,
+) -> FfiStartOutcome {
     if let Some(athlete_id) = SYNC_SERVICE.athlete_id() {
         // Recorded for every ask, including one that answers `NotOwed` or is
         // refused busy. Off this thread: the engine lock can be held by a long
@@ -128,7 +142,7 @@ pub(super) fn start_window_sync(oldest: String, newest: String) -> FfiStartOutco
         SYNC_SERVICE.owe_to_reconnect(request);
         return FfiStartOutcome::Offline;
     }
-    let session = match SYNC_SERVICE.try_start_for(request) {
+    let session = match SYNC_SERVICE.try_start_caused(request, cause) {
         Ok(session) => session,
         Err(refusal) => return refusal,
     };
@@ -156,7 +170,7 @@ pub(crate) fn resume_sync_after_clear(interrupted: Option<Interrupted>) {
             start_full_sync(force);
         }
         SyncRequest::Window { oldest, newest } => {
-            start_window_sync(oldest, newest);
+            start_window_sync_for(oldest, newest, SyncCause::Schedule);
         }
     });
 }

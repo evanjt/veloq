@@ -1446,6 +1446,8 @@ export function baseResults() {
     },
     'status.backgroundJobs': {
       runs: [],
+      running: [],
+      history: [],
       detectionAwaiting: null,
       cutoverOwed: false,
       streamDaysToFinish: null,

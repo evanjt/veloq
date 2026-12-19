@@ -8,14 +8,13 @@ import {
   controlHeight,
   layout,
   mapPalette,
-  spacing,
   type MapPalette,
   colors,
   darkColors,
   raised,
   shadows,
 } from '@/theme';
-import { MAP_CONTROL_SIZE, MapControlButton } from '@/features/maps/components/MapControlButton';
+import { MapControlButton } from '@/features/maps/components/MapControlButton';
 import { SECTION_LINE_DASH } from '@/features/maps/lib/mapLineWidths';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import { initialiseI18n } from '@/i18n';
@@ -24,6 +23,18 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { ActivityMapControls } from '@/features/maps/components/ActivityMapControls';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+
+jest.mock('@/shared/ui/ContextMenu', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('@/shared/ui/ContextMenu', [
+    () => require('@/__tests__/__shared__/inlineMenu').contextMenuOpenAtOnce(),
+  ])
+);
+
+jest.mock('react-native-paper', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('react-native-paper', [
+    () => require('@/__tests__/__shared__/inlineMenu').paperWithInlineMenu(),
+  ])
+);
 
 jest.mock('@/shared/app', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/app', [
@@ -212,19 +223,26 @@ describe('mapControlStack', () => {
       expect(screen.getByTestId('map-location')).toBeTruthy();
     });
 
-    vaultIt.each([
-      ['a rotated map', { can3D: true, compassShown: true }],
-      ['a map at rest', { can3D: false, compassShown: false }],
-    ])(
-      'lifts the layers menu beside the layers button, below locate, on %s',
-      async (_label, props: { can3D: boolean; compassShown: boolean }) => {
-        await renderStack(props);
-        await fireEvent.press(screen.getByTestId('map-layers'));
+    it('draws the jobs mark first in the column, and a press opens it and shuts the menu', async () => {
+      const open = jest.fn();
+      await renderStack({
+        jobsMark: { label: 'All background jobs done', glyph: null, open },
+      });
+      await fireEvent.press(screen.getByTestId('map-layers'));
+      expect(screen.getByTestId('map-layers-menu')).toBeTruthy();
 
-        const menu = StyleSheet.flatten(screen.getByTestId('map-layers-menu').props.style);
-        expect(menu.top).toBe(100 + (MAP_CONTROL_SIZE + spacing.sm));
-      }
-    );
+      const mark = screen.getByTestId('map-jobs');
+      expect(mark.props.accessibilityLabel).toBe('All background jobs done');
+      const column = screen.getByTestId('map-location').parent?.parent;
+      const ids = (column?.children ?? []).map(
+        (child) => (typeof child === 'string' ? null : child.props.testID) as string | null
+      );
+      expect(ids.indexOf('map-jobs')).toBeLessThan(ids.indexOf('map-location'));
+
+      await fireEvent.press(mark);
+      expect(open).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('map-layers-menu')).toBeNull();
+    });
 
     it('leads the menu with the map style and closes the menu on a press of it', async () => {
       const handlers = await renderStack();
@@ -294,7 +312,7 @@ describe('mapControlStack', () => {
       expect(screen.queryByTestId('map-toggle-activities')).toBeNull();
 
       await fireEvent.press(screen.getByTestId('map-layers'));
-      await fireEvent.press(screen.getByTestId('map-layers-backdrop'));
+      await fireEvent.press(screen.getByTestId('menu-dismiss'));
       expect(screen.queryByTestId('map-toggle-activities')).toBeNull();
     });
 
@@ -328,18 +346,33 @@ describe('mapControlStack', () => {
       }
     });
 
-    vaultIt('offers no layers control when the map has nothing to layer', async () => {
-      await renderStack({
-        can3D: false,
-        activityCount: 0,
-        sectionCount: 0,
-        routeCount: 0,
-        onToggleHeatmap: undefined,
-      });
+    vaultIt(
+      'offers the layers control with the map style alone when nothing else can be layered',
+      async () => {
+        await renderStack({
+          can3D: false,
+          activityCount: 0,
+          sectionCount: 0,
+          routeCount: 0,
+          onToggleHeatmap: undefined,
+        });
 
-      expect(screen.queryByTestId('map-layers')).toBeNull();
-      expect(screen.getByTestId('map-location')).toBeTruthy();
-    });
+        expect(screen.getByTestId('map-location')).toBeTruthy();
+        await fireEvent.press(screen.getByTestId('map-layers'));
+
+        expect(screen.getByTestId('map-toggle-style')).toBeTruthy();
+        for (const id of [
+          'map-toggle-3d',
+          'map-toggle-activities',
+          'map-toggle-sections',
+          'map-toggle-heatmap',
+          'map-toggle-routes',
+          'map-fit-all',
+        ]) {
+          expect(screen.queryByTestId(id)).toBeNull();
+        }
+      }
+    );
 
     describe('the key', () => {
       beforeAll(async () => {
@@ -448,12 +481,9 @@ describe('mapControlStack', () => {
         expect(screen.getByTestId('map-toggle-routes').props.accessibilityHint).toBeUndefined();
       });
 
-      vaultIt('takes a fixed width, and stretches each ramp to the label column', async () => {
+      vaultIt('stretches each ramp to the label column', async () => {
         await openKey({ showHeatmap: true });
 
-        expect(StyleSheet.flatten(screen.getByTestId('map-layers-menu').props.style).width).toBe(
-          layout.mapLayersMenuWidth
-        );
         for (const id of ['map-key-recency', 'map-key-heat']) {
           const style = StyleSheet.flatten(screen.getByTestId(id).props.style);
           expect(style.width).toBeUndefined();

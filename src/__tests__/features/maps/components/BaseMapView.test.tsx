@@ -17,6 +17,18 @@ import type { MapLayersForBase } from '@/features/maps/lib/baseMapLayers';
 import { MAP_3D_SCALE } from '@/features/maps/lib/mapLineWidths';
 import type { MapLayerSpec } from '@/features/maps/lib/htmlBuilders';
 
+jest.mock('@/shared/ui/ContextMenu', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('@/shared/ui/ContextMenu', [
+    () => require('@/__tests__/__shared__/inlineMenu').contextMenuOpenAtOnce(),
+  ])
+);
+
+jest.mock('react-native-paper', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('react-native-paper', [
+    () => require('@/__tests__/__shared__/inlineMenu').paperWithInlineMenu(),
+  ])
+);
+
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
     () => require('@/__tests__/__shared__/veloqrsStub').withOverrides(),

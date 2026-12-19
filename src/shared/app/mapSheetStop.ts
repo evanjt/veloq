@@ -66,6 +66,20 @@ export function mapSheetCoveredSides(
   return isRTL ? { left: 0, right: covered } : { left: covered, right: 0 };
 }
 
+/**
+ * Where Half sits on the slide from Peek (0) to Full (1), by the map each stop leaves visible. A
+ * window with no stops has none, and reads as Half at the midpoint.
+ */
+export function mapSheetHalfSlide(
+  os: string,
+  osVersion: string | number,
+  window: SheetWindow
+): number {
+  const [peek, half, full] = sheetStops(os, osVersion, window).visibleMap;
+  if (peek === undefined || half === undefined || full === undefined || peek <= full) return 0.5;
+  return (peek - half) / (peek - full);
+}
+
 /** A stop's name, as the screen reader reads it under `maps.sheetStop`. */
 export function mapSheetStopName(stop: number): 'peek' | 'half' | 'full' {
   if (stop <= MAP_SHEET_PEEK_STOP) return 'peek';
@@ -159,10 +173,34 @@ interface MapSheetStops {
    * twice in the stack, and the one on top answers.
    */
   presenters: Record<string, readonly MapSheetPresenter[]>;
+  /**
+   * Where a sheet is while it moves, from 0 at Peek to 1 at Full, by the sheet's key. A sheet
+   * that reports no position, or one at rest, has no entry.
+   */
+  slides: Record<string, number>;
 }
 
 /** Every open map sheet's stop and its screens' presenters, by the sheet's key. */
-export const useMapSheetStops = create<MapSheetStops>(() => ({ sheets: {}, presenters: {} }));
+export const useMapSheetStops = create<MapSheetStops>(() => ({
+  sheets: {},
+  presenters: {},
+  slides: {},
+}));
+
+/** Records where a moving sheet is, or clears it with null as the sheet settles. */
+function setSlide(key: string, offset: number | null): void {
+  const { slides } = useMapSheetStops.getState();
+  if (offset === null) {
+    if (!(key in slides)) return;
+    const { [key]: _gone, ...rest } = slides;
+    useMapSheetStops.setState({ slides: rest });
+    return;
+  }
+  if (!Number.isFinite(offset)) return;
+  const clamped = Math.min(Math.max(offset, 0), 1);
+  if (slides[key] === clamped) return;
+  useMapSheetStops.setState({ slides: { ...slides, [key]: clamped } });
+}
 
 /**
  * Presses on a handle that the sheet has since moved under: the sheet does not cancel the touch
@@ -228,6 +266,8 @@ export function useMapSheetCover(key: string, covered: boolean): void {
 interface MapSheetStopActions {
   /** The sheet's `onSheetDetentChanged`, taking the stop it settled at. */
   onDetentChanged(event: { index: number; isStable: boolean }): void;
+  /** The sheet's position while it moves, from 0 at Peek to 1 at Full. */
+  onSlide(event: { offset: number }): void;
   /** Moves the sheet to a stop, and does nothing when it already rests there. */
   request(stop: number): void;
   /** A slider's increment or decrement, or the handle's step. */
@@ -264,9 +304,11 @@ export function useMapSheetStopActions(key: string): MapSheetStopActions {
         if (press) press.dragged = true;
       }
       dispatch(key, { type: 'detent', index: event.index, isStable: event.isStable }, false);
+      if (event.isStable) setSlide(key, null);
     },
     [key]
   );
+  const onSlide = useCallback((event: { offset: number }) => setSlide(key, event.offset), [key]);
   const request = useCallback((target: number) => requestSheetStop(key, target), [key]);
   const step = useCallback(
     (direction: StopDirection) => request(nextStop(stateOf(key).stop, direction)),
@@ -290,6 +332,7 @@ export function useMapSheetStopActions(key: string): MapSheetStopActions {
 
   return {
     onDetentChanged,
+    onSlide,
     request,
     step,
     pressHandle,
@@ -332,11 +375,13 @@ export function useMapSheetStop(key: string, present?: MapSheetPresenter): MapSh
         const left = (store.presenters[key] ?? []).filter((held) => held !== present);
         const presenters = { ...store.presenters, [key]: left };
         const sheets = { ...store.sheets };
+        const slides = { ...store.slides };
         if (left.length === 0) {
           delete presenters[key];
           delete sheets[key];
+          delete slides[key];
         }
-        return { presenters, sheets };
+        return { presenters, sheets, slides };
       });
   }, [key, present]);
 

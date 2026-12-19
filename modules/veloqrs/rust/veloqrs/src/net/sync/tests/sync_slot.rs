@@ -241,11 +241,11 @@ fn recording_runs() -> (Arc<SyncService>, Runs) {
     let full = Arc::clone(&runs);
     let windows = Arc::clone(&runs);
     let svc = SyncService::starting_with(
-        move |force| {
+        move |force, _| {
             full.lock().unwrap().push(SyncRequest::Full { force });
             FfiStartOutcome::Started
         },
-        move |oldest, newest| {
+        move |oldest, newest, _| {
             windows
                 .lock()
                 .unwrap()
@@ -928,4 +928,46 @@ fn a_run_with_a_pending_time_is_paused_and_one_without_is_not() {
     assert!(run_is_paused(None, None, ahead, now));
     assert!(!run_is_paused(None, None, None, now));
     assert!(!run_is_paused(behind, behind, behind, now));
+}
+
+/// Scenario: a return to the foreground and a screen's window both find the
+/// slot held by a sync the engine started itself.
+///
+/// Expected behaviour: each owed run starts once the slot frees, carrying what
+/// asked for it, so the history says why each ran.
+#[test]
+fn an_owed_run_starts_with_the_cause_that_asked_for_it() {
+    let causes: Arc<Mutex<Vec<SyncCause>>> = Arc::new(Mutex::new(Vec::new()));
+    let full = Arc::clone(&causes);
+    let windows = Arc::clone(&causes);
+    let svc = SyncService::starting_with(
+        move |_, cause| {
+            full.lock().unwrap().push(cause);
+            FfiStartOutcome::Started
+        },
+        move |_, _, cause| {
+            windows.lock().unwrap().push(cause);
+            FfiStartOutcome::Started
+        },
+    );
+    svc.set_credentials(AuthKind::ApiKey, "secret".into(), "i1".into());
+    svc.claim_slot_for(window("2019-01-01", "2019-01-31"))
+        .expect("the slot was free");
+
+    svc.foregrounded();
+    assert_eq!(
+        svc.claim_run_for(window(OLDEST, NEWEST), SyncCause::Navigation),
+        Err(FfiStartOutcome::Busy)
+    );
+    assert!(
+        causes.lock().unwrap().is_empty(),
+        "nothing starts while held"
+    );
+
+    svc.finish(SyncState::Idle, None, true);
+
+    assert_eq!(
+        *causes.lock().unwrap(),
+        vec![SyncCause::Foreground, SyncCause::Navigation]
+    );
 }

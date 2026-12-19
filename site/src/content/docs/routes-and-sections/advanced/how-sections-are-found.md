@@ -22,15 +22,17 @@ claims:
 
 One rule defines a section: **a maximal corridor stretch of near-constant traffic composition.** The rest of this page is that sentence, taken apart.
 
+{{diagram stretch-becomes-section}}
+
 ## 1. Evidence
 
-Every track is laid over a grid of cells about 100 metres across. For each cell the detector records which tracks pass through it, and whether each passes once, twice or three or more times. The count is elevation-aware, so the legs of a switchback do not inflate it.
+Every track is laid over a grid of cells about {{fact sections.cellMetres}} metres across. For each cell the detector records which tracks pass through it, and whether each passes once, twice or three or more times. The count is elevation-aware, so the legs of a switchback do not inflate it.
 
 ## 2. Traffic partition
 
 Neighbouring cells are joined when the same tracks pass through them, give or take one track for GPS wobble, and those tracks pass the same number of times. Two cells side by side on one wide road join. A fork splits the stretch. So does a change in how often the road is used: a lollipop's stem is covered twice and its loop once, and the stem and the loop are different stretches.
 
-The split sensitivity is the share of traffic a branch must carry before it counts as a fork. The default is 15 percent.
+The split sensitivity is the share of traffic a branch must carry before it counts as a fork. The default is {{fact sections.divergencePercent}} percent.
 
 ## 3. Only visible boundaries survive
 
@@ -44,12 +46,12 @@ A stretch becomes a section when enough rides cover it, and the number depends o
 
 | Length | Visits needed |
 |---|---|
-| under 200 m | 6 |
-| 200 to 400 m | 4 |
-| 400 to 800 m | 3 |
-| 800 m and over | 2 |
+| under {{fact sections.visitTiers.edge1}} m | {{fact sections.visitTiers.visits1}} |
+| {{fact sections.visitTiers.edge1}} to {{fact sections.visitTiers.edge2}} m | {{fact sections.visitTiers.visits2}} |
+| {{fact sections.visitTiers.edge2}} to {{fact sections.visitTiers.edge3}} m | {{fact sections.visitTiers.visits3}} |
+| {{fact sections.visitTiers.edge3}} m and over | {{fact sections.visitTiers.visits4}} |
 
-A library of more than 200 activities needs one more visit in every row. There is also a minimum length, {{fact sections.minLengthMetres}} metres by default.
+A library of more than {{fact sections.visitTiers.libraryOver}} activities needs {{fact sections.visitTiers.libraryExtra}} more visit in every row. There is also a minimum length, {{fact sections.minLengthMetres}} metres by default.
 
 ## 5. Geometry
 

@@ -5,6 +5,11 @@ import InsightsScreen from '@/app/(tabs)/insights';
 import { requestSyncRefresh } from '@/shared/native/syncRefresh';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
+jest.mock('@/shared/app/NetworkContext', () => ({
+  ...jest.requireActual('@/shared/app/NetworkContext'),
+  useNetwork: () => ({ isOnline: true, offlineIndicator: 'none' }),
+}));
+
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
@@ -244,6 +249,7 @@ jest.mock('@/shared/native/useSyncStatus', () =>
     [
       () => jest.requireActual('@/shared/native/useSyncStatus'),
       () => ({
+        useSyncStatus: () => null,
         useTrackStage: () => mockTrackStage,
       }),
     ],
@@ -449,6 +455,23 @@ describe('insightsTabsAndPages', () => {
         expect(screen.queryByText('engine.initFailed')).toBeNull();
       }
     );
+
+    it('carries the jobs mark in the title bar, before the beta marker and the about button', async () => {
+      Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
+      mockParams.current = { tab: 'routes' };
+      await render(<InsightsScreen />);
+
+      const ids = screen.root
+        .findAll((node) => typeof node.props.testID === 'string' && typeof node.type === 'string')
+        .map((node) => node.props.testID as string);
+      expect(ids).toContain('background-jobs-header-item');
+      expect(ids.indexOf('background-jobs-header-item')).toBeLessThan(
+        ids.indexOf('insights-beta-marker')
+      );
+      expect(ids.indexOf('background-jobs-header-item')).toBeLessThan(
+        ids.indexOf('insights-about-button')
+      );
+    });
 
     it('opens the explanation of the active tab from the header button, and follows a tab switch', async () => {
       Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });

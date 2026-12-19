@@ -44,6 +44,7 @@ function rendersNothing(): object {
  */
 function settingsScrollOwners(): Record<string, unknown> {
   return {
+    AccountScreen: jest.requireActual('@/features/settings/components/AccountScreen').AccountScreen,
     SettingsScreen: jest.requireActual('@/features/settings/components/SettingsScreen')
       .SettingsScreen,
     LicensesScreen: jest.requireActual('@/features/settings/components/LicensesScreen')

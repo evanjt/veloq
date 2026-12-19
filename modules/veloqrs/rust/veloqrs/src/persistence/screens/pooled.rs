@@ -10,13 +10,15 @@
 //! connection.
 
 mod section_detail;
-use crate::persistence::ride_parts::Part as RidePart;
-use crate::persistence::{Origin, SourceKind};
+use crate::persistence::{Origin, SourceKind, ride_parts::Part as RidePart};
 use rusqlite::Connection;
 pub use section_detail::*;
 
 mod calendar;
 pub use calendar::*;
+
+mod feed_bounds;
+pub use feed_bounds::*;
 
 /// The days the fitness chart draws; its eFTP step uses the shared comparison window.
 pub const FITNESS_FTP_LOOKBACK_DAYS: i64 = 90;
@@ -2075,98 +2077,9 @@ pub fn startup_data_refilling(
             conn,
             crate::persistence::screen_layout::Screen::FeedCard,
         ),
+        has_new_best_efforts: crate::persistence::fitness::bests_seen::read(conn).has_fresh(),
     };
     (data, refilled)
-}
-
-/// The span the feed's filter bars draw across, from one pass over the
-/// metrics. The dates take every stored activity. Each distance and time
-/// bound takes only its positive values, so a session with no distance
-/// does not pull the shortest to zero. Every field is `None` on an empty
-/// library, and on a library with no positive distance or time.
-pub fn feed_filter_bounds(conn: &Connection) -> rusqlite::Result<crate::FfiFeedFilterBounds> {
-    let mut bounds = conn.query_row(
-        "SELECT MIN(date), MAX(date),
-                MIN(CASE WHEN distance > 0 THEN distance END),
-                MAX(CASE WHEN distance > 0 THEN distance END),
-                MIN(CASE WHEN moving_time > 0 THEN moving_time END),
-                MAX(CASE WHEN moving_time > 0 THEN moving_time END)
-         FROM activity_metrics",
-        [],
-        |row| {
-            Ok(crate::FfiFeedFilterBounds {
-                oldest_ts: row.get(0)?,
-                newest_ts: row.get(1)?,
-                min_distance: row.get(2)?,
-                max_distance: row.get(3)?,
-                min_moving_time: row.get(4)?,
-                max_moving_time: row.get(5)?,
-                ..Default::default()
-            })
-        },
-    )?;
-    let value = |figure: crate::FfiFeedFigure| {
-        let keys: Vec<String> = figure
-            .body_keys()
-            .iter()
-            .map(|key| format!("json_extract(raw, '$.{key}')"))
-            .collect();
-        match keys.as_slice() {
-            [only] => format!("CAST({only} AS REAL)"),
-            _ => format!("CAST(COALESCE({}) AS REAL)", keys.join(", ")),
-        }
-    };
-    let extremes: Vec<String> = crate::FfiFeedFigure::ALL
-        .iter()
-        .map(|figure| format!("MIN({v}), MAX({v})", v = value(*figure)))
-        .collect();
-    let held = conn.query_row(
-        &format!(
-            "SELECT {} FROM activity_bodies WHERE json_valid(raw)",
-            extremes.join(", ")
-        ),
-        [],
-        |row| {
-            let mut held = Vec::new();
-            for (at, figure) in crate::FfiFeedFigure::ALL.iter().enumerate() {
-                let min: Option<f64> = row.get(at * 2)?;
-                let max: Option<f64> = row.get(at * 2 + 1)?;
-                if let (Some(min), Some(max)) = (min, max) {
-                    held.push(crate::FfiFeedFigureBounds {
-                        figure: *figure,
-                        min,
-                        max,
-                    });
-                }
-            }
-            Ok(held)
-        },
-    )?;
-    bounds.figures = held;
-    let facets = |key: &str| -> rusqlite::Result<Vec<crate::FfiFeedFacet>> {
-        conn.prepare(&format!(
-            "SELECT json_extract(raw, '$.{key}') AS v, COUNT(*) FROM activity_bodies
-             WHERE json_valid(raw) AND typeof(v) = 'text' AND v <> ''
-             GROUP BY v ORDER BY COUNT(*) DESC, v"
-        ))?
-        .query_map([], |row| {
-            Ok(crate::FfiFeedFacet {
-                value: row.get(0)?,
-                count: row.get(1)?,
-            })
-        })?
-        .collect()
-    };
-    bounds.sports = facets("type")?;
-    bounds.devices = facets("device_name")?;
-    bounds.labels = crate::persistence::activity_labels::library_labels(conn)?
-        .into_iter()
-        .map(|held| crate::FfiFeedFacet {
-            value: held.label,
-            count: held.activity_count,
-        })
-        .collect();
-    Ok(bounds)
 }
 
 /// The week against the week before it, plus the three trends beside them.

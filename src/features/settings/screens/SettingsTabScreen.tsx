@@ -8,7 +8,7 @@ import {
   ScreenScrollView,
   SectionTitle,
 } from '@/shared/ui';
-import { Stack as UiStack } from '@/shared/ui/Stack';
+import { TabHeaderActions } from '@/shared/ui/TabHeaderActions';
 import { SpokeRow } from '@/features/settings/components/SpokeRow';
 import { textStyle, Txt } from '@/shared/ui/Txt';
 import { logScreenRender } from '@/shared/debug/renderTimer';
@@ -30,7 +30,6 @@ import {
   useAutoBackupEnabled,
   useBackupPausedForKey,
   useNotificationPreferences,
-  BackgroundJobsHeaderItem,
   RemoteLinkHeaderItem,
   ActivityHistoryRow,
   EditScreensRow,
@@ -233,10 +232,9 @@ function SettingsScreenContent() {
       <Stack.Screen
         options={{
           headerRight: () => (
-            <UiStack row gap="xs">
+            <TabHeaderActions>
               <RemoteLinkHeaderItem />
-              <BackgroundJobsHeaderItem />
-            </UiStack>
+            </TabHeaderActions>
           ),
         }}
       />

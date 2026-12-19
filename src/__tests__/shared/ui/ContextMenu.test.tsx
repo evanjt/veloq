@@ -1,9 +1,14 @@
 import React from 'react';
 import { Dimensions, Platform, StyleSheet, View, Text } from 'react-native';
-import { render, screen, within, act } from '@testing-library/react-native';
+import { render, screen, within, act, fireEvent } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { PaperProvider } from 'react-native-paper';
 import { ContextMenu, type ContextMenuEntry, MenuPopup } from '@/shared/ui/ContextMenu';
+import {
+  MapLayersButton,
+  useLayersMenu,
+  type MapLayerRow,
+} from '@/features/maps/components/MapLayersMenu';
 import { Icon } from '@/shared/ui/Icon';
 import { darkColors, layout, MIN_TAP_TARGET, shadows, stroke, typography } from '@/theme';
 import { renderRouter } from 'expo-router/testing-library';
@@ -513,5 +518,63 @@ describe('ContextMenuRealRouter', () => {
       expect(onDismiss).toHaveBeenCalled();
       expect(getPathname()).toBe('/detail');
     });
+  });
+});
+
+describe('the layers menu in the popup layer', () => {
+  /**
+   * Scenario: a map 300 dp tall sits under a native sheet and its layers menu holds eight rows.
+   * Expected behaviour: the list is drawn outside the map's own view, so the sheet cannot cover
+   * it, it is no taller than the window, and its last row can be pressed.
+   */
+  beforeAll(() => {
+    useVariant('@/shared/app', 0);
+  });
+
+  const onLast = jest.fn();
+  const rows: MapLayerRow[] = Array.from({ length: 8 }, (_, index) => ({
+    testID: `layer-row-${index}`,
+    icon: 'layers-outline',
+    label: `Layer ${index}`,
+    checked: false,
+    onPress: index === 7 ? onLast : jest.fn(),
+  }));
+
+  function Harness() {
+    const menu = useLayersMenu(true);
+    return (
+      <PaperProvider>
+        <View testID="map" style={{ height: 300 }}>
+          <MapLayersButton
+            testID="layers-button"
+            open={menu.open}
+            onPress={menu.toggle}
+            menu={{ testID: 'layers-menu', rows, isDark: false, onClose: menu.close }}
+          />
+        </View>
+      </PaperProvider>
+    );
+  }
+
+  async function openMenu() {
+    await render(<Harness />);
+    await fireEvent.press(screen.getByTestId('layers-button'));
+    return screen.findByTestId('layers-menu');
+  }
+
+  vaultIt('draws the list outside the map view and lets the last row be pressed', async () => {
+    const menu = await openMenu();
+    expect(within(screen.getByTestId('map')).queryByTestId('layers-menu')).toBeNull();
+    expect(within(menu).getAllByTestId(/^layer-row-/)).toHaveLength(8);
+
+    await fireEvent.press(screen.getByTestId('layer-row-7'));
+    expect(onLast).toHaveBeenCalledTimes(1);
+  });
+
+  vaultIt('keeps the list within the window and scrolling', async () => {
+    const menu = await openMenu();
+    expect(StyleSheet.flatten(menu.props.style)).toEqual(
+      expect.objectContaining({ maxHeight: expect.any(Number) })
+    );
   });
 });

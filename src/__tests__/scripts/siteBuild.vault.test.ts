@@ -15,6 +15,14 @@
  * id, and the check fails when the file no longer matches the tree, when a page names a fact that
  * does not exist, when a page lists no claims, and when a claim cites a path or symbol that is gone.
  * The sweep lists the pages whose cited files changed after the page was last committed.
+ *
+ * Scenario: a docs page links to another docs page. The docs are served under a base, so the link
+ * is written relative to the page, and a root-absolute address to a docs page, which leaves the base
+ * out, reaches no page on the built site.
+ *
+ * Expected behaviour: the check passes relative links to docs pages and root-absolute links to
+ * hand-written pages, and fails a root-absolute link to a docs page, a link with no address, and a
+ * link to a page that is gone, naming the page and the link.
  */
 
 import { pathToFileURL } from 'node:url';
@@ -47,12 +55,21 @@ import {
   readFacts,
   rustConst,
   rustDefault,
+  rustFnLiteral,
+  rustTiers,
   substituteFacts,
   textFact,
   writeFacts,
   type Facts,
   type FactSpec,
 } from '../../../scripts/lib/docsFacts';
+import {
+  docsAddresses,
+  linkAddress,
+  linkProblems,
+  type DocPage,
+} from '../../../scripts/lib/docsLinks';
+import { devAddress, docsPageAddresses, type DevSite } from '../../../site/src/devAddress';
 import { factsIntegration, factsPlugin } from '../../../site/src/facts';
 import { labelsIntegration, labelsPlugin } from '../../../site/src/labels';
 
@@ -77,6 +94,29 @@ function filesUnder(dir: string): string[] {
     .map((entry) => join(dir, entry))
     .filter((path) => statSync(path).isFile())
     .map((path) => relative(dir, path));
+}
+
+/**
+ * Each `href` and `src` in every built page that points inside the site and names no file the
+ * build wrote. A slash address resolves to its index.html; external, fragment and mailto addresses
+ * are skipped. `scope` limits the check to addresses under a prefix, for a build of the docs alone.
+ */
+function unresolvedLinks(dir: string, scope = '/'): string[] {
+  const missing: string[] = [];
+  for (const file of filesUnder(dir).filter((name) => name.endsWith('.html'))) {
+    const pageAt = `/${file.replace(/index\.html$/, '')}`;
+    const html = readFileSync(join(dir, file), 'utf8');
+    for (const [, url = ''] of html.matchAll(/\s(?:href|src)="([^"]*)"/g)) {
+      const address = linkAddress(pageAt, url.replace(/&amp;/g, '&'));
+      if (address === undefined || !address.startsWith(scope)) continue;
+      const path = join(dir, decodeURIComponent(address));
+      const found = address.endsWith('/')
+        ? existsSync(join(path, 'index.html'))
+        : existsSync(path) && statSync(path).isFile();
+      if (!found) missing.push(`${pageAt}: ${url}`);
+    }
+  }
+  return [...new Set(missing)].sort();
 }
 
 describe('the site build', () => {
@@ -122,6 +162,10 @@ describe('the site build', () => {
 
     it('serves the connect page as its own build writes it', () => {
       expect(page('/connect/')).toContain('<div id="app">');
+    });
+
+    it('resolves every link and asset the pages point at inside the site', () => {
+      expect(unresolvedLinks(out)).toEqual([]);
     });
 
     it('keeps the hand-written homepage at the root rather than a docs page', () => {
@@ -183,7 +227,7 @@ describe('the site build', () => {
       repo = mkdtempSync(join(tmpdir(), 'docs-repo-'));
       dist = mkdtempSync(join(tmpdir(), 'docs-dist-'));
       // What a release's docs build reads.
-      for (const path of ['site', 'scripts/lib', 'web/connect/tokens.generated.css']) {
+      for (const path of ['site', 'scripts/lib', 'src/i18n', 'web/connect/tokens.generated.css']) {
         mkdirSync(dirname(join(repo, path)), { recursive: true });
         cpSync(join(ROOT, path), join(repo, path), {
           recursive: true,
@@ -207,8 +251,10 @@ describe('the site build', () => {
         tags: ['0.5.0', '0.6.0'],
         outOfSearch,
         env: gitFreeEnv(),
-        install: (tree) =>
-          symlinkSync(join(ROOT, 'site/node_modules'), join(tree, 'site/node_modules')),
+        install: (tree) => {
+          symlinkSync(join(ROOT, 'site/node_modules'), join(tree, 'site/node_modules'));
+          symlinkSync(join(ROOT, 'node_modules'), join(tree, 'node_modules'));
+        },
       });
     }, 600_000);
 
@@ -226,6 +272,10 @@ describe('the site build', () => {
         expect(page).toMatch(/<option value="\/docs\/0\.5\/(de\/)?"[^>]*>0\.5</);
         expect(page).not.toContain('UNRELEASEDTEXT');
       }
+    });
+
+    it('resolves every link and asset inside each release, whatever its base', () => {
+      expect(unresolvedLinks(dist, '/docs/')).toEqual([]);
     });
 
     it('marks only the older one, keeps its links inside it and links to the newest', () => {
@@ -362,6 +412,47 @@ describe('readFacts', () => {
   });
 });
 
+describe('source readers', () => {
+  const noFiles = (): string => '';
+
+  const TIERS_RS = [
+    'pub fn visits_for(distance_meters: f64, total: usize) -> u32 {',
+    '    let bonus: u32 = match total {',
+    '        0..=90 => 0,',
+    '        _ => 2,',
+    '    };',
+    '    let base = match distance_meters {',
+    '        d if d < 50.0 => 9,',
+    '        d if d < 75.0 => 7,',
+    '        _ => 4,',
+    '    };',
+    '    base + bonus',
+    '}',
+    '',
+    'fn default_share() -> f64 {',
+    '    0.25',
+    '}',
+    '',
+  ].join('\n');
+
+  it('reads a function that returns one literal', () => {
+    expect(rustFnLiteral('default_share').read(TIERS_RS, noFiles)).toBe(0.25);
+    expect(() => rustFnLiteral('gone').read(TIERS_RS, noFiles)).toThrow(/no fn gone/);
+  });
+
+  it('reads the length tiers of a visit rule and the library bonus', () => {
+    expect(rustTiers('visits_for').read(TIERS_RS, noFiles)).toEqual({
+      edge1: 50,
+      edge2: 75,
+      visits1: 9,
+      visits2: 7,
+      visits3: 4,
+      libraryOver: 90,
+      libraryExtra: 2,
+    });
+  });
+});
+
 describe('checkDocs', () => {
   it('passes a tree whose facts file matches it and whose pages cite what exists', async () => {
     const root = await written();
@@ -431,6 +522,39 @@ describe('checkDocs', () => {
     const root = await written(PAGE.replace('lockers.shutMinutes', 'lockers.openMinutes'));
     expect(await checkDocs(root, SPECS)).toEqual([
       expect.stringMatching(/lockers\.md.*lockers\.openMinutes/),
+    ]);
+  });
+
+  it('fails a typed figure with a unit, naming the page and the line', async () => {
+    const page = PAGE + '\nA locker has six visits, 40 percent full, 12 m apart.\n';
+    const problems = await checkDocs(await written(page), SPECS);
+    expect(problems).toEqual([
+      expect.stringMatching(/lockers\.md:\d+.*six visits/),
+      expect.stringMatching(/lockers\.md:\d+.*40 percent/),
+      expect.stringMatching(/lockers\.md:\d+.*12 m/),
+    ]);
+  });
+
+  it('leaves figures in code, front matter and fact tokens alone', async () => {
+    const page = [
+      PAGE.replace('A locker opens with its own key.', 'A locker opens in 5 seconds.'),
+      'Shut for {{fact lockers.shutMinutes}} minutes, `5 seconds` in code.',
+      '',
+      '```',
+      '40 percent',
+      '```',
+      '',
+    ].join('\n');
+    expect(await checkDocs(await written(page), SPECS)).toEqual([]);
+  });
+
+  it('accepts a typed figure marked with a reason, and refuses a mark with none', async () => {
+    const marked =
+      PAGE + '\nOne locker, 3 metres tall. <!-- figure: a fixed fact of the fixture -->\n';
+    expect(await checkDocs(await written(marked), SPECS)).toEqual([]);
+    const bare = PAGE + '\nOne locker, 3 metres tall. <!-- figure: -->\n';
+    expect(await checkDocs(await written(bare), SPECS)).toEqual([
+      expect.stringMatching(/lockers\.md:\d+.*3 metres/),
     ]);
   });
 
@@ -547,8 +671,9 @@ describe('labelsPlugin', () => {
       lang: 'text',
       value: 'Only English',
     });
-    expect(plugin.inlineCode({ type: 'inlineCode', value: '{{label common.done}}' }, page(GERMAN)))
-      .toEqual({ type: 'inlineCode', value: 'Fertig' });
+    expect(
+      plugin.inlineCode({ type: 'inlineCode', value: '{{label common.done}}' }, page(GERMAN))
+    ).toEqual({ type: 'inlineCode', value: 'Fertig' });
   });
 
   it('sets a link address in place and leaves a page without a label alone', () => {
@@ -585,6 +710,86 @@ describe('labelsPlugin', () => {
   });
 });
 
+describe('linkProblems', () => {
+  const page = (path: string, body: string): DocPage => ({
+    path: `site/src/content/docs/${path}`,
+    body,
+  });
+  const DOCS = docsAddresses([
+    page('index.md', ''),
+    page('routes-and-sections/index.md', ''),
+    page('routes-and-sections/in-five-minutes.md', ''),
+    page('routes-and-sections/advanced/tuning.md', ''),
+  ]);
+  const isStatic = (address: string) => address === '/privacy/';
+
+  it('passes relative links to docs pages at any depth, a hand-written page, and a fragment', () => {
+    const pages = [
+      page(
+        'routes-and-sections/index.md',
+        '- [Five](in-five-minutes/) and [tuning](advanced/tuning/#scale)\n' +
+          '- [Routes](../) and [Privacy](/privacy/) and [here](#top)'
+      ),
+      page('routes-and-sections/advanced/tuning.md', 'Back to [the section](../../)'),
+    ];
+
+    expect(linkProblems(pages, DOCS, isStatic)).toEqual([]);
+  });
+
+  it('fails a root-absolute link to a docs page, which leaves out the base, naming the page and the link', () => {
+    const pages = [
+      page('routes-and-sections/index.md', '[Five](/routes-and-sections/in-five-minutes/)'),
+    ];
+
+    const problems = linkProblems(pages, DOCS, isStatic);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('site/src/content/docs/routes-and-sections/index.md');
+    expect(problems[0]).toContain('/routes-and-sections/in-five-minutes/');
+  });
+
+  it('fails a relative link to a page that does not exist', () => {
+    const pages = [page('routes-and-sections/index.md', '[Gone](gone/)')];
+
+    const problems = linkProblems(pages, DOCS, isStatic);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('gone/');
+  });
+
+  it('fails a link with no address, which reaches no page', () => {
+    const pages = [page('index.md', 'See [the docs]()')];
+
+    expect(linkProblems(pages, DOCS, isStatic)).toEqual([
+      'site/src/content/docs/index.md: a link with no address names no page',
+    ]);
+  });
+
+  it('fails a root-absolute link to a page that is neither a docs page nor hand-written', () => {
+    const pages = [page('index.md', '[Gone](/gone/)')];
+
+    expect(linkProblems(pages, DOCS, isStatic)).toHaveLength(1);
+  });
+
+  it('fails a relative link that climbs out of the docs to a hand-written page', () => {
+    const pages = [page('index.md', '[Privacy](../privacy/)')];
+
+    expect(linkProblems(pages, DOCS, isStatic)).toHaveLength(1);
+  });
+
+  it('checks an HTML href as well as a Markdown link', () => {
+    const pages = [page('index.md', '<a href="/routes-and-sections/">Routes</a>')];
+
+    expect(linkProblems(pages, DOCS, isStatic)).toHaveLength(1);
+  });
+
+  it('reports each link on a page once, however many times the page writes it', () => {
+    const pages = [page('index.md', '[a](/routes-and-sections/) and [b](/routes-and-sections/)')];
+
+    expect(linkProblems(pages, DOCS, isStatic)).toHaveLength(1);
+  });
+});
+
 describe('changedCitations', () => {
   it('lists a page whose cited file changed after the page was last committed, until it is committed again', async () => {
     const root = await written();
@@ -601,5 +806,62 @@ describe('changedCitations', () => {
     put(root, 'site/src/content/docs/lockers.md', `${PAGE}\nRead again.\n`);
     runGit(['commit', '-q', '-am', 'Reread lockers'], root);
     expect(changedCitations(root)).toEqual([]);
+  });
+});
+
+describe('the dev server mirrors the deployed addresses', () => {
+  const pages = new Set(['/', '/routes-and-sections/', '/routes-and-sections/in-five-minutes/']);
+  const held = new Set(['privacy', 'privacy/index.html', 'icon.png']);
+  const dirs = new Set(['privacy']);
+  const site: DevSite = {
+    base: '/docs',
+    isDocsPage: (address) => pages.has(address.slice('/docs'.length)),
+    staticEntry: (path) =>
+      path === '' || dirs.has(path) ? 'dir' : held.has(path) ? 'file' : undefined,
+  };
+
+  it('redirects a slashless address that names a docs page to its slash form', () => {
+    expect(devAddress('/docs/routes-and-sections/in-five-minutes', site)).toEqual({
+      kind: 'redirect',
+      to: '/docs/routes-and-sections/in-five-minutes/',
+    });
+    expect(devAddress('/docs', site)).toEqual({ kind: 'redirect', to: '/docs/' });
+  });
+
+  it('passes a slash address, an asset and an unknown address to the docs', () => {
+    expect(devAddress('/docs/routes-and-sections/', site)).toEqual({ kind: 'pass' });
+    expect(devAddress('/docs/_astro/app.css', site)).toEqual({ kind: 'pass' });
+    expect(devAddress('/docs/nowhere', site)).toEqual({ kind: 'pass' });
+  });
+
+  it('answers the docs favicon from the hand-written icon', () => {
+    expect(devAddress('/docs/icon.png', site)).toEqual({ kind: 'static', file: 'icon.png' });
+  });
+
+  it('serves an address outside the base from static/, a directory by its index.html', () => {
+    expect(devAddress('/privacy/', site)).toEqual({
+      kind: 'static',
+      file: join('privacy', 'index.html'),
+    });
+    expect(devAddress('/privacy', site)).toEqual({ kind: 'redirect', to: '/privacy/' });
+    expect(devAddress('/icon.png', site)).toEqual({ kind: 'static', file: 'icon.png' });
+    expect(devAddress('/missing/', site)).toEqual({ kind: 'pass' });
+  });
+
+  it.each(['/../etc/passwd', '/privacy/../../etc/passwd', '/%2e%2e/etc/passwd', '/a%00b', '/%zz'])(
+    'refuses %s',
+    (address) => {
+      expect(devAddress(address, site)).toEqual({ kind: 'refuse' });
+    }
+  );
+
+  it('knows each docs page of the tree in every language', () => {
+    const root = tree({
+      'site/src/content/docs/index.md': 'x',
+      'site/src/content/docs/a/index.md': 'x',
+      'site/src/content/docs/a/b.md': 'x',
+    });
+    const found = docsPageAddresses(join(root, 'site/src/content/docs'), ['de']);
+    expect([...found].sort()).toEqual(['/', '/a/', '/a/b/', '/de/', '/de/a/', '/de/a/b/']);
   });
 });

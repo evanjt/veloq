@@ -36,15 +36,27 @@ import {
 } from '../../../scripts/lib/docsGallery';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { pathToFileURL } from 'node:url';
 import { dirname, join } from 'node:path';
 import { PAGES_DIR } from '../../../scripts/lib/docsFacts';
 import { planGalleryPictures } from '../../../scripts/lib/docsGalleryPictures';
 import type { GalleryManifest, GalleryRecord } from '../../../scripts/lib/gallerySheet';
 import { GALLERY_PICTURES_DIR, galleryPictureName, renderGallery } from '../../../site/src/gallery';
+import {
+  diagramsPlugin,
+  renderDiagram,
+  type DiagramTexts,
+  type Diagrams,
+} from '../../../site/src/diagrams';
+import type { Facts } from '../../../site/src/facts';
+import { checkDocDiagrams, diagramProblems } from '../../../scripts/lib/docsDiagrams';
+import { renderWalk, type PictureRecords } from '../../../site/src/pictures';
 import { labelProblems, resolveLabel } from '../../../scripts/lib/docsLabels';
 import {
   buildSourceIndex,
+  checkDocPictures,
   connectWalkSources,
+  unpicturedProblems,
   walkProblems,
   walkSources,
   type SourceFile,
@@ -693,6 +705,11 @@ describe('the sweep of stale docs pictures', () => {
     walk,
     sources: taken,
     bounds: { left: 0, top: 0, right: 1080, bottom: 2400 },
+    dark: {
+      picture: 'site/src/assets/walks/yard-kennel--dark.png',
+      build: 'abc1234',
+      bounds: { left: 0, top: 0, right: 1080, bottom: 2400 },
+    },
   };
   const unchanged = (path: string) => taken[path];
 
@@ -710,6 +727,14 @@ describe('the sweep of stale docs pictures', () => {
           'changed since abc1234: src/app/kennel-settings.tsx, src/features/yard/YardScreen.tsx',
         ],
       },
+    ]);
+  });
+
+  it('names a picture taken in the light only, since a page shows both themes', () => {
+    const { dark: _dark, ...lightOnly } = capture;
+
+    expect(staleCaptures(sweepWalks, { 'yard-kennel': lightOnly }, unchanged)).toEqual([
+      { id: 'yard-kennel', reasons: ['it has no dark picture'] },
     ]);
   });
 
@@ -902,6 +927,231 @@ describe('the docs gallery pictures copied from a capture run', () => {
   it('throws on a token the index does not hold', () => {
     expect(() => renderGallery('{{gallery kennel-latch open}}', {}, '/a')).toThrow(
       'no gallery picture for kennel-latch open'
+    );
+  });
+});
+
+describe('docs diagrams', () => {
+  const diagrams: Diagrams = {
+    'gate-check': {
+      title: 'title',
+      steps: [
+        { text: 'first', dropOut: 'first-out' },
+        { text: 'second', dropOut: null },
+      ],
+      end: 'end',
+    },
+  };
+  const texts: DiagramTexts = {
+    en: {
+      'gate-check.title': 'How a gate is passed',
+      'gate-check.first': 'Latch is within {{fact gate.reachMetres}} metres',
+      'gate-check.first-out': 'Too far: stays shut <here>',
+      'gate-check.second': 'Hinge turns',
+      'gate-check.end': 'Open',
+    },
+    de: { 'gate-check.second': 'Scharnier dreht sich' },
+  };
+  const facts: Facts = { 'gate.reachMetres': { value: 3, from: 'gate.rs', symbol: 'REACH' } };
+
+  /** The text between tags, with each tag's attributes ignored. */
+  function textNodes(html: string): string[] {
+    return html
+      .replace(/<[^>]*>/g, '\n')
+      .split('\n')
+      .map((part) => part.trim())
+      .filter((part) => part !== '');
+  }
+
+  it('shows no text of its own: every text node is a string from the language file', () => {
+    const marked: DiagramTexts = {
+      en: Object.fromEntries(Object.keys(texts.en ?? {}).map((key) => [key, `[${key}]`])),
+    };
+    const html = renderDiagram('gate-check', diagrams, marked, 'en', facts);
+
+    expect(textNodes(html)).toEqual([
+      '[gate-check.title]',
+      '[gate-check.first]',
+      '[gate-check.first-out]',
+      '[gate-check.second]',
+      '[gate-check.end]',
+    ]);
+  });
+
+  it('takes a figure from the facts and escapes the string around it', () => {
+    const html = renderDiagram('gate-check', diagrams, texts, 'en', facts);
+
+    expect(html).toContain('Latch is within 3 metres');
+    expect(html).toContain('stays shut &lt;here&gt;');
+  });
+
+  it('shows a page language where it has the string and English where it has not', () => {
+    const html = renderDiagram('gate-check', diagrams, texts, 'de', facts);
+
+    expect(html).toContain('Scharnier dreht sich');
+    expect(html).toContain('How a gate is passed');
+  });
+
+  it('throws on a diagram that is not defined', () => {
+    expect(() => renderDiagram('no-gate', diagrams, texts, 'en', facts)).toThrow(
+      'no diagram no-gate'
+    );
+  });
+
+  it('replaces a paragraph holding only a token with the diagram', () => {
+    const plugin = diagramsPlugin(diagrams, texts, facts, ['de'], '/repo');
+    const paragraph = (value: string) => ({
+      type: 'paragraph',
+      children: [{ type: 'text', value }],
+    });
+    const context = (path: string) => ({
+      fileURL: pathToFileURL(`/repo/${path}`),
+      setProperty: () => undefined,
+    });
+
+    const english = plugin.paragraph(
+      paragraph('{{diagram gate-check}}'),
+      context('site/src/content/docs/a.md')
+    );
+    const german = plugin.paragraph(
+      paragraph('{{diagram gate-check}}'),
+      context('site/src/content/docs/de/a.md')
+    );
+
+    expect(english?.type).toBe('html');
+    expect(String(english?.value)).toContain('Hinge turns');
+    expect(String(german?.value)).toContain('Scharnier dreht sich');
+    expect(plugin.paragraph(paragraph('Open the gate.'), context('x.md'))).toBeUndefined();
+  });
+
+  it('holds the charts the pages name to strings and figures that all exist', () => {
+    expect(checkDocDiagrams(join(__dirname, '../../..'))).toEqual([]);
+  });
+
+  it('names the page and the diagram when a page names none that exists', () => {
+    const pages = [
+      { path: 'site/src/content/docs/a.md', body: '{{diagram gate-check}}\n{{diagram no-gate}}' },
+    ];
+
+    expect(diagramProblems(pages, diagrams, texts, facts)).toEqual([
+      'site/src/content/docs/a.md: {{diagram no-gate}} names no diagram no-gate',
+    ]);
+  });
+
+  it('names a string the English file lacks, one a language adds, and a fact it cannot find', () => {
+    const broken: DiagramTexts = {
+      en: { ...texts.en, 'gate-check.end': undefined as unknown as string },
+      de: { 'gate-check.stray': 'Verirrt' },
+    };
+    const lacking = diagramProblems([], diagrams, { ...broken, en: { ...texts.en } }, {});
+
+    expect(lacking).toContain('en: gate-check.first names no fact gate.reachMetres');
+    expect(lacking).toContain('de: gate-check.stray is a string no diagram uses');
+    expect(diagramProblems([], diagrams, { en: { 'gate-check.title': 'T' } }, facts)).toContain(
+      'en: gate-check.first has no string'
+    );
+  });
+});
+
+describe('the docs picture guard', () => {
+  const BASIC = 'site/src/content/docs/kennels/in-five-minutes.md';
+  const ADVANCED = 'site/src/content/docs/kennels/advanced/tuning.md';
+
+  it('fails a basic page naming an app label with no walk or gallery picture on it', () => {
+    const pages = [{ path: BASIC, body: 'Open **{{label kennel.title}}** and tap the latch.' }];
+
+    const problems = unpicturedProblems(pages);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain(BASIC);
+    expect(problems[0]).toContain('kennel.title');
+  });
+
+  it('passes a basic page that shows the screen through a walk', () => {
+    const body = 'Open **{{label kennel.title}}**.\n\n{{walk yard-kennel}}\n';
+
+    expect(unpicturedProblems([{ path: BASIC, body }])).toEqual([]);
+  });
+
+  it('passes a basic page that shows the control through a gallery picture', () => {
+    const body = 'Tap **{{label kennel.feed}}**.\n\n{{gallery kennel-latch open}}\n';
+
+    expect(unpicturedProblems([{ path: BASIC, body }])).toEqual([]);
+  });
+
+  it('passes a basic page that names no label', () => {
+    expect(unpicturedProblems([{ path: BASIC, body: 'Plain words, {{fact a.b}}.' }])).toEqual([]);
+  });
+
+  it('leaves an advanced page alone, in any language folder', () => {
+    const body = 'The {{label kennel.title}} values.';
+
+    expect(unpicturedProblems([{ path: ADVANCED, body }])).toEqual([]);
+    expect(
+      unpicturedProblems([{ path: 'site/src/content/docs/de/kennels/advanced/tuning.md', body }])
+    ).toEqual([]);
+  });
+
+  it('fails a translated basic page the same way as an English one', () => {
+    const page = {
+      path: 'site/src/content/docs/de/kennels/in-five-minutes.md',
+      body: 'Tippe auf {{label kennel.feed}}.',
+    };
+
+    expect(unpicturedProblems([page])).toHaveLength(1);
+  });
+
+  it('names a page once, listing each key it names without a picture', () => {
+    const body = '{{label kennel.title}}, {{label kennel.feed}}, {{label kennel.title}}';
+
+    const problems = unpicturedProblems([{ path: BASIC, body }]);
+
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('kennel.title');
+    expect(problems[0]).toContain('kennel.feed');
+  });
+
+  it('holds the committed pilot pages to the rule', () => {
+    expect(checkDocPictures(join(__dirname, '../../..'))).toEqual([]);
+  });
+});
+
+describe('a docs walk drawn into a page', () => {
+  const records: PictureRecords = {
+    'yard-kennel': {
+      picture: 'site/src/assets/walks/yard-kennel.png',
+      dark: { picture: 'site/src/assets/walks/yard-kennel--dark.png' },
+    },
+  };
+  const english = (key: string) => resolveLabel(key, 'en-GB', walkBundles);
+
+  it('shows the light and the dark picture, captioned with the labels of its taps', () => {
+    const html = renderWalk('yard-kennel', walks, records, english, '/docs/');
+
+    expect(html).toContain('src="/docs/walks/yard-kennel.png"');
+    expect(html).toContain('src="/docs/walks/yard-kennel--dark.png"');
+    expect(html).toContain('<figcaption>Yard › Care › Kennel</figcaption>');
+  });
+
+  it('captions in the page language, a missing label falling back to the key chain', () => {
+    const german = (key: string) => resolveLabel(key, 'de-DE', walkBundles);
+
+    expect(renderWalk('yard-kennel', walks, records, german, '/docs/')).toContain('Hof › Care');
+  });
+
+  it('throws naming the walk when no picture was taken', () => {
+    expect(() => renderWalk('yard-kennel', walks, {}, english, '/docs/')).toThrow(
+      'no picture for walk yard-kennel'
+    );
+  });
+
+  it('throws naming the walk when only the light picture was taken', () => {
+    const lightOnly: PictureRecords = {
+      'yard-kennel': { picture: 'site/src/assets/walks/yard-kennel.png' },
+    };
+
+    expect(() => renderWalk('yard-kennel', walks, lightOnly, english, '/docs/')).toThrow(
+      'no dark picture for walk yard-kennel'
     );
   });
 });

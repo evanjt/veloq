@@ -51,6 +51,17 @@ pub(super) struct SyncInner {
     /// Whether a short-wait retry was already scheduled since the last clean
     /// run, so a failure that repeats it is shown rather than chased again.
     pub(super) transient_retried: bool,
+    /// What started the run holding the slot.
+    pub(super) run_cause: SyncCause,
+    /// When the run holding the slot claimed it, in epoch milliseconds. `None`
+    /// once it has ended, and for a claim that started nothing, so only a run
+    /// that was attempted is recorded.
+    pub(super) run_started_ms: Option<i64>,
+    /// The activity bodies the library held as the running job began, so its
+    /// end can say how many it added.
+    pub(super) run_bodies_at_start: Option<u64>,
+    /// The stored bodies the running job has replaced with a different body.
+    pub(super) run_bodies_changed: u64,
 }
 
 impl SyncInner {
@@ -93,16 +104,22 @@ pub(super) fn owe_into(queue: &mut Vec<OwedRun>, run: OwedRun) {
         *held |= force;
         return;
     }
-    if !queue.contains(&run) {
+    if !queue
+        .iter()
+        .any(|owed| owed.athlete_id == run.athlete_id && owed.request == run.request)
+    {
         queue.push(run);
     }
 }
 
-/// A run the engine still owes, and whose athlete asked for it.
+/// A run the engine still owes, whose athlete asked for it and what asked. Two
+/// owed runs are the same run when the athlete and the request match, whatever
+/// asked for each.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct OwedRun {
     pub(super) athlete_id: String,
     pub(super) request: SyncRequest,
+    pub(super) cause: SyncCause,
 }
 
 /// Whether the connection coming back can cure a run that failed this way.
@@ -183,6 +200,10 @@ impl Default for SyncInner {
             owed: Vec::new(),
             owed_to_reconnect: Vec::new(),
             transient_retried: false,
+            run_cause: SyncCause::Schedule,
+            run_started_ms: None,
+            run_bodies_at_start: None,
+            run_bodies_changed: 0,
         }
     }
 }

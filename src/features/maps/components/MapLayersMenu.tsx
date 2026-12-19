@@ -4,23 +4,26 @@
  * its key are one tap target, and a screen reader hears the layer's name with
  * the key's text as the hint. An action row (fit all) sits below a divider.
  *
- * The button goes in the map's control column; the menu is drawn over the map
- * beside it, with a scrim that closes it.
+ * The button goes in the map's control column and anchors the menu. The menu is
+ * drawn in the popup layer, above any sheet over the map, no taller than the
+ * window and scrolling past that; a tap outside it, or back, closes it.
  */
 
 import React, { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
+import { Menu } from 'react-native-paper';
 
-import { Card } from '@/shared/ui/Card';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { Icon } from '@/shared/ui/Icon';
-import { MenuCheck } from '@/shared/ui/ContextMenu';
+import { MenuCheck, contextMenuMaxHeight, useOpenAllowed } from '@/shared/ui/ContextMenu';
+import { elevatedGround } from '@/shared/ui/elevatedGround';
+import { useWindowInsets } from '@/shared/app/TopSafeAreaContext';
 import { PressTarget } from '@/shared/ui/PressTarget';
 import { useBackDismiss } from '@/shared/app/useBackDismiss';
-import { colors, darkColors, iconSize, layers, layout, spacing, typography } from '@/theme';
-import { MAP_CONTROL_SIZE, MapControlButton } from './MapControlButton';
+import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
+import { MapControlButton } from './MapControlButton';
 import { Txt } from '@/shared/ui/Txt';
 
 type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
@@ -80,17 +83,59 @@ export function useLayersMenu(available: boolean) {
   return { open, close, toggle: () => setRequested((value) => !value) };
 }
 
+/** What the layers button opens: the rows, and the ids and colours the popup is drawn with. */
+export interface MapLayersMenuContent {
+  testID: string;
+  rows: readonly MapLayerRow[];
+  /** Rows below the divider that act rather than toggle. */
+  actions?: readonly MapLayerRow[];
+  isDark: boolean;
+  onClose: () => void;
+}
+
+function LayersMenuList({ menu }: { menu: MapLayersMenuContent }) {
+  const window = useWindowDimensions();
+  const insets = useWindowInsets();
+  const { rows, actions = [], isDark } = menu;
+  return (
+    <ScrollView
+      testID={menu.testID}
+      style={{ maxHeight: contextMenuMaxHeight(window.height, insets.top, insets.bottom) }}
+    >
+      <View style={styles.menuRows}>
+        {rows.map((row) => (
+          <MenuRow key={row.testID} row={row} isDark={isDark} />
+        ))}
+        {actions.length > 0 ? (
+          <>
+            <View style={styles.menuDividerGap}>
+              <RowDivider inset="none" />
+            </View>
+            {actions.map((row) => (
+              <MenuRow key={row.testID} row={row} isDark={isDark} />
+            ))}
+          </>
+        ) : null}
+      </View>
+    </ScrollView>
+  );
+}
+
+/** The layers button, which anchors its menu when one is given. */
 export function MapLayersButton({
   testID,
   open,
   onPress,
+  menu,
 }: {
   testID: string;
   open: boolean;
   onPress: () => void;
+  menu?: MapLayersMenuContent | undefined;
 }) {
   const { t } = useTranslation();
-  return (
+  const openAllowed = useOpenAllowed(open);
+  const button = (
     <MapControlButton
       testID={testID}
       selected={open}
@@ -101,78 +146,29 @@ export function MapLayersButton({
       <MapControlButton.Glyph name="layers-outline" />
     </MapControlButton>
   );
-}
-
-export function MapLayersMenu({
-  testID,
-  backdropTestID,
-  rows,
-  actions = [],
-  isDark,
-  top,
-  right,
-  onClose,
-}: {
-  testID: string;
-  backdropTestID: string;
-  rows: readonly MapLayerRow[];
-  /** Rows below the divider that act rather than toggle. */
-  actions?: readonly MapLayerRow[];
-  isDark: boolean;
-  /** Distance from the map's top to the menu. */
-  top: number;
-  /** Distance from the map's right edge to the menu. */
-  right: number;
-  onClose: () => void;
-}) {
-  const { t } = useTranslation();
+  if (!menu) return button;
+  const drawn = open && openAllowed;
+  const surface = menu.isDark ? darkColors.surfaceRaised : colors.surface;
   return (
-    <>
-      {/* press-feedback: none, an invisible scrim over the map that only closes the menu; press-area: it is not a button */}
-      <Pressable
-        focusable={false}
-        testID={backdropTestID}
-        style={StyleSheet.absoluteFill}
-        onPress={onClose}
-        accessibilityLabel={t('common.close')}
-        accessibilityRole="button"
-      />
-      <View testID={testID} style={[styles.menu, { top, right }]}>
-        <Card variant="floating" padding="none">
-          <View style={styles.menuRows}>
-            {rows.map((row) => (
-              <MenuRow key={row.testID} row={row} isDark={isDark} />
-            ))}
-            {actions.length > 0 ? (
-              <>
-                <View style={styles.menuDividerGap}>
-                  <RowDivider inset="none" />
-                </View>
-                {actions.map((row) => (
-                  <MenuRow key={row.testID} row={row} isDark={isDark} />
-                ))}
-              </>
-            ) : null}
-          </View>
-        </Card>
-      </View>
-    </>
+    <Menu
+      visible={drawn}
+      onDismiss={menu.onClose}
+      anchor={button}
+      mode="flat"
+      contentStyle={[
+        styles.surface,
+        elevatedGround('elevated', menu.isDark, surface),
+        { width: layout.mapLayersMenuWidth },
+      ]}
+    >
+      <LayersMenuList menu={menu} />
+    </Menu>
   );
 }
 
-/** Where a menu sits beside a column button: `buttonsAbove` buttons above it, `edge` from the right. */
-export function layersMenuPlacement(top: number, buttonsAbove: number, edge: number) {
-  return {
-    top: top + buttonsAbove * (MAP_CONTROL_SIZE + spacing.sm),
-    right: edge + MAP_CONTROL_SIZE + spacing.sm,
-  };
-}
-
 const styles = StyleSheet.create({
-  menu: {
-    position: 'absolute',
-    zIndex: layers.mapOverlay,
-    width: layout.mapLayersMenuWidth,
+  surface: {
+    borderRadius: layout.borderRadiusMd,
   },
   menuRows: {
     paddingVertical: spacing.xs,

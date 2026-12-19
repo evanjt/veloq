@@ -1,11 +1,12 @@
-//! Each background job's last run: when it finished, how it ended and what it
-//! handled and changed.
+//! Each background job's last run, and the runs before it: when each finished,
+//! how it ended and what it handled and changed.
 //!
 //! The phases the jobs report while running are process-global and start at
 //! idle on every launch, and the attempt store forgets a key once its work
 //! lands, so neither can say what the last run did after a relaunch. This is
-//! the one durable answer. One row per job, replaced on each run, so the table
-//! never grows past one row for each job there is.
+//! the one durable answer. `job_runs` holds one row per job, replaced on each
+//! run. `job_run_log` holds the history, appended by the same write and
+//! trimmed to the newest [`HISTORY_ROWS`] runs no older than [`HISTORY_DAYS`].
 //!
 //! The summary annotates the work, it is not the work. A write that fails is
 //! logged and the job carries on as if it had landed.
@@ -23,10 +24,12 @@ pub enum BackgroundJob {
     LibraryCheck,
     PartRepair,
     TemperatureBackfill,
+    /// The intervals.icu sync, the default pass or one date window.
+    Sync,
 }
 
 impl BackgroundJob {
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::Detection,
         Self::ElevationBackfill,
         Self::StreamBackfill,
@@ -35,6 +38,7 @@ impl BackgroundJob {
         Self::LibraryCheck,
         Self::PartRepair,
         Self::TemperatureBackfill,
+        Self::Sync,
     ];
 
     /// The stored token, which is also the id the app names the job by.
@@ -48,6 +52,7 @@ impl BackgroundJob {
             Self::LibraryCheck => "libraryCheck",
             Self::PartRepair => "partRepair",
             Self::TemperatureBackfill => "temperatureBackfill",
+            Self::Sync => "sync",
         }
     }
 
@@ -134,6 +139,71 @@ uniffi::custom_type!(RunOutcome, String, {
     },
 });
 
+/// What started a sync.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SyncCause {
+    /// The app opened its library.
+    Launch,
+    /// The app came back from the background.
+    Foreground,
+    /// The athlete asked: a pull to refresh, or a source just connected.
+    Pull,
+    /// A screen asked for a date window the library does not hold yet.
+    Navigation,
+    /// The engine started it itself: a refusal lifting, the connection coming
+    /// back, a restore or a wipe ending, or a run the slot refused earlier.
+    Schedule,
+}
+
+impl SyncCause {
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Launch,
+        Self::Foreground,
+        Self::Pull,
+        Self::Navigation,
+        Self::Schedule,
+    ];
+
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::Launch => "launch",
+            Self::Foreground => "foreground",
+            Self::Pull => "pull",
+            Self::Navigation => "navigation",
+            Self::Schedule => "schedule",
+        }
+    }
+
+    /// The cause a stored token names, `None` for one this build does not know.
+    pub fn from_token(token: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|cause| cause.token() == token)
+    }
+}
+
+impl serde::Serialize for SyncCause {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.token())
+    }
+}
+
+// The app reads the cause by its token, so it crosses as it.
+uniffi::custom_type!(SyncCause, String, {
+    lower: |cause| cause.token().to_string(),
+    try_lift: |token| match SyncCause::from_token(&token) {
+        Some(cause) => Ok(cause),
+        None => uniffi::deps::anyhow::bail!("{token} names no sync cause"),
+    },
+});
+
+/// The most runs the history keeps.
+pub const HISTORY_ROWS: i64 = 200;
+
+/// The oldest run the history keeps, in days before the newest one written.
+pub const HISTORY_DAYS: i64 = 90;
+
+/// The runs the screen read lists, newest first.
+pub const HISTORY_SHOWN: u32 = 50;
+
 /// One job's last run. A job leaves at zero the counts it has no measure of.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -160,33 +230,169 @@ pub struct JobRun {
     pub failed: u32,
 }
 
-/// Store `run` as its job's last run, replacing the one before.
+/// One past run, as the history lists it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiJobRunEntry")]
+pub struct JobRunEntry {
+    /// The row's own id, unique within the history.
+    pub id: crate::WholeNumber,
+    pub job: BackgroundJob,
+    /// When the run started, in epoch milliseconds. `None` for a job that
+    /// does not say, and for a run an upgrade carried over.
+    pub started_at: Option<crate::WholeNumber>,
+    /// When the run finished, in epoch milliseconds.
+    pub finished_at: crate::WholeNumber,
+    pub outcome: RunOutcome,
+    /// Unit: count.
+    pub handled: u32,
+    /// Unit: count.
+    pub added: u32,
+    /// Unit: count.
+    pub changed: u32,
+    /// Unit: count.
+    pub retired: u32,
+    /// Unit: count.
+    pub failed: u32,
+    /// What started a sync. `None` for every other job.
+    pub cause: Option<SyncCause>,
+}
+
+/// Store `run` as its job's last run, replacing the one before, and add it to
+/// the history with the epoch milliseconds it started at, `None` when the
+/// start is not known.
 ///
 /// Never fails its caller: a summary that cannot be written is logged, and the
 /// job it describes has already done its work.
-pub fn record_job_run(conn: &Connection, run: &JobRun) {
-    let written = conn.execute(
-        "INSERT OR REPLACE INTO job_runs
-             (job, finished_at, outcome, handled, added, changed, retired, failed)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        params![
-            run.job.token(),
-            run.finished_at,
-            run.outcome.token(),
-            run.handled,
-            run.added,
-            run.changed,
-            run.retired,
-            run.failed,
-        ],
-    );
+pub fn record_job_run(conn: &Connection, run: &JobRun, started_at: Option<i64>) {
+    record_run(conn, run, started_at, None);
+}
+
+/// Store a sync's run, with when it started and what started it.
+pub fn record_sync_run(conn: &Connection, run: &JobRun, started_at: Option<i64>, cause: SyncCause) {
+    record_run(conn, run, started_at, Some(cause));
+}
+
+/// Whether `run` is worth a row in the history. A sync that added nothing,
+/// changed nothing and did not fail is the common case of every foreground,
+/// and listing each of them would bury the runs that did something.
+fn worth_a_row(run: &JobRun) -> bool {
+    run.job != BackgroundJob::Sync
+        || run.added > 0
+        || run.changed > 0
+        || run.failed > 0
+        || run.outcome == RunOutcome::Failed
+}
+
+/// The one write of a run: the last-run row and, when it is worth one, the
+/// history row, under one savepoint so the two never disagree.
+fn record_run(conn: &Connection, run: &JobRun, started_at: Option<i64>, cause: Option<SyncCause>) {
+    let written = conn
+        .execute_batch("SAVEPOINT job_run")
+        .and_then(|()| write_run(conn, run, started_at, cause))
+        .and_then(|()| conn.execute_batch("RELEASE job_run"));
     if let Err(e) = written {
+        let _ = conn.execute_batch("ROLLBACK TO job_run; RELEASE job_run");
         log::warn!(
             "veloqrs: [job_runs] Could not record the last {} run: {}",
             run.job.token(),
             e
         );
     }
+}
+
+fn write_run(
+    conn: &Connection,
+    run: &JobRun,
+    started_at: Option<i64>,
+    cause: Option<SyncCause>,
+) -> SqlResult<()> {
+    conn.prepare_cached(
+        "INSERT OR REPLACE INTO job_runs
+             (job, finished_at, outcome, handled, added, changed, retired, failed)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    )?
+    .execute(params![
+        run.job.token(),
+        run.finished_at,
+        run.outcome.token(),
+        run.handled,
+        run.added,
+        run.changed,
+        run.retired,
+        run.failed,
+    ])?;
+    if !worth_a_row(run) {
+        return Ok(());
+    }
+    conn.prepare_cached(
+        "INSERT INTO job_run_log
+             (job, started_at, finished_at, outcome, handled, added, changed, retired, failed,
+              cause)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )?
+    .execute(params![
+        run.job.token(),
+        started_at,
+        run.finished_at,
+        run.outcome.token(),
+        run.handled,
+        run.added,
+        run.changed,
+        run.retired,
+        run.failed,
+        cause.map(SyncCause::token),
+    ])?;
+    let oldest_kept = run.finished_at.0 - HISTORY_DAYS * 86_400_000;
+    conn.prepare_cached(
+        "DELETE FROM job_run_log
+         WHERE finished_at < ?1
+            OR id NOT IN (SELECT id FROM job_run_log
+                          ORDER BY finished_at DESC, id DESC LIMIT ?2)",
+    )?
+    .execute(params![oldest_kept, HISTORY_ROWS])?;
+    Ok(())
+}
+
+/// The newest `limit` runs of the history, newest first. A row whose job,
+/// outcome or cause this build does not know, written by a newer one, is
+/// logged and left out.
+pub fn job_run_history(conn: &Connection, limit: u32) -> SqlResult<Vec<JobRunEntry>> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT id, job, started_at, finished_at, outcome, handled, added, changed, retired,
+                failed, cause
+         FROM job_run_log ORDER BY finished_at DESC, id DESC LIMIT ?",
+    )?;
+    let rows = stmt.query_map([limit], |row| {
+        let job: String = row.get(1)?;
+        let outcome: String = row.get(4)?;
+        let cause: Option<String> = row.get(10)?;
+        let known_cause = cause.as_deref().map(SyncCause::from_token);
+        let (Some(job), Some(outcome), None | Some(Some(_))) = (
+            BackgroundJob::from_token(&job),
+            RunOutcome::from_token(&outcome),
+            known_cause,
+        ) else {
+            log::warn!(
+                "veloqrs: [job_runs] Skipping a logged {job} run ending {outcome} ({cause:?})"
+            );
+            return Ok(None);
+        };
+        Ok(Some(JobRunEntry {
+            id: row.get(0)?,
+            job,
+            started_at: row.get(2)?,
+            finished_at: row.get(3)?,
+            outcome,
+            handled: row.get(5)?,
+            added: row.get(6)?,
+            changed: row.get(7)?,
+            retired: row.get(8)?,
+            failed: row.get(9)?,
+            cause: known_cause.flatten(),
+        }))
+    })?;
+    rows.filter_map(Result::transpose).collect()
 }
 
 /// Every job's last run, in job order. A job that has never run on this

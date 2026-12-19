@@ -510,6 +510,7 @@ interface NativeModuleInterface {
   ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_activitymanager_get_feed_filter_bounds(
     uniffiSelf: bigint,
+    sportFamilies: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_activitymanager_get_given_up_tracks(

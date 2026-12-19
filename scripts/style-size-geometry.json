@@ -83,10 +83,6 @@
     "sites": 2,
     "reason": "the comparison's summary least height, so the chart holds still as it changes, and the tooltip's month column"
   },
-  "src/features/strength/components/MuscleGroupView.tsx": {
-    "sites": 1,
-    "reason": "the muscle detail's exercise list height"
-  },
   "src/features/strength/components/StrengthBalanceScale.tsx": {
     "sites": 2,
     "reason": "the balance scale's bar and its centre mark"

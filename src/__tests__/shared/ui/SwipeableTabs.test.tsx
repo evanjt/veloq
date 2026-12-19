@@ -2,7 +2,7 @@ import React from 'react';
 import { render, act, screen, fireEvent, within } from '@testing-library/react-native';
 import { Gesture, type GestureType } from 'react-native-gesture-handler';
 import { SwipeableTabs, flattenStyle } from '@/shared/ui';
-import { Text, StyleSheet } from 'react-native';
+import { PixelRatio, Text, StyleSheet } from 'react-native';
 import { collectGarbage } from '@/__tests__/__shared__/collectGarbage';
 import { advanceAnimationByTime, getAnimatedStyle } from '@/__tests__/__shared__/reanimatedJest';
 import { spacing, typography, colors, darkColors, stroke } from '@/theme';
@@ -642,19 +642,77 @@ describe('swipeableTabsOverflow', () => {
       await measure([60, 50, 60]);
 
       expect(queryByTestId('tab-strip-scroll')).toBeNull();
-      expect(StyleSheet.flatten(getByTestId('tab-one').props.style).flex).toBe(1);
+      expect(StyleSheet.flatten(getByTestId('tab-one').props.style).width).toBe(AVAILABLE / 3);
     });
 
-    it('scrolls, with tabs sized to their labels, when one label is wider than its share', async () => {
-      const { measure, getByTestId } = await renderStripSwipeableTabsOverflow();
+    it('fills the row, giving every tab an equal gain, when one label is past its share', async () => {
+      const { measure, queryByTestId, getByTestId } = await renderStripSwipeableTabsOverflow();
       const wide = AVAILABLE / TABS.length + 40;
 
       await measure([60, wide, 60]);
 
+      expect(queryByTestId('tab-strip-scroll')).toBeNull();
+      const width = (key: string) =>
+        StyleSheet.flatten(getByTestId(`tab-${key}`).props.style).width as number;
+      const gain = (AVAILABLE - (60 + 60 + wide + PADDING * 3)) / 3;
+      expect(width('one') + width('two') + width('three')).toBeCloseTo(AVAILABLE);
+      expect(Math.abs(width('two') - (wide + PADDING + gain))).toBeLessThan(1);
+      expect(Math.abs(width('one') - (60 + PADDING + gain))).toBeLessThan(1);
+    });
+
+    it('scrolls, with tabs sized to their labels, only when shrinking to the floor cannot fit', async () => {
+      const { measure, getByTestId } = await renderStripSwipeableTabsOverflow();
+      const wide = AVAILABLE;
+
+      await measure([wide, wide, wide]);
+
       expect(getByTestId('tab-strip-scroll')).toBeTruthy();
       expect(StyleSheet.flatten(getByTestId('tab-two').props.style).width).toBe(wide + PADDING);
-      expect(StyleSheet.flatten(getByTestId('tab-one').props.style).width).toBe(60 + PADDING);
     });
+
+    it('shrinks every label by one factor when the labels just exceed the row', async () => {
+      const { measure, queryByTestId, getByTestId } = await renderStripSwipeableTabsOverflow();
+      const each = AVAILABLE / 3 + 20 - PADDING;
+
+      await measure([each, each, each]);
+
+      expect(queryByTestId('tab-strip-scroll')).toBeNull();
+      const sizes = TABS.map(
+        (tab) =>
+          StyleSheet.flatten(within(getByTestId(`tab-${tab.key}`)).getByText(tab.label).props.style)
+            .fontSize as number
+      );
+      expect(sizes[0]).toBeLessThan(typography.bodySmallBold.fontSize);
+      expect(new Set(sizes).size).toBe(1);
+    });
+
+    it.each([2.625, 2.75, 3.5])(
+      'keeps the same layout and room for the semibold label as each Fitness tab is selected at density %s',
+      async (density) => {
+        jest.spyOn(PixelRatio, 'get').mockReturnValue(density);
+        const fitness: Tab[] = [
+          { key: 'calendar', label: 'Calendar' },
+          { key: 'fitness', label: 'Fitness' },
+          { key: 'performance', label: 'Performance' },
+          { key: 'trends', label: 'Trends' },
+        ];
+        const natural = [70.3, 52.7, 91.9, 48.1];
+        const { measure, getByTestId, queryByTestId, rerender } =
+          await renderStripSwipeableTabsOverflow('calendar', fitness);
+        await measure(natural);
+
+        for (const active of fitness) {
+          await rerender(strip(fitness, active.key));
+          expect(queryByTestId('tab-strip-scroll')).toBeNull();
+          fitness.forEach((tab, i) => {
+            const width = StyleSheet.flatten(getByTestId(`tab-${tab.key}`).props.style)
+              .width as number;
+            expect(width).toBeGreaterThanOrEqual(natural[i] + PADDING);
+          });
+        }
+        jest.restoreAllMocks();
+      }
+    );
 
     it('keeps equal tabs until every label is measured, even when the measured one is too wide', async () => {
       const { measure, queryByTestId } = await renderStripSwipeableTabsOverflow();
@@ -666,9 +724,9 @@ describe('swipeableTabsOverflow', () => {
 
     vaultIt('gives the indicator the active tab width in the scrolling strip', async () => {
       const { measure, getByTestId } = await renderStripSwipeableTabsOverflow('two');
-      const wide = AVAILABLE / TABS.length + 40;
+      const wide = AVAILABLE;
 
-      await measure([60, wide, 60]);
+      await measure([wide, wide, wide]);
       await act(() => advanceAnimationByTime(300));
 
       expect(flattenStyle(getAnimatedStyle(getByTestId('tab-indicator'))).width).toBe(
@@ -763,7 +821,7 @@ describe('swipeableTabsOverflow', () => {
       const { measure, queryByTestId } = await renderStripSwipeableTabsOverflow();
 
       expect(queryByTestId('tab-strip-fade')).toBeNull();
-      await measure([60, AVAILABLE, 60]);
+      await measure([AVAILABLE, AVAILABLE, AVAILABLE]);
 
       expect(queryByTestId('tab-strip-fade')).toBeTruthy();
     });

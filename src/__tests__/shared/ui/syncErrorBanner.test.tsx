@@ -35,6 +35,7 @@ jest.mock('@/shared/native/syncRefresh', () => ({
 
 let mockOfflineBannerShown = false;
 jest.mock('@/shared/app/NetworkContext', () => ({
+  useIsOnline: () => !mockOfflineBannerShown,
   useNetwork: () => ({
     isOnline: !mockOfflineBannerShown,
     offlineIndicator: mockOfflineBannerShown ? 'pill' : 'none',

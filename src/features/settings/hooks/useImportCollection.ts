@@ -680,6 +680,13 @@ export function useImportCollection(openedRunId?: number) {
     cancelCollectionImport();
   }, []);
 
+  /** Leave a settled job's result: the screen returns to the pick state over a fresh history. */
+  const finish = useCallback(() => {
+    setProgress(undefined);
+    setRecordPlaced(undefined);
+    refreshHistory();
+  }, [refreshHistory]);
+
   return {
     progress,
     running,
@@ -704,5 +711,6 @@ export function useImportCollection(openedRunId?: number) {
     dismiss,
     dropRun,
     cancel,
+    finish,
   };
 }

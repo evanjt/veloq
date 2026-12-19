@@ -1,6 +1,7 @@
 import {
   feedFilterBoundsQuery,
   feedFilterChips,
+  clampNumericRange,
   feedFilterLabelsQuery,
   isFeedFiltered,
   isFeedSearch,
@@ -197,6 +198,27 @@ describe('feedFilter', () => {
     it('is a filter once either handle leaves its end', () => {
       expect(numericRangeFor(5_000, 100_000, bounds)).toEqual({ low: 5_000, high: 100_000 });
       expect(numericRangeFor(1_000, 80_000, bounds)).toEqual({ low: 1_000, high: 80_000 });
+    });
+  });
+
+  describe('clampNumericRange', () => {
+    it('pulls a range set over the whole library into the narrower bounds of a chosen sport', () => {
+      const range = { low: 0, high: 100_000 };
+      expect(clampNumericRange(range, { min: 0, max: 21_000 })).toEqual({ low: 0, high: 21_000 });
+      expect(clampNumericRange({ low: 2_000, high: 150_000 }, { min: 5_000, max: 21_000 })).toEqual(
+        { low: 5_000, high: 21_000 }
+      );
+    });
+
+    it('keeps the same range when it already fits, and when there are no bounds to fit', () => {
+      const range = { low: 6_000, high: 10_000 };
+      expect(clampNumericRange(range, { min: 5_000, max: 21_000 })).toBe(range);
+      expect(clampNumericRange(range, null)).toBe(range);
+      expect(clampNumericRange(null, { min: 0, max: 1 })).toBeNull();
+    });
+
+    it('drops a range that lies wholly outside the bounds', () => {
+      expect(clampNumericRange({ low: 50_000, high: 90_000 }, { min: 0, max: 21_000 })).toBeNull();
     });
   });
 

@@ -397,7 +397,8 @@ fn test_feed_label_filter_edges_and_facets() {
     bounded.min_distance = Some(15_000.0);
     assert_eq!(feed_ids(&engine, &bounded), ["both", "g2"]);
 
-    let bounds = super::super::screens::pooled::feed_filter_bounds(&engine.db).expect("bounds");
+    let bounds =
+        super::super::screens::pooled::feed_filter_bounds(&engine.db, &[]).expect("bounds");
     let facets: Vec<(&str, u32)> = bounds
         .labels
         .iter()
@@ -406,6 +407,6 @@ fn test_feed_label_filter_edges_and_facets() {
     assert_eq!(facets, [("gravel", 3), ("Race", 2)]);
 
     let bare = PersistentEngine::in_memory().expect("engine");
-    let bounds = super::super::screens::pooled::feed_filter_bounds(&bare.db).expect("bounds");
+    let bounds = super::super::screens::pooled::feed_filter_bounds(&bare.db, &[]).expect("bounds");
     assert!(bounds.labels.is_empty());
 }

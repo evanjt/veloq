@@ -23,7 +23,8 @@ import { useEffect, useMemo, useState } from 'react';
 
 import { followRoutesStatus, readRoutesStatus } from '@/shared/native/routesStatusPoll';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
-import type { FfiHoldCause, RoutesStatus } from 'veloqrs';
+import { useSyncState } from '@/shared/native/useSyncStatus';
+import type { FfiHoldCause, FfiJobRunEntry, FfiRunningJob, RoutesStatus } from 'veloqrs';
 import type { DailyLimit } from '../lib/dailyLimitLines';
 
 export type BackgroundJobId =
@@ -162,6 +163,8 @@ interface StagedHistory {
 /** The parts of the engine's background jobs screen read this hook uses. */
 interface BackgroundJobsData {
   runs: (BackgroundJobRun & { job: string })[];
+  running?: FfiRunningJob[];
+  history?: FfiJobRunEntry[];
   detectionAwaiting?: number;
   cutoverOwed: boolean;
   passRecountRunning?: boolean;
@@ -186,14 +189,20 @@ interface BackgroundJobsData {
  * engine could not answer, which a count must not read as nothing left to do.
  */
 function useBackgroundJobsData(): BackgroundJobsData | undefined {
-  const readEngine = useEngineRead([
-    'activities',
-    'detectionApplied',
-    'backfillPhase',
-    'streamBackfillPhase',
-    'cutoverSettled',
-    'requestBudgetChanged',
-  ]);
+  // A sync starting or settling moves what is running and what the history holds, and it announces
+  // on no channel this read listens to, so its state is a key.
+  const syncState = useSyncState();
+  const readEngine = useEngineRead(
+    [
+      'activities',
+      'detectionApplied',
+      'backfillPhase',
+      'streamBackfillPhase',
+      'cutoverSettled',
+      'requestBudgetChanged',
+    ],
+    [syncState]
+  );
   return useMemo(
     () =>
       readEngine(() => {
@@ -248,6 +257,20 @@ function cutoverState(phase: string, running: boolean): BackgroundJobState {
  */
 export function useDailyLimit(): DailyLimit | null {
   return useBackgroundJobsData()?.dailyLimit ?? null;
+}
+
+const NO_RUNNING: FfiRunningJob[] = [];
+const NO_HISTORY: FfiJobRunEntry[] = [];
+
+/** Every run in flight now, sync included, and the newest past runs, newest first. */
+export function useBackgroundJobsActivity(): {
+  running: readonly FfiRunningJob[];
+  history: readonly FfiJobRunEntry[];
+} {
+  const data = useBackgroundJobsData();
+  const running = data?.running ?? NO_RUNNING;
+  const history = data?.history ?? NO_HISTORY;
+  return useMemo(() => ({ running, history }), [running, history]);
 }
 
 /** The staged cut's history still joining, or null once the counts are written. */

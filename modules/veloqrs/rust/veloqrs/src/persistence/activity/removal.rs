@@ -877,6 +877,7 @@ impl PersistentEngine {
              DELETE FROM athlete_profile;
              DELETE FROM job_attempts;
              DELETE FROM job_runs;
+             DELETE FROM job_run_log;
              DELETE FROM activity_sync_failures;
              DELETE FROM activity_held_back;
              DELETE FROM garmin_link_unresolved;

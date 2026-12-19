@@ -2,8 +2,8 @@
  * Scenario: the connect page is opened on the scripted demo phone, which holds sections awaiting
  * review and keeps the workouts the page saves.
  *
- * Expected behaviour: the sections page's primary button names the sections awaiting review and is
- * enabled, and a section awaiting review is listed. On the workouts page a blank workout takes the
+ * Expected behaviour: the sections page's review notice names the sections awaiting review and its
+ * accept-all button is enabled, and a section awaiting review is listed. On the workouts page a blank workout takes the
  * first exercise of the picker and is saved; the page then opens the saved workout with that
  * exercise, and no read fails.
  *
@@ -73,12 +73,20 @@ describeWithChromium('the demo phone’s review queue and saved workouts', () =>
         '#/sections',
         `document.querySelector('#sections-list tbody tr[data-row="section-5"]') !== null`
       );
-      const primary = await connect.evaluate<{ text: string; disabled: boolean } | null>(`(() => {
-        const button = [...document.querySelectorAll('.filter-bar button')].find((b) => /to review/.test(b.textContent));
-        return button ? { text: button.textContent, disabled: button.disabled } : null;
+      const notice = await connect.evaluate<{
+        text: string;
+        acceptable: boolean;
+        refused: boolean;
+      } | null>(`(() => {
+        const bar = document.querySelector('[data-kit=review-notice]');
+        const accept = bar && [...bar.querySelectorAll('button')].find((b) => b.textContent === 'Accept all');
+        return bar && accept
+          ? { text: bar.textContent, acceptable: !accept.disabled, refused: accept.getAttribute('aria-disabled') === 'true' }
+          : null;
       })()`);
-      expect(primary?.disabled).toBe(false);
-      expect(Number(/\((\d+) to review\)/.exec(primary?.text ?? '')?.[1])).toBeGreaterThan(0);
+      expect(notice?.acceptable).toBe(true);
+      expect(notice?.refused).toBe(false);
+      expect(Number(/(\d+) sections? to review/.exec(notice?.text ?? '')?.[1])).toBeGreaterThan(0);
     },
     TIMEOUT_MS
   );
@@ -86,7 +94,7 @@ describeWithChromium('the demo phone’s review queue and saved workouts', () =>
   it(
     'saves a blank workout with its first picker exercise, and opens it back with that exercise',
     async () => {
-      await open('#/workouts', `document.querySelector('#workout-picker tbody tr') !== null`);
+      await open('#/workout/new', `document.querySelector('#workout-picker tbody tr') !== null`);
       await connect.evaluate(`document.querySelector('#workout-picker tbody tr').click()`);
       await connect.until(
         `document.querySelectorAll('#workout-exercises li').length === 1`,

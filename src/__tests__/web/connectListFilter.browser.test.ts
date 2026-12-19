@@ -94,7 +94,7 @@ const CASES: Case[] = [
   },
   {
     page: 'workouts',
-    hash: '#/workouts',
+    hash: '#/workout/new',
     rows: '.workouts-picker tbody tr[data-row]',
     text: 'press',
     matching: named(

@@ -12,6 +12,12 @@ const OLD_RECORD_MOVING_TIME = 9000;
 const SPEED_TOLERANCE = 0.25;
 
 /**
+ * The route demo-test-7 holds the newest ride on. The generated library keeps its reference day
+ * off this route, so that no ride there is dated after the record.
+ */
+export const RECORD_ROUTE_ID = 'route-valais-ride-2';
+
+/**
  * An activity states the length of the track it draws. Its moving time stays
  * when that gives a speed near the stated one, so a fixture that depends on its
  * time keeps it; otherwise the speed stays and the time follows the distance.
@@ -422,7 +428,7 @@ export function generateStableTestActivities(): (ApiActivity & { _routeId: strin
         'velocity_smooth',
         'grade_smooth',
       ],
-      _routeId: 'route-valais-ride-2',
+      _routeId: RECORD_ROUTE_ID,
     },
     // demo-test-8: 9 days ago, three laps of the rio loop most runs ride.
     // Its sections are crossed once per lap, so the section screen lists its

@@ -1,9 +1,10 @@
 /**
- * Control column for RegionalMapView: compass, locate and one layers control.
- * The compass is drawn only while the map is turned or tilted. The map style,
- * 3D, the layer toggles and fit-all sit in the menu the layers control opens,
- * so the column never holds more than three controls however much the map
- * holds.
+ * Control column for RegionalMapView: the jobs mark, locate, one layers control
+ * and the compass. The Map tab has no title bar, so the jobs mark every tab
+ * carries there sits at the top of this column. The compass is drawn only while
+ * the map is turned or tilted. The map style, 3D, the layer toggles and fit-all
+ * sit in the menu the layers control opens, so the column never holds more than
+ * four controls however much the map holds.
  *
  * Each control is a `MapControlButton`, drawn at the map button's size and
  * lifted to the platform tap minimum through hit slop.
@@ -15,14 +16,8 @@ import { useTranslation } from 'react-i18next';
 import { colors, colorWithOpacity, darkColors, type MapPalette, spacing } from '@/theme';
 import { mapControlSet } from '../../lib/mapControlColumnLayout';
 import { MapKeyRamp, MapKeySwatch } from '../MapKey';
-import { MapControlButton } from '../MapControlButton';
-import {
-  MapLayersButton,
-  MapLayersMenu,
-  layersMenuPlacement,
-  useLayersMenu,
-  type MapLayerRow,
-} from '../MapLayersMenu';
+import { MAP_CONTROL_EDGE, MapControlButton } from '../MapControlButton';
+import { MapLayersButton, useLayersMenu, type MapLayerRow } from '../MapLayersMenu';
 import {
   SPORT_FAMILY_LABELS,
   sportMarkColour,
@@ -80,7 +75,20 @@ function ColumnButton({
   );
 }
 
+/**
+ * The jobs mark as the column draws it: what it says, its glyph and what a press
+ * opens. The settings feature owns the mark, and the route passes it in, since
+ * the maps feature cannot import it.
+ */
+export interface MapJobsMark {
+  label: string;
+  glyph: React.ReactNode;
+  open: () => void;
+}
+
 interface MapControlStackProps {
+  /** The jobs mark, drawn first in the column; none is drawn without it. */
+  jobsMark?: MapJobsMark | null | undefined;
   /** Top position offset (includes safe area) */
   top: number;
   /** Whether dark mode is active */
@@ -140,6 +148,7 @@ interface MapControlStackProps {
 }
 
 export function MapControlStack({
+  jobsMark = null,
   top,
   isDark,
   is3DMode,
@@ -179,11 +188,12 @@ export function MapControlStack({
   // The map style is always a row, so the menu is always there to open.
   const hasLayers = true;
   const layers = useLayersMenu(hasLayers);
-  // Locate is the one button above the layers control, so the menu lines up below it. The compass
-  // comes last and never moves either.
-  const buttonsAbove = 1;
+  const buttons = mapControlSet('explore', {
+    compassShown,
+    layers: hasLayers,
+    jobs: jobsMark !== null,
+  });
   const menuOpen = layers.open;
-  const buttons = mapControlSet('explore', { compassShown, layers: hasLayers });
   const recencyEnds = [t('maps.keyRecent'), t('maps.keyYearOrMore')] as const;
   const heatEnds = [t('maps.keyFewerPasses'), t('maps.keyMorePasses')] as const;
 
@@ -322,6 +332,17 @@ export function MapControlStack({
       <View style={[styles.controlStack, { top }]}>
         {buttons.map((button) => {
           switch (button) {
+            case 'jobs':
+              return jobsMark ? (
+                <ColumnButton
+                  key={button}
+                  testID="map-jobs"
+                  onPress={closing(jobsMark.open)}
+                  accessibilityLabel={jobsMark.label}
+                >
+                  {jobsMark.glyph}
+                </ColumnButton>
+              ) : null;
             case 'locate':
               return (
                 <ColumnButton
@@ -346,6 +367,13 @@ export function MapControlStack({
                   testID="map-layers"
                   open={menuOpen}
                   onPress={layers.toggle}
+                  menu={{
+                    testID: 'map-layers-menu',
+                    rows,
+                    actions,
+                    isDark,
+                    onClose: layers.close,
+                  }}
                 />
               );
             case 'compass':
@@ -364,18 +392,6 @@ export function MapControlStack({
           }
         })}
       </View>
-
-      {menuOpen ? (
-        <MapLayersMenu
-          testID="map-layers-menu"
-          backdropTestID="map-layers-backdrop"
-          rows={rows}
-          actions={actions}
-          isDark={isDark}
-          onClose={layers.close}
-          {...layersMenuPlacement(top, buttonsAbove, spacing.md)}
-        />
-      ) : null}
     </>
   );
 }
@@ -383,7 +399,7 @@ export function MapControlStack({
 const styles = StyleSheet.create({
   controlStack: {
     position: 'absolute',
-    right: spacing.md,
+    right: MAP_CONTROL_EDGE,
     gap: MAP_CONTROL_COLUMN_GAP,
   },
   menuKeyLine: {

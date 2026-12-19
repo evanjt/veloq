@@ -6,7 +6,7 @@ sidebar:
 claims:
   - says: A route needs at least the minimum length, and its length must be close to the others in its group.
     proof: modules/veloqrs/rust/tracematch/src/grouping.rs#min_route_distance
-  - says: A section needs at least the minimum number of visits, and a short stretch needs more of them.
+  - says: A section needs at least the minimum number of visits, a shorter stretch needs more of them, and a large library needs one more.
     proof: modules/veloqrs/rust/tracematch/src/sections/unified.rs#required_visits_for_length
   - says: Detection runs on the phone, and settings let you switch route matching off.
     proof: src/i18n/locales/en-GB.json#routeMatchingOff
@@ -14,13 +14,15 @@ claims:
 
 Open **{{label settings.routesAndSections}}** in Settings to see what Veloq has found. Everything on this page comes from rides you have already synced.
 
+{{walk settings-routes-and-sections}}
+
 ## Routes
 
 A route is a group of rides that took the same path. Two rides join the same route when they overlap by at least {{fact matching.minMatchPercent}} percent, are within {{fact matching.lengthDifferencePercent}} percent of each other in length, and are each at least {{fact matching.minRouteMetres}} metres long. Direction does not matter. The Sunday loop ridden clockwise and back the other way is one route.
 
 ## Sections
 
-A section is a piece of road that several of your rides share. Veloq needs at least {{fact sections.minVisits}} visits to a stretch before it calls it a section, and a short stretch needs more: six for anything under 200 metres.
+A section is a piece of road that several of your rides share. Veloq needs several visits to a stretch before it calls it a section. The shorter the stretch, the more visits it needs, from {{fact sections.visitTiers.visits4}} for a long one to {{fact sections.visitTiers.visits1}} for a short one, and a library of more than {{fact sections.visitTiers.libraryOver}} activities needs {{fact sections.visitTiers.libraryExtra}} more. The table is in [how sections are found](../advanced/how-sections-are-found/).
 
 Each section keeps one real trace: the line one of your own rides took. It is never an average of several rides.
 
@@ -31,6 +33,6 @@ Each section keeps one real trace: the line one of your own rides took. It is ne
 
 ## When it looks wrong
 
-A section that is too long, too short or has swallowed a car park can be fixed by hand. See [fixing a section](/routes-and-sections/fixing-a-section/). If the whole map looks off, the settings are the place to start, and [tuning](/routes-and-sections/advanced/tuning/) says what each one does.
+A section that is too long, too short or has swallowed a car park can be fixed by hand. See [fixing a section](../fixing-a-section/). If the whole map looks off, the settings are the place to start, and [tuning](../advanced/tuning/) says what each one does.
 
-If you turn route matching off, Veloq stops grouping rides. What it already found stays where it is.
+If you switch route matching off in Settings, Veloq stops grouping rides. What it already found stays where it is.

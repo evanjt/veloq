@@ -26,6 +26,11 @@ import { accountScreen, provider } from '@/__tests__/__shared__/accountScreen';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 import { holdSources } from '../../../__shared__/librarySources';
+jest.mock('@/shared/app/NetworkContext', () => ({
+  ...jest.requireActual('@/shared/app/NetworkContext'),
+  useNetwork: () => ({ isOnline: true, offlineIndicator: 'none' }),
+}));
+
 jest.mock('react-i18next', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('react-i18next', [
     () => require('@/__tests__/__shared__/i18nMock').keysOnly(),
@@ -720,8 +725,9 @@ describe('settings', () => {
           const expected = { height: StyleSheet.hairlineWidth, colour, inset: 48 };
 
           const hub = await render(<SettingsScreen />);
-          // Groups of four, five and five rows, then a developer group of two: one divider per pair.
-          expect(dividerLooks(hub)).toEqual(Array(3 + 4 + 4 + 1).fill(expected));
+          // Groups of three, four and five rows, Support's two, the footer's three and the developer
+          // group's two: one divider per pair.
+          expect(dividerLooks(hub)).toEqual(Array(2 + 3 + 4 + 1 + 2 + 1).fill(expected));
           await hub.unmount();
 
           const about = await render(<AboutScreen />);

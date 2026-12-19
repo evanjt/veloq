@@ -14,6 +14,7 @@ import type {
   WellnessSparklines,
 } from 'veloqrs';
 import { buildInsightsParams } from '@/features/insights';
+import { useBestEffortsVisits } from '@/features/fitness';
 import type { LatLng } from '@/shared/geo/polyline';
 
 /**
@@ -39,6 +40,8 @@ interface StartupResult {
   remoteSearch: boolean;
   /** The stats each activity card draws, in order, hidden ones included for the editor */
   feedCardBlocks: FfiLayoutBlock[];
+  /** Whether a best effort is new, as the Fitness read says it, for the card's trophy */
+  hasNewBestEfforts: boolean;
 }
 
 /** The metrics row for decoding the feed's preview tracks. */
@@ -98,6 +101,7 @@ function fetchStartupData(previewActivityIds: string[]): StartupResult | null {
       sparklines: result.sparklines ?? null,
       remoteSearch: result.remoteSearch,
       feedCardBlocks: result.feedCardBlocks,
+      hasNewBestEfforts: result.hasNewBestEfforts,
     };
   } catch {
     // empty-on-error: null is "keep what is already on screen", so a failed refresh leaves
@@ -130,9 +134,10 @@ function syncInFlight(): boolean {
  * screen mounts, or one a clear replaces, subscribes again, or the card never
  * hears the sync it is waiting on.
  */
-function useEngineSignals(): { settled: number; wellnessStored: number } {
+function useEngineSignals(): { settled: number; wellnessStored: number; bestsJudged: number } {
   const [settled, setSettled] = useState(0);
   const [wellnessStored, setWellnessStored] = useState(0);
+  const [bestsJudged, setBestsJudged] = useState(0);
   const ready = useEngineReady();
 
   useEffect(() => {
@@ -140,8 +145,11 @@ function useEngineSignals(): { settled: number; wellnessStored: number } {
     if (!ready || !engine) return undefined;
     const offSettled = engine.subscribe('syncSettled', () => setSettled((n) => n + 1));
     const offBody = engine.subscribe(BODY_STORED_CHANNEL, (payload) => {
-      if (payloadKind(payload) !== 'wellness') return;
-      setWellnessStored((n) => n + 1);
+      const kind = payloadKind(payload);
+      if (kind === 'wellness') setWellnessStored((n) => n + 1);
+      // The sync judges the best efforts once it has stored the curves, which can come after
+      // the one read the sync spends, so the trophy's state is read again when it is judged.
+      else if (kind === 'best_efforts_seen') setBestsJudged((n) => n + 1);
     });
     return () => {
       offSettled?.();
@@ -149,7 +157,7 @@ function useEngineSignals(): { settled: number; wellnessStored: number } {
     };
   }, [ready]);
 
-  return { settled, wellnessStored };
+  return { settled, wellnessStored, bestsJudged };
 }
 
 /**
@@ -177,7 +185,9 @@ export function useStartupData(previewActivityIds: string[]): {
   // the herd the hold below exists to stop, and it is the number the card's
   // hero reads. Held until the settle, a first sync left the card on the zeros
   // of the read that ran before wellness landed.
-  const { settled, wellnessStored } = useEngineSignals();
+  const { settled, wellnessStored, bestsJudged } = useEngineSignals();
+  // A visit to Best efforts clears the new state the card's trophy shows.
+  const bestEffortsVisits = useBestEffortsVisits((s) => s.count);
   const opened = useEngineOpenCount();
   const idsKey = previewActivityIds.join(',');
 
@@ -287,6 +297,16 @@ export function useStartupData(previewActivityIds: string[]): {
     }
     return readSoon();
   }, [opened, readSoon]);
+
+  // The first run is the mount, where the read above has already been scheduled.
+  const bestsSeen = useRef(false);
+  useEffect(() => {
+    if (!bestsSeen.current) {
+      bestsSeen.current = true;
+      return undefined;
+    }
+    return readSoon();
+  }, [bestsJudged, bestEffortsVisits, readSoon]);
 
   // A pull to refresh reads queries the card is not painted from, so without
   // this the card and the Fitness screen can disagree for as long as the feed

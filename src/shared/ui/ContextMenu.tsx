@@ -122,7 +122,7 @@ function isGroup(entry: ContextMenuEntry | MenuPopupEntry) {
  * The tallest the popup draws before it scrolls: the window less its safe-area
  * insets and a margin at each end.
  */
-function contextMenuMaxHeight(windowHeight: number, top: number, bottom: number): number {
+export function contextMenuMaxHeight(windowHeight: number, top: number, bottom: number): number {
   return Math.max(0, windowHeight - top - bottom - 2 * spacing.md);
 }
 
@@ -141,7 +141,7 @@ const FRAME_MS = 16;
  * mounted closed waits out its first close, and an open asked for meanwhile
  * opens when that ends.
  */
-function useOpenAllowed(mountedVisible: boolean): boolean {
+export function useOpenAllowed(mountedVisible: boolean): boolean {
   const { animation } = usePaperTheme();
   const [allowed, setAllowed] = useState(mountedVisible);
   const wait = POPUP_CLOSE_MS * animation.scale + FRAME_MS;

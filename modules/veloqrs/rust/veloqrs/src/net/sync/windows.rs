@@ -607,7 +607,10 @@ pub(super) async fn sync_planned_activity_window(
 
     let owner = source.account().to_string();
     crate::persistence::with_persistent_engine_blocking_for(install, move |engine| {
-        let ambiguous = engine.store_synced_activity_bodies(&owner, &bodies, &fetched, metrics)?;
+        let stored =
+            engine.store_synced_activity_bodies_counted(&owner, &bodies, &fetched, metrics)?;
+        crate::net::sync::SYNC_SERVICE.note_bodies_changed(stored.changed);
+        let ambiguous = stored.ambiguous;
         if ambiguous > 0 {
             log::info!(
                 "[Sync] {ambiguous} activities matched several stored rides and were stored on their own"

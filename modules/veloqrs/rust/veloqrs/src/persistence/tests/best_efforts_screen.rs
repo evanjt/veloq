@@ -1271,6 +1271,30 @@ mod seen {
     }
 
     #[test]
+    fn the_feed_and_fitness_reads_both_say_a_best_is_new_until_a_visit() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        let feed_says_new = |engine: &PersistentEngine| {
+            crate::persistence::screens::pooled::startup_data(&engine.db, 0, 1, 0, 1, &[], false)
+                .has_new_best_efforts
+        };
+        let fitness_says_new = |engine: &PersistentEngine| has_new(engine);
+
+        store_power(&engine, &[SEASON, ALL_TIME], 300, "p4");
+        judge(&engine);
+        assert!(!feed_says_new(&engine));
+        assert!(!fitness_says_new(&engine));
+
+        store_power(&engine, &[SEASON, ALL_TIME], 310, "p9");
+        judge(&engine);
+        assert!(feed_says_new(&engine));
+        assert!(fitness_says_new(&engine));
+
+        engine.begin_best_efforts_visit(VISIT_1).unwrap();
+        assert!(!feed_says_new(&engine));
+        assert!(!fitness_says_new(&engine));
+    }
+
+    #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_equal_figure_from_a_re_stored_body_is_not_new() {
         let engine = PersistentEngine::in_memory().unwrap();

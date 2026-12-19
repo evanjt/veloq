@@ -18,7 +18,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
-test = ["pytest>=8"]
+test = ["pytest>=8", "pytest-timeout>=2.3"]
 
 [tool.maturin]
 # The link library is Rust: the wheel holds it compiled as `veloq._native`,
@@ -31,3 +31,7 @@ include = [{ path = "src/veloq/methods.json", format = ["sdist", "wheel"] }]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+# A link wait that never answers fails its own test rather than the job. The flow tests
+# run a child process for up to 240 s, so the bound sits above that.
+timeout = 300
+timeout_method = "thread"

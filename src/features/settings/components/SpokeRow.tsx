@@ -5,7 +5,7 @@ import { navigateTo } from '@/shared/app/navigation';
 import { SCREEN_HEADERS, headerTitleOf } from '@/shared/app/screenHeaders';
 
 /** The root-stack screens the settings hub and its developer group open. */
-export type SpokeRoute =
+type SpokeRoute =
   | 'display-settings'
   | 'map-settings'
   | 'summary-card-settings'

@@ -48,7 +48,13 @@ import {
   readWalks,
   walkSources,
 } from './lib/docsWalks';
-import { isConnectWalk, type AppWalk, type Walks, type WalkStep } from '../site/src/walks';
+import {
+  isConnectWalk,
+  type AppWalk,
+  type Walk,
+  type Walks,
+  type WalkStep,
+} from '../site/src/walks';
 
 const ROOT = join(__dirname, '..');
 
@@ -74,6 +80,40 @@ function readCaptures(): Captures {
 /** A file's git blob hash as it stands in the working tree, undefined when it is gone. */
 function hashOf(path: string): string | undefined {
   return existsSync(join(ROOT, path)) ? git(['hash-object', '--', path]) : undefined;
+}
+
+/** One picture taken: its bytes and what it was drawn from. */
+interface Taken {
+  png: Buffer;
+  sha: string;
+  build: string;
+  theme: string;
+  walk: Walk;
+  sources: Record<string, string>;
+  bounds: Bounds;
+}
+
+/**
+ * Writes the picture and notes it in the captures. A light picture is the walk's record and drops
+ * any dark one drawn from older sources. A dark picture joins the record of the light one taken
+ * from the same sources, and a dark run with no such light picture is refused.
+ */
+function record(captures: Captures, id: string, taken: Taken): void {
+  mkdirSync(join(ROOT, PICTURES_DIR), { recursive: true });
+  if (taken.theme !== 'dark') {
+    const picture = `${PICTURES_DIR}/${id}.png`;
+    writeFileSync(join(ROOT, picture), taken.png);
+    const { png: _png, ...rest } = taken;
+    captures[id] = { ...rest, picture };
+    return;
+  }
+  const light = captures[id];
+  if (!light || JSON.stringify(light.sources) !== JSON.stringify(taken.sources)) {
+    throw new Error(`walk ${id}: take its light picture from these sources before the dark one`);
+  }
+  const picture = `${PICTURES_DIR}/${id}--dark.png`;
+  writeFileSync(join(ROOT, picture), taken.png);
+  captures[id] = { ...light, dark: { picture, build: taken.build, bounds: taken.bounds } };
 }
 
 function stale(): number {
@@ -220,9 +260,15 @@ function perform(
     if ('group' in step) {
       group = step.group;
       // The heading goes near the top, so the rows under it share the screen with it.
+      // A long drag flings the list past the heading, so it moves in short ones, read between.
       const { width, height } = screenSize(readScreen());
-      if (node.bounds.top > height * 0.4) {
-        drag(width, node.bounds.top, Math.round(height * 0.2));
+      let heading = node;
+      for (let moves = 0; moves < SCROLLS && heading.bounds.top > height * 0.4; moves++) {
+        const from = heading.bounds.top;
+        drag(width, from, Math.max(Math.round(height * 0.2), from - Math.round(height * 0.3)));
+        const again = findNode(readScreen(), step.group);
+        if (!again) throw new Error(`${where}: ${step.group} left the screen while scrolled to`);
+        heading = again;
       }
       continue;
     }
@@ -312,11 +358,9 @@ function capture(args: string[]): number {
       if (check) continue;
       // The screen settles before the picture, so a transition is not caught half way.
       sleep(1500);
-      const picture = `${PICTURES_DIR}/${id}.png`;
-      mkdirSync(join(ROOT, PICTURES_DIR), { recursive: true });
-      writeFileSync(join(ROOT, picture), cropPng(adb(['exec-out', 'screencap', '-p']), bounds));
+      const png = cropPng(adb(['exec-out', 'screencap', '-p']), bounds);
       const sources = Object.fromEntries(files.map((path) => [path, hashOf(path) ?? '']));
-      captures[id] = { picture, sha, build, theme, walk, sources, bounds };
+      record(captures, id, { png, sha, build, theme, walk, sources, bounds });
     } catch (error) {
       console.error(`docs pictures: ${error instanceof Error ? error.message : String(error)}`);
       failed++;
@@ -351,12 +395,9 @@ async function captureConnect(args: string[]): Promise<number> {
       });
       console.log(`${id}: passed, ${walk.crop} at [${Object.values(bounds)}]`);
       if (check) continue;
-      const picture = `${PICTURES_DIR}/${id}.png`;
-      mkdirSync(join(ROOT, PICTURES_DIR), { recursive: true });
-      writeFileSync(join(ROOT, picture), png);
       const files = connectWalkSources(walk, connect);
       const sources = Object.fromEntries(files.map((path) => [path, hashOf(path) ?? '']));
-      captures[id] = { picture, sha, build: 'headless', theme, walk, sources, bounds };
+      record(captures, id, { png, sha, build: 'headless', theme, walk, sources, bounds });
     } catch (error) {
       console.error(`docs pictures: ${error instanceof Error ? error.message : String(error)}`);
       failed++;
@@ -383,6 +424,7 @@ function holdingTheDevice(args: string[]): number {
     ['npx', 'tsx', __filename, ...args],
     { stdio: 'inherit' }
   );
+  if (run.error) console.error(`The device lock did not start: ${run.error.message}`);
   return run.status ?? 1;
 }
 

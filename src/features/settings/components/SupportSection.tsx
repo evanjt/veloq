@@ -8,11 +8,7 @@ import { openExternal } from '@/shared/app/openExternal';
 import { useDonation } from '@/shared/app/useDonation';
 import { TipButtons } from '@/shared/ui/TipButtons';
 import { RowGroup } from '@/shared/ui/RowGroup';
-import {
-  openForum,
-  openStorePage,
-  outsideTipUrl,
-} from '@/shared/app/supportLinks';
+import { openForum, openStorePage, outsideTipUrl } from '@/shared/app/supportLinks';
 import { colors, darkColors, iconSize, spacing, typography, themePalette } from '@/theme';
 import { ExternalLinkRow, Row, SectionTitle } from '@/shared/ui';
 import { Icon, type IconName } from '@/shared/ui/Icon';

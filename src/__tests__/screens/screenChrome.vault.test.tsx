@@ -80,7 +80,7 @@ const SETTINGS_END_GAP = settingsStyles.scrollContent.paddingBottom;
 const OWN_END_GAP: Record<string, number> = {
   'detection-settings': SETTINGS_END_GAP,
   'recording-settings': SETTINGS_END_GAP,
-  'recording-data-fields': 0,
+  'recording-data-fields': SETTINGS_END_GAP,
   'sensor-settings': SETTINGS_END_GAP,
 };
 

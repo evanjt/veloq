@@ -18,17 +18,17 @@ Both are worked out on your phone, from tracks you already have. Nothing is sent
 
 ## Start here
 
-- [In five minutes](/routes-and-sections/in-five-minutes/): what you will see, and what to tap.
-- [Reading a section](/routes-and-sections/reading-a-section/): the times, the record, the trend.
-- [Fixing a section](/routes-and-sections/fixing-a-section/): rename, trim, merge, switch off.
-- [Following a route](/routes-and-sections/following-a-route/): riding a saved route with the phone keeping score.
+- [In five minutes](in-five-minutes/): what you will see, and what to tap.
+- [Reading a section](reading-a-section/): the times, the record, the trend.
+- [Fixing a section](fixing-a-section/): rename, trim, merge, switch off.
+- [Following a route](following-a-route/): riding a saved route with the phone keeping score.
 
 ## The detail
 
 For when you want the method and the numbers.
 
-- [How sections are found](/routes-and-sections/advanced/how-sections-are-found/)
-- [How routes are matched](/routes-and-sections/advanced/how-routes-are-matched/)
-- [When a time is a record](/routes-and-sections/advanced/when-a-time-is-a-record/)
-- [Tuning](/routes-and-sections/advanced/tuning/)
-- [Constants](/routes-and-sections/advanced/constants/)
+- [How sections are found](advanced/how-sections-are-found/)
+- [How routes are matched](advanced/how-routes-are-matched/)
+- [When a time is a record](advanced/when-a-time-is-a-record/)
+- [Tuning](advanced/tuning/)
+- [Constants](advanced/constants/)

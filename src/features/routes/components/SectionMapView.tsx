@@ -21,7 +21,6 @@ import {
   cameraMove,
   colorWithOpacity,
   iconSize,
-  layout,
   mapPalette,
   opacity,
   spacing,
@@ -58,8 +57,6 @@ import {
   useSurfaceAttribution,
   useTerrainFallback,
   EMPTY_FEATURE_COLLECTION,
-  MapLayersMenu,
-  layersMenuPlacement,
   useDetailLayers,
   detailMapLayerRows,
   getStyleIcon,
@@ -752,20 +749,15 @@ export const SectionMapView = memo(function SectionMapView({
               width={controlsWidth}
               layersOpen={layersMenu.open}
               onToggleLayers={layersMenu.toggle}
+              layersMenu={{
+                testID: 'section-map-layers-menu',
+                rows: menuRows,
+                isDark,
+                onClose: layersMenu.close,
+              }}
               bearing={bearingAnim}
               onResetOrientation={resetOrientation}
               onOpenFullscreen={openFullscreen}
-            />
-          ) : null}
-
-          {layersMenu.open ? (
-            <MapLayersMenu
-              testID="section-map-layers-menu"
-              backdropTestID="section-map-layers-backdrop"
-              rows={menuRows}
-              isDark={isDark}
-              onClose={layersMenu.close}
-              {...layersMenuPlacement(overlayTop, 0, layout.cardMargin)}
             />
           ) : null}
 

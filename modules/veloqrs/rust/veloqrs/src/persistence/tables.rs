@@ -500,6 +500,11 @@ static TABLES: &[Table] = &[
         "each background job's last run on this library; losing it costs the line until the job next runs",
     ).feeds_none(),
     t(
+        "job_run_log",
+        Derived,
+        "the background jobs' and the sync's past runs on this library; losing it costs the history before the next run",
+    ).feeds_none(),
+    t(
         "overlap_cache",
         Derived,
         "a pairwise answer the detector recomputes",

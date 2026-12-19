@@ -73,6 +73,11 @@ export interface Capture {
   sources: Record<string, string>;
   /** The bounds the picture was cut to, in screen pixels. */
   bounds: Bounds;
+  /**
+   * The same walk taken in the dark theme, from the same sources: a page shows both and the
+   * reader's theme picks one. A new light picture drops it, since it was drawn from older sources.
+   */
+  dark?: { picture: string; build: string; bounds: Bounds };
 }
 
 export type Captures = Record<string, Capture>;
@@ -289,6 +294,7 @@ export function staleCaptures(
       continue;
     }
     const reasons: string[] = [];
+    if (!capture.dark) reasons.push('it has no dark picture');
     if (JSON.stringify(capture.walk) !== JSON.stringify(walk)) {
       reasons.push('its walk changed since the picture was taken');
     }

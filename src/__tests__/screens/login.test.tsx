@@ -22,7 +22,7 @@ import { FfiSourceKind, settings } from 'veloqrs';
 import { accountScreen, provider } from '../__shared__/accountScreen';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 import { DemoLeaveSection } from '@/features/settings/components/DemoLeaveSection';
-import { ProfileAccountSection } from '@/features/settings/components/ProfileAccountSection';
+import { LibraryActionsSection } from '@/features/settings/components/LibraryActionsSection';
 
 let mockFontScale = 1;
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
@@ -1261,7 +1261,7 @@ vaultDescribe('loginDemoLeaveCopy', () => {
 
     it('keeps Sign out and its copy for a real account', async () => {
       useAuthStore.setState({ authMethod: 'oauth', clearCredentials: jest.fn(async () => {}) });
-      await render(<ProfileAccountSection />);
+      await render(<LibraryActionsSection />);
       expect(screen.getByText(i18n.t('settings.signOut'))).toBeTruthy();
       await fireEvent.press(screen.getByTestId('settings-logout-button'));
       expect(alert.mock.calls[0][1]).toBe(

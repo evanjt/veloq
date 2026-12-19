@@ -3,6 +3,7 @@ import {
   View,
   StyleSheet,
   ScrollView,
+  useWindowDimensions,
   type LayoutChangeEvent,
   type NativeScrollEvent,
   type NativeSyntheticEvent,
@@ -61,7 +62,8 @@ import {
   HEATMAP_PITCH,
 } from '../lib/heatmapGrid';
 import { CardHeader } from '@/shared/ui/CardHeader';
-import { useCalendarDayLine } from '@/features/fitness';
+import { StatTile } from '@/shared/ui/StatTile';
+import { useCalendarDayPanel, type CalendarPanelCell } from '@/features/fitness';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { CHART_EMPTY_INLINE, EmptyState } from '@/shared/ui/EmptyState';
 import { ErrorState } from '@/shared/ui/ErrorState';
@@ -123,6 +125,35 @@ function weekdayName(row: number): string {
 }
 
 /** The first column the viewport shows, from the scroll offset. */
+/** Cells of the day panel per row at default text size, and at a larger one. */
+const PANEL_COLUMNS = 4;
+const PANEL_COLUMNS_LARGE_TEXT = 2;
+const LARGE_TEXT_SCALE = 1.3;
+
+/**
+ * The panel's cells: the same set for every day, four to a row, two at large text, so a
+ * value is always in the same place.
+ */
+function DayCells({ cells }: { cells: CalendarPanelCell[] }) {
+  const { fontScale } = useWindowDimensions();
+  const columns = fontScale >= LARGE_TEXT_SCALE ? PANEL_COLUMNS_LARGE_TEXT : PANEL_COLUMNS;
+  return (
+    <View style={styles.panelCells}>
+      {cells.map((cell) => (
+        <View key={cell.metric} style={{ width: `${100 / columns}%` }}>
+          <StatTile
+            size="sm"
+            figures="tabular"
+            label={cell.label}
+            value={cell.value}
+            testID={`activity-heatmap-day-cell-${cell.metric}`}
+          />
+        </View>
+      ))}
+    </View>
+  );
+}
+
 function columnAt(offset: number): number {
   return Math.floor(Math.max(0, offset) / HEATMAP_PITCH);
 }
@@ -198,9 +229,9 @@ export function ActivityHeatmap({
   }, [heatmap]);
 
   const coverage = useWindowCoverage(firstDay, lastDay);
-  // The selected day's line takes the header's subtitle slot while a day is held, so the card
-  // states nothing above its title and the grid below never moves.
-  const dayLine = useCalendarDayLine(
+  // The panel under the grid states the held day, or the latest day while none is held. Its
+  // cells are the same for every day, so only the values move while a finger drags.
+  const panel = useCalendarDayPanel(
     highlightDate,
     formatLocalDate(grid.first),
     formatLocalDate(grid.last)
@@ -511,8 +542,7 @@ export function ActivityHeatmap({
       <CardHeader
         testID="activity-heatmap-header"
         title={t('stats.activityCalendar')}
-        subtitle={dayLine ?? labels.range}
-        subtitleLines={2}
+        subtitle={labels.range}
         accessory={
           <Txt role="caption" tone="secondary" dense testID="activity-heatmap-count">
             {t('stats.activitiesCount', { count: totalActivities })}
@@ -568,20 +598,18 @@ export function ActivityHeatmap({
               >
                 {labels.months.map((m) =>
                   m.year !== undefined ? (
-                    <View
+                    <Text
                       key={m.col}
-                      style={[styles.monthLabelContainer, { left: m.col * HEATMAP_PITCH }]}
+                      maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+                      style={[
+                        styles.yearLabel,
+                        styles.monthLabelAbsolute,
+                        isDark && styles.textLight,
+                        { left: m.col * HEATMAP_PITCH },
+                      ]}
                     >
-                      <Text
-                        maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-                        style={[styles.yearLabel, isDark && styles.textLight]}
-                      >
-                        {m.year}
-                      </Text>
-                      <Txt role="caption" tone="secondary" dense>
-                        {m.name}
-                      </Txt>
-                    </View>
+                      {m.year}
+                    </Text>
                   ) : (
                     <Txt
                       key={m.col}
@@ -663,7 +691,20 @@ export function ActivityHeatmap({
           </ScrollView>
         </GestureDetector>
       </View>
-      <ChartShowDataButton table={reading.table} testID="activity-heatmap-plot" />
+      {
+        <View testID="activity-heatmap-day-panel" style={styles.panel}>
+          <Txt role="caption" tone="secondary" dense testID="activity-heatmap-day-line">
+            {[
+              formatFullDate(panel.date),
+              t('stats.activitiesCount', { count: days.get(panel.date)?.activityCount ?? 0 }),
+              days.get(panel.date)?.totalDuration
+                ? formatDurationHuman(days.get(panel.date)?.totalDuration ?? 0)
+                : ABSENT,
+            ].join(' · ')}
+          </Txt>
+          <DayCells cells={panel.cells} />
+        </View>
+      }
 
       {/* The grid draws what the device holds, so a shorter one says the
             year before it is not all downloaded rather than untrained. */}
@@ -674,21 +715,24 @@ export function ActivityHeatmap({
       )}
 
       {/* Legend: the measure the colour stands for, and its bins */}
-      <View testID="activity-heatmap-legend" style={styles.legend}>
-        <Txt role="captionBold" tone="secondary" dense>
-          {t('stats.dailyTime')}
-        </Txt>
-        <ChartKey
-          isDark={isDark}
-          maxFontSizeMultiplier={DENSE_TEXT_SCALE}
-          testID="activity-heatmap-bins"
-          entries={LEGEND_BINS.map((key, idx) => ({
-            kind: 'cell' as const,
-            color: intensityColors[idx + 1],
-            size: CELL_SIZE,
-            label: t(key),
-          }))}
-        />
+      <View style={styles.legendRow}>
+        <View testID="activity-heatmap-legend" style={styles.legend}>
+          <Txt role="captionBold" tone="secondary" dense>
+            {t('stats.dailyTime')}
+          </Txt>
+          <ChartKey
+            isDark={isDark}
+            maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+            testID="activity-heatmap-bins"
+            entries={LEGEND_BINS.map((key, idx) => ({
+              kind: 'cell' as const,
+              color: intensityColors[idx + 1],
+              size: CELL_SIZE,
+              label: t(key),
+            }))}
+          />
+        </View>
+        <ChartShowDataButton table={reading.table} testID="activity-heatmap-plot" flush />
       </View>
     </View>
   );
@@ -696,6 +740,14 @@ export function ActivityHeatmap({
 
 const styles = StyleSheet.create({
   container: {},
+  panel: {
+    marginTop: spacing.xs,
+    rowGap: spacing.xs,
+  },
+  panelCells: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
   partial: {
     ...typography.caption,
     color: colors.textSecondary,
@@ -717,15 +769,11 @@ const styles = StyleSheet.create({
   textDark: {
     color: darkColors.textSecondary,
   },
-  // A month name with the year above it at January.
+  // A month name, or its year at January.
   monthLabels: {
-    height: 2 * typography.caption.lineHeight,
+    height: typography.caption.lineHeight,
     position: 'relative',
     marginBottom: spacing.xs,
-  },
-  monthLabelContainer: {
-    position: 'absolute',
-    bottom: 0,
   },
   yearLabel: {
     ...typography.captionBold,
@@ -742,12 +790,19 @@ const styles = StyleSheet.create({
     textAlign: 'right',
     lineHeight: HEATMAP_PITCH,
   },
+  legendRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: spacing.sm,
+    columnGap: spacing.sm,
+    rowGap: spacing.xs,
+  },
   legend: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     alignItems: 'center',
-    justifyContent: 'flex-end',
-    marginTop: spacing.sm,
     columnGap: spacing.sm,
     rowGap: spacing.xs,
   },

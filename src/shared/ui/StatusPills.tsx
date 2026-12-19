@@ -9,7 +9,7 @@ import { useTranslation } from 'react-i18next';
 import { FfiSourceKind } from 'veloqrs';
 
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { useNetwork } from '@/shared/app/NetworkContext';
+import { useIsOnline, useNetwork } from '@/shared/app/NetworkContext';
 import { formatClockOrDate } from '@/shared/format/format';
 import { SOURCE_NAME_KEY } from '@/shared/format/syncErrorReason';
 import { useSyncHealth } from '@/shared/native/useSyncHealth';
@@ -46,10 +46,10 @@ export function OfflinePill() {
  * offline, and draws nothing signed out or in demo mode, where there is no
  * account sync.
  */
-function usePausedSync(): { until: number; source: FfiSourceKind | null } | null {
+export function usePausedSync(): { until: number; source: FfiSourceKind | null } | null {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const isDemoMode = useAuthStore((s) => s.isDemoMode);
-  const { isOnline } = useNetwork();
+  const isOnline = useIsOnline();
   const { pausedUntilMs, pausedSource } = useSyncHealth();
 
   if (!isAuthenticated || isDemoMode || !isOnline || pausedUntilMs === null) return null;

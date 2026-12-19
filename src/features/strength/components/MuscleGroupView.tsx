@@ -239,7 +239,7 @@ export function MuscleGroupView({
           <View style={styles.detailExList}>
             {muscleDetail.exercises.map((ex, idx) => (
               <View key={`${ex.name}-${idx}`} style={styles.detailExItem}>
-                <View style={styles.detailExNameRow}>
+                <UiStack row gap="xs">
                   <View
                     style={[
                       styles.detailExDot,
@@ -250,7 +250,7 @@ export function MuscleGroupView({
                     ]}
                   />
                   <NameText style={styles.detailExName}>{ex.name}</NameText>
-                </View>
+                </UiStack>
                 <Text style={styles.detailExSub}>
                   {t('activity.muscle.setCount', { count: ex.sets })} ·{' '}
                   {t('activity.muscle.repsCount', { count: ex.reps })}
@@ -334,11 +334,6 @@ const makeStyles = (palette: Palette) =>
     },
     detailExItem: {
       marginBottom: spacing.xs,
-    },
-    detailExNameRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.xs,
     },
     detailExDot: {
       width: sizes.dotSm,

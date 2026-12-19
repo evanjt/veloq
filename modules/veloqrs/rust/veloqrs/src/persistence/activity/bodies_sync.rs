@@ -233,8 +233,22 @@ impl PersistentEngine {
         athlete_id: &str,
         rows: &[(String, i64, String)],
         upstream_ids: &[String],
-        mut metrics: Vec<ActivityMetrics>,
+        metrics: Vec<ActivityMetrics>,
     ) -> SqlResult<usize> {
+        self.store_synced_activity_bodies_counted(athlete_id, rows, upstream_ids, metrics)
+            .map(|stored| stored.ambiguous)
+    }
+
+    /// As `store_synced_activity_bodies`, and also says how many stored
+    /// bodies the page changed: rows that held a body before and hold a
+    /// different one after. A rewrite with the same body is not a change.
+    pub fn store_synced_activity_bodies_counted(
+        &mut self,
+        athlete_id: &str,
+        rows: &[(String, i64, String)],
+        upstream_ids: &[String],
+        mut metrics: Vec<ActivityMetrics>,
+    ) -> SqlResult<StoredBodies> {
         if rows.len() != upstream_ids.len() || rows.len() != metrics.len() {
             return Err(rusqlite::Error::InvalidParameterName(
                 "synced activity page lengths differ".into(),
@@ -244,6 +258,7 @@ impl PersistentEngine {
         crate::persistence::begin_write_txn(&self.db)?;
         let mut orphans: Vec<String> = Vec::new();
         let mut ambiguous = 0;
+        let mut changed = 0usize;
         let result = (|| {
             // The keys were chosen before this write took the lock, and an
             // upload can claim an id in between. The claim is read again under
@@ -324,7 +339,13 @@ impl PersistentEngine {
                 rows.iter().zip(upstream_ids).zip(&keeps_original)
             {
                 if !keeps {
+                    let before = stored_raw(&self.db, local_id)?;
                     body.execute(params![local_id, date, raw, athlete_id, upstream_id])?;
+                    if let Some(before) = before
+                        && stored_raw(&self.db, local_id)?.is_some_and(|after| after != before)
+                    {
+                        changed += 1;
+                    }
                     super::super::body_check::stamp(&self.db, local_id)?;
                     stamp_served(&self.db, local_id)?;
                     ride_metrics::take_served_figures(&self.db, local_id)?;
@@ -377,7 +398,7 @@ impl PersistentEngine {
             self.cache_metrics(metric);
         }
         self.invalidate_perf_cache();
-        Ok(ambiguous)
+        Ok(StoredBodies { ambiguous, changed })
     }
 
     /// One activity's untyped body, or None when the engine has not got it.
@@ -408,4 +429,23 @@ impl PersistentEngine {
     pub fn activity_bodies_without_metrics(&self) -> SqlResult<Vec<(String, i64, String)>> {
         super::super::fitness::bodies_without_metrics(&self.db)
     }
+}
+
+/// What a stored page did beyond writing its rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StoredBodies {
+    /// Activities stored on their own because several rows held the same ride.
+    pub ambiguous: usize,
+    /// Stored bodies the page replaced with a different body.
+    pub changed: usize,
+}
+
+fn stored_raw(conn: &rusqlite::Connection, activity_id: &str) -> SqlResult<Option<String>> {
+    use rusqlite::OptionalExtension;
+    conn.query_row(
+        "SELECT raw FROM activity_bodies WHERE activity_id = ?1",
+        [activity_id],
+        |row| row.get(0),
+    )
+    .optional()
 }

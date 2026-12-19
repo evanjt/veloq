@@ -304,9 +304,15 @@ impl ActivityManager {
 
     /// The span of the library the feed's filter bars draw across. The bars
     /// read it rather than a constant, so a library of ten years and one of
-    /// three draw their own range.
-    fn get_feed_filter_bounds(&self) -> Result<crate::FfiFeedFilterBounds, VeloqError> {
-        with_reader_try(crate::persistence::screens::pooled::feed_filter_bounds)
+    /// three draw their own range. Sport families narrow the distance and
+    /// duration bounds to those sports; none takes the whole library.
+    fn get_feed_filter_bounds(
+        &self,
+        sport_families: Vec<crate::FfiSportFamily>,
+    ) -> Result<crate::FfiFeedFilterBounds, VeloqError> {
+        with_reader_try(|conn| {
+            crate::persistence::screens::pooled::feed_filter_bounds(conn, &sport_families)
+        })
     }
 
     /// Display names for a batch of activity ids, for a caller that holds ids

@@ -88,7 +88,6 @@ function ProfileAccountSectionComponent({ athlete }: ProfileAccountSectionProps)
       >
         <Txt style={settingsStyles.actionRowFill}>{t('settings.editProfile')}</Txt>
       </Row>
-
     </SettingsCard>
   );
 }

@@ -249,6 +249,7 @@ fn guarded_write<T>(install: u64, write: impl FnOnce() -> Result<T, String>) -> 
 }
 
 fn run_pass_recount(db_path: &str, install: u64, running: RecountRunning) -> PassRecountReport {
+    let started_at = crate::persistence::attempts::now_ms();
     let thread = std::thread::current().id();
     let opened = PersistentEngine::new_for_push(db_path).and_then(|mut engine| {
         engine.load_for_push()?;
@@ -257,7 +258,7 @@ fn run_pass_recount(db_path: &str, install: u64, running: RecountRunning) -> Pas
     let (report, summary_db) = match opened {
         Ok(mut engine) => {
             let report = engine.recount_every_section(install);
-            record_pass_recount(&engine, &report);
+            record_pass_recount(&engine, &report, started_at);
             (report, Some(engine))
         }
         Err(e) => {
@@ -285,7 +286,7 @@ fn run_pass_recount(db_path: &str, install: u64, running: RecountRunning) -> Pas
     report
 }
 
-fn record_pass_recount(engine: &PersistentEngine, report: &PassRecountReport) {
+fn record_pass_recount(engine: &PersistentEngine, report: &PassRecountReport, started_at: i64) {
     let handled = u32::try_from(report.sections).unwrap_or(u32::MAX);
     record_job_run(
         &engine.db,
@@ -303,5 +304,6 @@ fn record_pass_recount(engine: &PersistentEngine, report: &PassRecountReport) {
             retired: 0,
             failed: 0,
         },
+        Some(started_at),
     );
 }

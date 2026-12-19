@@ -134,6 +134,7 @@ const PATCHED_BY = {
     'screens-sheet-width.js',
     'screens-sheet-hide.js',
     'screens-sheet-scroll.js',
+    'screens-sheet-slide.js',
   ],
 };
 

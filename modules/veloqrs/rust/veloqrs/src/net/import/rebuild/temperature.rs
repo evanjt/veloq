@@ -218,6 +218,7 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
     }
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-temp", move || {
+        let started_at = crate::persistence::attempts::now_ms();
         let mut after = String::new();
         let mut total = Batch::default();
         while let Some(batch) = crate::persistence::with_persistent_engine_for(install, |engine| {
@@ -249,6 +250,7 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
                     retired: 0,
                     failed: total.failed,
                 },
+                Some(started_at),
             );
         });
         if !total.added.is_empty() {

@@ -8,7 +8,12 @@ import { useTranslation } from 'react-i18next';
 import { darkColors, layers, mapPalette, spacing } from '@/theme';
 import { AttributionOverlay, type AttributionOverlayRef } from './AttributionOverlay';
 import { MapSurface, type MapPressEvent, type MapSurfaceRef } from './MapSurface';
-import { MAP_CONTROL_GAP, MAP_CONTROL_SIZE, MapControlButton } from './MapControlButton';
+import {
+  MAP_CONTROL_EDGE,
+  MAP_CONTROL_GAP,
+  MAP_CONTROL_SIZE,
+  MapControlButton,
+} from './MapControlButton';
 import {
   featureCollection,
   lineFeature,
@@ -370,12 +375,12 @@ const styles = StyleSheet.create({
     left: spacing.md,
   },
   styleButton: {
-    right: spacing.md,
+    right: MAP_CONTROL_EDGE,
   },
   controlStack: {
     position: 'absolute',
     // To the left of the style toggle, one control and the gap between two away.
-    right: spacing.md + MAP_CONTROL_SIZE + MAP_CONTROL_GAP,
+    right: MAP_CONTROL_EDGE + MAP_CONTROL_SIZE + MAP_CONTROL_GAP,
     flexDirection: 'row', // Horizontal layout to reduce vertical occlusion
     gap: MAP_CONTROL_GAP,
     zIndex: layers.mapOverlay,

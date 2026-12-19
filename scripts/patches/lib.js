@@ -15,7 +15,11 @@
 //   edits      [shipped, patched] pairs, each applied once
 //   superseded earlier `edits` lists, so a package patched by an earlier revision is read back
 //              to what it ships and brought to the current one
+//   files      in place of the four above, a list of { file, hash, edits, superseded }, for a
+//              patch that has to edit several files of the package together
 //   extraFiles files the patch adds, { file, source }
+//
+// No two patches edit one file: each checks the file's hash with only its own edits taken out.
 const fs = require('node:fs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
@@ -28,11 +32,8 @@ function replaceOnce(source, from, to, changed) {
   return source.slice(0, at) + to + source.slice(at + from.length);
 }
 
-function definePatch(spec) {
-  const { id, label, version, edits } = spec;
-  const changed = `${spec.sourceName} source changed`;
-  const extraFiles = spec.extraFiles ?? [];
-
+/** The edits to one file: patching what the package ships, and reading a patched file back. */
+function defineEdits({ hash: expectedHash, edits, superseded = [] }, changed) {
   const patchOriginal = (source) =>
     edits.reduce(
       (text, [shipped, patched]) => replaceOnce(text, shipped, patched, changed),
@@ -47,15 +48,15 @@ function definePatch(spec) {
       source
     );
   const unpatchSource = (source) =>
-    [...(spec.superseded ?? []), edits].reduce((text, list) => unpatchWith(list, text), source);
+    [...superseded, edits].reduce((text, list) => unpatchWith(list, text), source);
 
-  function patchSource(source, expectedHash = spec.hash) {
-    if (hash(source) === expectedHash) return patchOriginal(source);
+  function patchSource(source, shippedHash = expectedHash) {
+    if (hash(source) === shippedHash) return patchOriginal(source);
     const original = unpatchSource(source);
-    if (hash(original) !== expectedHash) throw new Error(changed);
+    if (hash(original) !== shippedHash) throw new Error(changed);
     const current = patchOriginal(original);
     if (current === source) return source;
-    const earlier = (spec.superseded ?? []).some(
+    const earlier = superseded.some(
       (list) =>
         list.reduce((text, [from, to]) => replaceOnce(text, from, to, changed), original) === source
     );
@@ -63,7 +64,21 @@ function definePatch(spec) {
     return current;
   }
 
-  function applyPatch(root, check = false, expectedHash = spec.hash) {
+  return { patchSource, unpatchSource };
+}
+
+function definePatch(spec) {
+  const { id, label, version } = spec;
+  const changed = `${spec.sourceName} source changed`;
+  const extraFiles = spec.extraFiles ?? [];
+  const files = (
+    spec.files ?? [
+      { file: spec.file, hash: spec.hash, edits: spec.edits, superseded: spec.superseded },
+    ]
+  ).map((file) => ({ ...file, ...defineEdits(file, changed) }));
+  const [first] = files;
+
+  function applyPatch(root, check = false, expectedHash = first.hash) {
     const modules = path.join(root, 'node_modules');
     const entry = path.join(modules, spec.package);
     if (!fs.existsSync(entry)) throw new Error(`${spec.package} is missing`);
@@ -71,13 +86,17 @@ function definePatch(spec) {
     if (found !== version) {
       throw new Error(`${label} requires version ${version}, found ${found}`);
     }
-    const original = fs.readFileSync(path.join(entry, spec.file), 'utf8');
-    const patched = patchSource(original, expectedHash);
+    const edited = files.map((file) => {
+      const target = path.join(entry, file.file);
+      const original = fs.readFileSync(target, 'utf8');
+      const patched = file.patchSource(original, file === first ? expectedHash : file.hash);
+      return { target, source: patched, done: original === patched };
+    });
     const added = extraFiles.map((extra) => {
       const target = path.join(entry, extra.file);
       return { target, source: extra.source, done: readIfPresent(target) === extra.source };
     });
-    const complete = original === patched && added.every((extra) => extra.done);
+    const complete = [...edited, ...added].every((written) => written.done);
     if (check) {
       if (!complete) throw new Error(`${label} is missing`);
       return;
@@ -96,14 +115,19 @@ function definePatch(spec) {
       fs.mkdirSync(path.dirname(extra.target), { recursive: true });
       fs.writeFileSync(extra.target, extra.source);
     }
-    fs.writeFileSync(path.join(entry, spec.file), patched);
+    for (const file of edited) fs.writeFileSync(file.target, file.source);
   }
 
   return {
-    patchSource,
-    unpatchSource,
+    patchSource: first.patchSource,
+    unpatchSource: first.unpatchSource,
     applyPatch,
-    FILE: spec.file,
+    FILE: first.file,
+    FILES: files.map(({ file, patchSource, unpatchSource }) => ({
+      file,
+      patchSource,
+      unpatchSource,
+    })),
     VERSION: version,
     PACKAGE: spec.package,
   };

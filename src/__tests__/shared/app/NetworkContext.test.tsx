@@ -23,9 +23,9 @@ import {
   NetworkProvider,
   OFFLINE_BANNER_DELAY_MS,
   OFFLINE_DEBOUNCE_MS,
-  OFFLINE_PILL_HOLD_MS,
   useNetwork,
 } from '@/shared/app/NetworkContext';
+import { NOTICE_HOLD_MS } from '@/shared/ui/syncPillVisible';
 
 const mockSetNetworkOnline = jest.fn();
 const mockReturnPushed = jest.fn();
@@ -872,7 +872,7 @@ describe('the first reading after a cold boot', () => {
       expect(result.current.offlineIndicator).toBe('pill');
 
       await act(() => {
-        jest.advanceTimersByTime(OFFLINE_PILL_HOLD_MS - 1);
+        jest.advanceTimersByTime(NOTICE_HOLD_MS - 1);
       });
       expect(result.current.offlineIndicator).toBe('pill');
       await act(() => {
@@ -893,7 +893,7 @@ describe('the first reading after a cold boot', () => {
       expect(result.current.offlineIndicator).toBe('none');
 
       await act(() => {
-        jest.advanceTimersByTime(OFFLINE_PILL_HOLD_MS * 2);
+        jest.advanceTimersByTime(NOTICE_HOLD_MS * 2);
       });
       expect(result.current.offlineIndicator).toBe('none');
     });
@@ -904,7 +904,7 @@ describe('the first reading after a cold boot', () => {
         jest.advanceTimersByTime(OFFLINE_DEBOUNCE_MS + OFFLINE_BANNER_DELAY_MS);
       });
       await act(() => {
-        jest.advanceTimersByTime(OFFLINE_PILL_HOLD_MS - 2000);
+        jest.advanceTimersByTime(NOTICE_HOLD_MS - 2000);
       });
       await act(() => getMock().listener!(offline));
       await act(() => {
@@ -920,9 +920,7 @@ describe('the first reading after a cold boot', () => {
     vaultIt('a repeated offline reading in the badge stays the badge', async () => {
       const { result } = await dropOffline();
       await act(() => {
-        jest.advanceTimersByTime(
-          OFFLINE_DEBOUNCE_MS + OFFLINE_BANNER_DELAY_MS + OFFLINE_PILL_HOLD_MS
-        );
+        jest.advanceTimersByTime(OFFLINE_DEBOUNCE_MS + OFFLINE_BANNER_DELAY_MS + NOTICE_HOLD_MS);
       });
       await act(() => getMock().listener!(offline));
       await act(() => {

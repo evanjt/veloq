@@ -22,6 +22,18 @@ import { ActivityMapView } from '@/features/maps/components/ActivityMapView';
 import type { LatLng } from '@/shared/geo/polyline';
 import { renderStaged } from '@/__tests__/__shared__/stagedRender';
 
+jest.mock('@/shared/ui/ContextMenu', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('@/shared/ui/ContextMenu', [
+    () => require('@/__tests__/__shared__/inlineMenu').contextMenuOpenAtOnce(),
+  ])
+);
+
+jest.mock('react-native-paper', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('react-native-paper', [
+    () => require('@/__tests__/__shared__/inlineMenu').paperWithInlineMenu(),
+  ])
+);
+
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 
 jest.mock('react-i18next', () =>

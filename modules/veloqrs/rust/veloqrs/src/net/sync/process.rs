@@ -73,7 +73,10 @@ pub(crate) fn sync_status() -> FfiSyncStatus {
 
 /// The process-wide sync service.
 pub static SYNC_SERVICE: LazyLock<SyncService> = LazyLock::new(|| {
-    SyncService::starting_with(|force| start_full_sync(force).outcome, start_window_sync)
+    SyncService::starting_with(
+        |force, cause| start_full_sync_for(force, cause).outcome,
+        start_window_sync_for,
+    )
 });
 
 /// The connection came back. Pushed from the FFI on the online edge.

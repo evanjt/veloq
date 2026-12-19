@@ -15,6 +15,8 @@ import { stubHardwareBack, type HardwareBack } from '@/__tests__/__shared__/hard
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { ActivityIndicator, StyleSheet } from 'react-native';
 import { WeeklySummary } from '@/features/stats/components/WeeklySummary';
+import { Shimmer } from '@/shared/ui';
+import { spacing, typography } from '@/theme';
 import { StrengthTab } from '@/features/insights/components/StrengthTab';
 import BestEffortsScreen from '@/app/best-efforts';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
@@ -674,6 +676,26 @@ vaultDescribe('SectionDetailMap', () => {
           screen.getAllByTestId('weekly-summary-skeleton-cell', { includeHiddenElements: true })
         ).toHaveLength(4);
         expectNoSpinner();
+      });
+
+      it('sizes each cell to the tile it becomes and leaves nothing under the last row', async () => {
+        await render(
+          withQueries(
+            <WithScreenRead>{(training) => <WeeklySummary training={training} />}</WithScreenRead>
+          )
+        );
+
+        const cells = screen.getAllByTestId('weekly-summary-skeleton-cell', {
+          includeHiddenElements: true,
+        });
+        const [value, label] = within(cells[0]!).UNSAFE_getAllByType(Shimmer);
+        expect(value!.props.height).toBe(typography.statsValue.lineHeight);
+        expect(label!.props.height).toBe(typography.label.lineHeight);
+        const cellStyle = StyleSheet.flatten(cells[3]!.props.style);
+        expect(cellStyle.marginBottom).toBeUndefined();
+        expect(StyleSheet.flatten(cells[0]!.parent!.parent!.props.style)).toMatchObject({
+          rowGap: spacing.sm,
+        });
       });
     });
 

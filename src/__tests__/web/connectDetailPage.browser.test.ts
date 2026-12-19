@@ -50,133 +50,141 @@ const boxOf = (selector: string) => `(() => {
 })()`;
 
 const PAGES = [
-  { name: 'route', hash: '#/route/route-0', table: '#route-attempts' },
-  { name: 'section', hash: '#/section/section-0', table: '#section-laps' },
+  { name: 'route', hash: '#/route/route-0', table: '#route-attempts', inFirstWindow: true },
+  // The section page draws its statistics panels between the hero row and the laps tabs.
+  { name: 'section', hash: '#/section/section-0', table: '#section-laps', inFirstWindow: false },
 ];
 
 const chromium = findChromium();
 
-describeWithChromium.each(PAGES)('the $name page at 1920 by 1080', ({ hash, table }) => {
-  let page: { dir: string; remove: () => void };
-  let browser: ConnectBrowser;
-  let connect: ConnectPage;
+describeWithChromium.each(PAGES)(
+  'the $name page at 1920 by 1080',
+  ({ hash, table, inFirstWindow }) => {
+    let page: { dir: string; remove: () => void };
+    let browser: ConnectBrowser;
+    let connect: ConnectPage;
 
-  beforeAll(() => {
-    page = buildPage();
-  }, TIMEOUT_MS);
+    beforeAll(() => {
+      page = buildPage();
+    }, TIMEOUT_MS);
 
-  afterAll(() => page.remove());
+    afterAll(() => page.remove());
 
-  beforeEach(async () => {
-    browser = await launchConnectBrowser(chromium as string, page.dir);
-    connect = await browser.open(
-      demoScript({
-        browserFingerprint: BROWSER,
-        phoneFingerprint: PHONE,
-        phoneProof: await proof(SECRET, 'phone', BROWSER, PHONE),
-      }),
-      undefined,
-      SIZE
+    beforeEach(async () => {
+      browser = await launchConnectBrowser(chromium as string, page.dir);
+      connect = await browser.open(
+        demoScript({
+          browserFingerprint: BROWSER,
+          phoneFingerprint: PHONE,
+          phoneProof: await proof(SECRET, 'phone', BROWSER, PHONE),
+        }),
+        undefined,
+        SIZE
+      );
+      await connect.until(CONNECTED, TIMEOUT_MS);
+      await connect.evaluate(`location.hash = ${JSON.stringify(hash)}`);
+    }, TIMEOUT_MS);
+
+    const ready = () =>
+      connect.until(
+        `document.querySelectorAll('${table} tbody tr[data-row]').length > 3`,
+        READY_MS
+      );
+
+    afterEach(async () => {
+      expect(connect.errors()).toEqual([]);
+      await browser.close();
+    });
+
+    it(
+      'draws the header above a hero row with the map beside the chart, and the attempts below it',
+      async () => {
+        await ready();
+        expect(
+          await connect.evaluate<boolean>(`document.querySelector('#detail-header') !== null`)
+        ).toBe(true);
+        const header = await connect.evaluate<Box>(boxOf('#detail-header'));
+        const map = await connect.evaluate<Box>(boxOf('#detail-hero #detail-map'));
+        const chart = await connect.evaluate<Box>(boxOf('#detail-hero #detail-chart'));
+        expect(header.bottom).toBeLessThanOrEqual(map.top + 0.5);
+        expect(map.right).toBeLessThanOrEqual(chart.left + 0.5);
+        expect(Math.abs(map.top - chart.top)).toBeLessThanOrEqual(1);
+        expect(map.width).toBeLessThan(chart.width);
+        expect(map.height).toBeGreaterThanOrEqual(360);
+        expect(map.height).toBeLessThanOrEqual(0.42 * SIZE.height + 1);
+        expect(
+          await connect.evaluate<boolean>(
+            `document.querySelector('#detail-hero #detail-chart figure.chart') !== null`
+          )
+        ).toBe(true);
+
+        const attempts = await connect.evaluate<Box>(boxOf(table));
+        expect(attempts.top).toBeGreaterThanOrEqual(map.bottom - 0.5);
+        if (inFirstWindow) expect(attempts.top).toBeLessThan(SIZE.height);
+        expect(attempts.width).toBeGreaterThanOrEqual(map.width + chart.width - 2);
+      },
+      TIMEOUT_MS
     );
-    await connect.until(CONNECTED, TIMEOUT_MS);
-    await connect.evaluate(`location.hash = ${JSON.stringify(hash)}`);
-  }, TIMEOUT_MS);
 
-  const ready = () =>
-    connect.until(`document.querySelectorAll('${table} tbody tr[data-row]').length > 3`, READY_MS);
+    it(
+      'keeps the map inside its card, so the attempts row is what the pointer reaches',
+      async () => {
+        await ready();
+        const map = await connect.evaluate<Box>(boxOf('#detail-map'));
+        const pane = await connect.evaluate<Box>(boxOf('#detail-map .map-pane'));
+        expect(pane.left).toBeGreaterThanOrEqual(map.left - 0.5);
+        expect(pane.top).toBeGreaterThanOrEqual(map.top - 0.5);
+        expect(pane.right).toBeLessThanOrEqual(map.right + 0.5);
+        expect(pane.bottom).toBeLessThanOrEqual(map.bottom + 0.5);
 
-  afterEach(async () => {
-    expect(connect.errors()).toEqual([]);
-    await browser.close();
-  });
-
-  it(
-    'draws the header above a hero row with the map beside the chart, and the attempts below it',
-    async () => {
-      await ready();
-      expect(
-        await connect.evaluate<boolean>(`document.querySelector('#detail-header') !== null`)
-      ).toBe(true);
-      const header = await connect.evaluate<Box>(boxOf('#detail-header'));
-      const map = await connect.evaluate<Box>(boxOf('#detail-hero #detail-map'));
-      const chart = await connect.evaluate<Box>(boxOf('#detail-hero #detail-chart'));
-      expect(header.bottom).toBeLessThanOrEqual(map.top + 0.5);
-      expect(map.right).toBeLessThanOrEqual(chart.left + 0.5);
-      expect(Math.abs(map.top - chart.top)).toBeLessThanOrEqual(1);
-      expect(map.width).toBeLessThan(chart.width);
-      expect(map.height).toBeGreaterThanOrEqual(360);
-      expect(map.height).toBeLessThanOrEqual(0.42 * SIZE.height + 1);
-      expect(
-        await connect.evaluate<boolean>(
-          `document.querySelector('#detail-hero #detail-chart figure.chart') !== null`
-        )
-      ).toBe(true);
-
-      const attempts = await connect.evaluate<Box>(boxOf(table));
-      expect(attempts.top).toBeGreaterThanOrEqual(map.bottom - 0.5);
-      expect(attempts.top).toBeLessThan(SIZE.height);
-      expect(attempts.width).toBeGreaterThanOrEqual(map.width + chart.width - 2);
-    },
-    TIMEOUT_MS
-  );
-
-  it(
-    'keeps the map inside its card, so the attempts row is what the pointer reaches',
-    async () => {
-      await ready();
-      const map = await connect.evaluate<Box>(boxOf('#detail-map'));
-      const pane = await connect.evaluate<Box>(boxOf('#detail-map .map-pane'));
-      expect(pane.left).toBeGreaterThanOrEqual(map.left - 0.5);
-      expect(pane.top).toBeGreaterThanOrEqual(map.top - 0.5);
-      expect(pane.right).toBeLessThanOrEqual(map.right + 0.5);
-      expect(pane.bottom).toBeLessThanOrEqual(map.bottom + 0.5);
-
-      expect(
-        await connect.evaluate<boolean>(
-          `(() => {
+        expect(
+          await connect.evaluate<boolean>(
+            `(() => {
             const row = document.querySelector('${table} tbody tr[data-row]');
+            row.scrollIntoView({ block: 'center' });
             const r = row.getBoundingClientRect();
             const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
             return at !== null && row.contains(at);
           })()`
-        )
-      ).toBe(true);
-    },
-    TIMEOUT_MS
-  );
+          )
+        ).toBe(true);
+      },
+      TIMEOUT_MS
+    );
 
-  it(
-    'writes the chart view into the address when it is switched',
-    async () => {
-      await ready();
-      await connect.evaluate(
-        `[...document.querySelectorAll('#detail-chart [data-kit=segmented] button')].find((b) => b.getAttribute('aria-checked') !== 'true' && /spread/i.test(b.textContent)).click()`
-      );
-      await connect.until(`location.hash.includes('view=spread')`);
-      await connect.until(
-        `document.querySelector('#detail-chart figure.chart .mark-bar') !== null`
-      );
-    },
-    TIMEOUT_MS
-  );
-
-  it(
-    'draws compared attempts as map layers and no overlay element',
-    async () => {
-      await ready();
-      const click = (at: number, ctrlKey: boolean) =>
-        connect.evaluate(
-          `document.querySelectorAll('${table} tbody tr[data-row]')[${at}].dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: ${ctrlKey} }))`
+    it(
+      'writes the chart view into the address when it is switched',
+      async () => {
+        await ready();
+        await connect.evaluate(
+          `[...document.querySelectorAll('#detail-chart [data-kit=segmented] button')].find((b) => b.getAttribute('aria-checked') !== 'true' && /spread/i.test(b.textContent)).click()`
         );
-      await click(0, false);
-      await click(1, true);
-      await connect.until(
-        `document.querySelectorAll('${table} tr[aria-selected="true"]').length === 2`
-      );
-      expect(
-        await connect.evaluate<boolean>(`document.querySelector('#compare-overlay') === null`)
-      ).toBe(true);
-    },
-    TIMEOUT_MS
-  );
-});
+        await connect.until(`location.hash.includes('view=spread')`);
+        await connect.until(
+          `document.querySelector('#detail-chart figure.chart .mark-bar') !== null`
+        );
+      },
+      TIMEOUT_MS
+    );
+
+    it(
+      'draws compared attempts as map layers and no overlay element',
+      async () => {
+        await ready();
+        const click = (at: number, ctrlKey: boolean) =>
+          connect.evaluate(
+            `document.querySelectorAll('${table} tbody tr[data-row]')[${at}].dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: ${ctrlKey} }))`
+          );
+        await click(0, false);
+        await click(1, true);
+        await connect.until(
+          `document.querySelectorAll('${table} tr[aria-selected="true"]').length === 2`
+        );
+        expect(
+          await connect.evaluate<boolean>(`document.querySelector('#compare-overlay') === null`)
+        ).toBe(true);
+      },
+      TIMEOUT_MS
+    );
+  }
+);

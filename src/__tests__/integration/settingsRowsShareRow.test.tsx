@@ -13,7 +13,7 @@
 
 import React from 'react';
 import { Platform, StyleSheet } from 'react-native';
-import { fireEvent, render } from '@testing-library/react-native';
+import { fireEvent, render, within } from '@testing-library/react-native';
 
 import { layout, typography } from '@/theme';
 import { CacheManagementPanel } from '@/features/settings/components/CacheManagementPanel';
@@ -161,7 +161,14 @@ describe('chevrons on the settings screens', () => {
       useAuthStore.setState({ authMethod: 'oauth' });
       const tree = await render(<SupportSection />);
       expectOnlyRowChevrons(tree, 0);
-      expect(tree.getAllByTestId('row-external', { includeHiddenElements: true })).toHaveLength(4);
+      expect(tree.getAllByTestId('row-external', { includeHiddenElements: true })).toHaveLength(3);
+      for (const id of ['support-review', 'support-forum']) {
+        expect(
+          within(tree.getByTestId(id)).getAllByTestId('row-external', {
+            includeHiddenElements: true,
+          })
+        ).toHaveLength(1);
+      }
     }
   );
 

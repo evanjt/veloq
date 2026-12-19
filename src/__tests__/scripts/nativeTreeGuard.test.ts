@@ -71,6 +71,8 @@ const screensHide = require('../../../scripts/patches/screens-sheet-hide');
 
 const screensScroll = require('../../../scripts/patches/screens-sheet-scroll');
 
+const screensSlide = require('../../../scripts/patches/screens-sheet-slide');
+
 const script = path.join(projectRoot, 'scripts/check-native-tree.mjs');
 
 const packageJson = JSON.parse(fs.readFileSync(path.join(projectRoot, 'package.json'), 'utf8')) as {
@@ -241,7 +243,8 @@ describe('nativeTreeGuard', () => {
    * tree through. It also refuses an installation whose screens sheet width patch
    * never ran, since that build draws every sheet across the full width of a tablet,
    * one whose sheet scroll patch never ran, since a card pushed into a sheet then
-   * cannot scroll on Android.
+   * cannot scroll on Android, and one whose sheet slide patch never ran, since nothing then
+   * follows the Android sheet between its stops.
    */
 
   afterAll(() => {
@@ -376,13 +379,14 @@ describe('nativeTreeGuard', () => {
     /**
      * The installed screens package's patched files copied into `root`, each patched or as it
      * ships: the sheet width patch per `patched`, the sheet hide patch per `hidePatched`, the
-     * sheet scroll patch per `scrollPatched`.
+     * sheet scroll patch per `scrollPatched`, the sheet slide patch per `slidePatched`.
      */
     function installScreens(
       root: string,
       patched: boolean,
       hidePatched: boolean = patched,
-      scrollPatched: boolean = patched
+      scrollPatched: boolean = patched,
+      slidePatched: boolean = patched
     ): void {
       const from = path.join(projectRoot, 'node_modules', 'react-native-screens');
       const to = path.join(root, 'node_modules', 'react-native-screens');
@@ -406,6 +410,15 @@ describe('nativeTreeGuard', () => {
       );
       fs.writeFileSync(path.join(to, screensScroll.FILE), layout);
       if (scrollPatched) screensScroll.applyPatch(root);
+      for (const edits of screensSlide.FILES as {
+        file: string;
+        unpatchSource(source: string): string;
+      }[]) {
+        fs.mkdirSync(path.dirname(path.join(to, edits.file)), { recursive: true });
+        const shipped = edits.unpatchSource(fs.readFileSync(path.join(from, edits.file), 'utf8'));
+        fs.writeFileSync(path.join(to, edits.file), shipped);
+      }
+      if (slidePatched) screensSlide.applyPatch(root);
     }
 
     vaultIt('lets an installation carrying the screens sheet width patch through', () => {
@@ -449,6 +462,17 @@ describe('nativeTreeGuard', () => {
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('sheet scroll patch');
       expect(result.stderr).toContain('node scripts/patches/screens-sheet-scroll.js');
+    });
+
+    vaultIt('refuses an installation whose screens sheet slide patch never ran', () => {
+      const { main } = pair();
+      installScreens(main, true, true, true, false);
+
+      const result = check(main);
+
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('sheet slide patch');
+      expect(result.stderr).toContain('node scripts/patches/screens-sheet-slide.js');
     });
 
     it('refuses an installation lacking a patch the registry lists, naming its consequence', () => {
@@ -572,5 +596,147 @@ module.exports = [{
 
       expect(check(root).status).toBe(0);
     });
+  });
+});
+
+describe('the screens sheet slide patch', () => {
+  /**
+   * Scenario: Material's Android sheet behaviour reports its position along the slide to every
+   * callback as it moves, and react-native-screens drops it: both of its callbacks leave `onSlide`
+   * empty and the screen emits only the settled detent. Anything that should follow the finger
+   * between two stops has nothing to read until the sheet settles.
+   *
+   * Expected behaviour: the install-time patch gives the Android screen a sheet slide event carrying
+   * the offset, registers it with the view manager and with the Fabric spec under one name, applies
+   * once, changes nothing on a second run, and refuses a package version or source it was not
+   * written against.
+   */
+  const { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } = fs;
+  const { dirname, join } = path;
+  const { tmpdir } = os;
+
+  type Edits = {
+    file: string;
+    patchSource(source: string): string;
+    unpatchSource(source: string): string;
+  };
+
+  const { applyPatch, FILES, EXTRA_FILES, VERSION } =
+    require('../../../scripts/patches/screens-sheet-slide') as {
+      applyPatch(root: string, check?: boolean): void;
+      FILES: Edits[];
+      EXTRA_FILES: { file: string; source: string }[];
+      VERSION: string;
+    };
+
+  const packageRoot = (root: string) => join(root, 'node_modules/react-native-screens');
+
+  /** Each edited file as the pinned package ships it, whether or not this install was patched. */
+  const shipped = new Map(
+    FILES.map((edits) => [
+      edits.file,
+      edits.unpatchSource(readFileSync(join(packageRoot(projectRoot), edits.file), 'utf8')),
+    ])
+  );
+
+  /** The patch's edits to the one file whose path `name` matches. */
+  const editsOf = (name: RegExp): Edits => FILES.find((edits) => name.test(edits.file))!;
+  const patchedOf = (edits: Edits): string => edits.patchSource(shipped.get(edits.file)!);
+  const patched = (name: RegExp): string => patchedOf(editsOf(name));
+  const extra = (name: RegExp): string =>
+    EXTRA_FILES.find((added) => name.test(added.file))!.source;
+
+  function fixture(version: string = VERSION, sources: Map<string, string> = shipped): string {
+    const root = mkdtempSync(join(tmpdir(), 'screens-sheet-slide-'));
+    const entry = packageRoot(root);
+    mkdirSync(entry, { recursive: true });
+    writeFileSync(join(entry, 'package.json'), JSON.stringify({ version }));
+    for (const [file, source] of sources) {
+      mkdirSync(dirname(join(entry, file)), { recursive: true });
+      writeFileSync(join(entry, file), source);
+    }
+    return root;
+  }
+
+  const read = (root: string, file: string) => readFileSync(join(packageRoot(root), file), 'utf8');
+
+  vaultIt('reports the sheet’s slide offset from the screen as one event the spec declares', () => {
+    const screen = patched(/\/Screen\.kt$/);
+    const manager = patched(/\/ScreenViewManager\.kt$/);
+    const spec = patched(/\/fabric\/ScreenNativeComponent\.ts$/);
+    const event = extra(/\/SheetSlideEvent\.kt$/);
+    const observer = extra(/\/SheetSlideObserver\.kt$/);
+
+    expect(screen).toMatch(/sheetBehavior\?\.addBottomSheetCallback\(sheetSlideObserver\)/);
+    expect(observer).toMatch(/override fun onSlide\([^)]*slideOffset: Float[^)]*\)/);
+    expect(observer).toMatch(/SheetSlideEvent\([^)]*slideOffset/);
+    expect(event).toMatch(/const val EVENT_NAME = "topSheetSlide"/);
+    expect(event).toMatch(/putDouble\("offset", offset\.toDouble\(\)\)/);
+    expect(manager).toMatch(
+      /SheetSlideEvent\.EVENT_NAME to hashMapOf\("registrationName" to "onSheetSlide"\)/
+    );
+    expect(spec).toMatch(/onSheetSlide\?:\s*\|?\s*CT\.DirectEventHandler<SheetSlideEvent>/);
+    expect(spec).toMatch(/type SheetSlideEvent = Readonly<\{\s*offset: CT\.Float;\s*\}>/);
+    for (const edits of FILES) {
+      const source = shipped.get(edits.file)!;
+      expect(edits.unpatchSource(edits.patchSource(source))).toBe(source);
+    }
+  });
+
+  vaultIt('patches the installed package once and a second install changes nothing', () => {
+    const root = fixture();
+    try {
+      expect(() => applyPatch(root, true)).toThrow('sheet slide patch is missing');
+
+      applyPatch(root);
+      const first = FILES.map((edits) => read(root, edits.file));
+      FILES.forEach((edits, at) => expect(first[at]).toBe(patchedOf(edits)));
+      for (const added of EXTRA_FILES) expect(read(root, added.file)).toBe(added.source);
+      expect(() => applyPatch(root, true)).not.toThrow();
+
+      applyPatch(root);
+      FILES.forEach((edits, at) => expect(read(root, edits.file)).toBe(first[at]));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  vaultIt('refuses an install with one of its files left as the package ships it', () => {
+    const root = fixture();
+    try {
+      applyPatch(root);
+      const spec = editsOf(/\/fabric\/ScreenNativeComponent\.ts$/);
+      writeFileSync(join(packageRoot(root), spec.file), shipped.get(spec.file)!);
+
+      expect(() => applyPatch(root, true)).toThrow('sheet slide patch is missing');
+      applyPatch(root);
+      expect(read(root, spec.file)).toBe(patchedOf(spec));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  vaultIt('refuses another package version and leaves the files as they were', () => {
+    const root = fixture('4.29.0');
+    try {
+      expect(() => applyPatch(root)).toThrow(VERSION);
+      for (const edits of FILES) expect(read(root, edits.file)).toBe(shipped.get(edits.file));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  vaultIt('refuses a source whose hash differs and writes none of the files', () => {
+    const manager = editsOf(/\/ScreenViewManager\.kt$/);
+    const drifted = new Map(shipped);
+    drifted.set(manager.file, `${shipped.get(manager.file)}\n`);
+    const root = fixture(VERSION, drifted);
+    try {
+      expect(() => applyPatch(root)).toThrow('source changed');
+      expect(() => applyPatch(root, true)).toThrow('source changed');
+      for (const edits of FILES) expect(read(root, edits.file)).toBe(drifted.get(edits.file));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });

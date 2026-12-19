@@ -47,9 +47,7 @@ import {
   useTerrainFallback,
   buildSubjectTerrain,
   HIGHLIGHT_THROTTLE_MS,
-  MapLayersMenu,
   type MapStyleType,
-  layersMenuPlacement,
   useDetailLayers,
   detailMapLayerRows,
   getStyleIcon,
@@ -534,18 +532,14 @@ export function RouteMapView({
           width={controlsWidth}
           layersOpen={layersMenu.open}
           onToggleLayers={layersMenu.toggle}
+          layersMenu={{
+            testID: 'route-map-layers-menu',
+            rows: menuRows,
+            isDark,
+            onClose: layersMenu.close,
+          }}
           bearing={bearingAnim}
           onResetOrientation={resetOrientation}
-        />
-      ) : null}
-      {interactive && layersMenu.open ? (
-        <MapLayersMenu
-          testID="route-map-layers-menu"
-          backdropTestID="route-map-layers-backdrop"
-          rows={menuRows}
-          isDark={isDark}
-          onClose={layersMenu.close}
-          {...layersMenuPlacement(overlayTop, 0, layout.cardMargin)}
         />
       ) : null}
       {/* The layers drawn over the route's own line, named. */}

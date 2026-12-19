@@ -2,10 +2,10 @@
  * The one place a running sync reports its step, as a status pill in the
  * floating stack, so it shows on every route.
  *
- * A routine check stays quiet. The pill shows once a sync has run past the
- * grace period or a step reports how many items it is fetching. Once the
- * metadata sync has settled, the GPS download the engine carries on with shows
- * here too, counted, on the same grace period.
+ * A routine check stays quiet: before the notice threshold the jobs mark's
+ * ring is the only sign of a sync, and the pill shows once the sync has run
+ * past it. Once the metadata sync has settled, the GPS download the engine
+ * carries on with shows here too, counted, on the same threshold.
  *
  * It is the status pill like any other, on the raised surface, and its one
  * blue is the ring's turning arc in the on colour over the track. The ring
@@ -17,25 +17,17 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { StyleSheet } from 'react-native';
-import Animated, {
-  cancelAnimation,
-  useAnimatedStyle,
-  useSharedValue,
-  withRepeat,
-  withTiming,
-} from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
-import { SyncState, type SyncStatus } from 'veloqrs';
+import { SyncState } from 'veloqrs';
 
-import { useTheme } from '@/shared/app';
-import { useReduceMotion } from './reduceMotion';
 import { FloatingPill } from './FloatingPill';
 import { formatSyncProgressParts, formatTrackProgressParts } from '@/shared/format/syncProgress';
 import { useSyncStatus, useTrackStage } from '@/shared/native/useSyncStatus';
 import { useSyncPillYielded } from './syncPillYield';
-import { SYNC_PILL_GRACE_MS, syncPillVisible } from './syncPillVisible';
-import { colors, darkColors, duration, easing, iconSize, stroke } from '@/theme';
+import { SYNC_NOTICE_THRESHOLD_MS } from './syncPillVisible';
+import { useSyncIndicator } from './useSyncIndicator';
+import { duration, iconSize } from '@/theme';
+import { SpinningRing } from './SpinningRing';
 
 /** The least time one step's line stays on screen before the next replaces it. */
 export const SYNC_MESSAGE_HOLD_MS = duration.hold;
@@ -74,64 +66,27 @@ function useHeldLine(latest: SyncLine | null): SyncLine | null {
 }
 
 function SyncMark() {
-  const { isDark } = useTheme();
-  const palette = isDark ? darkColors : colors;
-  const reduceMotion = useReduceMotion();
-  const turn = useSharedValue(0);
-
-  useEffect(() => {
-    if (reduceMotion) {
-      cancelAnimation(turn);
-      turn.value = 0;
-      return undefined;
-    }
-    turn.value = withRepeat(
-      withTiming(1, { duration: duration.loop, easing: easing.linear }),
-      -1,
-      false
-    );
-    return () => cancelAnimation(turn);
-  }, [reduceMotion, turn]);
-
-  const style = useAnimatedStyle(() => ({ transform: [{ rotate: `${turn.value * 360}deg` }] }));
-
-  return (
-    <Animated.View
-      testID="sync-progress-mark"
-      style={[
-        styles.mark,
-        { borderTopColor: palette.controlOn, borderColor: palette.track },
-        style,
-      ]}
-    />
-  );
+  return <SpinningRing size={iconSize.xs} testID="sync-progress-mark" />;
 }
 
 /**
- * Whether a stretch of work has run past the grace period. One timer starts
- * with `active` and wakes at the end of the grace period, so a stretch that
- * ends sooner never raises the pill.
+ * Whether a stretch of work has run past `afterMs`, the notice threshold unless
+ * another is given. One timer starts with `active` and wakes at the end of that
+ * period, so a stretch that ends sooner never raises the pill or the ring.
  */
-function useGraceElapsed(active: boolean): boolean {
+function useGraceElapsed(active: boolean, afterMs = SYNC_NOTICE_THRESHOLD_MS): boolean {
   const [graced, setGraced] = useState(false);
 
   useEffect(() => {
     if (!active) return undefined;
-    const timer = setTimeout(() => setGraced(true), SYNC_PILL_GRACE_MS);
+    const timer = setTimeout(() => setGraced(true), afterMs);
     return () => {
       clearTimeout(timer);
       setGraced(false);
     };
-  }, [active]);
+  }, [active, afterMs]);
 
   return graced;
-}
-
-/** Whether the running sync has earned its pill. */
-function useSyncPillShown(status: SyncStatus | null): boolean {
-  const syncing = status?.state === SyncState.Syncing;
-  const graced = useGraceElapsed(syncing);
-  return syncPillVisible(status, graced ? SYNC_PILL_GRACE_MS : 0);
 }
 
 export function SyncPill() {
@@ -139,7 +94,7 @@ export function SyncPill() {
   const status = useSyncStatus();
   const stage = useTrackStage();
 
-  const shown = useSyncPillShown(status);
+  const shown = useSyncIndicator() === 'notice';
   // The GPS download carries on after the metadata sync settles, so its line
   // takes the pill then. While a metadata step runs, that step keeps the pill.
   const trackParts = formatTrackProgressParts(stage, t);
@@ -162,12 +117,3 @@ export function SyncPill() {
     />
   );
 }
-
-const styles = StyleSheet.create({
-  mark: {
-    width: iconSize.xs,
-    height: iconSize.xs,
-    borderRadius: iconSize.xs,
-    borderWidth: stroke.two,
-  },
-});

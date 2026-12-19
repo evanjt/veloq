@@ -1,8 +1,8 @@
 import React from 'react';
 import { useLocalSearchParams } from 'expo-router';
-import { ScreenSafeAreaView, ScreenScrollView } from '@/shared/ui';
+import { ScreenSafeAreaView } from '@/shared/ui';
 import { useTheme } from '@/shared/app';
-import { ImportCollection, settingsStyles } from '@/features/settings';
+import { ImportCollection } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function ImportCollectionScreenContent() {
@@ -12,12 +12,10 @@ function ImportCollectionScreenContent() {
 
   return (
     <ScreenSafeAreaView testID="import-collection-screen">
-      <ScreenScrollView contentContainerStyle={settingsStyles.scrollContent}>
-        <ImportCollection
-          isDark={isDark}
-          runId={opened !== undefined && Number.isFinite(opened) ? opened : undefined}
-        />
-      </ScreenScrollView>
+      <ImportCollection
+        isDark={isDark}
+        runId={opened !== undefined && Number.isFinite(opened) ? opened : undefined}
+      />
     </ScreenSafeAreaView>
   );
 }

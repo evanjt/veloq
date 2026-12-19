@@ -331,6 +331,9 @@ pub struct SectionDetectionProgress {
     /// A mid-fold checkpoint still on its way to the evidence row is dropped
     /// from then on, so it can never overwrite the final row.
     pub checkpoints_sealed: Arc<AtomicBool>,
+    /// When the run was built, in epoch milliseconds. The run's history row
+    /// carries it as the start.
+    pub started_at: i64,
 }
 
 impl SectionDetectionProgress {
@@ -342,6 +345,7 @@ impl SectionDetectionProgress {
             unreadable: Arc::new(AtomicU32::new(0)),
             pool_size: Arc::new(AtomicU32::new(0)),
             checkpoints_sealed: Arc::new(AtomicBool::new(false)),
+            started_at: crate::persistence::attempts::now_ms(),
         }
     }
 

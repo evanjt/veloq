@@ -74,7 +74,11 @@ jest.mock('@/shared/native/engine', () => ({
 
 jest.mock('@/shared/app/useAthlete', () => ({ useAthlete: () => ({ data: undefined }) }));
 
-jest.mock('@/features/stats', () => ({ usePaceCurve: () => ({ data: undefined }) }));
+jest.mock('@/features/stats', () => ({
+  usePaceCurve: () => ({ data: undefined }),
+  BEST_EFFORTS_DEFAULT_PERIOD: '6m',
+  bestEffortsHref: (period: string) => `/best-efforts?period=${period}`,
+}));
 
 jest.mock('@/shared/app/useMetricSystem', () => ({ useMetricSystem: () => true }));
 
@@ -272,6 +276,34 @@ describe('SummaryCard', () => {
           const tree = await renderCardWithSeries({ fitnessDelta: undefined });
           expect(tree.queryByTestId('summary-card-fitness-change')).toBeNull();
         });
+      });
+    });
+
+    describe('SummaryCard best efforts trophy', () => {
+      it('draws the outline trophy when nothing is new', async () => {
+        const tree = await renderCardWithSeries({ hasNewBestEfforts: false });
+        expect(tree.getByTestId('summary-card-best-efforts-button')).toBeTruthy();
+        expect(tree.queryByTestId('summary-card-best-efforts-shine')).toBeNull();
+      });
+
+      it('draws the trophy gold inside the shine when a best is new', async () => {
+        const tree = await renderCardWithSeries({ hasNewBestEfforts: true });
+        expect(tree.getByTestId('summary-card-best-efforts-shine')).toBeTruthy();
+        expect(tree.getByLabelText('bestEffortsScreen.titleNew')).toBeTruthy();
+      });
+
+      it('opens Best efforts on its default period without firing the hero press', async () => {
+        const onHeroPress = jest.fn();
+        (router.push as jest.Mock).mockClear();
+        const tree = await renderCardWithSeries({ onHeroPress });
+        await fireEvent.press(tree.getByTestId('summary-card-best-efforts-button'));
+        expect(router.push).toHaveBeenLastCalledWith('/best-efforts?period=6m');
+        expect(onHeroPress).not.toHaveBeenCalled();
+      });
+
+      it('draws no button in the settings preview', async () => {
+        const tree = await renderCardWithSeries({ settingsPreview: true });
+        expect(tree.queryByTestId('summary-card-best-efforts-button')).toBeNull();
       });
     });
 

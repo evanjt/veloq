@@ -481,6 +481,73 @@ pub(super) fn hr_zone_bpm(
     }
 }
 
+/// Every job and sync in flight now, from the state each keeps while it runs:
+/// the sync's slot, the detection slot, the two download passes' phases, the
+/// rebuild's slot and the pass recount's. Sync comes first, then the jobs in
+/// their own order.
+pub(crate) fn running_jobs(pass_recount_running: bool) -> Vec<crate::FfiRunningJob> {
+    use crate::persistence::job_runs::BackgroundJob;
+    let job = |job, phase: Option<&str>, done, total| crate::FfiRunningJob {
+        job,
+        phase: phase.map(str::to_string),
+        done,
+        total,
+        cause: None,
+        started_at: None,
+    };
+    let mut running = Vec::new();
+    if let Some(sync) = crate::net::sync::SYNC_SERVICE.running_sync() {
+        running.push(crate::FfiRunningJob {
+            phase: sync.step.and_then(|step| {
+                serde_json::to_value(step)
+                    .ok()
+                    .and_then(|token| token.as_str().map(str::to_string))
+            }),
+            cause: Some(sync.cause),
+            started_at: sync.started_ms.map(crate::WholeNumber),
+            ..job(BackgroundJob::Sync, None, sync.completed, sync.total)
+        });
+    }
+    if let Ok(Some(detection)) = crate::objects::DetectionManager::new().get_progress() {
+        running.push(job(
+            BackgroundJob::Detection,
+            Some(&detection.phase),
+            detection.completed,
+            detection.total,
+        ));
+    }
+    let elevation = crate::net::elevation_backfill::backfill_progress();
+    if elevation.phase == crate::ffi::FfiElevationBackfillPhase::Fetching {
+        running.push(job(
+            BackgroundJob::ElevationBackfill,
+            Some(elevation.phase.name()),
+            elevation.completed,
+            elevation.total,
+        ));
+    }
+    let stream = crate::net::stream_backfill::stream_backfill_progress();
+    if stream.phase == crate::ffi::FfiStreamBackfillPhase::Fetching {
+        running.push(job(
+            BackgroundJob::StreamBackfill,
+            Some(stream.phase.name()),
+            stream.completed,
+            stream.total,
+        ));
+    }
+    if crate::persistence::cutover::cutover_running() {
+        running.push(job(
+            BackgroundJob::Cutover,
+            Some(crate::persistence::cutover::cutover_phase().name()),
+            0,
+            0,
+        ));
+    }
+    if pass_recount_running {
+        running.push(job(BackgroundJob::PassRecount, None, 0, 0));
+    }
+    running
+}
+
 /// The background jobs' last runs and what they still owe, from one SQLite
 /// snapshot on a connection that holds no engine lock.
 pub fn background_jobs_data(
@@ -506,6 +573,14 @@ pub(crate) fn background_jobs_data_under(
     let left_today = crate::net::governor::share_left(share_today, drawn_today).unwrap_or_default();
     let runs = crate::persistence::job_runs::job_runs(conn)
         .map_err(|error| crate::error::VeloqError::database(error.to_string()))?;
+    let history = crate::persistence::job_runs::job_run_history(
+        conn,
+        crate::persistence::job_runs::HISTORY_SHOWN,
+    )
+    .map_err(|error| crate::error::VeloqError::database(error.to_string()))?;
+    let pass_recount_running = conn
+        .path()
+        .is_some_and(crate::persistence::sections::pass_rule::pass_recount_running);
     let detection_awaiting =
         crate::persistence::sections::pooled::activities_awaiting_detection(conn)
             .ok()
@@ -516,6 +591,8 @@ pub(crate) fn background_jobs_data_under(
     let hold = crate::net::resume::downloads_hold();
     Ok(crate::FfiBackgroundJobsData {
         runs,
+        running: running_jobs(pass_recount_running),
+        history,
         detection_awaiting,
         cutover_owed: crate::persistence::cutover::pooled::cutover_is_owed(conn),
         stream_days_to_finish,
@@ -524,9 +601,7 @@ pub(crate) fn background_jobs_data_under(
         downloads_held_until_ms: hold.map(|hold| hold.until.timestamp_millis() as f64),
         downloads_held_cause: hold.map(|hold| crate::FfiHoldCause::from(hold.cause)),
         daily_limit: crate::net::governor::daily_limit(),
-        pass_recount_running: conn
-            .path()
-            .is_some_and(crate::persistence::sections::pass_rule::pass_recount_running),
+        pass_recount_running,
         ready_many: Some(crate::net::ready_many::READY_MANY.progress())
             .filter(|progress| *progress != Default::default()),
         staged_history: crate::persistence::cutover::pooled::staged_history(conn).map(

@@ -860,8 +860,9 @@ pub fn run_stream_backfill(transport: &Transport, athlete_id: &str) -> StreamBac
 }
 
 fn run_in_slot(_slot: RunGuard, install: u64, session: &LiveSource) -> StreamBackfillRun {
+    let started_at = crate::persistence::attempts::now_ms();
     let run = run_pass(install, session);
-    record_run(install, &run);
+    record_run(install, &run, started_at);
     drop(_slot);
     crate::net::original_backfill::autostart_original_backfill();
     run
@@ -869,7 +870,7 @@ fn run_in_slot(_slot: RunGuard, install: u64, session: &LiveSource) -> StreamBac
 
 /// The pass's one exit: the last-run summary is written here, from the phase
 /// the pass settled on, so no early return can skip it.
-fn record_run(install: u64, run: &StreamBackfillRun) {
+fn record_run(install: u64, run: &StreamBackfillRun, started_at: i64) {
     let ended = match run {
         StreamBackfillRun::Refused => Ended::Refused,
         StreamBackfillRun::Failed(_) => Ended::Failed,
@@ -884,6 +885,7 @@ fn record_run(install: u64, run: &StreamBackfillRun) {
     backfill_pass::record_run(
         install,
         BackgroundJob::StreamBackfill,
+        started_at,
         &ended,
         stream_backfill_progress().phase,
         (STREAM_PHASE_STOPPED, RunOutcome::Stopped),

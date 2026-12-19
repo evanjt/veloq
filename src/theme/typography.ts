@@ -63,6 +63,11 @@ const codeFamily = Platform.select({
   default: 'monospace',
 });
 
+/** A type role's size and line height at `scale` of the role, for a strip that shrinks to fit. */
+export function scaledType(role: { fontSize: number; lineHeight: number }, scale: number) {
+  return { fontSize: role.fontSize * scale, lineHeight: role.lineHeight * scale };
+}
+
 export const typography = {
   // Headlines & Titles
   screenTitle: {

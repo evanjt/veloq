@@ -38,12 +38,14 @@ jest.mock('@/shared/app/NetworkContext', () =>
         isOnline: mockIsOnline,
         offlineIndicator: !mockIsOnline ? 'pill' : 'none',
       }),
+      useIsOnline: () => mockIsOnline,
     }),
     () => ({
       useNetwork: () => ({
         isOnline: !mockOffline,
         offlineIndicator: mockOffline ? 'pill' : 'none',
       }),
+      useIsOnline: () => !mockOffline,
     }),
     () => jest.requireActual('@/shared/app/NetworkContext'),
   ])

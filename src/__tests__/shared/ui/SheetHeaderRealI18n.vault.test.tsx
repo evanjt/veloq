@@ -126,6 +126,8 @@ const SHEETS: Record<
     load: () => React.ComponentType;
     input?: unknown;
     params?: Record<string, string>;
+    /** The testID a sheet that reads before it draws shows once it has. */
+    ready?: string;
     dismiss: Dismiss;
   }
 > = {
@@ -189,7 +191,7 @@ const SHEETS: Record<
   'sheets/strength-set': {
     load: () => require('@/app/sheets/strength-set').default,
     input: { exercise: 0, set: 0, field: 'reps' },
-    dismiss: 'own',
+    dismiss: 'cancel',
   },
   'sheets/strength-import': {
     load: () => require('@/app/sheets/strength-import').default,
@@ -232,6 +234,11 @@ const SHEETS: Record<
   'sheets/chart-data': {
     load: () => require('@/app/sheets/chart-data').default,
     input: { title: 'Kiln output', columns: ['Day', 'Output (W)'], rows: [] },
+    dismiss: 'close',
+  },
+  'sheets/crash-log': {
+    load: () => require('@/app/sheets/crash-log').default,
+    ready: 'crash-log-sheet',
     dismiss: 'close',
   },
   'sheets/strength-pairs-info': {
@@ -380,6 +387,7 @@ async function openRoute(route: string) {
       </MapPreferencesProvider>
     </QueryClientProvider>
   );
+  if (sheet.ready) await screen.findByTestId(sheet.ready);
 }
 
 beforeAll(async () => {

@@ -12,10 +12,9 @@ import {
   screenListInsets,
   readableColumn,
   ScreenSafeAreaView,
-  Spinner,
   useScrollEndInset,
 } from '@/shared/ui';
-import { Stack as UiStack } from '@/shared/ui/Stack';
+import { TabHeaderActions } from '@/shared/ui/TabHeaderActions';
 import { TIME_RANGES } from '@/shared/app/constants';
 import { logScreenRender, logMemory } from '@/shared/debug/renderTimer';
 import { Stack, useLocalSearchParams } from 'expo-router';
@@ -254,7 +253,6 @@ function FitnessScreenContent() {
     decouplingSource,
     training,
     isLoading,
-    isFetching,
     isError,
     error,
     refetch,
@@ -312,19 +310,21 @@ function FitnessScreenContent() {
     ) : null;
 
   // The title is the native header's. Its trailing items are the overflow menu, the best-efforts
-  // link and, while a background fetch runs outside a pull-to-refresh, a spinner beside them.
-  const fetchingInBackground = isFetching && !isRefreshing;
+  // link, after the jobs mark that leads the title bar on every tab.
   const headerOptions = useMemo(
     () => ({
       headerRight: () => (
-        <UiStack row gap="sm">
-          {fetchingInBackground ? <Spinner label={t('common.loading')} /> : null}
+        <TabHeaderActions>
           <FitnessHeaderMenu onEditLayout={editLayout} />
-          <BestEffortsHeaderButton period={timeRange} isNew={hasNewBestEfforts} />
-        </UiStack>
+          <BestEffortsHeaderButton
+            testID="fitness-best-efforts-button"
+            period={timeRange}
+            isNew={hasNewBestEfforts}
+          />
+        </TabHeaderActions>
       ),
     }),
-    [fetchingInBackground, timeRange, hasNewBestEfforts, t, editLayout]
+    [timeRange, hasNewBestEfforts, editLayout]
   );
 
   const tabs = useMemo<SwipeableTab[]>(

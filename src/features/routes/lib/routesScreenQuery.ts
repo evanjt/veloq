@@ -9,7 +9,7 @@
 import { FfiGroupSort, FfiSectionSort, type SectionHiddenFilters } from 'veloqrs';
 
 /** The orders the sections list offers. `nearby` is ranked in Rust. */
-export type SectionsSortOption = 'signature' | 'visits' | 'distance' | 'name' | 'nearby';
+export type SectionsSortOption = 'signature' | 'visits' | 'recent' | 'distance' | 'name' | 'nearby';
 
 /** The orders the routes list offers. `nearby` needs a user location. */
 export type RoutesSortOption = 'activities' | 'distance' | 'name' | 'nearby';
@@ -69,6 +69,8 @@ export function sectionSortFor(option: SectionsSortOption): FfiSectionSort {
       return FfiSectionSort.Distance;
     case 'name':
       return FfiSectionSort.Name;
+    case 'recent':
+      return FfiSectionSort.Last;
     default:
       return FfiSectionSort.Visits;
   }

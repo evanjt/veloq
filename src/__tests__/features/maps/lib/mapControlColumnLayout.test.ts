@@ -11,7 +11,6 @@ import React from 'react';
 import { renderHook } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { layout } from '@/theme';
 import { MAP_CONTROL_GAP, MAP_CONTROL_SIZE } from '@/features/maps/components/MapControlButton';
 import {
   activityMapControlCount,
@@ -28,6 +27,8 @@ const SMALLEST_HERO = Math.round(560 * 0.42);
 const TOP = 48;
 const BUTTON = MAP_CONTROL_SIZE;
 const GAP = MAP_CONTROL_GAP;
+/** The distance from the screen's right edge to the header's trailing button, which the column shares. */
+const HEADER_BUTTON_INSET = 16;
 
 describe('mapControlColumnLayout', () => {
   it('keeps every button inside the hero at the smallest hero height with six buttons', () => {
@@ -40,7 +41,7 @@ describe('mapControlColumnLayout', () => {
   vaultIt('uses one column when the buttons fit', () => {
     const result = mapControlColumnLayout(3, 600, TOP);
     expect(result.columns).toBe(1);
-    expect(result.footprint).toBe(layout.cardMargin + BUTTON + GAP);
+    expect(result.footprint).toBe(HEADER_BUTTON_INSET + BUTTON + GAP);
   });
 
   vaultIt('widens the footprint by one button and gap per extra column', () => {
@@ -91,13 +92,22 @@ vaultDescribe('mapControlSet', () => {
     ]);
   });
 
-  it('draws locate and layers on the Map tab, and the compass after them', () => {
-    expect(mapControlSet('explore', NORTH_UP_FLAT)).toEqual(['locate', 'layers']);
+  it('draws the jobs mark, locate and layers on the Map tab, and the compass after them', () => {
+    expect(mapControlSet('explore', NORTH_UP_FLAT)).toEqual(['jobs', 'locate', 'layers']);
     expect(mapControlSet('explore', { bearing: 90, pitch: 0 })).toEqual([
+      'jobs',
       'locate',
       'layers',
       'compass',
     ]);
+  });
+
+  it('draws the jobs mark on the Map tab only, since every other map sits under a title bar', () => {
+    for (const kind of ['activity', 'detail'] as const) {
+      expect(mapControlSet(kind, { bearing: 90, pitch: 30, fullscreen: true })).not.toContain(
+        'jobs'
+      );
+    }
   });
 
   it('drops locate from the activity map', () => {

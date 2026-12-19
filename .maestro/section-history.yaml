@@ -21,11 +21,13 @@ tags:
 # push. The budget is the runner's, not the workstation's.
 - extendedWaitUntil:
     visible:
-      id: "section-row-.*"
+      id: "section-row-0"
     timeout: 300000
 
+# The first row, not the first id match: a regex can pick a row drawn under the
+# translucent tab bar, where the tap lands on a tab.
 - tapOn:
-    id: "section-row-.*"
+    id: "section-row-0"
 
 - extendedWaitUntil:
     visible:

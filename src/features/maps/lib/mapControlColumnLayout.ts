@@ -3,10 +3,14 @@ import { useCallback, useState } from 'react';
 import { useHeroHeaderBottom } from '@/shared/ui';
 import { layout } from '@/theme';
 import { isNorthUpFlat } from './northUpFlat';
-import { MAP_CONTROL_GAP, MAP_CONTROL_SIZE } from '../components/MapControlButton';
+import {
+  MAP_CONTROL_EDGE,
+  MAP_CONTROL_GAP,
+  MAP_CONTROL_SIZE,
+} from '../components/MapControlButton';
 
 /** A button a map's control column can draw. */
-type MapControlName = 'layers' | 'fullscreen' | 'locate' | 'compass';
+type MapControlName = 'jobs' | 'layers' | 'fullscreen' | 'locate' | 'compass';
 
 /** The kind of map a column sits on. */
 type MapControlKind = 'activity' | 'detail' | 'explore';
@@ -21,16 +25,27 @@ interface MapControlState {
   layers?: boolean;
   /** Whether the full-screen button is drawn. */
   fullscreen?: boolean;
+  /** Whether the Map tab draws the jobs mark. Defaults to true: the tab has no title bar to hold it. */
+  jobs?: boolean;
 }
 
 /**
  * The buttons a map's control column draws, top to bottom. Detail maps (activity, route, section)
- * draw layers and full screen. The Map tab draws locate and layers. The compass comes last and
- * only while the camera is rotated or tilted, so its arrival never moves another button.
+ * draw layers and full screen. The Map tab, which has no title bar, draws the jobs mark first, then
+ * locate and layers. The compass comes last and only while the camera is rotated or tilted, so its
+ * arrival never moves another button.
  */
 export function mapControlSet(kind: MapControlKind, state: MapControlState): MapControlName[] {
-  const { bearing = 0, pitch = 0, compassShown, layers = true, fullscreen = false } = state;
+  const {
+    bearing = 0,
+    pitch = 0,
+    compassShown,
+    layers = true,
+    fullscreen = false,
+    jobs = true,
+  } = state;
   const set: MapControlName[] = [];
+  if (kind === 'explore' && jobs) set.push('jobs');
   if (kind === 'explore') set.push('locate');
   if (layers) set.push('layers');
   if (kind !== 'explore' && fullscreen) set.push('fullscreen');
@@ -100,7 +115,7 @@ export function mapControlColumnLayout(
     columns,
     maxHeight,
     width: columns * step - MAP_CONTROL_GAP,
-    footprint: layout.cardMargin + columns * step,
+    footprint: MAP_CONTROL_EDGE + columns * step,
   };
 }
 

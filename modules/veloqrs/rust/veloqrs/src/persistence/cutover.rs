@@ -1025,6 +1025,7 @@ impl PersistentEngine {
         record_job_run(
             &self.db,
             &cutover_job_run(RunOutcome::Complete, Some(&json)),
+            last_cutover_started_at(&self.db),
         );
         info!("veloqrs: [cutover] Counts written once elevation is decided");
     }
@@ -1409,6 +1410,8 @@ fn run_cutover_claimed_with(
     struct RunGuard {
         announce: bool,
         install: u64,
+        /// When the run started, in epoch milliseconds.
+        started_at: i64,
         /// How the run ended, set where the outcome is in hand. An owed run
         /// that leaves it unset ended on an error.
         ended: Option<(RunOutcome, Option<String>)>,
@@ -1422,8 +1425,9 @@ fn run_cutover_claimed_with(
                 // it finds this run.
                 let (outcome, diff) = self.ended.take().unwrap_or((RunOutcome::Failed, None));
                 let summary = cutover_job_run(outcome, diff.as_deref());
-                let _ =
-                    with_persistent_engine_for(self.install, |e| record_job_run(&e.db, &summary));
+                let _ = with_persistent_engine_for(self.install, |e| {
+                    record_job_run(&e.db, &summary, Some(self.started_at))
+                });
                 // A store made while the run held the regroup slot found it
                 // taken and scheduled nothing, so the run asks for the regroup
                 // it leaves owed. Taken under one hold and started after it,
@@ -1445,6 +1449,7 @@ fn run_cutover_claimed_with(
     let mut guard = RunGuard {
         announce: false,
         install,
+        started_at: crate::persistence::attempts::now_ms(),
         ended: None,
     };
 
@@ -1612,6 +1617,19 @@ fn run_cutover_claimed_with(
     info!("veloqrs: [cutover] Cutover complete in {}ms", run_ms);
     guard.ended = Some((RunOutcome::Complete, Some(diff.clone())));
     Ok(CutoverOutcome::Completed(diff))
+}
+
+/// When the latest cutover run started, from its history row. `None` when the
+/// history holds no cutover row.
+fn last_cutover_started_at(conn: &rusqlite::Connection) -> Option<i64> {
+    conn.query_row(
+        "SELECT started_at FROM job_run_log WHERE job = 'cutover'
+         ORDER BY finished_at DESC, id DESC LIMIT 1",
+        [],
+        |row| row.get(0),
+    )
+    .ok()
+    .flatten()
 }
 
 /// The last-run summary of a rebuild: the diff's counts, read from the same

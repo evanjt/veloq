@@ -24,7 +24,7 @@ Tap **{{label sections.renameTitle}}** and type a name you will recognise.
 
 ## Trim
 
-Drag the start and end handles to cut the section where you want it. A trim has to keep at least five points of the line, or it is refused. A trimmed section is a different stretch of road, so its times are measured over the new line.
+Drag the start and end handles to cut the section where you want it. A trim has to keep at least {{fact sections.minTrimPoints}} points of the line, or it is refused. A trimmed section is a different stretch of road, so its times are measured over the new line.
 
 ## Merge
 
@@ -39,3 +39,5 @@ A section you do not want can be switched off, and switched back on later.
 ## When a fix does not stick
 
 Finding sections again is a separate action, **{{label settings.reanalyzeSections}}**. It leaves alone the sections you have trimmed or switched off.
+
+{{walk detection-rescan}}

@@ -13,6 +13,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { activities } from 'veloqrs';
 import React from 'react';
 
+import { feedSportGroup, type FeedGroup } from '@/features/activity/lib/feedActivityGroups';
 import { useFeedFilterBounds } from '@/features/activity/hooks/useFeedFilterBounds';
 
 jest.mock('@/shared/native/engine', () =>
@@ -60,6 +61,21 @@ describe('useFeedFilterBounds', () => {
     const { result } = renderHook(() => useFeedFilterBounds(), { wrapper });
 
     await waitFor(() => expect(result.current.data).toEqual(span));
+  });
+
+  it('asks the engine for the chosen sport families, and re-reads when they change', async () => {
+    mockBounds.mockReturnValue({ maxDistance: 180_000 });
+    const { result, rerender } = renderHook(
+      ({ groups }: { groups: ReadonlySet<FeedGroup> }) => useFeedFilterBounds(groups),
+      { wrapper, initialProps: { groups: new Set<FeedGroup>() } }
+    );
+    await waitFor(() => expect(result.current.data).toEqual({ maxDistance: 180_000 }));
+    expect(mockBounds).toHaveBeenLastCalledWith([]);
+
+    mockBounds.mockReturnValue({ maxDistance: 21_000 });
+    rerender({ groups: new Set<FeedGroup>(['Run']) });
+    await waitFor(() => expect(result.current.data).toEqual({ maxDistance: 21_000 }));
+    expect(mockBounds).toHaveBeenLastCalledWith([feedSportGroup('Run')]);
   });
 
   vaultIt('reaches an empty library as no bounds', async () => {

@@ -571,6 +571,7 @@ fn settle_on_worker(
                 retired: counts.retired,
                 failed: unreadable,
             },
+            Some(progress.started_at),
         );
         true
     });
@@ -673,7 +674,7 @@ fn replay_off_lock(
 /// so the last-run line shows the failure rather than the success before it.
 /// `handled` and `failed` are the pool the run loaded and its unreadable rows,
 /// zero for a run that returned before loading one.
-pub(crate) fn record_failed_run(install: u64, handled: u32, failed: u32) {
+pub(crate) fn record_failed_run(install: u64, started_at: Option<i64>, handled: u32, failed: u32) {
     super::super::with_persistent_engine_for(install, |e| {
         super::super::job_runs::record_job_run(
             &e.db,
@@ -687,6 +688,7 @@ pub(crate) fn record_failed_run(install: u64, handled: u32, failed: u32) {
                 retired: 0,
                 failed,
             },
+            started_at,
         );
     });
 }
@@ -2404,7 +2406,7 @@ mod tests {
             ));
             assert_eq!(detection_row(), ("complete".to_string(), 2));
 
-            record_failed_run(engine_install(), 7, 3);
+            record_failed_run(engine_install(), Some(1_791_000_000_000), 7, 3);
 
             assert_eq!(detection_row(), ("failed".to_string(), 7));
         }

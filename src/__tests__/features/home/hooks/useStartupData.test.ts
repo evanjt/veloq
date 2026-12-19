@@ -1,6 +1,7 @@
 import { act, renderHook } from '@testing-library/react-native';
 import { getEngine } from '@/shared/native/engine';
 import { useStartupData } from '@/features/home/hooks/useStartupData';
+import { useBestEffortsVisits } from '@/features/fitness/hooks/useBestEffortsVisit';
 import { SyncState } from 'veloqrs';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { stubIdleScheduler, type IdleScheduler } from '@/__tests__/__shared__/idleScheduler';
@@ -104,12 +105,14 @@ const listenersUseStartupDataSummaryFollowsWellness = new Map<string, Set<Listen
 
 let ctl = 0;
 
+let bestsNew = false;
+
 function engineUseStartupDataSummaryFollowsWellness() {
   return {
     getSyncStatus: () => ({ state: syncState }),
     getStartupData: () => {
       reads += 1;
-      return { summaryCard: { ctl }, previewTracks: [] };
+      return { summaryCard: { ctl }, previewTracks: [], hasNewBestEfforts: bestsNew };
     },
     subscribe: (event: string, cb: Listener) => {
       const forEvent =
@@ -347,6 +350,7 @@ describe('useStartupData', () => {
         listenersUseStartupDataSummaryFollowsWellness.clear();
         reads = 0;
         ctl = 0;
+        bestsNew = false;
         syncState = SyncState.Syncing;
         mockGetEngine.mockReturnValue(engineUseStartupDataSummaryFollowsWellness());
       });
@@ -378,6 +382,34 @@ describe('useStartupData', () => {
 
         expect(reads).toBe(2);
         expect(result.current.data?.summaryCardData).toEqual({ ctl: 38 });
+      });
+
+      it('reads the trophy state again when the sync judges a new best after its one read', async () => {
+        const { result } = await mount();
+        expect(result.current.data?.hasNewBestEfforts).toBe(false);
+
+        bestsNew = true;
+        await announceUseStartupDataSummaryFollowsWellness('bodyStored', {
+          kind: 'best_efforts_seen',
+        });
+
+        expect(result.current.data?.hasNewBestEfforts).toBe(true);
+      });
+
+      it('reads again after a visit to Best efforts, which clears the trophy state', async () => {
+        bestsNew = true;
+        const { result } = await mount();
+        expect(result.current.data?.hasNewBestEfforts).toBe(true);
+
+        bestsNew = false;
+        await act(() => {
+          useBestEffortsVisits.setState((s) => ({ count: s.count + 1 }));
+        });
+        await act(() => {
+          jest.runOnlyPendingTimers();
+        });
+
+        expect(result.current.data?.hasNewBestEfforts).toBe(false);
       });
 
       vaultIt('leaves a body of some other kind alone, so the hold still holds', async () => {

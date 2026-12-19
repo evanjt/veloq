@@ -23,9 +23,17 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { BackHandler, Platform, StyleSheet, View, useWindowDimensions } from 'react-native';
+import {
+  Animated,
+  BackHandler,
+  Platform,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { Stack, useIsFocused, useLocalSearchParams, useNavigation } from 'expo-router';
 import { StackActions, useNavigationState } from 'expo-router/react-navigation';
+import type { NativeStackNativeProps } from 'expo-router/native-stack';
 
 import { MapHeroStatusBar } from './MapHeroStatusBar';
 import {
@@ -44,6 +52,7 @@ import {
   useMapSheetStopActions,
 } from './mapSheetStop';
 import { useMapSheetCredit } from './mapSheetCredit';
+import { mapSheetHeaderOptions, useMapChromeFade, useMapSheetMode } from './mapSheetMode';
 import { NativeDismissRefused } from './useBackDismiss';
 import { mapSheetPanelWidth, mapSheetScreenOptions, sheetSurface } from './screenHeaders';
 import { useSheetWindow } from './TopSafeAreaContext';
@@ -162,6 +171,21 @@ export function useMapSheetHostEntry(kind: MapSheetKind, id: string): string {
   return key;
 }
 
+/**
+ * The native screen props that report where the sheet is as it moves. `onSheetSlide` is the
+ * Android sheet's slide event, which an install patch adds to the native screen, so the stack's
+ * prop types do not name it. iOS sends none, and there the layers follow the settled stop alone.
+ */
+function sheetSlideNativeProps(
+  onSlide: (event: { offset: number }) => void
+): NativeStackNativeProps {
+  const props: NativeStackNativeProps = {};
+  return Object.assign(props, {
+    onSheetSlide: (event: { nativeEvent: { offset: number } }) =>
+      onSlide({ offset: event.nativeEvent.offset }),
+  });
+}
+
 function stopParam(params: unknown): number {
   const stop = Number((params as { stop?: unknown } | undefined)?.stop);
   return Number.isInteger(stop) ? stop : MAP_SHEET_HALF_STOP;
@@ -176,14 +200,17 @@ export function createMapSheetHostLayout(kind: MapSheetKind) {
     const navigation = useNavigation();
     const { isDark } = useTheme();
     const sheetWindow = useSheetWindow();
-    const { onDetentChanged } = useMapSheetStopActions(key);
+    const { onDetentChanged, onSlide } = useMapSheetStopActions(key);
+    const slideProps = useMemo(() => sheetSlideNativeProps(onSlide), [onSlide]);
     useMapSheetCover(key, !focused);
     const [mapless, setMapless] = useState(false);
-
-    const setHeaderOptions = useCallback(
-      (options: object) => navigation.setOptions(options),
-      [navigation]
-    );
+    // The card sets the header it wants, and the mode decides how much of it is drawn: at Full the
+    // card is first, and the header keeps back and the title clear of it.
+    const mode = useMapSheetMode(key);
+    const [cardHeader, setHeaderOptions] = useState<object | null>(null);
+    useEffect(() => {
+      if (cardHeader) navigation.setOptions(mapSheetHeaderOptions(cardHeader, mode, isDark));
+    }, [navigation, cardHeader, mode, isDark]);
     const host = useMemo<MapSheetHostValue>(
       () => ({ kind, id, key, focused, setHeaderOptions, setMapless }),
       [id, key, focused, setHeaderOptions]
@@ -200,7 +227,11 @@ export function createMapSheetHostLayout(kind: MapSheetKind) {
               name={MAP_SHEET_SCREEN}
               options={({ route }: { route: { params?: unknown } }) =>
                 sheetOptions.presentation === 'formSheet'
-                  ? { ...sheetOptions, sheetInitialDetentIndex: stopParam(route.params) }
+                  ? {
+                      ...sheetOptions,
+                      sheetInitialDetentIndex: stopParam(route.params),
+                      unstable_nativeProps: slideProps,
+                    }
                   : sheetOptions
               }
               listeners={{
@@ -358,6 +389,12 @@ export function MapSheetHostSheet({ children }: { children: React.ReactNode }) {
   const sheetKey = host?.key ?? '';
   const { lowerToMap } = useMapSheetStopActions(sheetKey);
   const credit = useMapSheetCredit(sheetKey);
+  // The credit names the map's sources, so it goes with the map's other layers at Full.
+  const {
+    opacity: creditOpacity,
+    accessibilityElementsHidden: creditHidden,
+    importantForAccessibility: creditImportance,
+  } = useMapChromeFade(host?.key);
   const [creditHeight, setCreditHeight] = useState(0);
   const onCreditHeight = useCallback((height: number) => setCreditHeight(height), []);
   const android = Platform.OS === 'android';
@@ -387,22 +424,33 @@ export function MapSheetHostSheet({ children }: { children: React.ReactNode }) {
         <View testID="map-sheet-handle-row" style={{ paddingTop: rowGrowth }}>
           <MapSheetHandle sheetKey={host.key} drawn />
           {credit ? (
-            <View
+            <Animated.View
               testID="map-sheet-credit"
               pointerEvents="none"
-              style={[styles.credit, { start: SHEET_CORNER_RADIUS, end: SHEET_CORNER_RADIUS }]}
+              accessibilityElementsHidden={creditHidden}
+              importantForAccessibility={creditImportance}
+              style={[
+                styles.credit,
+                { start: SHEET_CORNER_RADIUS, end: SHEET_CORNER_RADIUS, opacity: creditOpacity },
+              ]}
             >
               <MapSheetCreditLine sheetKey={sheetKey} onHeightChange={onCreditHeight} />
-            </View>
+            </Animated.View>
           ) : null}
         </View>
       ) : null}
       <View testID="map-sheet-cards" style={[styles.fill, { paddingTop: cardsPadding }]}>
         <SheetPortalHost>{children}</SheetPortalHost>
         {host && !android && credit ? (
-          <View testID="map-sheet-credit" pointerEvents="none" style={styles.credit}>
+          <Animated.View
+            testID="map-sheet-credit"
+            pointerEvents="none"
+            accessibilityElementsHidden={creditHidden}
+            importantForAccessibility={creditImportance}
+            style={[styles.credit, { opacity: creditOpacity }]}
+          >
             <MapSheetCreditLine sheetKey={sheetKey} onHeightChange={onCreditHeight} />
-          </View>
+          </Animated.View>
         ) : null}
       </View>
     </View>

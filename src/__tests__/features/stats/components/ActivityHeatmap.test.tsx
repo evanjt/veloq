@@ -15,7 +15,7 @@ import ChartDataSheet from '@/app/sheets/chart-data';
 import { ActivityHeatmap } from '@/features/stats/components/ActivityHeatmap';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { changeLanguage, initialiseI18n } from '@/i18n';
-import { chartStyles } from '@/theme';
+import { chartStyles, typography } from '@/theme';
 import { formatFullDate } from '@/shared/format/format';
 import { getEngine } from '@/shared/native/engine';
 import { dayStartEpochSeconds } from '@/shared/time/startDate';
@@ -597,6 +597,9 @@ describe('ActivityHeatmap', () => {
 
             expect(view.getByTestId('activity-heatmap-year')).toHaveTextContent('2026');
             expect(view.getByText('2027')).toBeTruthy();
+            expect(
+              StyleSheet.flatten(view.getByTestId('activity-heatmap-months').props.style).height
+            ).toBe(typography.caption.lineHeight);
           }
         );
 
@@ -972,25 +975,43 @@ describe('ActivityHeatmap', () => {
           expect(subtitle(view)).not.toHaveTextContent(formatFullDate(ONE_RIDE));
         });
 
-        vaultIt('states the pressed day in place of the range', async () => {
+        vaultIt('reserves no height for a second line', async () => {
           const view = await renderHeatmap();
-          const range = subtitle(view).props.children;
+          const style = StyleSheet.flatten(subtitle(view).props.style);
+
+          expect(style.minHeight).toBeUndefined();
+          expect(subtitle(view).props.numberOfLines).toBeUndefined();
+        });
+
+        vaultIt(
+          'keeps the range and states the pressed day in the panel after the grid',
+          async () => {
+            const view = await renderHeatmap();
+            const range = subtitle(view).props.children;
+
+            await fireEvent.press(dayCell(view, ONE_RIDE));
+            await act(async () => {});
+
+            expect(subtitle(view).props.children).toBe(range);
+            expect(view.getByTestId('activity-heatmap-day-line')).toHaveTextContent(
+              new RegExp(`^${formatFullDate(ONE_RIDE)} · 1 activity · `)
+            );
+          }
+        );
+
+        vaultIt('keeps the panel and its cell count while days are pressed in turn', async () => {
+          const view = await renderHeatmap();
+          const cellCount = () => view.queryAllByTestId(/^activity-heatmap-day-cell-/).length;
+          const before = cellCount();
 
           await fireEvent.press(dayCell(view, ONE_RIDE));
           await act(async () => {});
-
-          expect(subtitle(view)).toHaveTextContent(formatFullDate(ONE_RIDE));
-          expect(subtitle(view).props.children).not.toBe(range);
-        });
-
-        vaultIt('returns to the range when the pressed day is pressed again', async () => {
-          const view = await renderHeatmap();
-          const range = subtitle(view).props.children;
-
-          await fireEvent.press(dayCell(view, ONE_RIDE));
+          const held = cellCount();
           await fireEvent.press(dayCell(view, ONE_RIDE));
 
-          expect(subtitle(view).props.children).toBe(range);
+          expect(view.getByTestId('activity-heatmap-day-panel')).toBeTruthy();
+          expect(held).toBe(before);
+          expect(cellCount()).toBe(before);
         });
       });
 

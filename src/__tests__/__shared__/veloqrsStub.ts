@@ -486,6 +486,8 @@ export enum FfiSectionSort {
   Visits = 2,
   Distance = 3,
   Name = 4,
+  Best = 5,
+  Last = 6,
 }
 
 /** `RecordScope` as generated, held to the source by the same test. */

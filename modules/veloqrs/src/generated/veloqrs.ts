@@ -10497,6 +10497,208 @@ const FfiConverterTypeFfiJobRun = (() => {
 })();
 
 /**
+ * Typealias from the type name used in the UDL file to the builtin type.  This
+ * is needed because the UDL type name is used in function/method signatures.
+ */
+export type SyncCause = string;
+// FfiConverter for SyncCause, a type alias for string.
+const FfiConverterTypeSyncCause = FfiConverterString;
+
+/**
+ * A job or sync in flight, with what it reports of itself.
+ */
+export type FfiRunningJob = {
+  job: BackgroundJob;
+  /**
+   * The phase or step the job is on, by its token, or `None` for a job
+   * that names none.
+   */
+  phase?: string;
+  /**
+   * What the run has done of `total`.
+   * Unit: count.
+   */
+  done: number;
+  /**
+   * What the run set out to do, zero when it does not say.
+   * Unit: count.
+   */
+  total: number;
+  /**
+   * What started a sync. `None` for every other job.
+   */
+  cause?: SyncCause;
+  /**
+   * When the run started, in epoch milliseconds, when the job says.
+   */
+  startedAt?: WholeNumber;
+};
+
+/**
+ * Generated factory for {@link FfiRunningJob} record objects.
+ */
+export const FfiRunningJob = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiRunningJob, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiRunningJob>,
+  });
+})();
+
+const FfiConverterTypeFfiRunningJob = (() => {
+  type TypeName = FfiRunningJob;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        job: FfiConverterTypeBackgroundJob.readFromCursor(c),
+        phase: FfiConverterOptionalString.readFromCursor(c),
+        done: FfiConverterUInt32.readFromCursor(c),
+        total: FfiConverterUInt32.readFromCursor(c),
+        cause: FfiConverterOptionalTypeSyncCause.readFromCursor(c),
+        startedAt: FfiConverterOptionalTypeWholeNumber.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterTypeBackgroundJob.writeIntoCursor(value.job, c);
+      FfiConverterOptionalString.writeIntoCursor(value.phase, c);
+      FfiConverterUInt32.writeIntoCursor(value.done, c);
+      FfiConverterUInt32.writeIntoCursor(value.total, c);
+      FfiConverterOptionalTypeSyncCause.writeIntoCursor(value.cause, c);
+      FfiConverterOptionalTypeWholeNumber.writeIntoCursor(value.startedAt, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterTypeBackgroundJob.allocationSize(value.job) +
+        FfiConverterOptionalString.allocationSize(value.phase) +
+        FfiConverterUInt32.allocationSize(value.done) +
+        FfiConverterUInt32.allocationSize(value.total) +
+        FfiConverterOptionalTypeSyncCause.allocationSize(value.cause) +
+        FfiConverterOptionalTypeWholeNumber.allocationSize(value.startedAt)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * One past run, as the history lists it.
+ */
+export type FfiJobRunEntry = {
+  /**
+   * The row's own id, unique within the history.
+   */
+  id: WholeNumber;
+  job: BackgroundJob;
+  /**
+   * When the run started, in epoch milliseconds. `None` for a job that
+   * does not say, and for a run an upgrade carried over.
+   */
+  startedAt?: WholeNumber;
+  /**
+   * When the run finished, in epoch milliseconds.
+   */
+  finishedAt: WholeNumber;
+  outcome: RunOutcome;
+  /**
+   * Unit: count.
+   */
+  handled: number;
+  /**
+   * Unit: count.
+   */
+  added: number;
+  /**
+   * Unit: count.
+   */
+  changed: number;
+  /**
+   * Unit: count.
+   */
+  retired: number;
+  /**
+   * Unit: count.
+   */
+  failed: number;
+  /**
+   * What started a sync. `None` for every other job.
+   */
+  cause?: SyncCause;
+};
+
+/**
+ * Generated factory for {@link FfiJobRunEntry} record objects.
+ */
+export const FfiJobRunEntry = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiJobRunEntry, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiJobRunEntry>,
+  });
+})();
+
+const FfiConverterTypeFfiJobRunEntry = (() => {
+  type TypeName = FfiJobRunEntry;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        id: FfiConverterTypeWholeNumber.readFromCursor(c),
+        job: FfiConverterTypeBackgroundJob.readFromCursor(c),
+        startedAt: FfiConverterOptionalTypeWholeNumber.readFromCursor(c),
+        finishedAt: FfiConverterTypeWholeNumber.readFromCursor(c),
+        outcome: FfiConverterTypeRunOutcome.readFromCursor(c),
+        handled: FfiConverterUInt32.readFromCursor(c),
+        added: FfiConverterUInt32.readFromCursor(c),
+        changed: FfiConverterUInt32.readFromCursor(c),
+        retired: FfiConverterUInt32.readFromCursor(c),
+        failed: FfiConverterUInt32.readFromCursor(c),
+        cause: FfiConverterOptionalTypeSyncCause.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterTypeWholeNumber.writeIntoCursor(value.id, c);
+      FfiConverterTypeBackgroundJob.writeIntoCursor(value.job, c);
+      FfiConverterOptionalTypeWholeNumber.writeIntoCursor(value.startedAt, c);
+      FfiConverterTypeWholeNumber.writeIntoCursor(value.finishedAt, c);
+      FfiConverterTypeRunOutcome.writeIntoCursor(value.outcome, c);
+      FfiConverterUInt32.writeIntoCursor(value.handled, c);
+      FfiConverterUInt32.writeIntoCursor(value.added, c);
+      FfiConverterUInt32.writeIntoCursor(value.changed, c);
+      FfiConverterUInt32.writeIntoCursor(value.retired, c);
+      FfiConverterUInt32.writeIntoCursor(value.failed, c);
+      FfiConverterOptionalTypeSyncCause.writeIntoCursor(value.cause, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterTypeWholeNumber.allocationSize(value.id) +
+        FfiConverterTypeBackgroundJob.allocationSize(value.job) +
+        FfiConverterOptionalTypeWholeNumber.allocationSize(value.startedAt) +
+        FfiConverterTypeWholeNumber.allocationSize(value.finishedAt) +
+        FfiConverterTypeRunOutcome.allocationSize(value.outcome) +
+        FfiConverterUInt32.allocationSize(value.handled) +
+        FfiConverterUInt32.allocationSize(value.added) +
+        FfiConverterUInt32.allocationSize(value.changed) +
+        FfiConverterUInt32.allocationSize(value.retired) +
+        FfiConverterUInt32.allocationSize(value.failed) +
+        FfiConverterOptionalTypeSyncCause.allocationSize(value.cause)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * Where the Garmin pull stands.
  */
 export enum FfiGarminPullPhase {
@@ -10945,15 +11147,24 @@ const FfiConverterTypeFfiStagedHistory = (() => {
 })();
 
 /**
- * What the background jobs have done and still owe, read once each time a job
- * settles or activities land. The running progress is not here: it moves on
- * every item and stays on the routes status poll.
+ * What the background jobs have done, run now and still owe, read once each
+ * time a job settles or activities land. `running` is what is in flight at
+ * the read; the progress of each item stays on the routes status poll, which
+ * ticks.
  */
 export type FfiBackgroundJobsData = {
   /**
-   * The last run of each job that has run on this install.
+   * The last run of each job that has run on this install, sync included.
    */
   runs: Array<FfiJobRun>;
+  /**
+   * Every job and sync in flight at the read, sync first.
+   */
+  running: Array<FfiRunningJob>;
+  /**
+   * The newest past runs, newest first, sync included.
+   */
+  history: Array<FfiJobRunEntry>;
   /**
    * Stored activities no detect has seen. `None` when it cannot be counted,
    * which must not read as nothing left to do.
@@ -11039,6 +11250,8 @@ const FfiConverterTypeFfiBackgroundJobsData = (() => {
     readFromCursor(c: Cursor): TypeName {
       return {
         runs: FfiConverterSequenceTypeFfiJobRun.readFromCursor(c),
+        running: FfiConverterSequenceTypeFfiRunningJob.readFromCursor(c),
+        history: FfiConverterSequenceTypeFfiJobRunEntry.readFromCursor(c),
         detectionAwaiting: FfiConverterOptionalUInt32.readFromCursor(c),
         cutoverOwed: FfiConverterBool.readFromCursor(c),
         streamDaysToFinish: FfiConverterOptionalUInt32.readFromCursor(c),
@@ -11057,6 +11270,8 @@ const FfiConverterTypeFfiBackgroundJobsData = (() => {
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterSequenceTypeFfiJobRun.writeIntoCursor(value.runs, c);
+      FfiConverterSequenceTypeFfiRunningJob.writeIntoCursor(value.running, c);
+      FfiConverterSequenceTypeFfiJobRunEntry.writeIntoCursor(value.history, c);
       FfiConverterOptionalUInt32.writeIntoCursor(value.detectionAwaiting, c);
       FfiConverterBool.writeIntoCursor(value.cutoverOwed, c);
       FfiConverterOptionalUInt32.writeIntoCursor(value.streamDaysToFinish, c);
@@ -11090,6 +11305,8 @@ const FfiConverterTypeFfiBackgroundJobsData = (() => {
     allocationSize(value: TypeName): number {
       return (
         FfiConverterSequenceTypeFfiJobRun.allocationSize(value.runs) +
+        FfiConverterSequenceTypeFfiRunningJob.allocationSize(value.running) +
+        FfiConverterSequenceTypeFfiJobRunEntry.allocationSize(value.history) +
         FfiConverterOptionalUInt32.allocationSize(value.detectionAwaiting) +
         FfiConverterBool.allocationSize(value.cutoverOwed) +
         FfiConverterOptionalUInt32.allocationSize(value.streamDaysToFinish) +
@@ -59449,6 +59666,12 @@ export type FfiStartupData = {
    * ones included so the editor can offer them.
    */
   feedCardBlocks: Array<FfiLayoutBlock>;
+  /**
+   * Whether a best effort is new since the athlete last opened Best efforts,
+   * the same fact the Fitness read carries, so the summary card's trophy
+   * shines without a second call.
+   */
+  hasNewBestEfforts: boolean;
 };
 
 /**
@@ -59481,6 +59704,7 @@ const FfiConverterTypeFfiStartupData = (() => {
         remoteSearch: FfiConverterBool.readFromCursor(c),
         feedCardBlocks:
           FfiConverterSequenceTypeFfiLayoutBlock.readFromCursor(c),
+        hasNewBestEfforts: FfiConverterBool.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -59498,6 +59722,7 @@ const FfiConverterTypeFfiStartupData = (() => {
         value.feedCardBlocks,
         c,
       );
+      FfiConverterBool.writeIntoCursor(value.hasNewBestEfforts, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -59511,7 +59736,8 @@ const FfiConverterTypeFfiStartupData = (() => {
         FfiConverterBool.allocationSize(value.remoteSearch) +
         FfiConverterSequenceTypeFfiLayoutBlock.allocationSize(
           value.feedCardBlocks,
-        )
+        ) +
+        FfiConverterBool.allocationSize(value.hasNewBestEfforts)
       );
     }
   }
@@ -67146,9 +67372,12 @@ export interface ActivityManagerLike {
   /**
    * The span of the library the feed's filter bars draw across. The bars
    * read it rather than a constant, so a library of ten years and one of
-   * three draw their own range.
+   * three draw their own range. Sport families narrow the distance and
+   * duration bounds to those sports; none takes the whole library.
    */
-  getFeedFilterBounds() /*throws*/ : FfiFeedFilterBounds;
+  getFeedFilterBounds(
+    sportFamilies: Array<FfiSportFamily>,
+  ) /*throws*/ : FfiFeedFilterBounds;
   /**
    * The activities whose track the engine has given up on, newest first,
    * each with its stored name. Empty when no athlete is set.
@@ -67659,9 +67888,12 @@ export class ActivityManager
   /**
    * The span of the library the feed's filter bars draw across. The bars
    * read it rather than a constant, so a library of ten years and one of
-   * three draw their own range.
+   * three draw their own range. Sport families narrow the distance and
+   * duration bounds to those sports; none takes the whole library.
    */
-  getFeedFilterBounds(): FfiFeedFilterBounds /*throws*/ {
+  getFeedFilterBounds(
+    sportFamilies: Array<FfiSportFamily>,
+  ): FfiFeedFilterBounds /*throws*/ {
     const __rb: Uint8Array = uniffiCaller.rustCallWithError(
       /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
         FfiConverterTypeVeloqError,
@@ -67669,6 +67901,10 @@ export class ActivityManager
       /*caller:*/ (callStatus) => {
         return nativeModule().ubrn_uniffi_veloqrs_fn_method_activitymanager_get_feed_filter_bounds(
           uniffiTypeActivityManagerObjectFactory.clonePointer(this),
+          FfiConverterSequenceTypeFfiSportFamily.lower(
+            sportFamilies,
+            nativeModule().rustbuffer_alloc,
+          ),
           callStatus,
         );
       },
@@ -84381,9 +84617,24 @@ const FfiConverterSequenceTypeFfiJobRun = new FfiConverterArray(
   FfiConverterTypeFfiJobRun,
 );
 
+// FfiConverter for SyncCause | undefined
+const FfiConverterOptionalTypeSyncCause = new FfiConverterOptional(
+  FfiConverterTypeSyncCause,
+);
+
 // FfiConverter for WholeNumber | undefined
 const FfiConverterOptionalTypeWholeNumber = new FfiConverterOptional(
   FfiConverterTypeWholeNumber,
+);
+
+// FfiConverter for Array<FfiRunningJob>
+const FfiConverterSequenceTypeFfiRunningJob = new FfiConverterArray(
+  FfiConverterTypeFfiRunningJob,
+);
+
+// FfiConverter for Array<FfiJobRunEntry>
+const FfiConverterSequenceTypeFfiJobRunEntry = new FfiConverterArray(
+  FfiConverterTypeFfiJobRunEntry,
 );
 
 // FfiConverter for FfiGarminHalt | undefined
@@ -86479,7 +86730,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_feed_filter_bounds() !==
-    17365
+    60163
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_activitymanager_get_feed_filter_bounds",
@@ -89824,6 +90075,7 @@ export default Object.freeze({
     FfiConverterTypeFfiInsightsParams,
     FfiConverterTypeFfiIntervalKind,
     FfiConverterTypeFfiJobRun,
+    FfiConverterTypeFfiJobRunEntry,
     FfiConverterTypeFfiKeptReason,
     FfiConverterTypeFfiLabelChange,
     FfiConverterTypeFfiLapDelta,
@@ -90249,6 +90501,7 @@ export default Object.freeze({
     FfiConverterTypeFfiRoutesStatusData,
     FfiConverterTypeFfiRunProgress,
     FfiConverterTypeFfiRunState,
+    FfiConverterTypeFfiRunningJob,
     FfiConverterTypeFfiSampleLibrary,
     FfiConverterTypeFfiSavedView,
     FfiConverterTypeFfiSavedViewSaved,
@@ -90443,6 +90696,7 @@ export default Object.freeze({
     FfiConverterTypeStrengthManager,
     FfiConverterTypeSuggestedHome,
     FfiConverterTypeSummaryPrefs,
+    FfiConverterTypeSyncCause,
     FfiConverterTypeSyncManager,
     FfiConverterTypeSyncState,
     FfiConverterTypeTileListenerAddress,

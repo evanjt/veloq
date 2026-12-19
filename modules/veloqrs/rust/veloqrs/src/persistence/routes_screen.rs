@@ -732,12 +732,15 @@ pub(super) fn sort_pooled_sections(
                 )
             });
         }
-        // The name the list shows, which is the id where there is none,
-        // folded so case does not split the alphabet.
+        // The name the list shows, which is the id where there is none. Typed
+        // names come first by their fold, then the numbered handles by number.
         crate::FfiSectionSort::Name => {
+            let section_word = get_section_word();
             sections.sort_by_cached_key(|s| {
                 (
-                    name_fold::fold_name(s.name.as_deref().unwrap_or(&s.id)),
+                    name_fold::name_order(s.name.as_deref().unwrap_or(&s.id), |name| {
+                        sections::numbers::label_number(name, &section_word)
+                    }),
                     s.id.clone(),
                 )
             });
@@ -797,9 +800,13 @@ fn sort_pooled_groups(
             )
         }),
         crate::FfiGroupSort::Name => {
+            let route_word = get_route_word();
             groups.sort_by_cached_key(|g| {
                 (
-                    name_fold::fold_name(g.custom_name.as_deref().unwrap_or(&g.group_id)),
+                    name_fold::name_order(
+                        g.custom_name.as_deref().unwrap_or(&g.group_id),
+                        |name| routes::label_number(name, &route_word),
+                    ),
                     g.group_id.clone(),
                 )
             });
@@ -963,5 +970,98 @@ mod counter_tests {
         assert_eq!(counters.removed, 1);
         assert_eq!(counters.custom, 2);
         assert_eq!(counters.visible, 2);
+    }
+}
+
+#[cfg(test)]
+mod name_order_tests {
+    use super::{sort_pooled_groups, sort_pooled_sections};
+    use crate::persistence::GroupSummary;
+    use crate::{FfiGroupSort, FfiSectionSort, SectionSummary};
+
+    fn section(id: &str, shown: &str) -> SectionSummary {
+        SectionSummary {
+            id: id.into(),
+            name: Some(shown.into()),
+            ..Default::default()
+        }
+    }
+
+    fn group(id: &str, shown: &str) -> GroupSummary {
+        GroupSummary {
+            group_id: id.into(),
+            representative_id: String::new(),
+            activity_count: 1,
+            custom_name: Some(shown.into()),
+            bounds: None,
+            sport_types: Vec::new(),
+            distance_meters: 0.0,
+        }
+    }
+
+    fn section_ids(list: &mut [SectionSummary], descending: bool) -> Vec<String> {
+        sort_pooled_sections(
+            list,
+            FfiSectionSort::Name,
+            descending,
+            false,
+            f64::NAN,
+            f64::NAN,
+            None,
+        );
+        list.iter().map(|s| s.id.clone()).collect()
+    }
+
+    fn group_ids(list: &mut [GroupSummary], descending: bool) -> Vec<String> {
+        sort_pooled_groups(list, FfiGroupSort::Name, descending, f64::NAN, f64::NAN);
+        list.iter().map(|g| g.group_id.clone()).collect()
+    }
+
+    #[test]
+    fn section_names_order_typed_names_first_then_handles_by_number() {
+        let mut list = vec![
+            section("s10", "Section 10"),
+            section("zoo", "Zoo loop"),
+            section("s2", "Section 2"),
+            section("alpe", "Alpe"),
+            section("s9", "Section 9"),
+        ];
+        assert_eq!(
+            section_ids(&mut list, false),
+            ["alpe", "zoo", "s2", "s9", "s10"]
+        );
+    }
+
+    #[test]
+    fn section_names_reversed_reverse_the_whole_order() {
+        let mut list = vec![
+            section("s10", "Section 10"),
+            section("zoo", "Zoo loop"),
+            section("s2", "Section 2"),
+            section("alpe", "Alpe"),
+        ];
+        assert_eq!(section_ids(&mut list, true), ["s10", "s2", "zoo", "alpe"]);
+    }
+
+    #[test]
+    fn route_names_order_typed_names_first_then_handles_by_number() {
+        let mut list = vec![
+            group("r10", "Route 10"),
+            group("zoo", "Zoo loop"),
+            group("r2", "Route 2"),
+            group("alpe", "Alpe"),
+        ];
+        assert_eq!(group_ids(&mut list, false), ["alpe", "zoo", "r2", "r10"]);
+    }
+
+    #[test]
+    fn route_names_reversed_reverse_the_whole_order() {
+        let mut list = vec![
+            group("r10", "Route 10"),
+            group("zoo", "Zoo loop"),
+            group("r2", "Route 2"),
+            group("alpe", "Alpe"),
+        ];
+        assert_eq!(group_ids(&mut list, true), ["r10", "r2", "zoo", "alpe"]);
     }
 }

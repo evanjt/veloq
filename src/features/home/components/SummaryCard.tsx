@@ -13,7 +13,7 @@ import {
   TextSeparator,
   PressTarget,
 } from '@/shared/ui';
-import { colors, darkColors, layers, layout, spacing, typography } from '@/theme';
+import { colors, controlHeight, darkColors, layers, layout, spacing, typography } from '@/theme';
 import {
   FITNESS_SPARKLINE_HEIGHT,
   SummaryCardSparkline,
@@ -25,7 +25,8 @@ import { Card } from '@/shared/ui/Card';
 import { StatTile, statValueRole } from '@/shared/ui/StatTile';
 import { useMeasuredWidth } from '@/shared/charts';
 import { useTranslation } from 'react-i18next';
-import type { FormZone } from '@/features/fitness';
+import { BestEffortsHeaderButton, type FormZone } from '@/features/fitness';
+import { BEST_EFFORTS_DEFAULT_PERIOD } from '@/features/stats';
 import { summaryFormZoneColor, summarySeriesColor } from '@/features/home/lib/summaryMetricColour';
 import type { TrendGlyph } from '@/shared/format/trend';
 import type { SupportingMetric as HookSupportingMetric } from '@/features/home/hooks/useSummaryCardData';
@@ -94,6 +95,8 @@ export interface SummaryCardProps {
   showSparkline: boolean;
   /** The settings preview: the sparklines take no scrub or tap. */
   settingsPreview?: boolean | undefined;
+  /** Whether a best effort is new, from the engine: the trophy draws gold and shining. */
+  hasNewBestEfforts?: boolean | undefined;
 
   // Supporting metrics (max 4)
   supportingMetrics: SupportingMetric[];
@@ -134,6 +137,7 @@ export const SummaryCard = React.memo(function SummaryCard({
   rhrRead,
   showSparkline,
   settingsPreview = false,
+  hasNewBestEfforts = false,
   supportingMetrics,
 }: SummaryCardProps) {
   const { t } = useTranslation();
@@ -363,6 +367,21 @@ export const SummaryCard = React.memo(function SummaryCard({
                 </View>
               )}
             </PressTarget>
+            {/* The trophy sits outside the hero's press target. The scrub date is drawn at the
+                same corner, so the trophy is hidden, not removed, while a scrub is held. */}
+            {settingsPreview ? null : (
+              <View
+                style={[styles.bestEfforts, scrubValues ? styles.bestEffortsHidden : null]}
+                pointerEvents={scrubValues ? 'none' : 'auto'}
+                importantForAccessibility={scrubValues ? 'no-hide-descendants' : 'auto'}
+              >
+                <BestEffortsHeaderButton
+                  testID="summary-card-best-efforts-button"
+                  period={BEST_EFFORTS_DEFAULT_PERIOD}
+                  isNew={hasNewBestEfforts}
+                />
+              </View>
+            )}
           </Stack>
 
           {/* Sparkline row - fitness or HRV depending on hero metric */}
@@ -486,6 +505,7 @@ export function SummaryCardSkeleton({
                 </View>
               ) : null}
             </View>
+            <View style={styles.bestEffortsPlaceholder} />
           </Stack>
           {sparklineHeight !== null ? (
             <View style={styles.sparklineRow}>
@@ -528,6 +548,18 @@ const styles = StyleSheet.create({
   },
 
   // Top row - hero inline
+
+  // The trophy's own 48 dp target, top-aligned with the hero.
+  bestEfforts: {
+    alignSelf: 'flex-start',
+  },
+  bestEffortsPlaceholder: {
+    width: controlHeight.button,
+    height: controlHeight.button,
+  },
+  bestEffortsHidden: {
+    opacity: 0,
+  },
 
   // Hero section - inline horizontal
   // The hero takes the row's width, and its rows wrap so large

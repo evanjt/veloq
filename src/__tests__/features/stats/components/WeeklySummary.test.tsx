@@ -2,11 +2,18 @@ import { fireEvent, render, waitFor } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { t } from 'i18next';
 import React from 'react';
+import { StyleSheet } from 'react-native';
 import { RangeCoverage } from 'veloqrs';
+import { spacing } from '@/theme';
 import { WeeklySummary } from '@/features/stats/components/WeeklySummary';
+import {
+  NO_TRAINING_CARDS,
+  trainingWindows,
+  type TrainingCardsRead,
+} from '@/features/stats/hooks/useEngineStats';
 import { changeLanguage, initialiseI18n } from '@/i18n';
 import { PERIOD_LABEL_KEYS } from '@/shared/app/period';
-import { formatFullDate, formatLoad } from '@/shared/format/format';
+import { formatLoad } from '@/shared/format/format';
 import { getEngine } from '@/shared/native/engine';
 import {
   summaryComparison,
@@ -127,9 +134,7 @@ describe('WeeklySummary', () => {
 
       await waitFor(() => expect(view.getByTestId('weekly-summary-duration')).toBeTruthy());
       expect(view.getByTestId('weekly-summary-duration-delta')).toHaveTextContent('↑ 50%');
-      expect(view.getByTestId('weekly-summary-header-subtitle')).toHaveTextContent(
-        /^vs last week so far \(/
-      );
+      expect(view.getByTestId('weekly-summary-header-subtitle')).toHaveTextContent(/^vs .+ to .+$/);
       // A flat move is drawn with no percentage.
       expect(view.getByTestId('weekly-summary-count-delta')).toHaveTextContent('→', {
         exact: true,
@@ -172,6 +177,42 @@ describe('WeeklySummary', () => {
       // Nothing the six months has no earlier total of is judged.
       expect(view.queryByTestId('weekly-summary-duration-delta')).toBeNull();
       expect(engine.getFitnessScreenData).toHaveBeenCalledTimes(1);
+    });
+
+    vaultIt('spaces the stat rows with the grid alone, nothing under the last row', async () => {
+      const view = await renderSummary();
+      await waitFor(() => expect(view.getByTestId('weekly-summary-duration')).toBeTruthy());
+
+      const grid = StyleSheet.flatten(view.getByTestId('weekly-summary-stats').props.style);
+      expect(grid.rowGap).toBe(spacing.sm);
+      for (const stat of ['count', 'duration', 'distance', 'tss']) {
+        const cell = StyleSheet.flatten(
+          view.getByTestId(`weekly-summary-cell-${stat}`).props.style
+        );
+        expect(cell.marginBottom ?? 0).toBe(0);
+      }
+    });
+
+    vaultIt('spaces the loading cells as the totals they become', () => {
+      const pending: TrainingCardsRead = {
+        windows: trainingWindows(new Date()),
+        data: NO_TRAINING_CARDS,
+        isPending: true,
+        error: null,
+        retry: () => {},
+      };
+      const view = render(<WeeklySummary training={pending} />, { wrapper });
+
+      const hidden = { includeHiddenElements: true };
+      const grid = StyleSheet.flatten(
+        view.getByTestId('weekly-summary-skeleton-stats', hidden).props.style
+      );
+      expect(grid.rowGap).toBe(spacing.sm);
+      const cells = view.getAllByTestId('weekly-summary-skeleton-cell', hidden);
+      expect(cells).toHaveLength(4);
+      for (const cell of cells) {
+        expect(StyleSheet.flatten(cell.props.style).marginBottom ?? 0).toBe(0);
+      }
     });
   });
 
@@ -271,9 +312,10 @@ describe('WeeklySummary', () => {
       return new Set(keys.map((key) => t(key).toLowerCase()));
     }
 
-    function rangeText(start: Date, end: Date): string {
-      return t('stats.calendarRange', { start: formatFullDate(start), end: formatFullDate(end) });
-    }
+    const SPANS = {
+      '3m': { title: '1 Apr to 17 Jun 2026', subtitle: 'vs 1 Jan to 19 Mar 2026' },
+      '6m': { title: '1 Jan to 17 Jun 2026', subtitle: 'vs 1 Jul to 15 Dec 2025' },
+    } as const;
 
     beforeEach(() => {
       // Local noon, so the date is the 17th in every zone.
@@ -282,25 +324,75 @@ describe('WeeklySummary', () => {
     });
 
     it.each(['3m', '6m'] as const)(
-      'shows the dates of both %s windows it compares',
+      'titles %s with its date span alone, the year once, the period words in the accessible name',
       async (range) => {
         const view = await renderSummary();
 
         await fireEvent.press(view.getByTestId(`weekly-summary-range-${range}`));
 
-        const windows = WINDOWS[range];
-        await waitFor(() =>
-          expect(view.getByTestId('weekly-summary-header-subtitle')).toHaveTextContent(
-            rangeText(windows.previous[0], windows.previous[1]),
-            { exact: false }
-          )
+        const title = await waitFor(() => view.getByTestId('weekly-summary-header-title'));
+        const subtitle = view.getByTestId('weekly-summary-header-subtitle');
+        expect(title).toHaveTextContent(SPANS[range].title, { exact: true });
+        expect(subtitle).toHaveTextContent(SPANS[range].subtitle, { exact: true });
+        expect(title.props.accessibilityLabel).toBe(
+          `${t(range === '3m' ? 'stats.monthAndTwoBefore' : 'stats.monthAndFiveBefore')}, ${SPANS[range].title}`
         );
-        expect(view.getByTestId('weekly-summary-header-title')).toHaveTextContent(
-          rangeText(windows.current[0], windows.current[1]),
-          { exact: false }
+        expect(subtitle.props.accessibilityLabel).toBe(
+          `${t(range === '3m' ? 'stats.vsPrevious3Months' : 'stats.vsPrevious6Months')}, ${SPANS[range].subtitle.slice(3)}`
         );
       }
     );
+
+    it('draws both years when the current span crosses a new year', async () => {
+      const crossing = {
+        getFitnessScreenData: fitnessScreenRead({
+          comparisons: (now) => ({
+            threeMonths: summaryComparison(now, {
+              current: range(WINDOWS['3m'].current),
+              previous: range(WINDOWS['3m'].previous),
+              currentStats: STATS,
+              previousStats: STATS,
+            }),
+            sixMonths: summaryComparison(now, {
+              current: {
+                startTs: wallSeconds(new Date(2025, 9, 1)),
+                endTs: wallSeconds(new Date(2026, 0, 9, 12)),
+              },
+              previous: range(WINDOWS['6m'].previous),
+              currentStats: STATS,
+              previousStats: STATS,
+            }),
+          }),
+        }),
+        rangeCoverage: jest.fn(() => RangeCoverage.Loaded),
+        subscribe: jest.fn(() => () => {}),
+      };
+      useEngine(crossing);
+      const view = await renderSummary();
+
+      await fireEvent.press(view.getByTestId('weekly-summary-range-6m'));
+
+      await waitFor(() =>
+        expect(view.getByTestId('weekly-summary-header-title')).toHaveTextContent(
+          '1 Oct 2025 to 9 Jan 2026',
+          { exact: true }
+        )
+      );
+    });
+
+    it('holds the totals height when a range is empty', async () => {
+      const view = await renderSummary();
+      await fireEvent.press(view.getByTestId('weekly-summary-range-3m'));
+      await waitFor(() => expect(view.getByTestId('weekly-summary-duration')).toBeTruthy());
+      fireEvent(view.getByTestId('weekly-summary-body'), 'layout', {
+        nativeEvent: { layout: { x: 0, y: 0, width: 300, height: 140 } },
+      });
+
+      await fireEvent.press(view.getByTestId('weekly-summary-range-month'));
+
+      await waitFor(() => expect(view.getByTestId('weekly-summary-empty')).toBeTruthy());
+      expect(view.getByTestId('weekly-summary-body')).toHaveStyle({ minHeight: 140 });
+    });
 
     vaultIt.each(['3m', '6m'] as const)(
       'labels the %s chip and heading apart from every trailing period',
@@ -329,11 +421,11 @@ describe('WeeklySummary', () => {
 
         await waitFor(() =>
           expect(view.getByTestId('weekly-summary-header-title')).toHaveTextContent(
-            /^This week · 15 Jun to 21 Jun$/
+            /^15 Jun to 21 Jun$/
           )
         );
         expect(view.getByTestId('weekly-summary-header-subtitle')).toHaveTextContent(
-          /^vs last week so far \(.+ to .+\)$/
+          /^vs .+ to .+$/
         );
       }
     );
@@ -344,7 +436,7 @@ describe('WeeklySummary', () => {
         const view = await renderSummary();
 
         expect(view.getByTestId('weekly-summary-header-title')).toHaveTextContent(
-          /^This week · 15 June to 21 June$/
+          /^15 June to 21 June$/
         );
       } finally {
         await changeLanguage('en-GB');

@@ -14,9 +14,10 @@ pub struct SyncService {
     pub(super) generation: AtomicU64,
     pub(super) base_url: Mutex<String>,
     /// Starts a default sync the slot refused, once it frees.
-    pub(super) start_full: Box<dyn Fn(bool) -> FfiStartOutcome + Send + Sync>,
+    pub(super) start_full: Box<dyn Fn(bool, SyncCause) -> FfiStartOutcome + Send + Sync>,
     /// Starts a window the slot refused, once it frees.
-    pub(super) start_window: Box<dyn Fn(String, String) -> FfiStartOutcome + Send + Sync>,
+    pub(super) start_window:
+        Box<dyn Fn(String, String, SyncCause) -> FfiStartOutcome + Send + Sync>,
 }
 
 impl SyncService {
@@ -30,8 +31,8 @@ impl SyncService {
         start_window: impl Fn(String, String) + Send + Sync + 'static,
     ) -> Self {
         Self::starting_with(
-            |_| FfiStartOutcome::Started,
-            move |oldest, newest| {
+            |_, _| FfiStartOutcome::Started,
+            move |oldest, newest, _| {
                 start_window(oldest, newest);
                 FfiStartOutcome::Started
             },
@@ -39,8 +40,8 @@ impl SyncService {
     }
 
     pub(super) fn starting_with(
-        start_full: impl Fn(bool) -> FfiStartOutcome + Send + Sync + 'static,
-        start_window: impl Fn(String, String) -> FfiStartOutcome + Send + Sync + 'static,
+        start_full: impl Fn(bool, SyncCause) -> FfiStartOutcome + Send + Sync + 'static,
+        start_window: impl Fn(String, String, SyncCause) -> FfiStartOutcome + Send + Sync + 'static,
     ) -> Self {
         SyncService {
             inner: Mutex::new(SyncInner::default()),
@@ -208,7 +209,7 @@ impl SyncService {
 
     #[cfg(test)]
     pub(super) fn claim_slot_for(&self, request: SyncRequest) -> Result<(), FfiStartOutcome> {
-        self.claim_run_for(request).map(|_| ())
+        self.claim_run_for(request, SyncCause::Schedule).map(|_| ())
     }
 
     /// Claim the slot for `request` and return the token of the run that now
@@ -219,7 +220,11 @@ impl SyncService {
     /// refusal and the record and leave it unasked. The one refusal not kept
     /// is a default sync behind a default sync for the same athlete, which
     /// fetches what it would have.
-    pub(super) fn claim_run_for(&self, request: SyncRequest) -> Result<u64, FfiStartOutcome> {
+    pub(super) fn claim_run_for(
+        &self,
+        request: SyncRequest,
+        cause: SyncCause,
+    ) -> Result<u64, FfiStartOutcome> {
         let athlete_id = self.athlete_id();
         let mut inner = self.inner.lock_recover();
         if inner.auth_expired {
@@ -230,6 +235,7 @@ impl SyncService {
                 inner.owe_unless_covered(OwedRun {
                     athlete_id,
                     request,
+                    cause,
                 });
             }
             return Err(FfiStartOutcome::Busy);
@@ -249,6 +255,9 @@ impl SyncService {
         inner.last_error_reason = None;
         inner.retry_at = None;
         inner.deferred_until = None;
+        inner.run_cause = cause;
+        inner.run_started_ms = Some(now_ms());
+        inner.run_bodies_at_start = None;
         Ok(token)
     }
 
@@ -264,20 +273,67 @@ impl SyncService {
         self.try_start_for(SyncRequest::Full { force: false })
     }
 
+    #[cfg(test)]
     pub(super) fn try_start_for(
         &self,
         request: SyncRequest,
     ) -> Result<LiveSource, FfiStartOutcome> {
-        let token = self.claim_run_for(request)?;
+        self.try_start_caused(request, SyncCause::Schedule)
+    }
+
+    pub(super) fn try_start_caused(
+        &self,
+        request: SyncRequest,
+        cause: SyncCause,
+    ) -> Result<LiveSource, FfiStartOutcome> {
+        let token = self.claim_run_for(request, cause)?;
         match self.build_session() {
             Ok(session) => Ok(session.for_run(token)),
             Err(_) => {
                 // No credential is a state, not a failed sync: an athlete who
-                // imports files never signs in, and no run was attempted.
+                // imports files never signs in, and no run was attempted, so
+                // none is recorded.
+                self.inner.lock_recover().run_started_ms = None;
                 self.finish(SyncState::Idle, None, false);
                 Err(FfiStartOutcome::NotConfigured)
             }
         }
+    }
+
+    /// Note how many activity bodies the library holds as the running job
+    /// begins, so its end can say how many it added. A count is a read, so it
+    /// goes through the pooled reader and waits on no writer. The end is
+    /// written under the install the run claimed, so a library swapped in
+    /// between records nothing.
+    pub(crate) fn note_bodies_at_start(&self) {
+        let held = crate::error::with_reader(stored_bodies).ok().flatten();
+        let mut inner = self.inner.lock_recover();
+        inner.run_bodies_at_start = held;
+        inner.run_bodies_changed = 0;
+    }
+
+    /// Add the bodies a stored page replaced to the running job's count. A
+    /// page stored while no run holds the slot is not a sync's and counts
+    /// for none.
+    pub(crate) fn note_bodies_changed(&self, changed: usize) {
+        let mut inner = self.inner.lock_recover();
+        if inner.run_started_ms.is_some() {
+            inner.run_bodies_changed += changed as u64;
+        }
+    }
+
+    /// The sync holding the slot now, for the background jobs read. `None`
+    /// while the slot is free.
+    pub(crate) fn running_sync(&self) -> Option<RunningSync> {
+        let inner = self.inner.lock_recover();
+        inner.running.as_ref()?;
+        Some(RunningSync {
+            step: inner.step,
+            completed: inner.completed,
+            total: inner.total,
+            cause: inner.run_cause,
+            started_ms: inner.run_started_ms,
+        })
     }
 
     /// Declare how many steps the job will run, so a poll of the status shows
@@ -355,6 +411,7 @@ impl SyncService {
         let stamp;
         let failed_install;
         let failed_with;
+        let ended_run;
         let mut retry_at = None;
         let now = chrono::Utc::now();
         // Read before the service's own lock, so no governor lock is taken
@@ -370,6 +427,13 @@ impl SyncService {
             let install = inner.install.take();
             failed_install = install;
             let resume = inner.resume.take();
+            let started = inner.run_started_ms.take().map(|started_ms| EndedSync {
+                started_ms,
+                cause: inner.run_cause,
+                bodies_at_start: inner.run_bodies_at_start.take(),
+                bodies_changed: std::mem::take(&mut inner.run_bodies_changed),
+                outcome: RunOutcome::Failed,
+            });
             // A park outlives whatever was running when it landed. Without
             // this the interrupted run's own tail wrote `Idle` over it and
             // the athlete was never told the session was gone.
@@ -379,6 +443,9 @@ impl SyncService {
                 inner.in_flight = 0;
                 inner.step = None;
                 drop(inner);
+                if let (Some(install), Some(ended)) = (install, started) {
+                    record_sync_end(install, ended);
+                }
                 observer::notify(Announcement::SyncSettled);
                 return;
             }
@@ -397,6 +464,7 @@ impl SyncService {
                     OwedRun {
                         athlete_id,
                         request,
+                        cause: SyncCause::Schedule,
                     },
                 );
                 // A phone that never reads as offline gives no edge, so the
@@ -425,6 +493,13 @@ impl SyncService {
                 .as_ref()
                 .map(|f| f.reason)
                 .filter(|_| !run_is_paused(inner.retry_at, inner.deferred_until, cooldown, now));
+            let outcome = sync_outcome(
+                failure.is_some(),
+                failed_with.is_some(),
+                success,
+                inner.deferred_until.is_some_and(|at| at > now),
+            );
+            ended_run = started.map(|ended| EndedSync { outcome, ..ended });
             inner.last_error = failure.map(|f| f.message);
             // A parked credential starts nothing, so a waiting restart goes
             // with it.
@@ -437,6 +512,9 @@ impl SyncService {
         }
         if let (Some(install), Some(reason)) = (failed_install, failed_with) {
             stamp_source_error(install, reason);
+        }
+        if let (Some(install), Some(ended)) = (failed_install, ended_run) {
+            record_sync_end(install, ended);
         }
         observer::notify(Announcement::SyncSettled);
         if let Some(resume) = resume
@@ -521,6 +599,7 @@ impl SyncService {
             inner.owe_unless_covered(OwedRun {
                 athlete_id: self.athlete_id().unwrap_or_default(),
                 request: SyncRequest::Full { force: false },
+                cause: SyncCause::Foreground,
             });
         }
         self.start_owed_runs();
@@ -551,8 +630,10 @@ impl SyncService {
                 continue;
             }
             let outcome = match next.request {
-                SyncRequest::Full { force } => (self.start_full)(force),
-                SyncRequest::Window { oldest, newest } => (self.start_window)(oldest, newest),
+                SyncRequest::Full { force } => (self.start_full)(force, next.cause),
+                SyncRequest::Window { oldest, newest } => {
+                    (self.start_window)(oldest, newest, next.cause)
+                }
             };
             // The start that refused kept the run owed to the connection, so
             // the online edge asks for it; the runs behind it would be
@@ -576,6 +657,7 @@ impl SyncService {
             OwedRun {
                 athlete_id,
                 request,
+                cause: SyncCause::Schedule,
             },
         );
     }
@@ -810,4 +892,76 @@ impl SyncService {
             held_back_in_last_download: read_held_back_in_last_download(),
         }
     }
+}
+
+/// The sync in flight, as the background jobs read reports it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RunningSync {
+    pub(crate) step: Option<FfiSyncStep>,
+    pub(crate) completed: u32,
+    pub(crate) total: u32,
+    pub(crate) cause: SyncCause,
+    pub(crate) started_ms: Option<i64>,
+}
+
+/// A sync run that has ended, as its history row is written.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct EndedSync {
+    pub(super) started_ms: i64,
+    pub(super) cause: SyncCause,
+    pub(super) bodies_at_start: Option<u64>,
+    pub(super) bodies_changed: u64,
+    pub(super) outcome: RunOutcome,
+}
+
+/// How a sync ended. A failure the banner shows is a failed run, and one it
+/// holds back as a pause is deferred. With no failure a run that did not
+/// succeed either waited on the request allowance or was stopped: a cancel, a
+/// sign-out or a clear.
+pub(super) fn sync_outcome(failed: bool, shown: bool, success: bool, deferred: bool) -> RunOutcome {
+    match (failed, shown) {
+        (true, true) => RunOutcome::Failed,
+        (true, false) => RunOutcome::Deferred,
+        (false, _) if success => RunOutcome::Complete,
+        (false, _) if deferred => RunOutcome::Deferred,
+        (false, _) => RunOutcome::Stopped,
+    }
+}
+
+/// The activity bodies the library holds.
+pub(super) fn stored_bodies(conn: &rusqlite::Connection) -> Option<u64> {
+    conn.query_row("SELECT COUNT(*) FROM activity_bodies", [], |row| {
+        row.get::<_, i64>(0)
+    })
+    .ok()
+    .and_then(|count| u64::try_from(count).ok())
+}
+
+/// Write the run `ended` describes into the library at `install`, which the
+/// background jobs screen lists. `added` is the growth in stored bodies and
+/// `changed` the bodies the run replaced with a different one.
+pub(super) fn record_sync_end(install: u64, ended: EndedSync) {
+    let _ = crate::persistence::with_persistent_engine_for(install, |engine| {
+        let added = ended
+            .bodies_at_start
+            .zip(stored_bodies(&engine.db))
+            .map_or(0, |(before, after)| after.saturating_sub(before));
+        let added = u32::try_from(added).unwrap_or(u32::MAX);
+        let changed = u32::try_from(ended.bodies_changed).unwrap_or(u32::MAX);
+        crate::persistence::job_runs::record_sync_run(
+            &engine.db,
+            &JobRun {
+                job: BackgroundJob::Sync,
+                finished_at: crate::WholeNumber(now_ms()),
+                outcome: ended.outcome,
+                handled: added.saturating_add(changed),
+                added,
+                changed,
+                retired: 0,
+                failed: 0,
+            },
+            Some(ended.started_ms),
+            ended.cause,
+        );
+    });
 }

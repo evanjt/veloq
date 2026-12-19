@@ -25,7 +25,9 @@ import {
   type ConnectWalk,
   type Walks,
 } from '../../site/src/walks';
+import { GALLERY_TOKEN } from './docsGallery';
 import {
+  LABEL_TOKEN,
   LOCALES_DIR,
   readBundles,
   readPages,
@@ -564,4 +566,37 @@ export function checkDocWalks(root: string, connectPages: string[]): string[] {
     readBundles(root),
     readConnectSource(root, connectPages)
   );
+}
+
+/** A page under an `advanced` folder explains figures, and takes a diagram where no screen fits. */
+function isAdvancedPage(path: string): boolean {
+  return path.split('/').includes('advanced');
+}
+
+/**
+ * Every basic page that names an app label, a screen or control the reader is told to open, and
+ * shows none of them through a walk or a gallery picture, once per page and listing its keys. A
+ * picture is written as a token so it is drawn from the code, never typed in by hand.
+ */
+export function unpicturedProblems(pages: DocPage[]): string[] {
+  const problems: string[] = [];
+  for (const page of pages) {
+    if (isAdvancedPage(page.path)) continue;
+    const keys = [...new Set([...page.body.matchAll(LABEL_TOKEN)].map(([, key = '']) => key))];
+    if (keys.length === 0) continue;
+    const shown =
+      new RegExp(WALK_TOKEN.source).test(page.body) ||
+      new RegExp(GALLERY_TOKEN.source).test(page.body);
+    if (!shown) {
+      problems.push(
+        `${page.path}: names ${keys.map((key) => `{{label ${key}}}`).join(', ')} with no {{walk}} or {{gallery}} picture on the page`
+      );
+    }
+  }
+  return problems;
+}
+
+/** Everything wrong between the basic pages' labels and their pictures, read from `root`. */
+export function checkDocPictures(root: string): string[] {
+  return unpicturedProblems(readPages(root));
 }

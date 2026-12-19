@@ -1,7 +1,7 @@
 import type { WellnessData } from '@/types';
 
 /** The wellness values the readout lists, in the order it lists them. */
-export type LoggedMetric = 'hrv' | 'restingHR' | 'sleepSecs' | 'sleepScore' | 'weight';
+type LoggedMetric = 'hrv' | 'restingHR' | 'sleepSecs' | 'sleepScore' | 'weight';
 
 const LOGGED_ORDER: readonly LoggedMetric[] = [
   'hrv',
@@ -36,4 +36,51 @@ export function calendarDayReadout(day: WellnessData | undefined): CalendarDayRe
     form: day.formText ?? null,
     logged,
   };
+}
+
+/** A metric the panel under the calendar grid can draw a cell for, in the order it draws them. */
+export type PanelMetric = 'fitness' | 'fatigue' | 'form' | LoggedMetric;
+
+const PANEL_ORDER: readonly PanelMetric[] = ['fitness', 'fatigue', 'form', ...LOGGED_ORDER];
+
+/**
+ * The metrics the panel draws a cell for: those some day of the window reads, in the
+ * panel's order. Settled from the whole window so no selected day changes the set.
+ */
+export function calendarPanelMetrics(window: Iterable<WellnessData>): PanelMetric[] {
+  const seen = new Set<PanelMetric>();
+  for (const day of window) {
+    if (day.fitnessText != null) seen.add('fitness');
+    if (day.fatigueText != null) seen.add('fatigue');
+    if (day.formText != null) seen.add('form');
+    for (const metric of LOGGED_ORDER) if (day[metric] != null) seen.add(metric);
+  }
+  return PANEL_ORDER.filter((metric) => seen.has(metric));
+}
+
+/** One cell of the panel: the engine's printed text for a load figure, a number for a logged value. */
+interface DayCell {
+  metric: PanelMetric;
+  value: string | number | null;
+}
+
+/** The day's value for each metric of the panel, null where the day has none. */
+export function calendarDayCells(
+  metrics: readonly PanelMetric[],
+  readout: CalendarDayReadout | null
+): DayCell[] {
+  return metrics.map((metric) => {
+    if (!readout) return { metric, value: null };
+    if (metric === 'fitness' || metric === 'fatigue' || metric === 'form') {
+      return { metric, value: readout[metric] };
+    }
+    return { metric, value: readout.logged.find((l) => l.metric === metric)?.value ?? null };
+  });
+}
+
+/** The latest date the window holds a stored row for, null for an empty window. */
+export function latestStoredDay(days: ReadonlyMap<string, WellnessData>): string | null {
+  let latest: string | null = null;
+  for (const date of days.keys()) if (latest === null || date > latest) latest = date;
+  return latest;
 }

@@ -42,6 +42,17 @@ impl FfiPullTrigger {
         matches!(self, Self::Refresh | Self::Connected)
     }
 
+    /// What the history names as having started the sync this pull starts.
+    const fn sync_cause(self) -> crate::persistence::job_runs::SyncCause {
+        use crate::persistence::job_runs::SyncCause;
+        match self {
+            Self::Launch => SyncCause::Launch,
+            Self::Foreground => SyncCause::Foreground,
+            Self::Refresh | Self::Connected => SyncCause::Pull,
+            Self::Wipe => SyncCause::Schedule,
+        }
+    }
+
     /// Whether what the pull brings in arrives without the athlete's action,
     /// which is what makes a new ride news.
     const fn unprompted(self) -> bool {
@@ -81,7 +92,7 @@ pub(crate) fn pull_all(install: u64, trigger: FfiPullTrigger) -> Result<FfiPullA
     let mut answer = FfiPullAll::default();
     for source in connected.into_iter().filter(|source| source.enabled) {
         match declared(source.kind).pull {
-            Pull::Engine => match start_engine_pull(install, source.kind, trigger.forces()) {
+            Pull::Engine => match start_engine_pull(install, source.kind, trigger) {
                 Ok(()) => answer.started.push(source.kind),
                 Err(refused) => answer.refused.push(refused),
             },
@@ -106,9 +117,17 @@ pub(crate) fn read_is_unprompted(install: u64, kind: FfiSourceKind) -> bool {
         .is_some_and(|(open, kinds)| *open == install && kinds.contains(&kind))
 }
 
-fn start_engine_pull(install: u64, kind: FfiSourceKind, force: bool) -> Result<(), FfiRefusedPull> {
+fn start_engine_pull(
+    install: u64,
+    kind: FfiSourceKind,
+    trigger: FfiPullTrigger,
+) -> Result<(), FfiRefusedPull> {
+    let force = trigger.forces();
     let (start, held_by) = match kind {
-        FfiSourceKind::Intervals => (crate::net::sync::start_full_sync(force), None),
+        FfiSourceKind::Intervals => (
+            crate::net::sync::start_full_sync_for(force, trigger.sync_cause()),
+            None,
+        ),
         FfiSourceKind::Garmin => garmin_start(install, force),
         // A platform or import kind has no engine pull to start.
         FfiSourceKind::Files

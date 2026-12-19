@@ -1743,6 +1743,10 @@ const DERIVED_EXEMPT: &[(&str, &str)] = &[
         "the last run of each background job on this install",
     ),
     (
+        "job_run_log",
+        "the past runs of the background jobs and the sync on this install",
+    ),
+    (
         "overlap_cache",
         "a pairwise cache the detector fills only while it works",
     ),

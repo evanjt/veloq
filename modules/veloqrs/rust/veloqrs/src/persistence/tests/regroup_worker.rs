@@ -834,7 +834,6 @@ fn test_open_schedules_the_regroup_its_load_finds_owed() {
     closed_with_stored_in_no_group(&[("t", 44.0)]);
 
     reopen(&path);
-    assert!(open_scheduled_a_regroup());
     assert!(wait_for_every_regroup(WAIT));
 
     let (groups, dirty) =

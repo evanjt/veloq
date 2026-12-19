@@ -51,6 +51,7 @@ pub(crate) async fn perform_sync_from<S: Source>(
         return;
     }
     svc.begin_steps(SYNC_STEPS);
+    svc.note_bodies_at_start();
     if let Some(Err(e)) = crate::persistence::with_persistent_engine_for(install, |engine| {
         crate::persistence::activity_held_back::begin_download(&engine.db)
     }) {
@@ -289,6 +290,7 @@ pub(crate) async fn perform_window_sync_from<S: Source>(
         return;
     }
     svc.begin_steps(1);
+    svc.note_bodies_at_start();
     svc.begin_step(FfiSyncStep::Activities);
     let cancelled = || svc.is_cancelled();
     let owner = athlete_id.to_string();

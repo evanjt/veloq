@@ -41,6 +41,7 @@ describe('routesScreenQuery', () => {
       nearby: FfiSectionSort.Nearby,
       signature: FfiSectionSort.Signature,
       visits: FfiSectionSort.Visits,
+      recent: FfiSectionSort.Last,
       distance: FfiSectionSort.Distance,
       name: FfiSectionSort.Name,
     };
@@ -48,6 +49,10 @@ describe('routesScreenQuery', () => {
     for (const [option, sort] of Object.entries(expected)) {
       expect(sectionSortFor(option as SectionsSortOption)).toBe(sort);
     }
+  });
+
+  it('sends Recently ridden to the engine as the most recent attempt first', () => {
+    expect(sectionSortFor('recent')).toBe(FfiSectionSort.Last);
   });
 
   it('carries all four hide flags, not just the ones the default sets', () => {

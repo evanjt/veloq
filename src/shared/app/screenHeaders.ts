@@ -298,23 +298,43 @@ const SCROLL_ROOT_SHEETS: ReadonlySet<string> = new Set([
 const MAP_SHEET_PEEK = 150;
 /** The map sheet's resting stop, as a fraction of the window. */
 const MAP_SHEET_HALF = 0.65;
-/** The strip of map the map sheet leaves above itself at its highest stop. */
+/** The least strip of map the map sheet leaves above itself at its highest stop. */
 const MAP_SHEET_STRIP = 72;
 /** The least gap between two stops, so a window too short for the sizes above keeps three. */
 const MAP_SHEET_MIN_STEP = 0.05;
+/**
+ * The height of the stack's bar under the status bar: 56 dp on Android, and on iOS 44 pt upright
+ * and 32 on a phone on its side, where the window is wider than it is tall.
+ */
+const HEADER_BAR_ANDROID = 56;
+const HEADER_BAR_IOS = 44;
+const HEADER_BAR_IOS_COMPACT = 32;
+
+/**
+ * The bottom edge of the transparent header floating over a map host, from the window's top: the
+ * status bar and the stack's bar under it. The bar takes every touch on it, so the sheet at its
+ * highest stop starts here or lower, or the bar covers the line the athlete takes it by.
+ */
+function mapHostHeaderBottom(os: string, window: SheetWindow): number {
+  if (os === 'android') return window.topInset + HEADER_BAR_ANDROID;
+  if (os === 'ios') {
+    const bar = window.width > window.height ? HEADER_BAR_IOS_COMPACT : HEADER_BAR_IOS;
+    return window.topInset + bar;
+  }
+  return window.topInset;
+}
 
 /** The map sheet's three stops as fractions of the window, low to high, or null with no window. */
-function mapSheetFractions(
-  windowHeight: number,
-  bottomInset: number
-): [number, number, number] | null {
+function mapSheetFractions(os: string, window: SheetWindow): [number, number, number] | null {
+  const { height: windowHeight, bottomInset } = window;
   if (windowHeight <= 0) return null;
   const peek = Math.min(
     (MAP_SHEET_PEEK + bottomInset) / windowHeight,
     MAP_SHEET_HALF - MAP_SHEET_MIN_STEP
   );
+  const strip = Math.max(MAP_SHEET_STRIP, mapHostHeaderBottom(os, window));
   const full = Math.min(
-    Math.max((windowHeight - MAP_SHEET_STRIP) / windowHeight, MAP_SHEET_HALF + MAP_SHEET_MIN_STEP),
+    Math.max((windowHeight - strip) / windowHeight, MAP_SHEET_HALF + MAP_SHEET_MIN_STEP),
     1
   );
   return [peek, MAP_SHEET_HALF, full];
@@ -427,7 +447,7 @@ function mapSheetDetents(
   window: SheetWindow
 ): number[] | null {
   if (mapSheetPanelWidth(window) !== null) return null;
-  const stops = mapSheetFractions(window.height, window.bottomInset);
+  const stops = mapSheetFractions(os, window);
   if (!stops) return null;
   if (os === 'ios') {
     return stops.map((stop) => iosSheetFraction(window.height * (1 - stop), osVersion, window));
@@ -455,7 +475,7 @@ export function sheetStops(
   const panelWidth = mapSheetPanelWidth(window);
   const detents = mapSheetDetents(os, osVersion, window);
   if (!detents) return { detents: [], visibleMap: [], panelWidth };
-  const stops = mapSheetFractions(window.height, window.bottomInset) ?? [];
+  const stops = mapSheetFractions(os, window) ?? [];
   const visibleMap =
     os === 'ios'
       ? detents.map((fraction) => iosSheetTop(fraction, osVersion, window))

@@ -324,12 +324,17 @@ async function openOrchardMapSheetWindowBeneathBanner() {
   await actMapSheetWindowBeneathBanner(() => router.push(testRoute('/orchard/pear')));
 }
 
-function presentedDetents(): unknown {
+/** The native screen the host presents its sheet in. */
+function presentedSheet(): ReactTestInstance {
   const sheets = app.UNSAFE_root.findAll(
     (node) => typeof node.type === 'string' && node.props.stackPresentation === 'formSheet'
   );
   expect(sheets).toHaveLength(1);
-  return sheets[0]!.props.sheetAllowedDetents;
+  return sheets[0]!;
+}
+
+function presentedDetents(): unknown {
+  return presentedSheet().props.sheetAllowedDetents;
 }
 
 function Orchard() {
@@ -420,7 +425,7 @@ describe('mapSheetHost', () => {
     mounted.clear();
     for (const name of Object.keys(mountCount)) delete mountCount[name];
     useMapSheetHosts.setState({ hosts: {} });
-    useMapSheetStops.setState({ sheets: {}, presenters: {} });
+    useMapSheetStops.setState({ sheets: {}, presenters: {}, slides: {} });
   });
 
   afterEach(() => {
@@ -435,6 +440,24 @@ describe('mapSheetHost', () => {
       expect([...mounted].sort()).toEqual(['map', 'sheet']);
       expect(app.getByTestId('orchard-card')).toHaveTextContent('pear:quince');
       expect(useMapSheetHosts.getState().hosts['route:pear']?.cards).toHaveLength(1);
+    });
+
+    it('records where the native sheet is as it slides, and clears it as the sheet settles', async () => {
+      await openOrchard();
+      const sheet = presentedSheet();
+
+      await act(async () => sheet.props.onSheetSlide({ nativeEvent: { offset: 0.8 } }));
+      expect(useMapSheetStops.getState().slides['route:pear']).toBe(0.8);
+
+      await act(async () => sheet.props.onSheetSlide({ nativeEvent: { offset: 1 } }));
+      expect(useMapSheetStops.getState().slides['route:pear']).toBe(1);
+
+      await act(async () =>
+        sheet.props.onSheetDetentChanged({
+          nativeEvent: { index: MAP_SHEET_FULL_STOP, isStable: true },
+        })
+      );
+      expect(useMapSheetStops.getState().slides['route:pear']).toBeUndefined();
     });
 
     it('holds the map while only its own sheet is on top, and releases it under another screen', async () => {

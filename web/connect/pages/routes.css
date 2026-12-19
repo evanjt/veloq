@@ -57,6 +57,7 @@
 
 #routes-list .row-thumb {
   display: inline-flex;
+  vertical-align: middle;
   width: 1.5rem;
   height: 1.5rem;
   color: var(--sport-other);

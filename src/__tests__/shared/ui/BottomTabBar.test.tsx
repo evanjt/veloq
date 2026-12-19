@@ -143,8 +143,6 @@ const SETTINGS_BADGE = 'bottom-tab-settingsTab-offline-badge';
 
 const SETTINGS_ONLINE_LABEL = 'navigation.settingsTab';
 
-const SETTINGS_OFFLINE_LABEL = 'navigation.settingsTab, navigation.offline';
-
 const authStateChromeTextContrast = {
   isAuthenticated: true,
   isDemoMode: false,
@@ -520,60 +518,23 @@ describe('BottomTabBar', () => {
     });
   });
 
-  describe('BottomTabBar offline badge', () => {
+  describe('BottomTabBar while offline', () => {
     beforeEach(() => {
       authState.isAuthenticated = true;
       mockIsDark = false;
     });
 
-    vaultIt(
-      'draws the network-off glyph on the Settings tab while offline, and says so in its label',
-      async () => {
-        mockIndicator = 'badge';
+    it.each(['pill', 'badge'] as const)(
+      'draws no offline badge and keeps the plain Settings label at the %s stage',
+      async (stage) => {
+        mockIndicator = stage;
 
-        const { getByLabelText, getByTestId } = await render(<BottomTabBar />);
+        const { getByLabelText, queryByTestId } = await render(<BottomTabBar />);
 
-        const settingsTab = getByLabelText(SETTINGS_OFFLINE_LABEL);
-        expect(within(settingsTab).getByTestId(SETTINGS_BADGE)).toBeTruthy();
-        expect(getByTestId(SETTINGS_BADGE)).toBeTruthy();
+        expect(queryByTestId(SETTINGS_BADGE)).toBeNull();
+        expect(getByLabelText(SETTINGS_ONLINE_LABEL)).toBeTruthy();
       }
     );
-
-    vaultIt(
-      'keeps the glyph while the offline pill is still showing, since the device is offline either way',
-      async () => {
-        mockIndicator = 'pill';
-
-        const { getByLabelText } = await render(<BottomTabBar />);
-
-        expect(
-          within(getByLabelText(SETTINGS_OFFLINE_LABEL)).getByTestId(SETTINGS_BADGE)
-        ).toBeTruthy();
-      }
-    );
-
-    vaultIt('draws no glyph and no offline word while online', async () => {
-      mockIndicator = 'none';
-
-      const { getByLabelText, queryByTestId } = await render(<BottomTabBar />);
-
-      expect(queryByTestId(SETTINGS_BADGE)).toBeNull();
-      expect(getByLabelText(SETTINGS_ONLINE_LABEL)).toBeTruthy();
-    });
-
-    vaultIt('marks only the Settings tab, not the other four', async () => {
-      mockIndicator = 'badge';
-
-      const { getAllByRole } = await render(<BottomTabBar />);
-
-      const tabs = getAllByRole('tab');
-      expect(tabs).toHaveLength(5);
-      const others = tabs.filter((tab) => tab.props.accessibilityLabel !== SETTINGS_OFFLINE_LABEL);
-      expect(others).toHaveLength(4);
-      for (const tab of others) {
-        expect(within(tab).queryByTestId(/bottom-tab-.*-offline-badge/)).toBeNull();
-      }
-    });
   });
 
   describe('BottomTabBar with Reduce Transparency', () => {

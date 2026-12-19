@@ -8,6 +8,9 @@
 // A new table is one the current fresh-install golden holds and the previous one does not. Every
 // missing piece is listed in one message.
 //
+// It reads the working tree on purpose: it opens the few named files of the schema and its goldens
+// by path under `--root`, not a walk of tracked sources, and a root given for a test holds no index.
+//
 // Usage: node scripts/check-table-registrations.mjs [--root DIR]
 
 import { existsSync, readdirSync, readFileSync } from 'node:fs';

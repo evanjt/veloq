@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -7,23 +7,19 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { elevation } from 'veloqrs';
 import { holdKey } from '@/shared/format/downloadHold';
-import {
-  Button,
-  Card,
-  CollapsibleSection,
-  Dot,
-  EmptyState,
-  RowGroup,
-  Spinner,
-  Stack,
-} from '@/shared/ui';
+import { Button, Card, Dot, EmptyState, RowGroup, SectionTitle, Spinner, Stack } from '@/shared/ui';
+import { useNetwork } from '@/shared/app/NetworkContext';
+import { usePausedSync } from '@/shared/ui/StatusPills';
 import { summariseBackgroundJobs } from '../lib/backgroundJobsSummary';
 import { Icon } from '@/shared/ui/Icon';
 import { getPhaseDisplayKey } from '@/features/routes';
-import { formatClockOrDate } from '@/shared/format/format';
+import { formatClockOrDate, formatDayHeading } from '@/shared/format/format';
 import { formatPercent } from '@/shared/format';
+import type { TFunction } from 'i18next';
+import type { FfiJobRunEntry, FfiRunningJob, FfiSourceKind } from 'veloqrs';
 import {
   useBackgroundJobs,
+  useBackgroundJobsActivity,
   type BackgroundJob,
   type BackgroundJobRun,
   type BackgroundJobId,
@@ -47,6 +43,19 @@ const TITLE_KEYS = {
   passRecount: 'backgroundJobs.passRecount',
 } as const satisfies Record<BackgroundJobId, string>;
 
+/** Every job the engine records a run for, so a run of any of them is named in the history. */
+const RUN_TITLE_KEYS = {
+  ...TITLE_KEYS,
+  sync: 'backgroundJobs.sync',
+  libraryCheck: 'backgroundJobs.libraryCheck',
+  partRepair: 'backgroundJobs.partRepair',
+  temperatureBackfill: 'backgroundJobs.temperatureBackfill',
+} as const;
+
+function runTitle(t: TFunction, job: string): string {
+  return job in RUN_TITLE_KEYS ? t(RUN_TITLE_KEYS[job as keyof typeof RUN_TITLE_KEYS]) : job;
+}
+
 /**
  * What a resting row rests on, per job.
  *
@@ -64,14 +73,11 @@ const WAITING_KEYS = {
   streamBackfill: 'settings.streamBackfillOwed',
 } as const satisfies Record<Exclude<BackgroundJobId, 'passRecount'>, string>;
 
-/** What a run's items are called, per job. */
-const HANDLED_KEYS = {
-  detection: 'backgroundJobs.lastRunActivities',
-  elevationBackfill: 'backgroundJobs.lastRunActivities',
+/** What a run's items are called, per job. A job not listed counts activities. */
+const HANDLED_KEYS: Record<string, 'backgroundJobs.lastRunSections' | undefined> = {
   cutover: 'backgroundJobs.lastRunSections',
-  streamBackfill: 'backgroundJobs.lastRunActivities',
   passRecount: 'backgroundJobs.lastRunSections',
-} as const satisfies Record<BackgroundJobId, string>;
+};
 
 /** How a run that did not complete ended. A complete run says nothing more. */
 const OUTCOME_KEYS: Record<
@@ -184,20 +190,16 @@ function useDetail(job: BackgroundJob): string | null {
 }
 
 /**
- * The job's last run: when it finished, how many it handled and what changed,
+ * A run's line: when it finished, how many it handled and what changed,
  * naming only the counts that are not zero. A complete run that changed
  * nothing says so; a run that did not finish says how it ended.
  */
-function useLastRunLine(job: BackgroundJob): string | null {
-  const { t } = useTranslation();
-  const run: BackgroundJobRun | null = job.lastRun;
-  if (!run) return null;
-
+function runLine(t: TFunction, job: string, run: BackgroundJobRun): string {
   const parts = [formatClockOrDate(run.finishedAt)];
   const outcome = OUTCOME_KEYS[run.outcome];
   if (outcome) parts.push(t(outcome));
   if (run.handled > 0) {
-    parts.push(t(HANDLED_KEYS[job.id], { count: run.handled }));
+    parts.push(t(HANDLED_KEYS[job] ?? 'backgroundJobs.lastRunActivities', { count: run.handled }));
   }
   const changes = [
     run.added > 0 ? t('backgroundJobs.lastRunAdded', { count: run.added }) : null,
@@ -211,6 +213,11 @@ function useLastRunLine(job: BackgroundJob): string | null {
     parts.push(t('backgroundJobs.lastRunNoChange'));
   }
   return parts.join(' · ');
+}
+
+function useLastRunLine(job: BackgroundJob): string | null {
+  const { t } = useTranslation();
+  return job.lastRun ? runLine(t, job.id, job.lastRun) : null;
 }
 
 /** Whether a download has something to ask again: held back, or finished with some to retry. */
@@ -323,27 +330,194 @@ function owes(job: BackgroundJob): boolean {
   );
 }
 
+/** Whether a run ended without finishing what it set out to do. */
+function endedEarly(outcome: string): boolean {
+  return outcome === 'failed' || outcome === 'stopped';
+}
+
+/** A row for a state that is not a job: offline, or a paused sync. */
+function NoticeRow({
+  testID,
+  icon,
+  title,
+  detail,
+}: {
+  testID: string;
+  icon: React.ComponentProps<typeof MaterialCommunityIcons>['name'];
+  title: string;
+  detail: string;
+}) {
+  const { isDark } = useTheme();
+  const palette = isDark ? darkColors : colors;
+  return (
+    <View style={styles.row} testID={testID}>
+      <Icon name={icon} size={iconSize.md} color={palette.warningText} />
+      <View style={styles.rowText}>
+        <Text style={[styles.title, { color: isDark ? colors.textOnFill : colors.textPrimary }]}>
+          {title}
+        </Text>
+        <Text style={[styles.detail, { color: palette.textSecondary }]}>{detail}</Text>
+      </View>
+    </View>
+  );
+}
+
+/** A run in flight that is not one of the five jobs above it: a sync or a library pass. */
+function RunningRow({ running }: { running: FfiRunningJob }) {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const palette = isDark ? darkColors : colors;
+  const title = runTitle(t, running.job);
+  return (
+    <View style={styles.row} testID={`background-run-${running.job}`}>
+      <Icon name="sync" size={iconSize.md} color={palette.textSecondary} />
+      <View style={styles.rowText}>
+        <Text style={[styles.title, { color: isDark ? colors.textOnFill : colors.textPrimary }]}>
+          {title}
+        </Text>
+        <Stack row gap="xs">
+          <Dot color={palette.actionLink} />
+          <Text style={[styles.detail, { color: palette.actionLink }]}>
+            {t('backgroundJobs.stateRunning')}
+          </Text>
+        </Stack>
+        {running.total > 0 ? (
+          <Text
+            style={[styles.detail, { color: palette.textSecondary }]}
+            testID={`background-run-${running.job}-detail`}
+          >
+            {t('backgroundJobs.progressCount', { completed: running.done, total: running.total })}
+          </Text>
+        ) : null}
+      </View>
+      <Spinner label={title} testID={`background-run-${running.job}-spinner`} />
+    </View>
+  );
+}
+
+function HistoryRow({ entry }: { entry: FfiJobRunEntry }) {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const palette = isDark ? darkColors : colors;
+  const stopped = endedEarly(entry.outcome);
+  const ink = stopped ? palette.errorText : palette.textSecondary;
+  return (
+    <View style={styles.row} testID={`background-history-${entry.id}`}>
+      <Icon
+        name={stopped ? 'alert-circle-outline' : 'check-circle-outline'}
+        size={iconSize.md}
+        color={ink}
+      />
+      <View style={styles.rowText}>
+        <Text style={[styles.title, { color: isDark ? colors.textOnFill : colors.textPrimary }]}>
+          {runTitle(t, entry.job)}
+        </Text>
+        <Text
+          style={[styles.detail, { color: ink }]}
+          testID={`background-history-${entry.id}-line`}
+        >
+          {runLine(t, entry.job, entry)}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+/** One day's rows, led by the first, which names the day. */
+interface JobDay {
+  first: FfiJobRunEntry;
+  entries: FfiJobRunEntry[];
+}
+
+/** The rows of one day under its heading, in the order given. */
+function groupByDay(history: readonly FfiJobRunEntry[]): JobDay[] {
+  const days: JobDay[] = [];
+  let heading: string | null = null;
+  for (const entry of history) {
+    const day = formatDayHeading(entry.finishedAt);
+    const last = days[days.length - 1];
+    if (day !== heading || last === undefined) {
+      days.push({ first: entry, entries: [entry] });
+      heading = day;
+    } else {
+      last.entries.push(entry);
+    }
+  }
+  return days;
+}
+
 /**
- * The jobs screen's body: jobs working or owing work are listed open, and
- * the jobs that only have a past run sit folded underneath.
+ * The jobs screen's body: what runs or is held now, then the dated history of
+ * past runs, newest first.
  */
 export function BackgroundJobsActivityBar() {
-  return <BackgroundJobsList jobs={useBackgroundJobs()} />;
+  const { offlineIndicator } = useNetwork();
+  const paused = usePausedSync();
+  const { running, history } = useBackgroundJobsActivity();
+  return (
+    <BackgroundJobsList
+      jobs={useBackgroundJobs()}
+      running={running}
+      history={history}
+      offline={offlineIndicator !== 'none'}
+      paused={paused}
+    />
+  );
 }
 
 /** The list a set of jobs is drawn in, apart from the engine that reports them. */
-export function BackgroundJobsList({ jobs }: { jobs: readonly BackgroundJob[] }) {
+export function BackgroundJobsList({
+  jobs,
+  running = [],
+  history = [],
+  offline = false,
+  paused = null,
+}: {
+  jobs: readonly BackgroundJob[];
+  running?: readonly FfiRunningJob[];
+  history?: readonly FfiJobRunEntry[];
+  offline?: boolean;
+  paused?: { until: number; source: FfiSourceKind | null } | null;
+}) {
   const { t } = useTranslation();
-  const [pastOpen, setPastOpen] = useState(false);
   const active = jobs.filter(owes);
-  const past = jobs.filter((job) => !owes(job) && job.lastRun !== null);
+  // The five jobs above draw their own progress, so only the runs they do not cover are added.
+  const jobIds = new Set<string>(jobs.map((job) => job.id));
+  const otherRuns = running.filter((entry) => !jobIds.has(entry.job));
+  const hasNow = offline || paused !== null || active.length > 0 || otherRuns.length > 0;
 
   return (
     <View testID="background-jobs-activity" style={styles.frame}>
-      {active.length > 0 ? (
+      {hasNow ? (
         <View style={styles.card}>
+          <SectionTitle level="group" inset={false}>
+            {t('backgroundJobs.now')}
+          </SectionTitle>
           <Card variant="flat" padding="none">
             <RowGroup inset="edge">
+              {offline ? (
+                <NoticeRow
+                  key="offline"
+                  testID="background-jobs-offline"
+                  icon="cloud-off-outline"
+                  title={t('backgroundJobs.headerOffline')}
+                  detail={t('backgroundJobs.offlineDetail')}
+                />
+              ) : null}
+              {paused !== null && !offline ? (
+                <NoticeRow
+                  key="paused"
+                  testID="background-jobs-paused"
+                  icon="timer-sand"
+                  title={t('backgroundJobs.headerPaused', {
+                    time: formatClockOrDate(paused.until),
+                  })}
+                  detail={t('emptyState.syncError.pausedDetail')}
+                />
+              ) : null}
+              {otherRuns.map((entry) => (
+                <RunningRow key={entry.job} running={entry} />
+              ))}
               {active.map((job) => (
                 <JobRow key={job.id} job={job} />
               ))}
@@ -357,22 +531,28 @@ export function BackgroundJobsList({ jobs }: { jobs: readonly BackgroundJob[] })
           title={t('backgroundJobs.headerIdle')}
         />
       )}
-      {past.length > 0 ? (
-        <Card variant="flat" padding="none">
-          <CollapsibleSection
-            testID="background-jobs-activity-toggle"
-            title={t('backgroundJobs.pastRuns')}
-            value={String(past.length)}
-            expanded={pastOpen}
-            onToggle={setPastOpen}
-          >
-            <RowGroup inset="edge">
-              {past.map((job) => (
-                <JobRow key={job.id} job={job} />
-              ))}
-            </RowGroup>
-          </CollapsibleSection>
-        </Card>
+      {history.length > 0 ? (
+        <View testID="background-jobs-history">
+          <SectionTitle level="section">{t('backgroundJobs.history')}</SectionTitle>
+          {groupByDay(history).map((day) => (
+            <View key={day.first.id} style={styles.card}>
+              <SectionTitle
+                level="group"
+                inset={false}
+                testID={`background-history-day-${day.first.id}`}
+              >
+                {formatDayHeading(day.first.finishedAt)}
+              </SectionTitle>
+              <Card variant="flat" padding="none">
+                <RowGroup inset="edge">
+                  {day.entries.map((entry) => (
+                    <HistoryRow key={entry.id} entry={entry} />
+                  ))}
+                </RowGroup>
+              </Card>
+            </View>
+          ))}
+        </View>
       ) : null}
     </View>
   );

@@ -1,4 +1,4 @@
-import { act, renderHook, fireEvent, render, screen } from '@testing-library/react-native';
+import { act, renderHook, fireEvent, render, screen, within } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import { Directory } from 'expo-file-system';
@@ -238,6 +238,7 @@ function show(state: object) {
     confirm: jest.fn(),
     dismiss: jest.fn(),
     cancel: jest.fn(),
+    finish: jest.fn(),
   };
   (useImportCollection as jest.Mock).mockReturnValue({
     running: false,
@@ -415,6 +416,34 @@ describe('importCollection', () => {
         jest.advanceTimersByTime(3000);
       });
       expect(read).not.toHaveBeenCalled();
+    });
+
+    it('returns to the pick state with a fresh history when the result is dismissed', async () => {
+      picker.mockResolvedValue({
+        canceled: false,
+        assets: [{ uri: 'file:///cache/DocumentPicker/f1/f.zip', name: 'f.zip' }],
+      });
+      importArchive.mockImplementation(async () => {
+        read.mockReturnValue(running);
+        return { form: 1, ridesStored: 0, ridesSkipped: 0, ridesRefused: 0, jobStarted: true };
+      });
+      const { result } = await renderHook(() => useImportCollection());
+      await act(async () => {
+        await result.current.pickArchive();
+      });
+      read.mockReturnValue(done);
+      await act(async () => {
+        jest.advanceTimersByTime(1000);
+      });
+      expect(result.current.progress?.phase).toBe(FfiImportPhase.Done);
+
+      history.mockReturnValue([confirmed]);
+      act(() => {
+        result.current.finish();
+      });
+
+      expect(result.current.progress).toBeUndefined();
+      expect(result.current.history).toEqual([confirmed]);
     });
 
     it('cancels the job and still deletes the copies when it settles', async () => {
@@ -832,10 +861,10 @@ describe('importCollection', () => {
       expect(screen.getByTestId('import-collection-no-files')).toBeTruthy();
     });
 
-    it('keeps the pick buttons off while a preview, a scan or a job holds the screen', () => {
+    it('shows no pick button while a scan holds the screen', () => {
       show({ scanning: true });
       expect(screen.getByTestId('import-collection-scanning')).toBeTruthy();
-      expect(screen.getByTestId('import-collection-files')).toBeDisabled();
+      expect(screen.queryByTestId('import-collection-files')).toBeNull();
     });
 
     it('shows stored of the total while a job runs', () => {
@@ -859,6 +888,82 @@ describe('importCollection', () => {
       expect(screen.getByTestId('import-collection-summary')).toHaveTextContent(
         'importCollection.storedOfTotal:{"stored":3,"total":9}'
       );
+    });
+
+    describe('one state at a time', () => {
+      const previewed = {
+        runId: 4,
+        totals,
+        kind: FfiImportClass.New,
+        sports: [],
+        entries: [{ index: 0, name: 'a.fit', sport: 'Ride' }],
+        hasMore: false,
+      };
+      const pickIds = [
+        'import-collection-files',
+        'import-collection-archive',
+        'import-collection-folder',
+        'import-collection-history',
+      ];
+
+      it('pins Import and Discard outside the scrolling body while a preview is open', () => {
+        show({
+          preview: previewed,
+          history: [confirmed],
+        });
+        for (const id of pickIds) expect(screen.queryByTestId(id)).toBeNull();
+        const bar = screen.getByTestId('import-collection-actions');
+        expect(within(bar).getByTestId('import-collection-confirm')).toBeTruthy();
+        expect(within(bar).getByTestId('import-collection-discard')).toBeTruthy();
+        const body = screen.getByTestId('import-collection-body');
+        expect(within(body).queryByTestId('import-collection-confirm')).toBeNull();
+        expect(within(body).getByTestId('import-collection-entries')).toBeTruthy();
+      });
+
+      it('holds Cancel in the pinned bar and no pick button while a job runs', () => {
+        show({
+          running: true,
+          history: [confirmed],
+          progress: {
+            ...empty,
+            phase: FfiImportPhase.Running,
+            linked: 0,
+            ambiguous: 0,
+            notActivity: 0,
+          },
+        });
+        for (const id of pickIds) expect(screen.queryByTestId(id)).toBeNull();
+        const bar = screen.getByTestId('import-collection-actions');
+        expect(within(bar).getByTestId('import-collection-cancel')).toBeTruthy();
+      });
+
+      it('holds Done in the pinned bar for a settled job, and Done returns to the pick state', () => {
+        const actions = show({
+          progress: {
+            ...empty,
+            phase: FfiImportPhase.Done,
+            linked: 0,
+            ambiguous: 0,
+            notActivity: 0,
+          },
+        });
+        expect(screen.queryByTestId('import-collection-files')).toBeNull();
+        const bar = screen.getByTestId('import-collection-actions');
+        fireEvent.press(within(bar).getByTestId('import-collection-done'));
+        expect(actions.finish).toHaveBeenCalledTimes(1);
+      });
+
+      it('shows the pick buttons and the history, with no bar, when nothing is open', () => {
+        show({ history: [confirmed] });
+        for (const id of pickIds) expect(screen.getByTestId(id)).toBeTruthy();
+        expect(screen.queryByTestId('import-collection-actions')).toBeNull();
+      });
+
+      it('names the collection of the run in the header', () => {
+        show({ preview: previewed, history: [{ ...confirmed, runId: 4 }] });
+        expect(within(screen.getByTestId('import-collection-header'))).toBeTruthy();
+        expect(screen.getByTestId('import-collection-header')).toHaveTextContent('orchard');
+      });
     });
 
     describe('the linked browser', () => {

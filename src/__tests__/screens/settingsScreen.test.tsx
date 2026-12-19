@@ -19,6 +19,10 @@ import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 import { FfiSourceKind } from 'veloqrs';
 import { holdSources } from '../__shared__/librarySources';
 
+jest.mock('@/shared/app/NetworkContext', () => ({
+  ...jest.requireActual('@/shared/app/NetworkContext'),
+  useNetwork: () => ({ isOnline: true, offlineIndicator: 'none' }),
+}));
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').fallbackOrKeyWithValues());

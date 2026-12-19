@@ -93,6 +93,12 @@ pub fn tie_aware_rank(time_secs: f64, rivals: &[f64]) -> Option<u32> {
     })
 }
 
+/// The band for cycling and running, as a fraction of the route's usual distance.
+pub const ROUTE_BAND_CYCLING_RUNNING: f64 = 0.05;
+
+/// The band for every other sport, as a fraction of the route's usual distance.
+pub const ROUTE_BAND_OTHER: f64 = 0.10;
+
 /// How far from a route's usual distance an attempt may be and still count
 /// toward the route's record, as a fraction of that distance.
 ///
@@ -103,9 +109,9 @@ pub fn tie_aware_rank(time_secs: f64, rivals: &[f64]) -> Option<u32> {
 /// own spread is measured.
 pub fn route_distance_band(sport: &str) -> f64 {
     if crate::sport::is_cycling(sport) || crate::sport::is_running(sport) {
-        0.05
+        ROUTE_BAND_CYCLING_RUNNING
     } else {
-        0.10
+        ROUTE_BAND_OTHER
     }
 }
 

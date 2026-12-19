@@ -8,12 +8,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub use self::naming::RouteNameError;
+pub(crate) use self::naming::label_number;
 pub(super) use self::naming::stored_route_numbers;
 #[cfg(test)]
 use self::naming::{formation_order, numbered_label};
-use self::naming::{
-    label_number, mint_order, mint_route_numbers, route_display_names, route_display_names_for,
-};
+use self::naming::{mint_order, mint_route_numbers, route_display_names, route_display_names_for};
 use super::{GroupSummary, PersistentEngine, codec, get_route_word};
 
 pub(crate) mod follower;

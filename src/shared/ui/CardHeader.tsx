@@ -25,6 +25,7 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
+import { FitText } from './FitText';
 import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
@@ -56,12 +57,6 @@ export interface CardHeaderProps {
   title: string;
   /** A caption under the title that qualifies it, such as the span it covers. */
   subtitle?: string | undefined;
-  /**
-   * Caps the subtitle at this many lines and holds that many lines of height,
-   * so a caption that changes length moves nothing below the header. Unset, the
-   * subtitle wraps to whatever it takes.
-   */
-  subtitleLines?: number | undefined;
   /** A control or figure at the trailing edge: a picker, a count, a value. */
   accessory?: React.ReactNode;
   /** A glyph before the title that marks what the card is about. */
@@ -76,13 +71,18 @@ export interface CardHeaderProps {
   onValuePress?: (() => void) | undefined;
   /** What pressing the value does, read after its label. */
   valueAccessibilityHint?: string | undefined;
+  /** What a screen reader hears for the title, when it carries more than the text shown. */
+  titleLabel?: string | undefined;
+  /** What a screen reader hears for the subtitle, when it carries more than the text shown. */
+  subtitleLabel?: string | undefined;
+  /** Title and subtitle each hold one line and shrink to fit it, so the header's height is fixed. */
+  singleLine?: boolean | undefined;
   testID?: string | undefined;
 }
 
 export function CardHeader({
   title,
   subtitle,
-  subtitleLines,
   accessory,
   leading,
   titleAccessory,
@@ -90,6 +90,9 @@ export function CardHeader({
   trend,
   onValuePress,
   valueAccessibilityHint,
+  titleLabel,
+  subtitleLabel,
+  singleLine,
   testID,
 }: CardHeaderProps) {
   const { t } = useTranslation();
@@ -102,7 +105,10 @@ export function CardHeader({
   // A pressable value is its own stop and names itself, so the heading names the title alone
   // and the figure is not read twice.
   const headingLabel =
-    figureLabel != null && onValuePress == null ? `${title}, ${figureLabel}` : undefined;
+    figureLabel != null && onValuePress == null
+      ? `${titleLabel ?? title}, ${figureLabel}`
+      : titleLabel;
+  const Line = singleLine ? FitText : Text;
 
   const figure =
     shown != null ? (
@@ -130,14 +136,14 @@ export function CardHeader({
     ) : null;
 
   const heading = (
-    <Text
+    <Line
       testID={testID ? `${testID}-title` : undefined}
       accessibilityRole="header"
       accessibilityLabel={headingLabel}
       style={[styles.title, { color: palette.textPrimary }]}
     >
       {title}
-    </Text>
+    </Line>
   );
 
   const titleBlock = (
@@ -151,17 +157,13 @@ export function CardHeader({
         </View>
       )}
       {subtitle != null && (
-        <Text
+        <Line
           testID={testID ? `${testID}-subtitle` : undefined}
-          numberOfLines={subtitleLines}
-          style={[
-            styles.subtitle,
-            subtitleLines != null && { minHeight: subtitleLines * typography.caption.lineHeight },
-            { color: palette.textSecondary },
-          ]}
+          accessibilityLabel={subtitleLabel}
+          style={[styles.subtitle, { color: palette.textSecondary }]}
         >
           {subtitle}
-        </Text>
+        </Line>
       )}
     </View>
   );

@@ -102,6 +102,7 @@ const EXPECTED: Record<string, number[] | 'fitToContents'> = {
   'sheets/smoothing': 'fitToContents',
   'sheets/stat-detail': 'fitToContents',
   'sheets/chart-data': [0.6, 1],
+  'sheets/crash-log': 'fitToContents',
   'sheets/strength-pairs-info': 'fitToContents',
   'sheets/exercise-source-info': 'fitToContents',
   'sheets/field-picker': [0.6, 1],
@@ -620,7 +621,8 @@ describe('screenHeaders', () => {
       /** Windows measured on the iOS 26.2 simulator, with the insets each reported. */
 
       describe('map sheet stops', () => {
-        it('rests at peek, half and full on a small and a tall phone', () => {
+        it('rests at peek, half and full on a small and a tall phone, full under the header', () => {
+          // The header is the 24 dp status bar and the 56 dp bar, and full starts at its bottom.
           for (const height of [667, 844]) {
             const { detents, visibleMap } = sheetStops('android', 35, phone(390, height, 24, 0));
             expect(detents).toHaveLength(3);
@@ -628,10 +630,10 @@ describe('screenHeaders', () => {
             expect(detents[1]).toBeLessThan(detents[2]);
             expect(detents[0] * height).toBeCloseTo(150);
             expect(detents[1]).toBe(0.65);
-            expect(height - detents[2] * height).toBeCloseTo(72);
+            expect(height - detents[2] * height).toBeCloseTo(80);
             expect(visibleMap[0]).toBeCloseTo(height - 150);
             expect(visibleMap[1]).toBeCloseTo(height * 0.35);
-            expect(visibleMap[2]).toBeCloseTo(72);
+            expect(visibleMap[2]).toBeCloseTo(80);
           }
         });
 
@@ -691,11 +693,11 @@ describe('screenHeaders', () => {
           }
         });
 
-        it('reports the strip iOS can give at full, which is the top inset where the strip is out of reach', () => {
+        it('puts the iOS sheet at full under the header, or at the least strip where the header is shorter', () => {
+          // The 20 pt status bar and the 44 pt bar end above the 72 pt strip.
           expect(sheetStops('ios', '26.2', SE).visibleMap[2]).toBeCloseTo(72);
-          // The highest a floating sheet reaches on this phone is 86.5 pt from the top, so full is
-          // the system's full-height sheet, which starts at the top inset.
-          expect(sheetStops('ios', '26.2', PRO_MAX).visibleMap[2]).toBe(62);
+          // The 62 pt status bar and the bar end at 106, which a floating sheet reaches.
+          expect(sheetStops('ios', '26.2', PRO_MAX).visibleMap[2]).toBeCloseTo(106);
         });
       });
 

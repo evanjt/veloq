@@ -396,6 +396,8 @@ export function DataTable<Row>(props: {
   onSelectionChange?: (rows: readonly Row[]) => void;
   /** Names the table for the column chooser's kept choice; without it the chooser is off. */
   tableId?: string;
+  /** The `data-testid` of the table element, for a picture cropped to it. */
+  'data-testid'?: string;
   /**
    * The file a save as CSV writes the table's rows to, with the table and period in its name. The
    * bar shows the save button while it is set and the labels name it.
@@ -1447,6 +1449,7 @@ export function DataTable<Row>(props: {
           className={props.tableClassName}
           data-kit="table"
           id={props.tableId}
+          data-testid={props['data-testid']}
           aria-label={props.label}
           aria-rowcount={lines.length + 1}
           role={interactive ? 'grid' : undefined}

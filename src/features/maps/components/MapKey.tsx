@@ -13,13 +13,15 @@
  */
 
 import React from 'react';
-import { View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, View, StyleSheet, type StyleProp, type ViewStyle } from 'react-native';
 import { Icon, type IconName } from '@/shared/ui/Icon';
 import { Stack } from '@/shared/ui/Stack';
 import { Txt } from '@/shared/ui/Txt';
 import { OVERLAY_EDGE_MARGIN } from '@/features/maps/lib/mapLineWidths';
 import { iconSize, spacing, typography, layout, sizes } from '@/theme';
 import { Card } from '@/shared/ui/Card';
+import { useMapSheetHost } from '@/shared/app/MapSheetHost';
+import { useMapChromeFade } from '@/shared/app/mapSheetMode';
 
 /** A row's swatch, the 16 by 4 bar the guide draws for a line. */
 const SWATCH_WIDTH = 16;
@@ -49,16 +51,20 @@ export function MapKey({
   interactive?: boolean;
   children: React.ReactNode;
 }) {
+  // Over a map host's map the key is one of the map's layers, so it goes with the card at Full.
+  const fade = useMapChromeFade(useMapSheetHost()?.key);
   return (
-    <View
-      style={[styles.placement, style]}
+    <Animated.View
+      style={[styles.placement, style, { opacity: fade.opacity }]}
       testID={testID}
-      pointerEvents={interactive ? 'box-none' : 'none'}
+      pointerEvents={interactive && fade.pointerEvents === 'box-none' ? 'box-none' : 'none'}
+      accessibilityElementsHidden={fade.accessibilityElementsHidden}
+      importantForAccessibility={fade.importantForAccessibility}
     >
       <Card variant="floating" padding="sm" style={{ gap: spacing.xs }}>
         {children}
       </Card>
-    </View>
+    </Animated.View>
   );
 }
 

@@ -1,7 +1,7 @@
 import { StyleSheet } from 'react-native';
 
 import { layers, layout } from '@/theme';
-import { MAP_CONTROL_GAP } from './MapControlButton';
+import { MAP_CONTROL_EDGE, MAP_CONTROL_GAP } from './MapControlButton';
 
 export const styles = StyleSheet.create({
   outerContainer: {
@@ -30,7 +30,7 @@ export const styles = StyleSheet.create({
   },
   controlsContainer: {
     position: 'absolute',
-    right: layout.cardMargin,
+    right: MAP_CONTROL_EDGE,
     gap: MAP_CONTROL_GAP,
     // Further columns go to the left, so the first stays on the map's edge.
     flexWrap: 'wrap-reverse',

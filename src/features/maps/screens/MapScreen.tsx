@@ -102,13 +102,22 @@ const MAX_SEARCH_RESULTS = 5;
 const MAP_STAGE = 1;
 
 interface MapScreenProps {
-  /** The routes feature's preview hooks and section switch, which the maps feature cannot import. */
+  /**
+   * The routes feature's preview hooks and section switch, and the settings feature's jobs mark,
+   * which the maps feature cannot import.
+   */
   useRoutePreview: NonNullable<RegionalMapViewProps['useRoutePreview']>;
   useSectionPreview: NonNullable<RegionalMapViewProps['useSectionPreview']>;
+  useJobsMark: NonNullable<RegionalMapViewProps['useJobsMark']>;
   sectionsEnabled: boolean;
 }
 
-function MapScreenContent({ useRoutePreview, useSectionPreview, sectionsEnabled }: MapScreenProps) {
+function MapScreenContent({
+  useRoutePreview,
+  useSectionPreview,
+  useJobsMark,
+  sectionsEnabled,
+}: MapScreenProps) {
   const historyRangeOffered = useHistoryRangeOffered();
   useTabFirstFrame('/map');
   // Performance timing
@@ -433,6 +442,7 @@ function MapScreenContent({ useRoutePreview, useSectionPreview, sectionsEnabled 
                 useRoutePreview={useRoutePreview}
                 useSectionPreview={useSectionPreview}
                 useActivityPreview={useActivityPreview}
+                useJobsMark={useJobsMark}
                 activities={displayActivities}
                 routeCount={routeCount}
                 routeLines={routeLines}

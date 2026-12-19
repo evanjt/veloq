@@ -24,6 +24,7 @@ import { useScreenReaderEnabled } from '@/shared/ui/useScreenReaderEnabled';
 import { Txt } from '@/shared/ui/Txt';
 import { logScreenRender, PERF_DEBUG } from '@/shared/debug/renderTimer';
 import { useDashboardPreferences } from '@/features/settings';
+import { TabHeaderActions } from '@/shared/ui/TabHeaderActions';
 import { navigateTo } from '@/shared/app/navigation';
 import { releaseSplash } from '@/shared/app/splash';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
@@ -76,6 +77,8 @@ import { CARD_MARGIN } from '@/features/activity/light';
 import {
   FeedFilterPanel,
   FeedRemoteSearch,
+  clampNumericRange,
+  measureBounds,
   shouldOfferRemoteSearch,
   isFeedFiltered,
   isFeedSearch,
@@ -138,8 +141,8 @@ function FeedScreenContent() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedTypeGroups, setSelectedTypeGroups] = useState<Set<FeedGroup>>(new Set());
   const [feedRange, setFeedRange] = useState<FeedRange | null>(null);
-  const [distanceRange, setDistanceRange] = useState<NumericRange | null>(null);
-  const [durationRange, setDurationRange] = useState<NumericRange | null>(null);
+  const [pickedDistance, setDistanceRange] = useState<NumericRange | null>(null);
+  const [pickedDuration, setDurationRange] = useState<NumericRange | null>(null);
   const [selectedLabels, setSelectedLabels] = useState<ReadonlySet<string>>(new Set());
   // The panel opens from the search field and the header's filter button, and shuts once the
   // keyboard goes or the list is dragged.
@@ -266,6 +269,26 @@ function FeedScreenContent() {
     if (hookTime > 50) log.log(`  ⏱ Total hooks: ${hookTime.toFixed(1)}ms`);
   }
 
+  const filterBounds = useFeedFilterBounds(selectedTypeGroups);
+  // Choosing a sport narrows the bars to it, and a range set over the whole library is fitted to them.
+  const sportSpan = filterBounds.data;
+  const distanceRange = useMemo(
+    () =>
+      clampNumericRange(
+        pickedDistance,
+        measureBounds(sportSpan?.minDistance, sportSpan?.maxDistance)
+      ),
+    [pickedDistance, sportSpan]
+  );
+  const durationRange = useMemo(
+    () =>
+      clampNumericRange(
+        pickedDuration,
+        measureBounds(sportSpan?.minMovingTime, sportSpan?.maxMovingTime)
+      ),
+    [pickedDuration, sportSpan]
+  );
+
   // A search or a sport chip reads the engine over the whole library. The
   // windowed pages hold a few months at most, so filtering them answered "no
   // match" for any older activity. A range keeps its own windowed read, and it
@@ -306,7 +329,6 @@ function FeedScreenContent() {
     setSearchQuery('');
   }, []);
   const filterChips = useFeedFilterChips(filter);
-  const filterBounds = useFeedFilterBounds();
   const { data: libraryLabels } = useLibraryLabels();
   const openPanel = useCallback(() => setPanelOpen(true), []);
 
@@ -524,15 +546,17 @@ function FeedScreenContent() {
         headerIconColor: textPrimary,
       },
       headerRight: () => (
-        <IconButton
-          testID="home-filter-button"
-          variant="ghost"
-          selected={panelOpen}
-          accessibilityLabel={t(panelOpen ? 'feed.filter.hide' : 'feed.filter.show')}
-          onPress={() => setPanelOpen((open) => !open)}
-        >
-          <Icon name="filter-variant" size={iconSize.md} color={textPrimary} />
-        </IconButton>
+        <TabHeaderActions>
+          <IconButton
+            testID="home-filter-button"
+            variant="ghost"
+            selected={panelOpen}
+            accessibilityLabel={t(panelOpen ? 'feed.filter.hide' : 'feed.filter.show')}
+            onPress={() => setPanelOpen((open) => !open)}
+          >
+            <Icon name="filter-variant" size={iconSize.md} color={textPrimary} />
+          </IconButton>
+        </TabHeaderActions>
       ),
     }),
     [t, isDark, textPrimary, textSecondary, openPanel, panelOpen]
@@ -711,6 +735,7 @@ function FeedScreenContent() {
             hrvRead={hrvRead}
             rhrRead={rhrRead}
             showSparkline={showSparkline}
+            hasNewBestEfforts={startupData?.hasNewBestEfforts ?? false}
             supportingMetrics={supportingMetrics}
           />
         ) : null}

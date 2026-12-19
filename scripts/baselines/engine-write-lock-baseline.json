@@ -19,6 +19,7 @@
   "modules/veloqrs/rust/veloqrs/src/net/sync/manager.rs": 1,
   "modules/veloqrs/rust/veloqrs/src/net/sync/process.rs": 2,
   "modules/veloqrs/rust/veloqrs/src/net/sync/profile.rs": 1,
+  "modules/veloqrs/rust/veloqrs/src/net/sync/service.rs": 1,
   "modules/veloqrs/rust/veloqrs/src/net/sync/spawn.rs": 2,
   "modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs": 2,
   "modules/veloqrs/rust/veloqrs/src/net/sync/windows.rs": 1,

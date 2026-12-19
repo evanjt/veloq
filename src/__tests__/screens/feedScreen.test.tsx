@@ -1,5 +1,6 @@
 import React from 'react';
 import { fireEvent, render, screen, waitFor, act, within } from '@testing-library/react-native';
+import { SYNC_NOTICE_THRESHOLD_MS } from '@/shared/ui/syncPillVisible';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
   FfiSourceKind,
@@ -26,6 +27,11 @@ import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { initialiseI18n } from '@/i18n';
 import { SyncPill } from '@/shared/ui/SyncPill';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
+
+jest.mock('@/shared/app/NetworkContext', () => ({
+  ...jest.requireActual('@/shared/app/NetworkContext'),
+  useNetwork: () => ({ isOnline: true, offlineIndicator: 'none' }),
+}));
 
 jest.mock('@/shared/app/navigation', () =>
   require('../__shared__/moduleVariants').variants('@/shared/app/navigation', [
@@ -964,6 +970,15 @@ describe('feedPinnedCardGap', () => {
       expect(screen.queryByTestId('home-filter-panel')).toBeNull();
     });
 
+    it('carries the jobs mark in the title bar, before the filter button', async () => {
+      await renderFeedFeedPinnedCardGap(fontScale);
+      const order = drawOrder();
+      expect(order).toContain('background-jobs-header-item');
+      expect(order.indexOf('background-jobs-header-item')).toBeLessThan(
+        order.indexOf('home-filter-button')
+      );
+    });
+
     vaultIt('pins the filter panel above the list, outside it', async () => {
       await renderFeedFeedPinnedCardGap(fontScale);
       await fireEvent.press(screen.getByTestId('home-filter-button'));
@@ -1257,13 +1272,26 @@ vaultDescribe('feedFirstSyncOneIndicator', () => {
    */
 
   beforeEach(() => {
+    jest.useFakeTimers();
     jest.clearAllMocks();
     mockFocused = true;
     mockActivities = [];
   });
 
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  /** Let the running sync pass the point from which it shows its pill. */
+  async function passSyncNoticeThreshold() {
+    await act(async () => {
+      jest.advanceTimersByTime(SYNC_NOTICE_THRESHOLD_MS);
+    });
+  }
+
   it('shows only the first-sync view while the library is empty and the feed is in front', async () => {
     await renderFeedDuringFirstSync();
+    await passSyncNoticeThreshold();
 
     expect(screen.getByTestId('feed-first-sync-standby')).toBeTruthy();
     expect(screen.queryByTestId('sync-progress-pill')).toBeNull();
@@ -1279,6 +1307,7 @@ vaultDescribe('feedFirstSyncOneIndicator', () => {
       } as unknown as { id: string },
     ];
     await renderFeedDuringFirstSync();
+    await passSyncNoticeThreshold();
 
     expect(screen.queryByTestId('feed-first-sync-standby')).toBeNull();
     expect(screen.getByTestId('sync-progress-pill')).toBeTruthy();
@@ -1287,16 +1316,19 @@ vaultDescribe('feedFirstSyncOneIndicator', () => {
   it('shows the pill while the feed sits on another tab', async () => {
     mockFocused = false;
     await renderFeedDuringFirstSync();
+    await passSyncNoticeThreshold();
 
     expect(screen.getByTestId('sync-progress-pill')).toBeTruthy();
   });
 
   it('gives the pill back when the feed unmounts', async () => {
     const { unmount } = await renderFeedDuringFirstSync();
+    await passSyncNoticeThreshold();
     expect(screen.queryByTestId('sync-progress-pill')).toBeNull();
 
     await unmount();
     const pill = await render(<SyncPill />);
+    await passSyncNoticeThreshold();
 
     expect(pill.getByTestId('sync-progress-pill')).toBeTruthy();
   });

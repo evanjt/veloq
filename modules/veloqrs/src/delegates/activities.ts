@@ -25,6 +25,7 @@ import type {
   FfiFeedCard,
   FfiFeedCardsPage,
   FfiFeedFilterBounds,
+  FfiSportFamily,
   FfiFeedFilters,
   FfiLabelChange,
   FfiLibraryLabel,
@@ -481,9 +482,14 @@ export function searchFeedCards(
 }
 
 /** The span of the library the feed's filter bars draw across, as the engine reads it. */
-export function getFeedFilterBounds(host: DelegateHost): FfiFeedFilterBounds | undefined {
+export function getFeedFilterBounds(
+  host: DelegateHost,
+  sportFamilies: FfiSportFamily[] = []
+): FfiFeedFilterBounds | undefined {
   if (!host.ready) return undefined;
-  return host.timed('getFeedFilterBounds', () => host.engine.activities().getFeedFilterBounds());
+  return host.timed('getFeedFilterBounds', () =>
+    host.engine.activities().getFeedFilterBounds(sportFamilies)
+  );
 }
 
 /** One activity's display name, as the engine knows it. */

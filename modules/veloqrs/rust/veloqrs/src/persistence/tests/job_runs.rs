@@ -6,7 +6,7 @@
 //! its first rather than adding a row, and a write that cannot land is logged
 //! and leaves the caller running.
 
-use super::{BackgroundJob, JobRun, RunOutcome, job_runs, record_job_run};
+use super::{BackgroundJob, JobRun, RunOutcome, job_run_history, job_runs, record_job_run};
 use crate::FfiBackgroundJobsData;
 use crate::persistence::PersistentEngine;
 use crate::persistence::screens::{background_jobs_data, background_jobs_data_under};
@@ -54,8 +54,12 @@ fn recorded_runs_survive_a_reopen_and_a_second_run_replaces_the_first() {
 
     {
         let engine = PersistentEngine::new(path).unwrap();
-        record_job_run(&engine.db, &detection_run(1_791_000_000_000, 77, 3, 1));
-        record_job_run(&engine.db, &elevation_run());
+        record_job_run(
+            &engine.db,
+            &detection_run(1_791_000_000_000, 77, 3, 1),
+            None,
+        );
+        record_job_run(&engine.db, &elevation_run(), None);
     }
 
     let engine = PersistentEngine::new(path).unwrap();
@@ -96,7 +100,7 @@ fn recorded_runs_survive_a_reopen_and_a_second_run_replaces_the_first() {
         (12, 0, 9, 2, 1)
     );
 
-    record_job_run(&engine.db, &detection_run(1_791_000_900_000, 5, 0, 0));
+    record_job_run(&engine.db, &detection_run(1_791_000_900_000, 5, 0, 0), None);
     let data = read(&engine);
     assert_eq!(data.runs.len(), 2, "a second run replaces, it does not add");
     let detection = run_of(&data, "detection").unwrap();
@@ -106,6 +110,24 @@ fn recorded_runs_survive_a_reopen_and_a_second_run_replaces_the_first() {
         (5, 0, 0)
     );
     assert!(run_of(&data, "elevationBackfill").is_some());
+}
+
+#[test]
+fn a_detection_run_recorded_with_its_start_reads_back_with_it() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let started = 1_790_999_940_000;
+    record_job_run(
+        &engine.db,
+        &detection_run(1_791_000_000_000, 77, 3, 1),
+        Some(started),
+    );
+    let history = job_run_history(&engine.db, 10).expect("the history read answers");
+    let [entry] = history.as_slice() else {
+        panic!("one run, one history row, got {}", history.len());
+    };
+    assert_eq!(entry.job, BackgroundJob::Detection);
+    assert_eq!(entry.started_at, Some(crate::WholeNumber(started)));
+    assert_eq!(entry.finished_at, crate::WholeNumber(1_791_000_000_000));
 }
 
 #[test]
@@ -179,6 +201,7 @@ fn every_job_and_outcome_round_trips_through_its_token() {
                 retired: 0,
                 failed: 0,
             },
+            None,
         );
     }
     let stored = job_runs(&engine.db).unwrap();
@@ -198,6 +221,7 @@ fn every_job_and_outcome_round_trips_through_its_token() {
             outcome: RunOutcome::Stopped,
             ..detection_run(2, 0, 0, 0)
         },
+        None,
     );
     assert_eq!(
         run_of(&read(&engine), "detection").unwrap().outcome,
@@ -214,7 +238,7 @@ fn every_job_and_outcome_round_trips_through_its_token() {
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_run_this_build_cannot_name_is_left_out_of_the_read() {
     let engine = PersistentEngine::in_memory().unwrap();
-    record_job_run(&engine.db, &elevation_run());
+    record_job_run(&engine.db, &elevation_run(), None);
     for (job, outcome) in [("detection", "abandoned"), ("rebalance", "complete")] {
         engine
             .db
@@ -251,14 +275,14 @@ fn a_write_that_cannot_land_leaves_the_job_running() {
     // A connection with no schema at all: the insert fails on the missing
     // table, and the caller is a job that must carry on regardless.
     let bare = rusqlite::Connection::open_in_memory().unwrap();
-    record_job_run(&bare, &elevation_run());
+    record_job_run(&bare, &elevation_run(), None);
     assert!(job_runs(&bare).is_err());
 }
 
 #[test]
 fn a_sign_out_takes_the_last_runs_with_the_library() {
     let mut engine = PersistentEngine::in_memory().unwrap();
-    record_job_run(&engine.db, &elevation_run());
+    record_job_run(&engine.db, &elevation_run(), None);
     assert_eq!(job_runs(&engine.db).unwrap().len(), 1);
 
     engine.clear().unwrap();
@@ -568,4 +592,83 @@ fn the_upgrade_day_share_is_what_the_read_and_the_range_count_against() {
     )
     .unwrap();
     assert_eq!(drawn.days, Some(3));
+}
+
+fn logged_ids(engine: &PersistentEngine) -> Vec<i64> {
+    let mut stmt = engine
+        .db
+        .prepare("SELECT finished_at FROM job_run_log ORDER BY finished_at")
+        .unwrap();
+    stmt.query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_history_keeps_the_newest_runs_and_drops_the_oldest() {
+    use super::HISTORY_ROWS;
+    let engine = PersistentEngine::in_memory().unwrap();
+    let start = 1_791_000_000_000;
+    for n in 0..=HISTORY_ROWS {
+        record_job_run(&engine.db, &detection_run(start + n * 1_000, 1, 0, 0), None);
+    }
+    let kept = logged_ids(&engine);
+    assert_eq!(kept.len() as i64, HISTORY_ROWS);
+    assert_eq!(kept.first(), Some(&(start + 1_000)), "the first run went");
+    assert_eq!(kept.last(), Some(&(start + HISTORY_ROWS * 1_000)));
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_history_drops_a_run_older_than_its_window() {
+    use super::HISTORY_DAYS;
+    let engine = PersistentEngine::in_memory().unwrap();
+    let now = 1_791_000_000_000;
+    let day = 86_400_000;
+    record_job_run(
+        &engine.db,
+        &detection_run(now - (HISTORY_DAYS + 1) * day, 1, 0, 0),
+        None,
+    );
+    record_job_run(
+        &engine.db,
+        &detection_run(now - (HISTORY_DAYS - 1) * day, 1, 0, 0),
+        None,
+    );
+    record_job_run(&engine.db, &detection_run(now, 1, 0, 0), None);
+    assert_eq!(
+        logged_ids(&engine),
+        vec![now - (HISTORY_DAYS - 1) * day, now],
+        "the run past the window is gone, the one inside it stays"
+    );
+}
+
+/// Scenario: a newer build logged a run under a job, an outcome or a cause
+/// this build has no name for.
+///
+/// Expected behaviour: the history leaves that row out and lists the rest.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_logged_run_this_build_cannot_name_is_left_out_of_the_history() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    record_job_run(&engine.db, &elevation_run(), None);
+    for (job, outcome, cause) in [
+        ("rebalance", "complete", None),
+        ("detection", "abandoned", None),
+        ("sync", "complete", Some("carrier pigeon")),
+    ] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO job_run_log (job, finished_at, outcome, added, cause)
+                 VALUES (?, 1, ?, 1, ?)",
+                rusqlite::params![job, outcome, cause],
+            )
+            .unwrap();
+    }
+    let history = super::job_run_history(&engine.db, 50).expect("the read answers");
+    let jobs: Vec<_> = history.iter().map(|entry| entry.job).collect();
+    assert_eq!(jobs, vec![BackgroundJob::ElevationBackfill]);
 }

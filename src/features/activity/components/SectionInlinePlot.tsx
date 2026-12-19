@@ -41,6 +41,7 @@ import {
   composeAccessibilityLabel,
   PressTarget,
   Row,
+  textStyle,
   Txt,
 } from '@/shared/ui';
 import { markedRowStyle } from '@/shared/ui/Card';
@@ -484,15 +485,13 @@ export const SectionInlinePlot = memo(
                 .filter(Boolean)
                 .join(' · ');
               const meta = (
-                <Txt
+                <FitText
                   testID={`section-inline-meta-${suffix}`}
-                  role="caption"
-                  tone="secondary"
-                  dense
-                  numberOfLines={1}
+                  maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+                  style={textStyle('caption', 'secondary', isDark)}
                 >
                   {metaLine}
-                </Txt>
+                </FitText>
               );
               return (
                 <View
@@ -518,7 +517,7 @@ export const SectionInlinePlot = memo(
                     showDirection && (
                       <Txt
                         accessibilityLabel={t(isReverse ? 'sections.reverse' : 'sections.forward')}
-                          role="caption"
+                        role="caption"
                         tone="secondary"
                         style={styles.directionBadge}
                       >

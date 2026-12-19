@@ -1,0 +1,63 @@
+{
+  "ride-becomes-route": {
+    "title": "title",
+    "steps": [
+      { "text": "length", "dropOut": "length-out" },
+      { "text": "similar-length", "dropOut": "similar-length-out" },
+      { "text": "endpoints", "dropOut": "endpoints-out" },
+      { "text": "shape", "dropOut": "shape-out" }
+    ],
+    "end": "end"
+  },
+  "stretch-becomes-section": {
+    "title": "title",
+    "steps": [
+      { "text": "grid", "dropOut": null },
+      { "text": "traffic", "dropOut": null },
+      { "text": "boundaries", "dropOut": "boundaries-out" },
+      { "text": "visits", "dropOut": "visits-out" },
+      { "text": "medoid", "dropOut": null }
+    ],
+    "end": "end"
+  },
+  "effort-counts-for-record": {
+    "title": "title",
+    "steps": [
+      { "text": "gates", "dropOut": "gates-out" },
+      { "text": "band", "dropOut": "band-out" },
+      { "text": "quickest", "dropOut": "quickest-out" }
+    ],
+    "end": "end"
+  },
+  "linking-a-computer": {
+    "title": "title",
+    "steps": [
+      { "text": "code", "dropOut": null },
+      { "text": "scan", "dropOut": "scan-out" },
+      { "text": "in-time", "dropOut": "in-time-out" },
+      { "text": "confirm", "dropOut": "decline-out" },
+      { "text": "route", "dropOut": null }
+    ],
+    "end": "end"
+  },
+  "ride-from-several-sources": {
+    "title": "title",
+    "steps": [
+      { "text": "held", "dropOut": null },
+      { "text": "same-start", "dropOut": "same-start-out" },
+      { "text": "one", "dropOut": "several-out" },
+      { "text": "once", "dropOut": "once-out" }
+    ],
+    "end": "end"
+  },
+  "backup-key-opens-backup": {
+    "title": "title",
+    "steps": [
+      { "text": "data", "dropOut": null },
+      { "text": "recovery", "dropOut": null },
+      { "text": "platform", "dropOut": null },
+      { "text": "typed", "dropOut": "typed-out" }
+    ],
+    "end": "end"
+  }
+}

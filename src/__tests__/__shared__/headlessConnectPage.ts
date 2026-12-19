@@ -102,6 +102,9 @@ export interface OpenOptions {
   before?: string;
 }
 
+/** The longest one `until` waits, whatever limit its caller names. */
+const MAX_WAIT_MS = 30_000;
+
 export interface ConnectBrowser {
   open: (
     script: Script,
@@ -374,6 +377,8 @@ export async function launchConnectBrowser(
         release,
         evaluate,
         async until<T>(expression: string, limitMs = 10_000) {
+          // A condition that has not held by then will not, and a test's own timeout is longer.
+          const limit = Math.min(limitMs, MAX_WAIT_MS);
           const started = Date.now();
           for (;;) {
             // A reload the page started itself closes the context a poll is running in.
@@ -383,7 +388,7 @@ export async function launchConnectBrowser(
               throw error;
             });
             if (value) return value as T;
-            if (Date.now() - started > limitMs) {
+            if (Date.now() - started > limit) {
               const seen = await evaluate<string>(
                 'JSON.stringify({statuses: window.__fake.statuses, body: document.body.innerText})'
               );

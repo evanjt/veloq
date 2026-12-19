@@ -29,6 +29,18 @@ import type { MapLayerSpec } from '@/features/maps/lib/htmlBuilders';
 // The map page is hidden from screen readers, so a query reaching it includes hidden elements.
 const MAP_PAGE = { includeHiddenElements: true };
 
+jest.mock('@/shared/ui/ContextMenu', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('@/shared/ui/ContextMenu', [
+    () => require('@/__tests__/__shared__/inlineMenu').contextMenuOpenAtOnce(),
+  ])
+);
+
+jest.mock('react-native-paper', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('react-native-paper', [
+    () => require('@/__tests__/__shared__/inlineMenu').paperWithInlineMenu(),
+  ])
+);
+
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 
 /** Every patch the map page was sent, in order. */

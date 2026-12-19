@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, StyleSheet } from 'react-native';
+import { Dimensions, Platform, StyleSheet } from 'react-native';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react-native';
 import {
   MAP_SHEET_HALF_STOP,
@@ -8,6 +8,7 @@ import {
   mapSheetCoveredCorner,
   mapSheetCoveredHeight,
   mapSheetCoveredSides,
+  mapSheetHalfSlide,
   mapSheetStopReducer,
   nextStop,
   useMapSheetCover,
@@ -16,11 +17,21 @@ import {
   useMapSheetStops,
   useMapSheetToolActive,
 } from '@/shared/app/mapSheetStop';
-import { mapSheetScreenOptions, sheetStops } from '@/shared/app/screenHeaders';
+import {
+  mapSheetScreenOptions,
+  overMapHeaderOptions,
+  sheetStops,
+} from '@/shared/app/screenHeaders';
+import {
+  mapChromeOpacity,
+  mapSheetHeaderOptions,
+  mapSheetMode,
+  useMapChromeFade,
+} from '@/shared/app/mapSheetMode';
 import { MapSheetHandle } from '@/shared/ui/MapSheetHandle';
 import { AttributionOverlay } from '@/features/maps/components/AttributionOverlay';
 import { MapSheetHostContext, MapSheetHostSheet } from '@/shared/app/MapSheetHost';
-import { SHEET_CORNER_RADIUS, spacing } from '@/theme';
+import { SHEET_CORNER_RADIUS, colors, spacing } from '@/theme';
 import { useMapSheetCreditStore } from '@/shared/app/mapSheetCredit';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -599,6 +610,174 @@ describe('mapSheetStop', () => {
         left: 0,
         right: 0,
       });
+    });
+  });
+});
+
+/**
+ * Scenario: at Full the card leaves only a strip of map above it, and the header and the map's
+ * buttons floating there covered the card's top line, so the athlete could not take hold of it to
+ * bring it down.
+ *
+ * Expected behaviour: Peek and Half put the map first and Full puts the card first. At Full the
+ * card's top edge sits at or below the header's bottom, the header keeps back and the title on an
+ * opaque bar and drops its actions, and the map's buttons and credit go away, coming back at Half.
+ */
+describe('the screen at each stop', () => {
+  const ANDROID_BAR = 56;
+  const IOS_BAR = 44;
+
+  it('puts the map first at Peek and Half, and the card first at Full', () => {
+    expect(mapSheetMode(MAP_SHEET_PEEK_STOP)).toBe('map');
+    expect(mapSheetMode(MAP_SHEET_HALF_STOP)).toBe('map');
+    expect(mapSheetMode(MAP_SHEET_FULL_STOP)).toBe('card');
+  });
+
+  describe('the layers while the sheet moves', () => {
+    it('is fully shown at or below Half, gone at Full, and linear between', () => {
+      expect(mapChromeOpacity(0, 0.5)).toBe(1);
+      expect(mapChromeOpacity(0.5, 0.5)).toBe(1);
+      expect(mapChromeOpacity(0.75, 0.5)).toBeCloseTo(0.5);
+      expect(mapChromeOpacity(0.9, 0.6)).toBeCloseTo(0.25);
+      expect(mapChromeOpacity(1, 0.5)).toBe(0);
+    });
+
+    it('places Half between Peek and Full by the map each leaves visible', () => {
+      const window = { width: 390, height: 844, topInset: 24, bottomInset: 24 };
+      const [peek, half, full] = sheetStops('android', 35, window).visibleMap;
+      expect(mapSheetHalfSlide('android', 35, window)).toBeCloseTo((peek - half) / (peek - full));
+      expect(mapSheetHalfSlide('android', 35, { ...window, height: 0 })).toBe(0.5);
+    });
+  });
+
+  it("keeps the card's top line clear of the header at Full, under any status bar", () => {
+    for (const topInset of [0, 24, 48]) {
+      for (const height of [667, 844, 915]) {
+        const window = { width: 390, height, topInset, bottomInset: 24 };
+        expect(sheetStops('android', 35, window).visibleMap[2]).toBeGreaterThanOrEqual(
+          topInset + ANDROID_BAR - 0.5
+        );
+      }
+    }
+    for (const window of [
+      { width: 440, height: 956, topInset: 62, bottomInset: 34 },
+      { width: 402, height: 874, topInset: 62, bottomInset: 34 },
+      { width: 375, height: 667, topInset: 20, bottomInset: 0 },
+    ]) {
+      expect(sheetStops('ios', '26.2', window).visibleMap[2]).toBeGreaterThanOrEqual(
+        window.topInset + IOS_BAR - 0.5
+      );
+    }
+  });
+
+  it('keeps back and the title in the header at Full, on an opaque bar, and drops its actions', () => {
+    const atRest = {
+      ...overMapHeaderOptions({ title: 'Harbour loop', isDark: false }),
+      headerRight: () => 'menu',
+    };
+    expect(mapSheetHeaderOptions(atRest, 'map', false)).toBe(atRest);
+
+    const atFull = mapSheetHeaderOptions(atRest, 'card', false);
+    expect(atFull.title).toBe('Harbour loop');
+    expect(atFull.headerRight?.()).toBeNull();
+    expect('headerLeft' in atFull && atFull.headerLeft).toBeFalsy();
+    expect(atFull.headerStyle.backgroundColor).toBe(colors.surface);
+    expect(atFull.headerTitleStyle.color).toBe(colors.textPrimary);
+  });
+
+  describe('the credit on the sheet', () => {
+    const originalOs = Platform.OS;
+    const savedWindow = Dimensions.get('window');
+    beforeAll(() => {
+      Dimensions.set({ window: { width: 390, height: 844, scale: 3, fontScale: 1 } });
+      useVariant('@/shared/app/useTheme', 1);
+      useVariant('react-i18next', 1);
+      useVariant('expo-router', 1);
+    });
+    beforeEach(() => {
+      Platform.OS = 'android';
+      useMapSheetCreditStore.setState({ credits: { 'route:r1': '© Test Source' } });
+    });
+    afterEach(() => {
+      Platform.OS = originalOs;
+      useMapSheetCreditStore.setState({ credits: {} });
+      act(() => useMapSheetStops.setState({ sheets: {}, presenters: {} }));
+    });
+    afterAll(() => {
+      Dimensions.set({ window: savedWindow });
+    });
+
+    function creditHidden() {
+      return screen.getByTestId('map-sheet-credit', { includeHiddenElements: true }).props
+        .accessibilityElementsHidden;
+    }
+
+    it('goes away at Full and comes back at Half', async () => {
+      jest.useFakeTimers();
+      try {
+        const { result } = await renderHook(() => useMapSheetStopActions(host.key));
+        await render(
+          <MapSheetHostContext.Provider value={host}>
+            <MapSheetHostSheet>{null}</MapSheetHostSheet>
+          </MapSheetHostContext.Provider>
+        );
+        expect(screen.getByTestId('map-sheet-credit').props.pointerEvents).toBe('none');
+        expect(creditHidden()).toBe(false);
+
+        await act(async () => {
+          result.current.onDetentChanged({ index: MAP_SHEET_FULL_STOP, isStable: true });
+          jest.runAllTimers();
+        });
+        expect(creditHidden()).toBe(true);
+
+        await act(async () => {
+          result.current.onDetentChanged({ index: MAP_SHEET_HALF_STOP, isStable: true });
+          jest.runAllTimers();
+        });
+        expect(creditHidden()).toBe(false);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it('fades with the sheet mid-drag and settles to the stop it reports', async () => {
+      jest.useFakeTimers();
+      try {
+        const actions = await renderHook(() => useMapSheetStopActions(host.key));
+        const fade = await renderHook(() => useMapChromeFade(host.key));
+        const opacity = () =>
+          (fade.result.current.opacity as unknown as { __getValue(): number }).__getValue();
+        const half = mapSheetHalfSlide('android', Platform.Version, {
+          width: 390,
+          height: 844,
+          topInset: 0,
+          bottomInset: 0,
+        });
+        const mid = (half + 1) / 2;
+
+        await act(async () => {
+          actions.result.current.onDetentChanged({ index: MAP_SHEET_HALF_STOP, isStable: true });
+        });
+        expect(opacity()).toBe(1);
+
+        await act(async () => actions.result.current.onSlide({ offset: mid }));
+        expect(opacity()).toBeCloseTo(0.5, 1);
+
+        await act(async () => actions.result.current.onSlide({ offset: 1 }));
+        expect(opacity()).toBe(0);
+        expect(fade.result.current.pointerEvents).toBe('none');
+
+        await act(async () => {
+          actions.result.current.onDetentChanged({ index: MAP_SHEET_HALF_STOP, isStable: true });
+        });
+        await act(async () => {
+          jest.advanceTimersByTime(1000);
+        });
+        expect(fade.result.current.pointerEvents).toBe('box-none');
+        expect(useMapSheetStops.getState().slides[host.key]).toBeUndefined();
+      } finally {
+        jest.useRealTimers();
+      }
     });
   });
 });

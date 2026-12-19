@@ -1201,3 +1201,7 @@ fn every_route_and_section_is_shown_the_same_after_any_arrival_and_any_restore()
         report.join("\n")
     );
 }
+
+#[cfg(feature = "real-corpus")]
+#[path = "arrival_convergence_measure.rs"]
+mod arrival_convergence_measure;

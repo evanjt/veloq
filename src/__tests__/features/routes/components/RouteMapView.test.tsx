@@ -17,6 +17,18 @@ import { PreviewMapView } from '@/features/routes/components/preview/PreviewMapV
 import { GroupingPreviewMap } from '@/features/routes/components/preview/GroupingPreviewMap';
 import { HomeRadiusMap } from '@/features/maps/components/HomeRadiusMap';
 
+jest.mock('@/shared/ui/ContextMenu', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('@/shared/ui/ContextMenu', [
+    () => require('@/__tests__/__shared__/inlineMenu').contextMenuOpenAtOnce(),
+  ])
+);
+
+jest.mock('react-native-paper', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('react-native-paper', [
+    () => require('@/__tests__/__shared__/inlineMenu').paperWithInlineMenu(),
+  ])
+);
+
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
     () => require('@/__tests__/__shared__/veloqrsStub'),

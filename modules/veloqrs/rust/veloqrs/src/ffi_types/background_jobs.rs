@@ -25,14 +25,19 @@ pub struct FfiYearCount {
     pub count: u32,
 }
 
-/// What the background jobs have done and still owe, read once each time a job
-/// settles or activities land. The running progress is not here: it moves on
-/// every item and stays on the routes status poll.
+/// What the background jobs have done, run now and still owe, read once each
+/// time a job settles or activities land. `running` is what is in flight at
+/// the read; the progress of each item stays on the routes status poll, which
+/// ticks.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiBackgroundJobsData {
-    /// The last run of each job that has run on this install.
+    /// The last run of each job that has run on this install, sync included.
     pub runs: Vec<crate::persistence::job_runs::JobRun>,
+    /// Every job and sync in flight at the read, sync first.
+    pub running: Vec<FfiRunningJob>,
+    /// The newest past runs, newest first, sync included.
+    pub history: Vec<crate::persistence::job_runs::JobRunEntry>,
     /// Stored activities no detect has seen. `None` when it cannot be counted,
     /// which must not read as nothing left to do.
     /// Unit: count.
@@ -70,6 +75,26 @@ pub struct FfiBackgroundJobsData {
     /// while older activities are still joining. `None` once the counts are
     /// written, and for a library that never staged.
     pub staged_history: Option<FfiStagedHistory>,
+}
+
+/// A job or sync in flight, with what it reports of itself.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiRunningJob {
+    pub job: crate::persistence::job_runs::BackgroundJob,
+    /// The phase or step the job is on, by its token, or `None` for a job
+    /// that names none.
+    pub phase: Option<String>,
+    /// What the run has done of `total`.
+    /// Unit: count.
+    pub done: u32,
+    /// What the run set out to do, zero when it does not say.
+    /// Unit: count.
+    pub total: u32,
+    /// What started a sync. `None` for every other job.
+    pub cause: Option<crate::persistence::job_runs::SyncCause>,
+    /// When the run started, in epoch milliseconds, when the job says.
+    pub started_at: Option<crate::WholeNumber>,
 }
 
 /// The library at a staged cut, as tracks with a decided elevation out of all

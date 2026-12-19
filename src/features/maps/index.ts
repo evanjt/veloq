@@ -12,11 +12,15 @@ export {
 export { resolveFocusActivityId } from './lib/linkedFocus';
 export { groupTypesByCategory } from './lib/activityCategories';
 export { AttributionOverlay } from './components/AttributionOverlay';
-export { MAP_CONTROL_GAP, MAP_CONTROL_SIZE, MapControlButton } from './components/MapControlButton';
+export {
+  MAP_CONTROL_EDGE,
+  MAP_CONTROL_GAP,
+  MAP_CONTROL_SIZE,
+  MapControlButton,
+} from './components/MapControlButton';
 export {
   MapLayersButton,
-  MapLayersMenu,
-  layersMenuPlacement,
+  type MapLayersMenuContent,
   useLayersMenu,
 } from './components/MapLayersMenu';
 export { useDetailLayers, detailMapLayerRows } from './components/DetailMapLayers';

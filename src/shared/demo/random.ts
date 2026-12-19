@@ -8,11 +8,24 @@
 import { formatLocalDate } from '@/shared/time/localDay';
 
 /**
+ * The moment demo data was opened. The module loads when demo is seeded, so one
+ * reading of the clock gives both the reference day and the time of day.
+ */
+const DEMO_OPENED_AT = new Date();
+
+/**
  * Reference date for demo data generation.
  * Uses today's date so demo mode always has current data.
  * Seeding is deterministic based on day offset, not absolute date.
  */
-export const DEMO_REFERENCE_DATE = formatLocalDate(new Date());
+export const DEMO_REFERENCE_DATE = formatLocalDate(DEMO_OPENED_AT);
+
+/**
+ * The moment demo data was opened, as a fresh Date.
+ */
+export function getDemoOpenedAt(): Date {
+  return new Date(DEMO_OPENED_AT);
+}
 
 /**
  * Mulberry32 PRNG - fast, simple, 32-bit state

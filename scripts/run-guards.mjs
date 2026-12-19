@@ -604,7 +604,17 @@ const GUARDS = [
     kind: 'correctness',
     cmd: tsx('check-docs-labels.ts'),
     catches:
-      'a docs page naming an app label by a locale key that no bundle of its language or its fallbacks holds, or a key that names a group of labels rather than one, so the reader sees the key path where the label belongs; or a docs walk tapping a testID no element carries any more, reaching a screen that was deleted, or captioned from a label its element or screen header no longer shows, so the page describes a path the app no longer has',
+      'a docs page naming an app label by a locale key that no bundle of its language or its fallbacks holds, or a key that names a group of labels rather than one, so the reader sees the key path where the label belongs; or a docs walk tapping a testID no element carries any more, reaching a screen that was deleted, or captioned from a label its element or screen header no longer shows, so the page describes a path the app no longer has; or a basic docs page naming an app label for a screen or control with no walk or gallery picture on the page, so the reader is told to open a screen they are never shown',
+  },
+  {
+    // A link from one docs page to another is written relative to the page, since the docs are
+    // served under a base that a root-absolute address leaves out. The check reads each link off
+    // the tree and resolves it against the page it is on.
+    name: 'check:docs-links',
+    kind: 'correctness',
+    cmd: tsx('check-docs-links.ts'),
+    catches:
+      'a docs page linking to another docs page by a root-absolute address, which leaves the docs base out and reaches no page on the built site, a link with no address, or a link to a page that does not exist, so the reader lands on a 404',
   },
   {
     name: 'lint:link-serialize',

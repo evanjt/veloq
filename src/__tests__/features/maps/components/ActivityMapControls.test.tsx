@@ -10,14 +10,33 @@
  */
 
 import React from 'react';
-import { Animated, StyleSheet } from 'react-native';
-import { render, fireEvent, screen, within } from '@testing-library/react-native';
+import { Animated, Dimensions, StyleSheet } from 'react-native';
+import { act, render, fireEvent, screen, within } from '@testing-library/react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { HeaderHeightContext } from 'expo-router/react-navigation';
 
 import { ActivityMapControls } from '@/features/maps/components/ActivityMapControls';
+import { MapSheetHostContext } from '@/shared/app/MapSheetHost';
+import {
+  MAP_SHEET_FULL_STOP,
+  MAP_SHEET_HALF_STOP,
+  useMapSheetStopActions,
+  useMapSheetStops,
+} from '@/shared/app/mapSheetStop';
 import { mapPalette } from '@/theme';
 import { MAP_CONTROL_GAP, MAP_CONTROL_SIZE } from '@/features/maps/components/MapControlButton';
+
+jest.mock('@/shared/ui/ContextMenu', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('@/shared/ui/ContextMenu', [
+    () => require('@/__tests__/__shared__/inlineMenu').contextMenuOpenAtOnce(),
+  ])
+);
+
+jest.mock('react-native-paper', () =>
+  require('@/__tests__/__shared__/moduleVariants').variants('react-native-paper', [
+    () => require('@/__tests__/__shared__/inlineMenu').paperWithInlineMenu(),
+  ])
+);
 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
 
@@ -59,6 +78,78 @@ function renderControls(handlers: Partial<React.ComponentProps<typeof ActivityMa
 }
 
 describe('the activity map control column', () => {
+  /**
+   * Scenario: with the activity's card raised to Full the map is not first, and buttons floating
+   * over it at the card's top edge took the drag meant for the card.
+   *
+   * Expected behaviour: at Full the column takes no touch and leaves the screen reader, and at Half
+   * it takes both again.
+   */
+  it('takes no touch at Full, and takes them again at Half', async () => {
+    const savedWindow = Dimensions.get('window');
+    Dimensions.set({ window: { width: 390, height: 844, scale: 3, fontScale: 1 } });
+    const host = {
+      kind: 'activity' as const,
+      id: 'a1',
+      key: 'activity:a1',
+      focused: true,
+      setHeaderOptions: () => undefined,
+    };
+    let actions: ReturnType<typeof useMapSheetStopActions> | null = null;
+    function Probe() {
+      actions = useMapSheetStopActions(host.key);
+      return null;
+    }
+    const column = () =>
+      screen.getByTestId('activity-map-controls', { includeHiddenElements: true });
+    try {
+      await render(
+        <MapSheetHostContext.Provider value={host}>
+          <Probe />
+          <SafeAreaProvider initialMetrics={METRICS}>
+            <HeaderHeightContext.Provider value={HEADER_BOTTOM}>
+              <ActivityMapControls
+                nextStyle="satellite"
+                onToggleStyle={jest.fn()}
+                hasGradientData={false}
+                gradientActive={false}
+                onToggleGradient={jest.fn()}
+                is3DMode={false}
+                is3DLoading={false}
+                hasRoute={true}
+                onToggle3D={jest.fn()}
+                bearingAnim={new Animated.Value(0)}
+                onResetOrientation={jest.fn()}
+                compassShown={false}
+                enableFullscreen={true}
+                onOpenFullscreen={jest.fn()}
+                mapHeight={400}
+                isDark={false}
+                basePalette={mapPalette('light')}
+              />
+            </HeaderHeightContext.Provider>
+          </SafeAreaProvider>
+        </MapSheetHostContext.Provider>
+      );
+      expect(column().props.pointerEvents).toBe('box-none');
+
+      await act(async () => {
+        actions?.onDetentChanged({ index: MAP_SHEET_FULL_STOP, isStable: true });
+      });
+      expect(column().props.pointerEvents).toBe('none');
+      expect(column().props.accessibilityElementsHidden).toBe(true);
+
+      await act(async () => {
+        actions?.onDetentChanged({ index: MAP_SHEET_HALF_STOP, isStable: true });
+      });
+      expect(column().props.pointerEvents).toBe('box-none');
+      expect(column().props.accessibilityElementsHidden).toBe(false);
+    } finally {
+      Dimensions.set({ window: savedWindow });
+      act(() => useMapSheetStops.setState({ sheets: {}, presenters: {} }));
+    }
+  });
+
   vaultIt('starts below the measured header, not a guessed row height', async () => {
     await renderControls();
 
@@ -144,11 +235,11 @@ describe('the activity map control column', () => {
     expect(ids).toEqual(['activity-map-layers', 'activity-map-fullscreen', 'activity-map-compass']);
   });
 
-  it('closes the menu from its scrim', async () => {
+  it('closes the menu on a tap outside it', async () => {
     await renderControls();
 
     await fireEvent.press(screen.getByTestId('activity-map-layers'));
-    await fireEvent.press(screen.getByTestId('activity-map-layers-backdrop'));
+    await fireEvent.press(screen.getByTestId('menu-dismiss'));
     expect(screen.queryByTestId('activity-map-layers-menu')).toBeNull();
   });
 

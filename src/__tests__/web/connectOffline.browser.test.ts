@@ -150,8 +150,10 @@ describeWithChromium('the connect page with its host down', () => {
     async () => {
       const first = await openPage(url);
       await first.until(DRAWN);
+      // The worker opens its cache before it has fetched the files, and takes the page only once
+      // every one is kept, so the host stays up until the page is controlled and the cache holds files.
       await first.until(
-        `navigator.serviceWorker.ready.then(() => caches.keys()).then((names) => names.length > 0)`
+        `navigator.serviceWorker.ready.then(async () => navigator.serviceWorker.controller !== null && (await Promise.all((await caches.keys()).map(async (name) => (await (await caches.open(name)).keys()).length))).some((count) => count > 0))`
       );
       await first.close();
 

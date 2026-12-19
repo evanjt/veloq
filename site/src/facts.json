@@ -82,6 +82,46 @@
     "from": "modules/veloqrs/rust/veloq-cli/src/args.rs",
     "symbol": "Cli"
   },
+  "detection.ranges": {
+    "value": {
+      "proximityThreshold": {
+        "min": 100,
+        "max": 300,
+        "step": 25,
+        "clamp": {
+          "min": 100,
+          "max": 300
+        }
+      },
+      "minSectionLength": {
+        "min": 50,
+        "max": 2000,
+        "step": 50
+      },
+      "maxSectionLength": {
+        "min": 2000,
+        "max": 200000,
+        "step": 1000
+      },
+      "minActivities": {
+        "min": 2,
+        "max": 10,
+        "step": 1,
+        "integer": true
+      },
+      "divergenceThreshold": {
+        "min": 0.05,
+        "max": 0.5,
+        "step": 0.05,
+        "clamp": {
+          "min": 0.05,
+          "max": 0.5
+        }
+      }
+    },
+    "from": "src/features/routes/lib/detectionParams.ts",
+    "symbol": "DETECTION_PARAM_RANGES"
+  },
   "hosts.authProxy": {
     "value": "https://auth.veloq.fit",
     "from": "src/features/auth/constants.ts",
@@ -162,6 +202,16 @@
     "from": "modules/veloqrs/rust/tracematch/src/lib.rs",
     "symbol": "MatchConfig.min_route_distance"
   },
+  "matching.partialPercent": {
+    "value": 70,
+    "from": "modules/veloqrs/rust/tracematch/src/matching.rs",
+    "symbol": "PARTIAL_MATCH_PERCENTAGE"
+  },
+  "matching.reverseMarginMetres": {
+    "value": 100,
+    "from": "modules/veloqrs/rust/tracematch/src/matching.rs",
+    "symbol": "determine_direction_by_endpoints"
+  },
   "os.androidMin": {
     "value": "9",
     "from": "app.json",
@@ -176,6 +226,11 @@
     "value": "16.4",
     "from": "app.json",
     "symbol": "expo-build-properties.ios.deploymentTarget"
+  },
+  "rides.sameStartSeconds": {
+    "value": 60,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/ride_identity.rs",
+    "symbol": "START_TOLERANCE_SECS"
   },
   "routes.directionMetres": {
     "value": 100,
@@ -197,6 +252,16 @@
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs",
     "symbol": "OFF_ROUTE_M"
   },
+  "routes.recordBandOtherPercent": {
+    "value": 10,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/records.rs",
+    "symbol": "ROUTE_BAND_OTHER"
+  },
+  "routes.recordBandPercent": {
+    "value": 5,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/records.rs",
+    "symbol": "ROUTE_BAND_CYCLING_RUNNING"
+  },
   "routes.returnMetres": {
     "value": 30,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs",
@@ -217,20 +282,45 @@
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/sections/progress.rs",
     "symbol": "BEST_EFFORTS"
   },
+  "sections.cellMetres": {
+    "value": 100,
+    "from": "modules/veloqrs/rust/tracematch/src/sections/unified.rs",
+    "symbol": "cluster_cell_size"
+  },
   "sections.correlationMinPairs": {
     "value": 11,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/sections/correlations.rs",
     "symbol": "MIN_PAIRS"
+  },
+  "sections.divergencePercent": {
+    "value": 15,
+    "from": "modules/veloqrs/rust/tracematch/src/sections/mod.rs",
+    "symbol": "default_divergence_threshold"
+  },
+  "sections.divergenceShare": {
+    "value": 0.15,
+    "from": "modules/veloqrs/rust/tracematch/src/sections/mod.rs",
+    "symbol": "default_divergence_threshold"
   },
   "sections.estimatedFromMetres": {
     "value": 10,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs",
     "symbol": "ESTIMATED_FROM_PROJECTED_M"
   },
+  "sections.maxLengthMetres": {
+    "value": 200000,
+    "from": "modules/veloqrs/rust/tracematch/src/sections/mod.rs",
+    "symbol": "SectionConfig.max_section_length"
+  },
   "sections.minLengthMetres": {
     "value": 150,
     "from": "modules/veloqrs/rust/tracematch/src/sections/mod.rs",
     "symbol": "SectionConfig.min_section_length"
+  },
+  "sections.minTrimPoints": {
+    "value": 5,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/sections/editing.rs",
+    "symbol": "trimmed_line"
   },
   "sections.minVisits": {
     "value": 2,
@@ -241,6 +331,21 @@
     "value": 200,
     "from": "modules/veloqrs/rust/tracematch/src/sections/mod.rs",
     "symbol": "SectionConfig.proximity_threshold"
+  },
+  "sections.visitTiers": {
+    "value": {
+      "edge1": 200,
+      "edge2": 400,
+      "edge3": 800,
+      "visits1": 6,
+      "visits2": 4,
+      "visits3": 3,
+      "visits4": 1,
+      "libraryOver": 200,
+      "libraryExtra": 1
+    },
+    "from": "modules/veloqrs/rust/tracematch/src/sections/unified.rs",
+    "symbol": "required_visits_for_length"
   },
   "sources": {
     "value": {

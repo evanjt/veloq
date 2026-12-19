@@ -43,6 +43,7 @@ use crate::persistence::PersistentEngine;
 use crate::persistence::attempts::{Claim, JobKey, Release, now_ms};
 use crate::persistence::bodies::CurveKind;
 use crate::persistence::coverage::RangeCoverage;
+use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome, SyncCause};
 use crate::persistence::library::pull::{FfiPullAll, FfiPullTrigger};
 use crate::persistence::library_coverage::LibraryCoverage;
 use crate::persistence::start::{FfiStartOutcome, FfiStartResult};

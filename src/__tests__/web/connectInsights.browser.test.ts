@@ -73,15 +73,15 @@ describeWithChromium('the connect insights page in a headless Chromium', () => {
   });
 
   it(
-    'draws grouped cards and the next planned workout, and opens a card in a drawer with its chart',
+    'draws one card per finding, each carrying its category, and the next planned workout, and opens a card in a drawer with its chart',
     async () => {
       await connect.evaluate(`location.hash = '#/insights'`);
       await connect.until(`${count('#insight-cards article')} > 0`, TIMEOUT_MS);
-      expect(await connect.evaluate(count('#insight-cards [data-group]'))).toBeGreaterThan(0);
+      expect(await connect.evaluate(count('#insight-cards [data-category]'))).toBeGreaterThan(0);
       expect(await connect.evaluate(`document.getElementById('insights-today') === null`)).toBe(
         true
       );
-      expect(await connect.evaluate(count('#insights-links a'))).toBe(1);
+      expect(await connect.evaluate(count('#insights-links a'))).toBe(0);
       await connect.until(
         `document.querySelector('#insights-next-planned a[href^="#/calendar/"]') !== null`,
         TIMEOUT_MS

@@ -58,6 +58,7 @@ fn test_background_jobs_data_reads_a_recorded_run() {
                 retired: 0,
                 failed: 1,
             },
+            None,
         )
     })
     .unwrap();
@@ -458,5 +459,199 @@ fn the_account_read_lists_each_provider_once_with_its_state_and_offers_the_rest(
     assert_eq!(
         offered.addable.iter().map(|a| a.kind).collect::<Vec<_>>(),
         vec![HealthConnect]
+    );
+}
+
+fn detection_run(finished_at: i64, added: u32) -> crate::persistence::job_runs::JobRun {
+    use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome};
+    JobRun {
+        job: BackgroundJob::Detection,
+        finished_at: crate::WholeNumber(finished_at),
+        outcome: RunOutcome::Complete,
+        handled: 10,
+        added,
+        changed: 0,
+        retired: 0,
+        failed: 0,
+    }
+}
+
+/// Scenario: section detection runs twice, a minute apart.
+///
+/// Expected behaviour: the history lists both runs, the second first, while
+/// the last-run row holds only the second.
+#[test]
+fn test_background_jobs_data_lists_each_run_newest_first() {
+    use crate::persistence::job_runs::record_job_run;
+
+    let _guard = serial_global_state();
+    let _tmp = init_global_engine("settings.db");
+    let settings = SettingsManager::new();
+
+    crate::error::with_engine(|engine| {
+        record_job_run(&engine.db, &detection_run(1_791_000_000_000, 3), None);
+        record_job_run(&engine.db, &detection_run(1_791_000_060_000, 1), None);
+    })
+    .unwrap();
+
+    let data = settings.background_jobs_data().unwrap();
+    let history: Vec<_> = data
+        .history
+        .iter()
+        .map(|entry| (entry.job.token(), entry.finished_at.0, entry.added))
+        .collect();
+    assert_eq!(
+        history,
+        vec![
+            ("detection", 1_791_000_060_000, 1),
+            ("detection", 1_791_000_000_000, 3),
+        ]
+    );
+    assert_eq!(data.runs, vec![detection_run(1_791_000_060_000, 1)]);
+}
+
+/// Scenario: a default sync holds the slot, then ends on a failure the athlete
+/// is shown, and a later one ends clean having stored nothing new.
+///
+/// Expected behaviour: the running sync is in the read while it holds the
+/// slot, the failed one leaves a history row naming what started it, and the
+/// quiet one moves the last-run time and adds no row.
+#[test]
+fn test_background_jobs_data_carries_the_sync_running_and_its_failure() {
+    use crate::net::sync::{FfiSyncErrorReason, SYNC_SERVICE, SyncFailure, SyncState};
+    use crate::persistence::job_runs::{BackgroundJob, RunOutcome, SyncCause};
+
+    let _guard = serial_global_state();
+    let _tmp = init_global_engine("settings.db");
+    let settings = SettingsManager::new();
+    let sync_run = |data: &crate::FfiBackgroundJobsData| {
+        data.runs
+            .iter()
+            .find(|run| run.job == BackgroundJob::Sync)
+            .cloned()
+    };
+
+    crate::net::sync::test_hold_sync_slot();
+    let held = settings.background_jobs_data().unwrap();
+    let running: Vec<_> = held
+        .running
+        .iter()
+        .map(|job| (job.job, job.cause))
+        .collect();
+    assert_eq!(
+        running,
+        vec![(BackgroundJob::Sync, Some(SyncCause::Schedule))]
+    );
+    assert!(held.running[0].started_at.is_some());
+
+    SYNC_SERVICE.finish(
+        SyncState::Idle,
+        Some(SyncFailure::new(FfiSyncErrorReason::Storage, "disk")),
+        false,
+    );
+    let failed = settings.background_jobs_data().unwrap();
+    assert!(failed.running.is_empty(), "the slot is free");
+    let history: Vec<_> = failed
+        .history
+        .iter()
+        .map(|entry| (entry.job, entry.outcome, entry.cause))
+        .collect();
+    assert_eq!(
+        history,
+        vec![(
+            BackgroundJob::Sync,
+            RunOutcome::Failed,
+            Some(SyncCause::Schedule)
+        )]
+    );
+    let first_end = sync_run(&failed).expect("the failed sync is the last run");
+    assert_eq!(first_end.outcome, RunOutcome::Failed);
+
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    crate::net::sync::test_hold_sync_slot();
+    SYNC_SERVICE.finish(SyncState::Idle, None, true);
+    let quiet = settings.background_jobs_data().unwrap();
+    assert_eq!(
+        quiet.history.len(),
+        1,
+        "a sync that stored nothing adds no row"
+    );
+    let last = sync_run(&quiet).expect("the quiet sync is the last run");
+    assert_eq!(last.outcome, RunOutcome::Complete);
+    assert!(last.finished_at > first_end.finished_at);
+}
+
+fn stored_ride_body(id: &str, name: &str) -> (String, i64, String) {
+    let date = 1_773_478_800;
+    let raw = serde_json::json!({
+        "id": id,
+        "name": name,
+        "type": "Ride",
+        "start_date_local": "2026-03-14T09:00:00",
+        "start_date": "2026-03-14T07:00:00Z",
+        "moving_time": 28,
+        "elapsed_time": 30,
+        "distance": 174.0,
+    })
+    .to_string();
+    (id.to_string(), date, raw)
+}
+
+/// Stores one page the way a sync step does and adds what it rewrote to the
+/// running sync's count.
+fn store_page_during_sync(id: &str, name: &str) {
+    let row = stored_ride_body(id, name);
+    let metrics = crate::net::intervals::metrics_from_body(&row.2, row.1, id).unwrap();
+    let stored = crate::persistence::with_persistent_engine(|engine| {
+        engine
+            .store_synced_activity_bodies_counted(
+                "athlete",
+                &[row],
+                &[id.to_string()],
+                vec![metrics],
+            )
+            .unwrap()
+    })
+    .unwrap();
+    crate::net::sync::SYNC_SERVICE.note_bodies_changed(stored.changed);
+}
+
+/// Scenario: a sync rewrites a stored activity whose body moved upstream, and
+/// a later one rewrites it with the body it already holds.
+///
+/// Expected behaviour: the first leaves a history row counting one activity
+/// changed and none added; the second changes nothing and adds no row.
+#[test]
+fn test_a_sync_that_edits_a_stored_activity_leaves_a_history_row() {
+    use crate::net::sync::{SYNC_SERVICE, SyncState};
+    use crate::persistence::job_runs::BackgroundJob;
+
+    let _guard = serial_global_state();
+    let _tmp = init_global_engine("settings.db");
+    let settings = SettingsManager::new();
+
+    store_page_during_sync("i500", "Morning ride");
+
+    crate::net::sync::test_hold_sync_slot();
+    SYNC_SERVICE.note_bodies_at_start();
+    store_page_during_sync("i500", "Morning ride, renamed");
+    SYNC_SERVICE.finish(SyncState::Idle, None, true);
+    let edited = settings.background_jobs_data().unwrap();
+    let rows: Vec<_> = edited
+        .history
+        .iter()
+        .map(|entry| (entry.job, entry.added, entry.changed))
+        .collect();
+    assert_eq!(rows, vec![(BackgroundJob::Sync, 0, 1)]);
+
+    crate::net::sync::test_hold_sync_slot();
+    SYNC_SERVICE.note_bodies_at_start();
+    store_page_during_sync("i500", "Morning ride, renamed");
+    SYNC_SERVICE.finish(SyncState::Idle, None, true);
+    let rewritten = settings.background_jobs_data().unwrap();
+    assert_eq!(
+        rewritten.history.len(),
+        1,
+        "an unchanged rewrite adds no row"
     );
 }

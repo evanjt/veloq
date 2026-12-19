@@ -1,8 +1,136 @@
 {
+  "detection-preview": {
+    "sha": "a9d0dc33d9",
+    "build": "a9d0dc33d9+26f9bb31",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "tab": "settings",
+          "label": "navigation.settings"
+        },
+        {
+          "group": "settings-group-keeps",
+          "label": "settings.groupKeeps"
+        },
+        {
+          "tap": "settings-nav-detection",
+          "label": "settings.routesAndSections"
+        },
+        {
+          "tap": "detection-preview-row",
+          "label": "settings.previewSections"
+        }
+      ],
+      "route": "detection-preview",
+      "crop": "preview-param-panel"
+    },
+    "sources": {
+      "src/app/detection-preview.tsx": "133b1076b9e8ef08314a9c0024d4f2a97d575b20",
+      "src/app/detection-settings.tsx": "2403ab6758521f9ac4d3c15abed7f1ed579f5bea",
+      "src/features/routes/components/preview/PreviewParamPanel.tsx": "6f51d4b00209c95de83084df34176a5b8b717bf9",
+      "src/features/settings/screens/SettingsTabScreen.tsx": "f273dc5399393c18f1d0af6151ad8554c5817983",
+      "src/i18n/locales/en-GB.json": "bbce5d5d90a2287a8016a978c373f4b26d1f4b64",
+      "src/shared/app/screenHeaders.ts": "cd9636360c85507ad520e03a5807a896909f9a31",
+      "src/shared/ui/BottomTabBar.tsx": "3760bc59495401e659793dcc9dd813c0632c1537"
+    },
+    "bounds": {
+      "left": 47,
+      "top": 990,
+      "right": 1033,
+      "bottom": 2274
+    },
+    "picture": "site/src/assets/walks/detection-preview.png",
+    "dark": {
+      "picture": "site/src/assets/walks/detection-preview--dark.png",
+      "build": "a9d0dc33d9+26f9bb31",
+      "bounds": {
+        "left": 47,
+        "top": 990,
+        "right": 1033,
+        "bottom": 2274
+      }
+    }
+  },
+  "detection-rescan": {
+    "sha": "a9d0dc33d9",
+    "build": "a9d0dc33d9+26f9bb31",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "tab": "settings",
+          "label": "navigation.settings"
+        },
+        {
+          "group": "settings-group-keeps",
+          "label": "settings.groupKeeps"
+        },
+        {
+          "tap": "settings-nav-detection",
+          "label": "settings.routesAndSections"
+        }
+      ],
+      "route": "detection-settings",
+      "crop": "detection-rescan-button"
+    },
+    "sources": {
+      "src/app/detection-settings.tsx": "2403ab6758521f9ac4d3c15abed7f1ed579f5bea",
+      "src/features/settings/screens/SettingsTabScreen.tsx": "f273dc5399393c18f1d0af6151ad8554c5817983",
+      "src/i18n/locales/en-GB.json": "bbce5d5d90a2287a8016a978c373f4b26d1f4b64",
+      "src/shared/app/screenHeaders.ts": "cd9636360c85507ad520e03a5807a896909f9a31",
+      "src/shared/ui/BottomTabBar.tsx": "3760bc59495401e659793dcc9dd813c0632c1537"
+    },
+    "bounds": {
+      "left": 44,
+      "top": 1069,
+      "right": 1036,
+      "bottom": 1229
+    },
+    "picture": "site/src/assets/walks/detection-rescan.png",
+    "dark": {
+      "picture": "site/src/assets/walks/detection-rescan--dark.png",
+      "build": "a9d0dc33d9+26f9bb31",
+      "bounds": {
+        "left": 44,
+        "top": 1069,
+        "right": 1036,
+        "bottom": 1229
+      }
+    }
+  },
+  "section-laps-outside-band": {
+    "picture": "site/src/assets/walks/section-laps-outside-band.png",
+    "sha": "b945da8401",
+    "build": "headless",
+    "theme": "light",
+    "walk": {
+      "connect": "section-laps",
+      "crop": "section-laps"
+    },
+    "sources": {
+      "web/connect/pages/SectionDetailPage.tsx": "43a6dc0bbea0206b4806feb801946ecce43195d3"
+    },
+    "bounds": {
+      "left": 248,
+      "top": 80,
+      "right": 1409,
+      "bottom": 1372
+    },
+    "dark": {
+      "picture": "site/src/assets/walks/section-laps-outside-band--dark.png",
+      "build": "headless",
+      "bounds": {
+        "left": 248,
+        "top": 80,
+        "right": 1409,
+        "bottom": 1372
+      }
+    }
+  },
   "settings-backup": {
-    "picture": "site/src/assets/walks/settings-backup.png",
-    "sha": "6525ab746f",
-    "build": "6525ab746f",
+    "sha": "a9d0dc33d9",
+    "build": "a9d0dc33d9+26f9bb31",
     "theme": "light",
     "walk": {
       "steps": [
@@ -24,21 +152,31 @@
     "sources": {
       "src/app/backup-settings.tsx": "ee86e6e706b55d5c72473b89b9ad624fa70307c6",
       "src/features/settings/screens/SettingsTabScreen.tsx": "f273dc5399393c18f1d0af6151ad8554c5817983",
-      "src/i18n/locales/en-GB.json": "d1d17f8f9729bd01d0dd88b756c6f3d2e3223b7d",
-      "src/shared/app/screenHeaders.ts": "dbf60e3795c72590fd06ea109ce201e5bb487859",
+      "src/i18n/locales/en-GB.json": "bbce5d5d90a2287a8016a978c373f4b26d1f4b64",
+      "src/shared/app/screenHeaders.ts": "cd9636360c85507ad520e03a5807a896909f9a31",
       "src/shared/ui/BottomTabBar.tsx": "3760bc59495401e659793dcc9dd813c0632c1537"
     },
     "bounds": {
       "left": 0,
       "top": 0,
       "right": 1080,
-      "bottom": 2400
+      "bottom": 2340
+    },
+    "picture": "site/src/assets/walks/settings-backup.png",
+    "dark": {
+      "picture": "site/src/assets/walks/settings-backup--dark.png",
+      "build": "a9d0dc33d9+26f9bb31",
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "right": 1080,
+        "bottom": 2340
+      }
     }
   },
   "settings-linked-devices": {
-    "picture": "site/src/assets/walks/settings-linked-devices.png",
-    "sha": "6525ab746f",
-    "build": "6525ab746f",
+    "sha": "a9d0dc33d9",
+    "build": "a9d0dc33d9+26f9bb31",
     "theme": "light",
     "walk": {
       "steps": [
@@ -60,21 +198,31 @@
     "sources": {
       "src/app/linked-devices.tsx": "4bf198f21045f95e10a61bf60ad517b3476dcd0a",
       "src/features/settings/screens/SettingsTabScreen.tsx": "f273dc5399393c18f1d0af6151ad8554c5817983",
-      "src/i18n/locales/en-GB.json": "d1d17f8f9729bd01d0dd88b756c6f3d2e3223b7d",
-      "src/shared/app/screenHeaders.ts": "dbf60e3795c72590fd06ea109ce201e5bb487859",
+      "src/i18n/locales/en-GB.json": "bbce5d5d90a2287a8016a978c373f4b26d1f4b64",
+      "src/shared/app/screenHeaders.ts": "cd9636360c85507ad520e03a5807a896909f9a31",
       "src/shared/ui/BottomTabBar.tsx": "3760bc59495401e659793dcc9dd813c0632c1537"
     },
     "bounds": {
       "left": 0,
       "top": 0,
       "right": 1080,
-      "bottom": 2400
+      "bottom": 2340
+    },
+    "picture": "site/src/assets/walks/settings-linked-devices.png",
+    "dark": {
+      "picture": "site/src/assets/walks/settings-linked-devices--dark.png",
+      "build": "a9d0dc33d9+26f9bb31",
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "right": 1080,
+        "bottom": 2340
+      }
     }
   },
   "settings-routes-and-sections": {
-    "picture": "site/src/assets/walks/settings-routes-and-sections.png",
-    "sha": "6525ab746f",
-    "build": "6525ab746f",
+    "sha": "a9d0dc33d9",
+    "build": "a9d0dc33d9+26f9bb31",
     "theme": "light",
     "walk": {
       "steps": [
@@ -96,15 +244,26 @@
     "sources": {
       "src/app/detection-settings.tsx": "2403ab6758521f9ac4d3c15abed7f1ed579f5bea",
       "src/features/settings/screens/SettingsTabScreen.tsx": "f273dc5399393c18f1d0af6151ad8554c5817983",
-      "src/i18n/locales/en-GB.json": "d1d17f8f9729bd01d0dd88b756c6f3d2e3223b7d",
-      "src/shared/app/screenHeaders.ts": "dbf60e3795c72590fd06ea109ce201e5bb487859",
+      "src/i18n/locales/en-GB.json": "bbce5d5d90a2287a8016a978c373f4b26d1f4b64",
+      "src/shared/app/screenHeaders.ts": "cd9636360c85507ad520e03a5807a896909f9a31",
       "src/shared/ui/BottomTabBar.tsx": "3760bc59495401e659793dcc9dd813c0632c1537"
     },
     "bounds": {
       "left": 0,
       "top": 0,
       "right": 1080,
-      "bottom": 2400
+      "bottom": 2340
+    },
+    "picture": "site/src/assets/walks/settings-routes-and-sections.png",
+    "dark": {
+      "picture": "site/src/assets/walks/settings-routes-and-sections--dark.png",
+      "build": "a9d0dc33d9+26f9bb31",
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "right": 1080,
+        "bottom": 2340
+      }
     }
   }
 }

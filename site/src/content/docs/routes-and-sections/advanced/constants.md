@@ -14,8 +14,8 @@ Each figure below is read from the code when this site is built, so it cannot dr
 
 | What | Value |
 |---|---|
-| Mean distance that scores 100% | {{fact matching.closeMetres}} m |
-| Mean distance that scores 0% | {{fact matching.farMetres}} m |
+| Mean distance that scores 100% | {{fact matching.closeMetres}} m <!-- figure: the end of the score's own scale, not a tunable --> |
+| Mean distance that scores 0% | {{fact matching.farMetres}} m <!-- figure: the end of the score's own scale, not a tunable --> |
 | Lowest score that can group two rides | {{fact matching.minMatchPercent}}% |
 | Shortest ride that can be in a route | {{fact matching.minRouteMetres}} m |
 | Largest length difference in a route | {{fact matching.lengthDifferencePercent}}% |
@@ -28,6 +28,13 @@ Each figure below is read from the code when this site is built, so it cannot dr
 | Proximity | {{fact sections.proximityMetres}} m |
 | Shortest section | {{fact sections.minLengthMetres}} m |
 | Visits to be a section | {{fact sections.minVisits}} |
+
+## Route records
+
+| What | Value |
+|---|---|
+| Distance band around a route's median, cycling and running | {{fact routes.recordBandPercent}}% |
+| Distance band, every other sport | {{fact routes.recordBandOtherPercent}}% |
 
 ## Timing a section
 
