@@ -30,6 +30,8 @@ Tap a card in the feed and the activity opens.
 
 The track is on the map, and over it is a sheet. The sheet rests at three heights, **{{label maps.sheetStop.peek}}**, half and full, so you can read the numbers and still see where you were. Drag it between them. An activity with no track, a gym session or a trainer ride, is one plain page.
 
+{{walk activity-sheet}}
+
 On a tablet, or a window wide enough, the sheet sits beside the map instead of over it.
 
 ## The map's buttons
@@ -40,6 +42,8 @@ On a tablet, or a window wide enough, the sheet sits beside the map instead of o
 - 3D terrain;
 - **{{label maps.colorByGradient}}**, when the activity has altitude. It colours the track in steps: flat up to 2 percent, then 2 to 5, 5 to 10 and over 10, cool for downhill and warm for uphill; <!-- figure: the step edges in maps/lib/divergingStep.ts -->
 - the **heatmap**, **sections** and **routes** around this activity. All three start off, and Veloq remembers your choice separately for activity, section and route maps.
+
+{{walk activity-layers}}
 
 Beside it are a button for the map full screen and a compass that appears when you turn or tilt the map. Tap a section or the matched route on the map and its tab opens, with the sheet lifted from the lowest height.
 

@@ -894,6 +894,44 @@ export function PenMenu() {
     expect(check(withMenu('pens.move'), unopened).join('\n')).toContain('chooses move');
   });
 
+  it('takes the header search field by the placeholder source gives it', () => {
+    const withField = (field: string, label: string): Walks => ({
+      ...penWalks,
+      'pen-search': {
+        steps: [...firstPen.steps, { field, label }],
+        route: 'pen/[id]',
+      },
+    });
+    const bundles = {
+      ...penBundles,
+      'en-GB': {
+        ...penBundles['en-GB'],
+        pens: { ...penBundles['en-GB'].pens, find: 'Find a pen' },
+      },
+    };
+    const check = (from: Walks, shown: boolean) =>
+      walkProblems(
+        from,
+        penPages,
+        buildSourceIndex(
+          penSources((files) => {
+            files['src/features/pens/PenSearch.tsx'] = shown
+              ? "export const options = { headerSearchBarOptions: { placeholder: t('pens.find') } };"
+              : 'export const options = {};';
+          })
+        ),
+        bundles
+      );
+
+    expect(check(withField('search', 'pens.find'), true)).toEqual([]);
+    expect(check(withField('search', 'pens.find'), false).join('\n')).toContain(
+      'no file in src shows pens.find as the search placeholder'
+    );
+    expect(check(withField('filter', 'pens.find'), true).join('\n')).toContain(
+      'names field filter'
+    );
+  });
+
   it('leaves a count put into a label out of the caption', () => {
     const counted: Walks = {
       'pen-all': { steps: [...toPens, { tap: 'pen-all', label: 'pens.all' }], route: 'pen/[id]' },
@@ -1102,6 +1140,22 @@ describe('a docs walk performed on screen', () => {
         headingOffScreen: 'yard-group-tools',
       }).problem
     ).toContain('yard-group-tools');
+  });
+
+  it('presses the control the platform draws for a header search field', () => {
+    const screen = parseUiDump(
+      dump(row('search_button', 200, 'Search')).replace(
+        'resource-id="search_button"',
+        'resource-id="app:id/search_button"'
+      )
+    );
+    const verdict = judgeStep({ field: 'search', label: 'yard.search' }, screen, context);
+
+    expect(verdict.problem).toBeUndefined();
+    expect(verdict.node?.id).toBe('search_button');
+    expect(
+      judgeStep({ field: 'search', label: 'yard.search' }, parseUiDump(dump()), context)
+    ).toEqual({});
   });
 
   it('reads a heading drawn in capitals as its label', () => {

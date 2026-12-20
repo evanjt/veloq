@@ -238,11 +238,15 @@ export interface StepContext {
   group?: string;
 }
 
+/** The id the platform gives the control that opens a header search field. */
+const SEARCH_BUTTON = 'search_button';
+
 /** The testID a step presses or looks for, or undefined for a tab the bar does not carry. */
 export function stepTarget(step: WalkStep, context: StepContext): string | undefined {
   if ('tab' in step) return context.tabButton(step.tab);
   if ('link' in step) return undefined;
   if ('family' in step) return step.family;
+  if ('field' in step) return SEARCH_BUTTON;
   return stepTestId(step);
 }
 
@@ -276,7 +280,7 @@ export function judgeStep(
   if (id === undefined) return { problem: `tab ${'tab' in step ? step.tab : ''} has no button` };
   const node = findNode(nodes, id);
   if (!node) return {};
-  if ('row' in step || 'sheet' in step) return { node };
+  if ('row' in step || 'sheet' in step || 'field' in step) return { node };
   const shown = 'shows' in step ? step.shows : undefined;
   if (shown !== undefined || step.label !== undefined) {
     const labels = shown !== undefined ? [shown] : context.labels(step.label ?? '');

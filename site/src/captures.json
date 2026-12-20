@@ -1,7 +1,271 @@
 {
+  "activity-charts": {
+    "sha": "6cecc31f18",
+    "build": "6cecc31f18",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "link": "activity/demo-test-0",
+          "label": "activityDetail.tabs.charts"
+        }
+      ],
+      "route": "activity/[id]",
+      "crop": "activity-chart-group"
+    },
+    "sources": {
+      "src/app/activity/[id]/index.tsx": "f490a7200acd44fd274aaf1a6753384134a07a63",
+      "src/features/activity/components/ActivityChartsSection.tsx": "c75fd4d66ea0d11732f9f217706c497ffb4acba9",
+      "src/i18n/locales/en-GB.json": "cf781550dd32cf6faceb14a1fab9f227fd5a04bf",
+      "src/shared/app/screenHeaders.ts": "4a38c2d49033de9bd11233f3c33d24566565052a",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 1425,
+      "right": 1080,
+      "bottom": 2123
+    },
+    "picture": "site/src/assets/walks/activity-charts.png",
+    "dark": {
+      "picture": "site/src/assets/walks/activity-charts--dark.png",
+      "build": "6cecc31f18",
+      "bounds": {
+        "left": 0,
+        "top": 1425,
+        "right": 1080,
+        "bottom": 2123
+      }
+    }
+  },
+  "activity-edit": {
+    "sha": "6cecc31f18",
+    "build": "6cecc31f18",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "link": "activity/demo-test-0"
+        },
+        {
+          "sheet": "activity-overflow-menu",
+          "label": "activity.moreActions"
+        },
+        {
+          "choose": "edit",
+          "label": "activityDetail.edit.menu"
+        }
+      ],
+      "route": "sheets/activity-edit"
+    },
+    "sources": {
+      "src/app/sheets/activity-edit.tsx": "2a4e9188ea6108654092d2fd65eed9178ab0062c",
+      "src/features/activity/components/ActivityOverflowMenu.tsx": "22cb805bbfac9dbe1747030f57d19953a6019df9",
+      "src/features/recording/components/StrengthExerciseCard.tsx": "2af528744e60731665d65a1bde1651e7bc623a67",
+      "src/i18n/locales/en-GB.json": "cf781550dd32cf6faceb14a1fab9f227fd5a04bf",
+      "src/shared/app/screenHeaders.ts": "4a38c2d49033de9bd11233f3c33d24566565052a",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 1080,
+      "bottom": 2400
+    },
+    "picture": "site/src/assets/walks/activity-edit.png",
+    "dark": {
+      "picture": "site/src/assets/walks/activity-edit--dark.png",
+      "build": "6cecc31f18",
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "right": 1080,
+        "bottom": 2400
+      }
+    }
+  },
+  "activity-export": {
+    "sha": "6cecc31f18",
+    "build": "6cecc31f18",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "link": "activity/demo-test-0"
+        },
+        {
+          "sheet": "activity-overflow-menu",
+          "label": "activity.moreActions"
+        },
+        {
+          "choose": "export",
+          "label": "export.title"
+        }
+      ],
+      "route": "sheets/export"
+    },
+    "sources": {
+      "src/app/sheets/export.tsx": "c13ad29ea1d8a6943eb7935ee565954fd31da4ac",
+      "src/features/activity/components/ActivityOverflowMenu.tsx": "22cb805bbfac9dbe1747030f57d19953a6019df9",
+      "src/features/recording/components/StrengthExerciseCard.tsx": "2af528744e60731665d65a1bde1651e7bc623a67",
+      "src/features/routes/components/section/SectionOverflowMenu.tsx": "08f62a2cfbe761d352b0de29a8958f1af4e1fe3a",
+      "src/i18n/locales/en-GB.json": "cf781550dd32cf6faceb14a1fab9f227fd5a04bf",
+      "src/shared/app/screenHeaders.ts": "4a38c2d49033de9bd11233f3c33d24566565052a",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 1080,
+      "bottom": 2400
+    },
+    "picture": "site/src/assets/walks/activity-export.png",
+    "dark": {
+      "picture": "site/src/assets/walks/activity-export--dark.png",
+      "build": "6cecc31f18",
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "right": 1080,
+        "bottom": 2400
+      }
+    }
+  },
+  "activity-labels": {
+    "sha": "6cecc31f18",
+    "build": "6cecc31f18",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "link": "activity/demo-test-0"
+        },
+        {
+          "sheet": "activity-overflow-menu",
+          "label": "activity.moreActions"
+        },
+        {
+          "choose": "labels",
+          "label": "activityDetail.labels.menu"
+        }
+      ],
+      "route": "sheets/activity-labels"
+    },
+    "sources": {
+      "src/app/sheets/activity-labels.tsx": "95095da0e12050aaaeed9554817628960dac3fba",
+      "src/features/activity/components/ActivityOverflowMenu.tsx": "22cb805bbfac9dbe1747030f57d19953a6019df9",
+      "src/features/recording/components/StrengthExerciseCard.tsx": "2af528744e60731665d65a1bde1651e7bc623a67",
+      "src/i18n/locales/en-GB.json": "cf781550dd32cf6faceb14a1fab9f227fd5a04bf",
+      "src/shared/app/screenHeaders.ts": "4a38c2d49033de9bd11233f3c33d24566565052a",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 1080,
+      "bottom": 2400
+    },
+    "picture": "site/src/assets/walks/activity-labels.png",
+    "dark": {
+      "picture": "site/src/assets/walks/activity-labels--dark.png",
+      "build": "6cecc31f18",
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "right": 1080,
+        "bottom": 2400
+      }
+    }
+  },
+  "activity-layers": {
+    "sha": "6cecc31f18",
+    "build": "6cecc31f18",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "link": "activity/demo-test-0"
+        },
+        {
+          "sheet": "activity-map-layers",
+          "label": "maps.colorByGradient"
+        }
+      ],
+      "route": "activity/[id]",
+      "crop": "activity-map-layers-menu"
+    },
+    "sources": {
+      "src/app/activity/[id]/index.tsx": "f490a7200acd44fd274aaf1a6753384134a07a63",
+      "src/features/maps/components/ActivityMapControls.tsx": "7bd665c8b018f0a9137ec16c7a229d6f27c1c159",
+      "src/features/recording/components/StrengthExerciseCard.tsx": "2af528744e60731665d65a1bde1651e7bc623a67",
+      "src/features/routes/components/DetailMapControlColumn.tsx": "6edb615f0e158a8ef69ce8a9b70c61a6ac8a3a1a",
+      "src/i18n/locales/en-GB.json": "cf781550dd32cf6faceb14a1fab9f227fd5a04bf",
+      "src/shared/app/screenHeaders.ts": "4a38c2d49033de9bd11233f3c33d24566565052a",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 411,
+      "top": 360,
+      "right": 1035,
+      "bottom": 1137
+    },
+    "picture": "site/src/assets/walks/activity-layers.png",
+    "dark": {
+      "picture": "site/src/assets/walks/activity-layers--dark.png",
+      "build": "6cecc31f18",
+      "bounds": {
+        "left": 411,
+        "top": 360,
+        "right": 1035,
+        "bottom": 1137
+      }
+    }
+  },
+  "activity-more-options": {
+    "sha": "6cecc31f18",
+    "build": "6cecc31f18",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "link": "activity/demo-test-0"
+        },
+        {
+          "sheet": "activity-overflow-menu",
+          "label": "activity.moreActions"
+        }
+      ],
+      "route": "activity/[id]"
+    },
+    "sources": {
+      "src/app/activity/[id]/index.tsx": "f490a7200acd44fd274aaf1a6753384134a07a63",
+      "src/features/activity/components/ActivityOverflowMenu.tsx": "22cb805bbfac9dbe1747030f57d19953a6019df9",
+      "src/features/recording/components/StrengthExerciseCard.tsx": "2af528744e60731665d65a1bde1651e7bc623a67",
+      "src/i18n/locales/en-GB.json": "cf781550dd32cf6faceb14a1fab9f227fd5a04bf",
+      "src/shared/app/screenHeaders.ts": "4a38c2d49033de9bd11233f3c33d24566565052a",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 1080,
+      "bottom": 2400
+    },
+    "picture": "site/src/assets/walks/activity-more-options.png",
+    "dark": {
+      "picture": "site/src/assets/walks/activity-more-options--dark.png",
+      "build": "6cecc31f18",
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "right": 1080,
+        "bottom": 2400
+      }
+    }
+  },
   "activity-new-ground": {
-    "sha": "b9c90616ca",
-    "build": "b9c90616ca+1312dbbb",
+    "sha": "6cecc31f18",
+    "build": "6cecc31f18",
     "theme": "light",
     "walk": {
       "steps": [
@@ -15,32 +279,69 @@
     },
     "sources": {
       "src/app/activity/[id]/index.tsx": "f490a7200acd44fd274aaf1a6753384134a07a63",
-      "src/features/activity/components/stats/InsightfulStats.tsx": "dd3546933a95198efeac128e7f98ebc5bb6f7c29",
-      "src/i18n/locales/en-GB.json": "59db7546f097c83ae33cf4917b1c7d9b04ea21b4",
-      "src/shared/app/screenHeaders.ts": "559c55ebb5273a8ecb849a192bad659041b1b419",
+      "src/features/activity/components/stats/InsightfulStats.tsx": "d760c7af49ac03fce1be9495c1b04434d17edf1a",
+      "src/i18n/locales/en-GB.json": "cf781550dd32cf6faceb14a1fab9f227fd5a04bf",
+      "src/shared/app/screenHeaders.ts": "4a38c2d49033de9bd11233f3c33d24566565052a",
       "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
     },
     "bounds": {
       "left": 42,
-      "top": 1725,
+      "top": 1743,
       "right": 1038,
-      "bottom": 2106
+      "bottom": 2124
     },
     "picture": "site/src/assets/walks/activity-new-ground.png",
     "dark": {
       "picture": "site/src/assets/walks/activity-new-ground--dark.png",
-      "build": "b9c90616ca+1312dbbb",
+      "build": "6cecc31f18",
       "bounds": {
         "left": 42,
-        "top": 1745,
+        "top": 1730,
         "right": 1038,
-        "bottom": 2126
+        "bottom": 2111
+      }
+    }
+  },
+  "activity-sheet": {
+    "sha": "6cecc31f18",
+    "build": "6cecc31f18",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "link": "activity/demo-test-0",
+          "label": "maps.sheetStop.peek"
+        }
+      ],
+      "route": "activity/[id]"
+    },
+    "sources": {
+      "src/app/activity/[id]/index.tsx": "f490a7200acd44fd274aaf1a6753384134a07a63",
+      "src/i18n/locales/en-GB.json": "cf781550dd32cf6faceb14a1fab9f227fd5a04bf",
+      "src/shared/app/screenHeaders.ts": "4a38c2d49033de9bd11233f3c33d24566565052a",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 1080,
+      "bottom": 2400
+    },
+    "picture": "site/src/assets/walks/activity-sheet.png",
+    "dark": {
+      "picture": "site/src/assets/walks/activity-sheet--dark.png",
+      "build": "6cecc31f18",
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "right": 1080,
+        "bottom": 2400
       }
     }
   },
   "activity-zones": {
-    "sha": "b9c90616ca",
-    "build": "b9c90616ca+1312dbbb",
+    "sha": "6cecc31f18",
+    "build": "6cecc31f18",
     "theme": "light",
     "walk": {
       "steps": [
@@ -57,11 +358,12 @@
     },
     "sources": {
       "src/app/activity/[id]/index.tsx": "f490a7200acd44fd274aaf1a6753384134a07a63",
-      "src/features/activity/components/ActivityChartsSection.tsx": "164a9c10258a4f535ea3b8e7d92d3edca7fb5325",
-      "src/i18n/locales/en-GB.json": "59db7546f097c83ae33cf4917b1c7d9b04ea21b4",
+      "src/features/activity/components/ActivityChartsSection.tsx": "c75fd4d66ea0d11732f9f217706c497ffb4acba9",
+      "src/features/settings/components/LicensesScreen.tsx": "a65eaabc2f15e5404b5432b4878316cec0cb18cb",
+      "src/i18n/locales/en-GB.json": "cf781550dd32cf6faceb14a1fab9f227fd5a04bf",
       "src/shared/app/MapSheetCards.tsx": "aaddaed280a52a1d38475a0f3a135ee938b15713",
       "src/shared/app/MapSheetHost.tsx": "60c958506546d05756c54ba21e95198655e33a6d",
-      "src/shared/app/screenHeaders.ts": "559c55ebb5273a8ecb849a192bad659041b1b419",
+      "src/shared/app/screenHeaders.ts": "4a38c2d49033de9bd11233f3c33d24566565052a",
       "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
     },
     "bounds": {
@@ -73,7 +375,7 @@
     "picture": "site/src/assets/walks/activity-zones.png",
     "dark": {
       "picture": "site/src/assets/walks/activity-zones--dark.png",
-      "build": "b9c90616ca+1312dbbb",
+      "build": "6cecc31f18",
       "bounds": {
         "left": 0,
         "top": 457,
@@ -705,6 +1007,49 @@
       }
     }
   },
+  "feed-filter-panel": {
+    "sha": "6cecc31f18",
+    "build": "6cecc31f18",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "tab": "(feed)",
+          "label": "navigation.feed"
+        },
+        {
+          "field": "search",
+          "label": "feed.searchPlaceholder"
+        }
+      ],
+      "route": "(feed)",
+      "crop": "home-filter-panel"
+    },
+    "sources": {
+      "src/app/(tabs)/(feed)/index.tsx": "ccbdd8f7b7b499db5ea3a5057f64eb823efaa130",
+      "src/features/activity/components/FeedFilterPanel.tsx": "413297cb326feb9245801f757b323cc28c362f10",
+      "src/i18n/locales/en-GB.json": "cf781550dd32cf6faceb14a1fab9f227fd5a04bf",
+      "src/shared/app/screenHeaders.ts": "4a38c2d49033de9bd11233f3c33d24566565052a",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 336,
+      "right": 1080,
+      "bottom": 641
+    },
+    "picture": "site/src/assets/walks/feed-filter-panel.png",
+    "dark": {
+      "picture": "site/src/assets/walks/feed-filter-panel--dark.png",
+      "build": "6cecc31f18",
+      "bounds": {
+        "left": 0,
+        "top": 336,
+        "right": 1080,
+        "bottom": 641
+      }
+    }
+  },
   "feed-record": {
     "sha": "be90f29a0c",
     "build": "be90f29a0c",
@@ -998,6 +1343,51 @@
         "top": 0,
         "right": 1080,
         "bottom": 2340
+      }
+    }
+  },
+  "map-layers": {
+    "sha": "6cecc31f18",
+    "build": "6cecc31f18",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "tab": "map",
+          "label": "navigation.map"
+        },
+        {
+          "sheet": "map-layers",
+          "label": "maps.fitAll"
+        }
+      ],
+      "route": "map",
+      "crop": "map-layers-menu"
+    },
+    "sources": {
+      "src/app/(tabs)/map.tsx": "928413dab21ec69068383011dd23bfa4d39ee48a",
+      "src/features/maps/components/regional/MapControlStack.tsx": "510598b9a145ad611444e1ef79629e1a9d94d408",
+      "src/features/recording/components/StrengthExerciseCard.tsx": "2af528744e60731665d65a1bde1651e7bc623a67",
+      "src/features/routes/components/DetailMapControlColumn.tsx": "6edb615f0e158a8ef69ce8a9b70c61a6ac8a3a1a",
+      "src/i18n/locales/en-GB.json": "cf781550dd32cf6faceb14a1fab9f227fd5a04bf",
+      "src/shared/app/screenHeaders.ts": "4a38c2d49033de9bd11233f3c33d24566565052a",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 411,
+      "top": 497,
+      "right": 1035,
+      "bottom": 1732
+    },
+    "picture": "site/src/assets/walks/map-layers.png",
+    "dark": {
+      "picture": "site/src/assets/walks/map-layers--dark.png",
+      "build": "6cecc31f18",
+      "bounds": {
+        "left": 411,
+        "top": 497,
+        "right": 1035,
+        "bottom": 1732
       }
     }
   },
@@ -1422,6 +1812,53 @@
     "dark": {
       "picture": "site/src/assets/walks/settings-display--dark.png",
       "build": "08e4acf01c+251ceae0",
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "right": 1080,
+        "bottom": 2400
+      }
+    }
+  },
+  "settings-edit-screens": {
+    "sha": "6cecc31f18",
+    "build": "6cecc31f18",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "tab": "settings",
+          "label": "navigation.settings"
+        },
+        {
+          "group": "settings-group-shows",
+          "label": "settings.groupShows"
+        },
+        {
+          "sheet": "settings-nav-edit-screens",
+          "label": "layout.editScreens"
+        }
+      ],
+      "route": "settings"
+    },
+    "sources": {
+      "src/app/(tabs)/settings/index.tsx": "f107a99c801963c379c44cf660e7f90db0587b53",
+      "src/features/settings/components/EditScreensRow.tsx": "f48246fe89ffa4f5eb626c622e989f66b8ac7519",
+      "src/features/settings/screens/SettingsTabScreen.tsx": "a859d90df0ad40b198f365d361627eb419456a1f",
+      "src/i18n/locales/en-GB.json": "cf781550dd32cf6faceb14a1fab9f227fd5a04bf",
+      "src/shared/app/screenHeaders.ts": "4a38c2d49033de9bd11233f3c33d24566565052a",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 1080,
+      "bottom": 2400
+    },
+    "picture": "site/src/assets/walks/settings-edit-screens.png",
+    "dark": {
+      "picture": "site/src/assets/walks/settings-edit-screens--dark.png",
+      "build": "6cecc31f18",
       "bounds": {
         "left": 0,
         "top": 0,

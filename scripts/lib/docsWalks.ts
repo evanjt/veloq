@@ -646,6 +646,15 @@ function problemsOfWalk(
       return;
     }
 
+    if (typeof step['field'] === 'string') {
+      if (step['field'] !== 'search')
+        problems.push(`step ${at + 1} names field ${step['field']}, and only search is read`);
+      if (![...index.fileKeys.values()].some((keys) => keys.has(key))) {
+        problems.push(`no file in ${SOURCE_DIR} shows ${label} as the search placeholder`);
+      }
+      return;
+    }
+
     if (typeof step['family'] === 'string') {
       const family = step['family'];
       // A family is a template `<family>${id}`, so a made-up id after the prefix finds its carrier.

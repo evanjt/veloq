@@ -27,7 +27,7 @@
  * last step reaches, as the root stack or the tab group names it. `crop`, when present, is the
  * testID of the element on that screen the picture is cropped to, measured on screen at capture.
  *
- * Five steps reach what a label key alone cannot:
+ * Six steps reach what a label key alone cannot:
  *
  *   { "page": "sections", "label": "trainingScreen.sections" }
  *       a page of the screen's strip of pages, pressed by its tab, `tab-<page>`
@@ -45,6 +45,10 @@
  *   { "choose": "edit-bounds", "label": "sections.editBounds" }
  *       an entry of the menu a sheet step opened, by the `key` the menu gives it, pressed where
  *       its label is shown, since a menu's entries carry no testID of their own
+ *
+ *   { "field": "search", "label": "feed.searchPlaceholder" }
+ *       the screen's header search field, pressed by the control the platform draws for it, which
+ *       carries no testID; `label` is the placeholder the field shows once it is open
  *
  * A walk that reaches a page of the Connect site instead is `{ "connect": PAGE, "crop": TESTID }`:
  * PAGE is the name of one of its captures (scripts/connect-screenshots.ts) and `crop` the
@@ -75,6 +79,7 @@ export type WalkStep =
   | { sheet: string; label: string }
   | { family: string; label: string }
   | { choose: string; label: string }
+  | { field: string; label: string }
   | { link: string; label?: string };
 
 /** The key a step is captioned by: what it shows, or for a row of data, what it names. */

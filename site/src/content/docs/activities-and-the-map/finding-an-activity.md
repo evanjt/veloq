@@ -28,6 +28,8 @@ The field matches an activity's name or its sport. Case, accents and stray space
 
 The panel stays pinned above the list while it is open.
 
+{{walk feed-filter-panel}}
+
 - **Sport chips**, such as ride, run, water, foot and strength.
 - **Four buttons**, Date, Distance, Duration and Climb, two by two on a phone. Pressing one shows its bar underneath and hides any other, and pressing it again hides it. A button whose filter is set is highlighted. Each bar has two handles; leave both on its ends and it filters nothing. The date bar carries presets for the last 90 days, this year and last year.
 - **Climb** offers a choice between Total and Per km (Per mile on imperial units) over one bar. Total is the metres climbed in all. Per km divides the climb by the distance in kilometres, so an activity shorter than a kilometre, or with no distance or no climb, has none and is left out while it is set. Both can be set, and they combine. The button is absent when no activity in the library has a climb, and the search of your intervals.icu account is not offered while a climb range is set.

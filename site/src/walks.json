@@ -651,5 +651,142 @@
   "connect-phone-behind": {
     "connect": "behind-activity",
     "crop": "connect-frame"
+  },
+  "map-layers": {
+    "steps": [
+      {
+        "tab": "map",
+        "label": "navigation.map"
+      },
+      {
+        "sheet": "map-layers",
+        "label": "maps.fitAll"
+      }
+    ],
+    "route": "map",
+    "crop": "map-layers-menu"
+  },
+  "activity-sheet": {
+    "steps": [
+      {
+        "link": "activity/demo-test-0",
+        "label": "maps.sheetStop.peek"
+      }
+    ],
+    "route": "activity/[id]"
+  },
+  "activity-more-options": {
+    "steps": [
+      {
+        "link": "activity/demo-test-0"
+      },
+      {
+        "sheet": "activity-overflow-menu",
+        "label": "activity.moreActions"
+      }
+    ],
+    "route": "activity/[id]"
+  },
+  "activity-layers": {
+    "steps": [
+      {
+        "link": "activity/demo-test-0"
+      },
+      {
+        "sheet": "activity-map-layers",
+        "label": "maps.colorByGradient"
+      }
+    ],
+    "route": "activity/[id]",
+    "crop": "activity-map-layers-menu"
+  },
+  "activity-edit": {
+    "steps": [
+      {
+        "link": "activity/demo-test-0"
+      },
+      {
+        "sheet": "activity-overflow-menu",
+        "label": "activity.moreActions"
+      },
+      {
+        "choose": "edit",
+        "label": "activityDetail.edit.menu"
+      }
+    ],
+    "route": "sheets/activity-edit"
+  },
+  "activity-labels": {
+    "steps": [
+      {
+        "link": "activity/demo-test-0"
+      },
+      {
+        "sheet": "activity-overflow-menu",
+        "label": "activity.moreActions"
+      },
+      {
+        "choose": "labels",
+        "label": "activityDetail.labels.menu"
+      }
+    ],
+    "route": "sheets/activity-labels"
+  },
+  "activity-export": {
+    "steps": [
+      {
+        "link": "activity/demo-test-0"
+      },
+      {
+        "sheet": "activity-overflow-menu",
+        "label": "activity.moreActions"
+      },
+      {
+        "choose": "export",
+        "label": "export.title"
+      }
+    ],
+    "route": "sheets/export"
+  },
+  "settings-edit-screens": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "group": "settings-group-shows",
+        "label": "settings.groupShows"
+      },
+      {
+        "sheet": "settings-nav-edit-screens",
+        "label": "layout.editScreens"
+      }
+    ],
+    "route": "settings"
+  },
+  "activity-charts": {
+    "steps": [
+      {
+        "link": "activity/demo-test-0",
+        "label": "activityDetail.tabs.charts"
+      }
+    ],
+    "route": "activity/[id]",
+    "crop": "activity-chart-group"
+  },
+  "feed-filter-panel": {
+    "steps": [
+      {
+        "tab": "(feed)",
+        "label": "navigation.feed"
+      },
+      {
+        "field": "search",
+        "label": "feed.searchPlaceholder"
+      }
+    ],
+    "route": "(feed)",
+    "crop": "home-filter-panel"
   }
 }

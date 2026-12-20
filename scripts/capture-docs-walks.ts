@@ -370,6 +370,17 @@ function perform(
       }
       continue;
     }
+    if ('field' in step) {
+      tap(node.bounds);
+      group = undefined;
+      const placeholder = context.labels(step.label);
+      if (!waitFor((nodes) => showsAnywhere(nodes, placeholder))) {
+        throw new Error(
+          `${where}: pressing the ${step.field} control opened no field showing ${step.label}`
+        );
+      }
+      continue;
+    }
     if ('sheet' in step || 'family' in step) {
       tap(node.bounds);
       group = undefined;

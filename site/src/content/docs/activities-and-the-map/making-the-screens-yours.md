@@ -20,6 +20,8 @@ Not everyone wants the same screen. A swimmer has no use for a power lane, and a
 
 Open Settings, then **{{label layout.editScreens}}**. Pick a screen, then switch its blocks on or off and move them up or down. **{{label common.done}}** saves, **{{label common.cancel}}** leaves it as it was, and **{{label layout.reset}}** puts it back.
 
+{{walk settings-edit-screens}}
+
 {{walk tab-settings}}
 
 You can also reach it from the screen itself: the feed card's hold menu, a note at the foot of the charts saying how many blocks are hidden, and the section, route and fitness screens each have a way in.

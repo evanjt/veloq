@@ -42,6 +42,8 @@ The count line reads like "40 activities · 38 on the map". Tap it to see how ma
 
 **{{label maps.layers}}** switches 3D, Activities, Sections, Heatmap and Routes on or off, each with a key to what its colours mean. It also holds **{{label maps.fitAll}}**. Routes start off. Activities, the heatmap and routes are remembered between visits. Sections and 3D are not.
 
+{{walk map-layers}}
+
 Sections turn themselves on when you zoom in close and off when you zoom out, until you switch them yourself. They need route matching on.
 
 The other round buttons change the map style, jump once to where you are, and straighten a turned map. 3D tilts the map you are looking at.

@@ -55,10 +55,14 @@ When a long activity has more samples than the chart has pixels, each pixel keep
 
 The chart can go full screen, which turns a phone to landscape. **Show data** gives the same chart as a table, which is also what a screen reader reads.
 
+{{walk activity-charts}}
+
 ## Intervals and laps
 
 Under the lanes is a table, headed Intervals or Laps depending on what the items are, with distance, time, speed or pace, heart rate and power for each. Chips above it give the count and total time per zone. Tap a row and its range is marked on the map. Tap it again to clear it. The table is open, not folded away.
 
 ## Zones
 
-One row previews the time you spent in each zone. Tap it for the full page. Where the edges come from, and why a heart rate on an edge counts where it does, is in [time in zones](../../maps-and-charts/advanced/time-in-zones/).
+One row previews the time you spent in each zone. Tap it for the full page.
+
+{{walk activity-zones}} Where the edges come from, and why a heart rate on an edge counts where it does, is in [time in zones](../../maps-and-charts/advanced/time-in-zones/).

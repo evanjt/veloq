@@ -20,15 +20,21 @@ claims:
 
 Everything here starts from the activity's **More options** menu. It holds edit, labels, export, create section, hide from the heatmap, and a link to the activity on intervals.icu when intervals.icu named it.
 
+{{walk activity-more-options}}
+
 ## Edit details
 
 Change the name, the sport, the description and the effort, from 1 to 10. A name can run to 200 characters and a description to 10,000.
 
 Your changes stay on this phone. They survive a sync, and they are never sent back to the source. A field you leave the same as the source goes on following the source, so a rename on intervals.icu still reaches an activity whose name you did not touch. **Restore original** undoes your edit.
 
+{{walk activity-edit}}
+
 ## Labels
 
 Type a label or pick one the library already has. They are yours, they live on this phone, and they appear as chips in the feed's filters. A label takes up to 40 characters, an activity carries up to 20, and capitals do not matter. Tags from intervals.icu are not read in as labels.
+
+{{walk activity-labels}}
 
 Renaming or removing a label across the whole library is only possible from Veloq Connect, the page you reach from a computer. See [Connect](../../connect/).
 
@@ -43,6 +49,8 @@ An activity can be saved as:
 | JSON, CSV | strength sets |
 
 A format the activity cannot make is greyed, with the reason beside it.
+
+{{walk activity-export}}
 
 ## Create a section
 
