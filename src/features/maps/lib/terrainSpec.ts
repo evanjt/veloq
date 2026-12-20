@@ -46,3 +46,29 @@ export function buildSubjectTerrain({
     cameraPinned: pinned,
   };
 }
+
+interface ActivityTerrainInput {
+  /** The route's vertices as `[lng, lat]`, which name the subject a refit fits. */
+  subjectPoints?: [number, number][] | undefined;
+  /** The tilt of the activity's angle, in degrees. */
+  pitch: number;
+  /** A camera the athlete saved, which is opened as it was kept and never refitted. */
+  pinned: boolean;
+}
+
+/**
+ * The terrain spec an activity's map hands the surface. The page never turns the camera: the map
+ * opens on the angle the engine stored for the activity, the one its feed card is drawn at, and
+ * keeps it through the visit. The route is still its subject, so the centre and zoom are refitted
+ * once the terrain has drawn, and again for another activity's route on the same page.
+ */
+export function buildActivityTerrain({
+  subjectPoints,
+  pitch,
+  pinned,
+}: ActivityTerrainInput): MapTerrainSpec {
+  return {
+    ...buildSubjectTerrain({ subjectSource: 'route', subjectPoints, pitch, pinned }),
+    holdAngle: true,
+  };
+}

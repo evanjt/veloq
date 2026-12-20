@@ -39,6 +39,12 @@ import { EXPANDABLE_TEXT_LINES } from '@/shared/ui/ExpandableText';
 import type { PreComputedOverlays } from '@/features/activity/hooks/useSectionOverlays';
 import type { SectionEncounter } from 'veloqrs';
 import { encodeTrack } from '../__shared__/trackBytes';
+import { activities as engineActivities } from '../__shared__/veloqrsStub';
+import { calculateTerrainCamera } from '@/features/maps/lib/cameraAngle';
+import {
+  forgetTerrainPoses,
+  TERRAIN_POSE_PAGE_WAIT_MS,
+} from '@/features/maps/hooks/useTerrainPose';
 
 const mockWindow = { width: 360, height: 640, scale: 3, fontScale: 1 };
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
@@ -179,8 +185,13 @@ const mockRouteHighlights = new Map<
   string,
   { isPr: boolean; prImprovementSeconds?: number; timeDeltaSeconds?: number }
 >();
+const NO_PREVIEW_TRACK: {
+  coordinates: { latitude: number; longitude: number }[];
+  altitude: number[] | undefined;
+} = { coordinates: [], altitude: undefined };
+let mockPreviewTrack = NO_PREVIEW_TRACK;
 jest.mock('@/features/activity/hooks/useMapPreviewCoordinates', () => ({
-  useMapPreviewCoordinates: () => ({ coordinates: [], altitude: undefined, isLoading: false }),
+  useMapPreviewCoordinates: () => ({ ...mockPreviewTrack, isLoading: false }),
 }));
 jest.mock('@/features/activity/hooks/useActivityDetailData', () => ({
   useActivityDetailData: () => ({ data: mockDetail }),
@@ -259,9 +270,10 @@ jest.mock('@/features/maps/lib/storage/terrainCameraOverrides', () => ({
   getCameraOverride: jest.fn(),
   deleteCameraOverride: jest.fn(),
 }));
+let mockTerrain3DMode: unknown = false;
 jest.mock('@/features/settings/stores/MapPreferencesContext', () => ({
   useMapPreferences: () => ({
-    getTerrain3DMode: () => false,
+    getTerrain3DMode: () => mockTerrain3DMode,
     getActivityCamera: () => undefined,
     setActivityOverride: jest.fn(),
   }),
@@ -288,6 +300,13 @@ let capturedMapProps: {
   routeOverlay?: { latitude: number; longitude: number }[] | null;
   sectionOverlays?: SectionOverlay[] | null;
   onSectionMarkerPress?: (id: string) => void;
+  initial3DCamera?: {
+    center: [number, number];
+    zoom: number;
+    bearing: number;
+    pitch: number;
+  } | null;
+  initial3DCameraPinned?: boolean;
 } = {};
 jest.mock('@/features/maps/components/ActivityMapView', () => ({
   ActivityMapView: (props: typeof capturedMapProps) => {
@@ -363,6 +382,106 @@ describe('activity detail screen', () => {
     mockWindow.fontScale = 1;
   });
   afterEach(() => jest.restoreAllMocks());
+
+  describe('the 3D angle the map opens on', () => {
+    /**
+     * Scenario: the engine keeps one 3D angle per activity, the one the feed card is drawn at,
+     * and the activity's map opens on it. An activity with no stored angle asks the engine, which
+     * chooses one on its elevation grid, and the map cannot wait long for it.
+     *
+     * Expected behaviour: a stored angle opens the map with no ask. With none, the map asks at
+     * mount and opens on an answer that arrives within its wait. Past the wait it opens at the
+     * request angle and keeps it, so a late answer never turns the map after it opened.
+     */
+    const ask = engineActivities.resolveTerrainPose as unknown as jest.Mock;
+    const HILL_TRACK = {
+      coordinates: [
+        { latitude: 46.0, longitude: 7.6 },
+        { latitude: 46.01, longitude: 7.62 },
+        { latitude: 46.03, longitude: 7.63 },
+      ],
+      altitude: [400, 900, 1500],
+    };
+    const requestCamera = calculateTerrainCamera(
+      HILL_TRACK.coordinates.map((p): [number, number] => [p.longitude, p.latitude]),
+      HILL_TRACK.altitude
+    ).camera;
+
+    function deferAnswer() {
+      let answer: (pose: { bearing: number; pitch: number } | undefined) => void = () => {};
+      ask.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          })
+      );
+      return (pose: { bearing: number; pitch: number } | undefined) => answer(pose);
+    }
+
+    beforeEach(() => {
+      forgetTerrainPoses();
+      ask.mockReset();
+      ask.mockImplementation(async () => undefined);
+      mockTerrain3DMode = 'always';
+      mockPreviewTrack = HILL_TRACK;
+      mockDetail.terrainPose = null;
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+      mockTerrain3DMode = false;
+      mockPreviewTrack = NO_PREVIEW_TRACK;
+      mockDetail.terrainPose = null;
+    });
+
+    it('opens on the stored angle and asks nothing', async () => {
+      mockDetail.terrainPose = { bearing: 150, pitch: 30 };
+
+      await render(<ActivityDetailScreen />);
+      await act(async () => {});
+
+      expect(capturedMapProps.initial3DCamera).toEqual({
+        ...requestCamera,
+        bearing: 150,
+        pitch: 30,
+      });
+      expect(capturedMapProps.initial3DCameraPinned).toBe(false);
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it('asks at mount and opens on an answer that comes within its wait', async () => {
+      const answer = deferAnswer();
+
+      await render(<ActivityDetailScreen />);
+
+      expect(ask).toHaveBeenCalledWith('act-1');
+      expect(capturedMapProps.initial3DCamera ?? null).toBeNull();
+
+      await act(async () => answer({ bearing: 10, pitch: 60 }));
+
+      expect(capturedMapProps.initial3DCamera).toEqual({
+        ...requestCamera,
+        bearing: 10,
+        pitch: 60,
+      });
+    });
+
+    it('opens at the request angle past its wait and keeps it when the answer comes late', async () => {
+      jest.useFakeTimers();
+      const answer = deferAnswer();
+
+      await render(<ActivityDetailScreen />);
+      await act(async () => {
+        jest.advanceTimersByTime(TERRAIN_POSE_PAGE_WAIT_MS);
+      });
+
+      expect(capturedMapProps.initial3DCamera).toEqual(requestCamera);
+
+      await act(async () => answer({ bearing: 10, pitch: 60 }));
+
+      expect(capturedMapProps.initial3DCamera).toEqual(requestCamera);
+    });
+  });
 
   vaultIt("titles its navigation item with the activity's name once the read has it", async () => {
     await render(<ActivityDetailScreen />);

@@ -151,7 +151,8 @@ export interface MapImageSpec {
  * keep in view, the page checks once per terrain-on whether relief hides that
  * line and turns the camera to a clearer one. `cameraPinned` skips the check
  * for a camera the athlete chose or one already shown, and so does a gesture
- * since the page opened.
+ * since the page opened. `holdAngle` skips the turn and keeps the refit, for a
+ * map that opens on an angle chosen before it.
  */
 export interface MapTerrainSpec {
   exaggeration: number;
@@ -163,6 +164,8 @@ export interface MapTerrainSpec {
    */
   subjectPoints?: [number, number][] | undefined;
   cameraPinned?: boolean | undefined;
+  /** The bearing and pitch were chosen before the page opened, so it never turns them. */
+  holdAngle?: boolean | undefined;
 }
 
 export interface MapSurfaceSpec {

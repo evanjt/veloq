@@ -379,10 +379,6 @@ export const OWNED_ELSEWHERE: Record<string, string> = {
   // source, which starts Garmin the same way.
   'SyncManager.pullGarminNow':
     'a Garmin-only start that the start of every source replaced, to be removed with its binding',
-  // The stored 3D pose is chosen by the engine first; the card, its stand-in
-  // and the activity page read it in a later change, which wires this ask.
-  'ActivityManager.resolveTerrainPose':
-    'the 3D pose ask, which the card and the activity page take up once they read the stored pose',
 };
 
 /**

@@ -25,6 +25,7 @@ import type {
   FfiSourceKind,
   FfiStubVerdict,
   FfiActivityEdits,
+  FfiTerrainPose,
   Section as NativeSection,
   SectionEncounter,
   SectionWithPolyline,
@@ -48,6 +49,8 @@ export interface ActivityDetailBundle {
   hasGpsTrack: boolean;
   /** Whether a regional orthophoto covers the activity's ground; undefined when the engine has no verdict */
   imagerySharp?: boolean | undefined;
+  /** The 3D angle the engine stored for the activity, which its feed card is drawn at; null when none is */
+  terrainPose: FfiTerrainPose | null;
   hasSamples: boolean;
   /** Sections held by the engine */
   sectionCount: number;
@@ -176,6 +179,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       activityCount: result.activityCount,
       hasGpsTrack: result.hasGpsTrack,
       imagerySharp: result.imagerySharp,
+      terrainPose: result.terrainPose ?? null,
       hasSamples: result.hasSamples,
       sectionCount: result.sectionCount,
       routeGroups: result.routeGroups,

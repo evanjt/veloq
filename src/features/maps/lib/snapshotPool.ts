@@ -15,6 +15,7 @@
 
 import type { MapStyleType } from '@/features/maps/components/mapStyles';
 import {
+  hasTerrainPreview,
   saveTerrainPreview,
   isTerrainPreviewDowngraded,
 } from '@/features/maps/lib/storage/terrainPreviewCache';
@@ -879,6 +880,15 @@ export function createSnapshotPool({
     if (completed?._superseded) return;
     const base64 = data.base64 as string;
     const activityId = data.activityId as string;
+    // A stand-in and its drape can render side by side, and a stand-in that lands second would
+    // put the flat image back over the drape the card is showing.
+    if (
+      standIn &&
+      hasTerrainPreview(activityId, style, true) &&
+      !isTerrainPreviewDowngraded(activityId, style, true)
+    ) {
+      return;
+    }
     if (__DEV__) {
       log.log(
         `[TerrainSnapshot:${workerId}] Captured ${activityId} (${Math.round(base64.length / 1024)}KB base64${data.tileErrors ? `, ${data.tileErrors} tile errors` : ''})`
@@ -901,7 +911,7 @@ export function createSnapshotPool({
       // JPEG on disk is no use to anyone until something reads it.
       recordSnapshotTiming(SNAPSHOT_SAVE, capturedAt, now());
 
-      if (completed?.firstPaint && completed.standIn) {
+      if (completed?.firstPaint && completed.standIn && !completed.awaitsPose) {
         requestSnapshot({
           ...completed,
           flat: false,

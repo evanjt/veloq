@@ -1,5 +1,5 @@
 import { useDrawnMapStyle } from '@/features/maps';
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
 import { View, Image, StyleSheet } from 'react-native';
 import { useIsFocused } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +7,7 @@ import { sportMarkColour } from '@/shared/activity/sportCategories';
 import { getMapLibreBounds } from '@/shared/geo/polyline';
 import { useMapPreferences } from '@/features/settings';
 import {
+  atTerrainPose,
   calculateFlatCamera,
   deleteSupersededTerrainPreviews,
   deleteTerrainPreview,
@@ -19,6 +20,7 @@ import {
   onTerrainCacheReady,
   subscribeSnapshot,
   subscribeSnapshotFailure,
+  useTerrainPose,
   type TerrainSnapshotWebViewRef,
 } from '@/features/maps';
 import { elevatedGround } from '@/shared/ui/elevatedGround';
@@ -118,11 +120,7 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
   );
 
   // The same verdict the context menu and the detail view show.
-  const {
-    show3D,
-    camera: terrainCamera,
-    pinned: cameraPinned,
-  } = useMemo(
+  const verdict = useMemo(
     () =>
       resolveTerrain3D({
         mode: terrain3DMode,
@@ -134,8 +132,36 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
       }),
     [terrain3DMode, lngLatCoords, altitude, activity.elevationGain, activity.distance, savedCamera]
   );
+  const { show3D, pinned: cameraPinned } = verdict;
+  const flat = !show3D || !verdict.camera;
 
-  const flat = !show3D || !terrainCamera;
+  // Mounted is not the same as near enough to be worth rendering. The list
+  // keeps two to three screens either side alive for smooth scrolling; a render
+  // is only worth starting for a card on screen or one screen from it, and this
+  // re-asks that question when the feed says the viewport moved.
+  const [inRange, setInRange] = useState(() => isWithinPreviewRange(index));
+  useEffect(() => {
+    const update = () => setInRange(isWithinPreviewRange(index));
+    update();
+    return onPreviewRangeChange(update);
+  }, [index]);
+
+  // The angle the engine keeps for this activity, which the stand-in, the drape and the
+  // activity's map all draw. It is asked for only when the drape is about to be drawn.
+  const holdsDrape =
+    hasTerrainPreview(activity.id, mapStyle, true) &&
+    !isTerrainPreviewDowngraded(activity.id, mapStyle, true);
+  const { pose, settled: poseSettled } = useTerrainPose(activity.id, {
+    stored: activity.terrainPose,
+    wanted:
+      !flat &&
+      !cameraPinned &&
+      screenFocused &&
+      inRange &&
+      validCoordinates.length >= 2 &&
+      !holdsDrape,
+  });
+  const terrainCamera = useMemo(() => atTerrainPose(verdict, pose).camera, [verdict, pose]);
 
   // The camera the snapshot is taken with, and the one the credit line is
   // derived from: satellite sources are regional, so the text has to name the
@@ -206,22 +232,6 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
     });
   }, [activity.id]);
 
-  // Request a basemap snapshot for every card with coordinates - the 3D
-  // terrain drape when the activity qualifies, a flat top-down basemap
-  // otherwise. FlatList windowing is the throttle: only near-viewport cards
-  // mount.
-  // Deferred until the feed screen is focused - avoids competing with the detail view's map
-  // Mounted is not the same as near enough to be worth rendering. The list
-  // keeps two to three screens either side alive for smooth scrolling; a render
-  // is only worth starting for a card on screen or one screen from it, and this
-  // re-asks that question when the feed says the viewport moved.
-  const [inRange, setInRange] = useState(() => isWithinPreviewRange(index));
-  useEffect(() => {
-    const update = () => setInRange(isWithinPreviewRange(index));
-    update();
-    return onPreviewRangeChange(update);
-  }, [index]);
-
   // A render that failed offline failed for want of tiles, and nothing in the
   // pipeline asks again when they become reachable. The reconnect edge clears
   // the mark and re-runs the request below for a card that would ask at all:
@@ -234,6 +244,15 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
     setReconnects((n) => n + 1);
   });
 
+  // This mount drew a stand-in at the request angle before the engine answered, so the drape
+  // it then asks for is the one that follows a first paint.
+  const standInAtRequestAngleRef = useRef(false);
+
+  // Request a basemap snapshot for every card with coordinates - the 3D
+  // terrain drape when the activity qualifies, a flat top-down basemap
+  // otherwise. FlatList windowing is the throttle: only near-viewport cards
+  // mount.
+  // Deferred until the feed screen is focused - avoids competing with the detail view's map
   useEffect(() => {
     if (!screenFocused) return;
     if (!inRange) return;
@@ -253,25 +272,68 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
     // and the effect re-runs when snapshotReady changes
     if (!snapshotRef?.current) return;
 
-    log.log(`Requesting ${flat ? 'flat' : '3D'} snapshot for ${activity.id}`);
-    snapshotRef.current.requestSnapshot({
+    const request = {
       activityId: activity.id,
       coordinates: lngLatCoords,
       camera: snapshotCamera,
       fitInset,
       cameraPinned,
       mapStyle,
-      flat: flat || !downgraded,
-      standIn: !flat && !downgraded,
-      firstPaint: !flat && !downgraded,
       // The athlete changed this one card's map, so it does not wait behind
       // every card the feed has mounted.
       priority: hasActivityOverride(activity.id),
+    };
+    if (flat) {
+      log.log(`Requesting flat snapshot for ${activity.id}`);
+      snapshotRef.current.requestSnapshot({
+        ...request,
+        flat: true,
+        standIn: false,
+        firstPaint: false,
+        upgrade: downgraded,
+      });
+      return;
+    }
+    // The drape is drawn at the activity's angle, so until the engine has answered the card
+    // draws only its stand-in, at the request angle, and asks for the drape once it knows.
+    if (!poseSettled) {
+      if (downgraded) return;
+      log.log(`Requesting stand-in for ${activity.id} while its 3D angle is chosen`);
+      standInAtRequestAngleRef.current = true;
+      snapshotRef.current.requestSnapshot({
+        ...request,
+        flat: true,
+        standIn: true,
+        firstPaint: true,
+        awaitsPose: true,
+        upgrade: false,
+      });
+      return;
+    }
+    if (standInAtRequestAngleRef.current) {
+      log.log(`Requesting 3D snapshot for ${activity.id} at its chosen angle`);
+      snapshotRef.current.requestSnapshot({
+        ...request,
+        flat: false,
+        standIn: false,
+        firstPaint: false,
+        backgroundUpgrade: true,
+        upgrade: false,
+      });
+      return;
+    }
+    log.log(`Requesting 3D snapshot for ${activity.id}`);
+    snapshotRef.current.requestSnapshot({
+      ...request,
+      flat: !downgraded,
+      standIn: !downgraded,
+      firstPaint: !downgraded,
       upgrade: downgraded,
     });
   }, [
     screenFocused,
     flat,
+    poseSettled,
     snapshotCamera,
     savedCamera,
     cameraPinned,
@@ -355,8 +417,9 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
     // The bearing the picture was drawn with. A flat verdict keeps the analysis's
     // camera for its 3D view but draws the basemap north-up, so `terrainCamera`
     // would point the compass at a bearing the image does not have.
-    // An unpinned drape is turned by the worker, so the angle it reports is the
-    // one drawn; a preview that reported none shows no compass.
+    // An unpinned drape reads the angle its render reported, which is the one
+    // drawn even when it was drawn before the activity's angle was stored; a
+    // preview that reported none shows no compass.
     const bearing =
       !flat && !cameraPinned
         ? (getTerrainPreviewPose(activity.id, mapStyle, true)?.bearing ?? 0)

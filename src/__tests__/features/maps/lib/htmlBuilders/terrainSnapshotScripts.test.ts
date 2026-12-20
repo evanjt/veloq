@@ -154,8 +154,8 @@ describe('terrainSnapshotScripts', () => {
      * world degrees without the frame, so a short route filled a small part of the card.
      *
      * Expected behaviour: for every render that does not carry a saved camera, the page fits the
-     * route to the frame less the request's inset at the camera's own pitch, flat or 3D, and a
-     * camera the terrain turns is fitted before it is drawn. A saved camera is drawn as given.
+     * route to the frame less the request's inset at the camera's own bearing and pitch, flat or
+     * 3D. A saved camera is drawn as given.
      */
 
     // A straight east-west route about 1 km long, centred on the origin.
@@ -232,8 +232,8 @@ describe('terrainSnapshotScripts', () => {
         expect(box.x[1] - box.x[0]).toBeGreaterThan(WIDTH - 2 * radius - 2);
       });
 
-      it('fits the camera the terrain turns to before it draws it', () => {
-        // A wall just south of the route hides it from the request's eye and not from the turned one.
+      it('fits a 3D render behind a wall at the angle it was asked for', () => {
+        // A wall just south of the route hides it from the request's eye.
         const wall = jest.fn(([lng, lat]: [number, number]) => {
           const north = (lat - LAT) * M_PER_DEG_LAT;
           return north < -20 && north > -90 && lng * M_PER_DEG_LNG > -600 ? 400 : 0;
@@ -241,7 +241,7 @@ describe('terrainSnapshotScripts', () => {
         const page = bootWorkerPage({ queryTerrainElevation: wall });
         settle(page, request());
 
-        expect(page.map.getBearing()).not.toBe(0);
+        expect(page.map.getBearing()).toBe(0);
         expect(page.map.getPitch()).toBe(60);
         expectFitted(page);
         expect(page.posted.some((m) => m.type === 'snapshot')).toBe(true);
@@ -249,67 +249,15 @@ describe('terrainSnapshotScripts', () => {
     });
   });
 
-  describe('snapshotTerrainVisibility', () => {
+  describe('snapshotDrawnAngle', () => {
     /**
-     * Scenario: a 3D preview is drawn from a camera that looks across the route.
-     * A ridge between that eye and the far half of the route hides it.
+     * Scenario: the engine chooses one 3D angle per activity, and the card's drape, its stand-in
+     * and the activity page all draw it. A drape that turned itself on the page faced away from
+     * the page it opens, and its compass from the angle the page drew.
      *
-     * Expected behaviour: the page reads the terrain it has loaded, and turns and
-     * tilts to the camera that shows the most of the route inside the frame
-     * before it captures. A flat render and a clear route are left alone.
+     * Expected behaviour: a 3D render is drawn at the bearing and pitch it was asked for, over a
+     * ridge that hides the route as over flat ground, and posts that angle with the picture.
      */
-
-    // A straight east-west route about 2 km long, centred on the origin.
-
-    // Metres north of the route, where a bearing-0 camera's eye is not: it sits south.
-
-    const FRAME = {
-      left: INSET.left,
-      top: INSET.top,
-      right: WIDTH - INSET.right,
-      bottom: HEIGHT - INSET.bottom,
-    };
-
-    const openCornerWall = jest.fn(([lng, lat]: [number, number]) => {
-      const north = (lat - LAT) * M_PER_DEG_LAT;
-      const east = lng * M_PER_DEG_LNG;
-      const edge = Math.max(Math.abs(north), Math.abs(east));
-      const corner = Math.abs(north) > 700 && Math.abs(east) > 700;
-      return edge > 1100 && edge < 1600 && !corner ? 3000 : 0;
-    });
-
-    function cameraOf(page: WorkerPage): TerrainCamera {
-      const centre = (page.map as unknown as { getCenter: () => [number, number] }).getCenter();
-      return {
-        center: [centre[0], centre[1]],
-        zoom: page.map.getZoom(),
-        bearing: page.map.getBearing(),
-        pitch: page.map.getPitch(),
-      };
-    }
-
-    function fitted(page: WorkerPage, candidate: TerrainCamera): TerrainCamera {
-      const keep = cameraOf(page);
-      page.map.jumpTo(candidate);
-      (page.window._veloqFitInset as (...args: unknown[]) => void)(
-        ROUTESnapshotTerrainVisibility,
-        INSET,
-        0
-      );
-      const fit = cameraOf(page);
-      page.map.jumpTo(keep);
-      return fit;
-    }
-
-    function shown(page: WorkerPage, camera: TerrainCamera): number {
-      const sight = (
-        page.window._veloqRouteSight as (...args: unknown[]) => {
-          count: number;
-          inSight: (cam: TerrainCamera, frame: typeof FRAME, allowMissed: number) => number;
-        }
-      )(page.map, CENTRE, ROUTESnapshotTerrainVisibility);
-      return sight.inSight(camera, FRAME, sight.count) / sight.count;
-    }
 
     beforeEach(() => jest.useFakeTimers());
 
@@ -318,159 +266,21 @@ describe('terrainSnapshotScripts', () => {
       jest.useRealTimers();
     });
 
-    describe('terrain visibility check', () => {
-      it('turns off a ridge that hides the route from the request camera', () => {
-        const page = bootWorkerPage({ queryTerrainElevation: ridgeNorthOfRoute(300) });
-        renderAndSettle(page, requestSnapshotTerrainVisibility());
-        expect(page.map.getBearing()).not.toBe(0);
-        expect(page.map.getPitch()).toBe(60);
-        expect(shown(page, cameraOf(page))).toBe(1);
-        expect(page.posted.some((m) => m.type === 'snapshot')).toBe(true);
-        const drawn = cameraOf(page);
-        const posted = page.posted.find((m) => m.type === 'snapshot');
-        expect(posted?.bearing).toBe(drawn.bearing);
-        expect(posted?.pitch).toBe(drawn.pitch);
-      });
+    it.each([
+      ['a ridge that hides the route from it', () => ridgeNorthOfRoute(300)],
+      ['flat ground', () => jest.fn(() => 0)],
+    ])('draws the angle it was asked for over %s and posts it', (_, ground) => {
+      const page = bootWorkerPage({ queryTerrainElevation: ground() });
+      renderAndSettle(page, requestSnapshotTerrainVisibility());
 
-      it('turns when a valley side right beside the road hides it', () => {
-        // From the request eye, about 2 km south and 1.2 km up, the line of sight
-        // to the road is 52 m up at 90 m short of it, so an 80 m bank from 20 to
-        // 90 m south of the road covers every point. The bank sits nearer the road
-        // than a sixteenth of the way to the eye.
-        const bank = jest.fn(([, lat]: [number, number]) => {
-          const north = (lat - LAT) * M_PER_DEG_LAT;
-          return north < -20 && north > -90 ? 80 : 0;
-        });
-        const page = bootWorkerPage({ queryTerrainElevation: bank });
-        renderAndSettle(page, requestSnapshotTerrainVisibility());
-        expect(page.map.getBearing()).not.toBe(0);
-        expect(shown(page, cameraOf(page))).toBe(1);
-        expect(page.posted.some((m) => m.type === 'snapshot')).toBe(true);
-      });
-
-      it('keeps the request camera when the bank is behind the road', () => {
-        const bank = jest.fn(([, lat]: [number, number]) => {
-          const north = (lat - LAT) * M_PER_DEG_LAT;
-          return north > 20 && north < 90 ? 80 : 0;
-        });
-        const page = bootWorkerPage({ queryTerrainElevation: bank });
-        renderAndSettle(page, requestSnapshotTerrainVisibility());
-        expect(page.map.getBearing()).toBe(0);
-        expect(page.map.getPitch()).toBe(60);
-      });
-
-      it('keeps the request camera over flat ground', () => {
-        const page = bootWorkerPage({ queryTerrainElevation: jest.fn(() => 0) });
-        renderAndSettle(page, requestSnapshotTerrainVisibility());
-        expect(page.map.getBearing()).toBe(0);
-        expect(page.map.getPitch()).toBe(60);
-        expect(page.posted.some((m) => m.type === 'snapshot')).toBe(true);
-      });
-
-      it('never reads the terrain on a flat render', () => {
-        const query = jest.fn(() => 500);
-        const page = bootWorkerPage({ queryTerrainElevation: query });
-        renderAndSettle(page, requestSnapshotTerrainVisibility({ flat: true }));
-        expect(query).not.toHaveBeenCalled();
-        expect(page.map.getBearing()).toBe(0);
-      });
-
-      it('counts a point with no loaded terrain as clear', () => {
-        const page = bootWorkerPage({ queryTerrainElevation: jest.fn(() => undefined) });
-        renderAndSettle(page, requestSnapshotTerrainVisibility());
-        expect(page.map.getBearing()).toBe(0);
-        expect(page.map.getPitch()).toBe(60);
-      });
-
-      it('lowers the pitch when every bearing is hidden and a lower eye is not', () => {
-        // A round wall about the route, tall enough to hide most of it from a 60
-        // degree eye on every side and low enough that a 45 degree eye looks over it.
-        const ring = jest.fn(([lng, lat]: [number, number]) => {
-          const north = (lat - LAT) * M_PER_DEG_LAT;
-          const east = lng * M_PER_DEG_LNG;
-          const radius = Math.hypot(north, east);
-          return radius > 1100 && radius < 1400 ? 900 : 0;
-        });
-        const page = bootWorkerPage({ queryTerrainElevation: ring });
-        renderAndSettle(page, requestSnapshotTerrainVisibility());
-        expect(page.map.getPitch()).toBe(45);
-        expect(page.map.getBearing()).toBe(0);
-        expect(shown(page, cameraOf(page))).toBe(1);
-      });
+      expect(page.map.getBearing()).toBe(0);
+      expect(page.map.getPitch()).toBe(60);
+      const posted = page.posted.find((m) => m.type === 'snapshot');
+      expect(posted?.bearing).toBe(0);
+      expect(posted?.pitch).toBe(60);
     });
 
-    describe('the camera that shows the most of the route', () => {
-      /**
-       * Scenario: a square wall stands round the route, open at its four corners. Every eye the
-       * old choice looked from, the request bearing and its quarter turns at the request pitch and
-       * the request bearing at pitch 40, looks at the route through a side of the wall.
-       *
-       * Expected behaviour: the page draws a camera whose fitted view shows more of the route,
-       * unhidden and inside the frame, than any of those.
-       */
-      it('shows more of the route than any of the four cameras the old choice tried', () => {
-        const page = bootWorkerPage({ queryTerrainElevation: openCornerWall });
-        renderAndSettle(page, requestSnapshotTerrainVisibility());
-        expect(page.posted.some((m) => m.type === 'snapshot')).toBe(true);
-
-        const drawn = shown(page, cameraOf(page));
-        const request: TerrainCamera = { center: CENTRE, zoom: 13, bearing: 0, pitch: 60 };
-        const oldChoices = [
-          request,
-          { ...request, bearing: 180 },
-          { ...request, bearing: 90 },
-          { ...request, bearing: 270 },
-          { ...request, pitch: 40 },
-        ].map((camera) => shown(page, fitted(page, camera)));
-
-        oldChoices.forEach((old) => expect(drawn).toBeGreaterThan(old));
-        expect(drawn).toBe(1);
-      });
-    });
-
-    describe('the work a hidden route costs one render', () => {
-      /**
-       * Scenario: a route sits inside an open-cornered wall, so every camera in the grid has to
-       * be ranked before one is drawn. A fit projects the whole route, so it is the costly step.
-       *
-       * Expected behaviour: the render fits at most the four finalists and draws once, however
-       * many cameras the grid holds, and a clear route fits none.
-       */
-      const FINALISTS = 4;
-
-      function fitsOf(queryTerrainElevation: ReturnType<typeof jest.fn>) {
-        const page = bootWorkerPage({ queryTerrainElevation });
-        const fit = page.window._veloqFitInset as (...args: unknown[]) => unknown;
-        const counted = jest.fn((...args: unknown[]) => fit(...args));
-        page.window._veloqFitInset = counted;
-        const grid = (page.window._veloqCameraGrid as (c: TerrainCamera) => TerrainCamera[])({
-          center: CENTRE,
-          zoom: 13,
-          bearing: 0,
-          pitch: 60,
-        });
-        renderAndSettle(page, requestSnapshotTerrainVisibility());
-        return {
-          gridSize: grid.length,
-          fits: counted.mock.calls.length,
-          posted: page.posted.some((m) => m.type === 'snapshot'),
-        };
-      }
-
-      it('fits at most the finalists beyond the fits of a clear route, however large the grid', () => {
-        const hidden = fitsOf(jest.fn(openCornerWall.getMockImplementation()!));
-        expect(hidden.posted).toBe(true);
-        expect(hidden.gridSize).toBeGreaterThan(FINALISTS * 2);
-        expect(hidden.fits).toBeLessThanOrEqual(FINALISTS + 2);
-      });
-
-      it('fits a clear route twice and ranks no camera', () => {
-        const clear = fitsOf(jest.fn(() => 0));
-        expect(clear.fits).toBe(2);
-      });
-    });
-
-    it('never turns a camera the athlete saved', () => {
+    it('never moves a camera the athlete saved', () => {
       const page = bootWorkerPage({ queryTerrainElevation: ridgeNorthOfRoute(300) });
       renderAndSettle(page, requestSnapshotTerrainVisibility({ cameraPinned: true }));
       expect(page.map.jumpTo).toHaveBeenCalledTimes(1);
@@ -659,9 +469,9 @@ describe('terrainSnapshotScripts', () => {
       });
 
       vaultIt(
-        're-renders the previews drawn before the camera turned to show the most route',
+        "re-renders the previews drawn before the card took the activity's stored angle",
         () => {
-          expect(TERRAIN_CACHE_VERSION).toBe(15);
+          expect(TERRAIN_CACHE_VERSION).toBe(16);
           expect(QUALITY_CACHE_VERSION).toBe(7);
         }
       );
@@ -1050,42 +860,6 @@ describe('terrainSnapshotScripts', () => {
 
           const second = results(page).slice(1);
           expect(second).toEqual([expect.objectContaining({ type: 'snapshotError', gen: 2 })]);
-        });
-
-        it('fails at the render deadline after a turned camera whose new tiles never arrive', () => {
-          const page = bootWorkerPage();
-          const turned: TerrainCamera = { ...camera, bearing: 180 };
-          page.window._pickClearestCamera = () => {
-            page.map.isStyleLoaded.mockReturnValue(false);
-            return turned;
-          };
-
-          page.render({ ...request(), cameraPinned: false }, 1);
-          jest.advanceTimersByTime(200);
-          expect(page.map.jumpTo).toHaveBeenLastCalledWith(
-            expect.objectContaining({ bearing: turned.bearing })
-          );
-          jest.advanceTimersByTime(5200);
-          expect(results(page)).toEqual([]);
-
-          jest.advanceTimersByTime(700);
-          expect(results(page)).toEqual([
-            expect.objectContaining({ type: 'snapshotError', gen: 1 }),
-          ]);
-        });
-
-        it('is captured once a turned camera has loaded', () => {
-          const page = bootWorkerPage();
-          page.window._pickClearestCamera = () => {
-            page.map.isStyleLoaded.mockReturnValue(false);
-            setTimeout(() => page.map.isStyleLoaded.mockReturnValue(true), 3000);
-            return { ...camera, bearing: 180 };
-          };
-
-          page.render({ ...request(), cameraPinned: false }, 1);
-          jest.advanceTimersByTime(3600);
-
-          expect(results(page)).toEqual([expect.objectContaining({ type: 'snapshot', gen: 1 })]);
         });
       });
 

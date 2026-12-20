@@ -32,6 +32,7 @@ import type {
   FfiPreviewTrack,
   FfiSourceKind,
   FfiStrengthCardSummary,
+  FfiTerrainPose,
 } from '../generated/veloqrs';
 import { FfiHealthSessionOutcome_Tags } from '../generated/veloqrs';
 import { validateId } from '../conversions';
@@ -370,6 +371,21 @@ export function getActivityDetailData(
   if (!host.ready || !activityId) return undefined;
   return host.timed('getActivityDetailData', () =>
     host.engine.activities().getDetailData(activityId, minRouteActivities)
+  );
+}
+
+/**
+ * The 3D angle the engine keeps for an activity: the stored one, or one it chooses now on its
+ * elevation grid and stores, off the JS thread. Undefined when the engine is closed, the activity
+ * has no track or an elevation tile cannot be had.
+ */
+export async function resolveTerrainPose(
+  host: DelegateHost,
+  activityId: string
+): Promise<FfiTerrainPose | undefined> {
+  if (!host.ready || !activityId) return undefined;
+  return host.timedAsync('resolveTerrainPose', () =>
+    host.engine.activities().resolveTerrainPose(activityId)
   );
 }
 

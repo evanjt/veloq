@@ -1,5 +1,6 @@
 import { getSetting } from '@/shared/storage';
 import {
+  atTerrainPose,
   calculateTerrainCamera,
   calculateFlatCamera,
   isLikelyInterestingTerrain,
@@ -761,6 +762,45 @@ describe('cameraAngle', () => {
         expect(resolveTerrain3D({ ...base, gain: 300, distance: 10000, altitude: [] }).show3D).toBe(
           true
         );
+      });
+
+      describe('the angle the engine stored for the activity', () => {
+        const base = {
+          mode: 'smart' as const,
+          coordinates: coords,
+          altitude: ramp(300),
+          gain: 300,
+          distance: 10000,
+        };
+        const pose = { bearing: 150, pitch: 30 };
+
+        it('turns and tilts a computed camera to it, keeping the centre and zoom', () => {
+          const verdict = resolveTerrain3D({ ...base, override: null });
+          const posed = atTerrainPose(verdict, pose);
+
+          expect(verdict.camera).not.toBeNull();
+          expect(posed.camera).toEqual({ ...verdict.camera, bearing: 150, pitch: 30 });
+          expect(posed.show3D).toBe(true);
+          expect(posed.pinned).toBe(false);
+        });
+
+        it('never re-poses a saved camera', () => {
+          const verdict = resolveTerrain3D({ ...base, override });
+
+          expect(atTerrainPose(verdict, pose)).toEqual(verdict);
+        });
+
+        it('leaves a flat verdict flat', () => {
+          const verdict = resolveTerrain3D({ ...base, mode: 'off', override: null });
+
+          expect(atTerrainPose(verdict, pose)).toEqual(verdict);
+        });
+
+        it('keeps the computed camera when the engine has no angle to give', () => {
+          const verdict = resolveTerrain3D({ ...base, override: null });
+
+          expect(atTerrainPose(verdict, null)).toEqual(verdict);
+        });
       });
 
       describe('relief against the extent of the route', () => {

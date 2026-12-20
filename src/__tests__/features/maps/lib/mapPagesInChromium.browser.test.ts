@@ -15,7 +15,10 @@
  */
 
 import type { MapTerrainSpec } from '@/features/maps/lib/htmlBuilders/mapSurface';
-import { buildSubjectTerrain } from '@/features/maps/lib/terrainSpec';
+import { buildActivityTerrain, buildSubjectTerrain } from '@/features/maps/lib/terrainSpec';
+import { atTerrainPose, resolveTerrain3D } from '@/features/maps/lib/cameraAngle';
+import type { TerrainCamera } from '@/features/maps/lib/cameraAngle';
+import { terrainOpeningCamera } from '@/features/maps/lib/cameraPadding';
 import { Platform } from 'react-native';
 
 import { MAPLIBRE_GL_VERSION } from '@/features/maps/assets/maplibreRenderer.generated';
@@ -438,8 +441,8 @@ describe('the map pages in a headless Chromium', () => {
                 var c = map.getCenter();
                 var camera = { center: [c.lng, c.lat], zoom: map.getZoom(), bearing: 0, pitch: 60 };
                 sight = window._veloqRouteSight(map, coords[0], coords);
-                sight.seen(camera, coords.length);
-                sight.seen(Object.assign({}, camera, { bearing: 180 }), coords.length);
+                sight.hidden(camera);
+                sight.hidden(Object.assign({}, camera, { bearing: 180 }));
               } finally {
                 delete terrain.getElevationForLngLat;
               }
@@ -653,6 +656,141 @@ describe('the map pages in a headless Chromium', () => {
 
         expect(picks).toEqual([]);
         expect(bearing).toBe(0);
+      },
+      PAGE_TIMEOUT_MS
+    );
+  });
+
+  describe('the angle a feed card is drawn at', () => {
+    /**
+     * Scenario: the engine keeps one 3D angle per activity. The feed card's drape and the
+     * activity's map each used to choose their own, so a ridge run's card faced one way and its
+     * page another.
+     *
+     * Expected behaviour: the card's render posts the stored angle, the page opens on the same
+     * bearing and pitch and asks for no turn, and a sheet move on the untouched page changes
+     * neither.
+     */
+    const POSE = { bearing: 130, pitch: 35 };
+    const FRAME = { top: 60, right: 40, bottom: 40, left: 40 };
+    const RAISED = { top: 60, right: 40, bottom: 160, left: 40 };
+    const BOUNDS = { sw: [7.65, 45.97] as [number, number], ne: [7.68, 45.98] as [number, number] };
+    const verdict = atTerrainPose(
+      resolveTerrain3D({
+        mode: 'always',
+        coordinates: ROUTE,
+        altitude: [400, 700, 1000, 1300],
+        gain: NaN,
+        distance: NaN,
+        override: null,
+      }),
+      POSE
+    );
+    const camera = verdict.camera as TerrainCamera;
+    const ANGLE = `({ bearing: window.map.getBearing(), pitch: window.map.getPitch() })`;
+
+    async function drawCard(): Promise<Record<string, unknown>> {
+      const worker = await browser.open({
+        html: buildSnapshotWorkerHtml(0),
+        url: mapPageBaseUrl(),
+        tileJsonUrls: tileJsonUrls(),
+      });
+      try {
+        await worker.evaluate(HELPERS);
+        await worker.evaluate('window.__waitForMap(30000)');
+        const request: SnapshotRequest = {
+          activityId: 'ridge-run',
+          coordinates: ROUTE,
+          camera,
+          fitInset: FRAME,
+          cameraPinned: verdict.pinned,
+          mapStyle: 'light',
+        };
+        await worker.evaluate(`${buildRenderSnapshotScript(request, 0, 1)}; window.__frameNow()`);
+        return await waitForPosted(
+          worker,
+          (message) =>
+            message.gen === 1 && (message.type === 'snapshot' || message.type === 'snapshotError'),
+          'card render'
+        );
+      } finally {
+        await worker.close();
+      }
+    }
+
+    async function openActivityPage(): Promise<MapPage> {
+      const html = buildMapSurfaceHtml({
+        style: 'light',
+        camera: terrainOpeningCamera(
+          camera,
+          FRAME,
+          { bounds: BOUNDS, width: 400, height: 800 },
+          verdict.pinned
+        ),
+        interaction: { scroll: true, zoom: true, rotate: true, pitch: true },
+        devicePixelRatio: 1,
+        reduceMotion: false,
+        regionChangeThrottleMs: 100,
+      });
+      const page = await browser.open({
+        html,
+        url: mapPageBaseUrl(),
+        tileJsonUrls: tileJsonUrls(),
+      });
+      await page.evaluate(HELPERS);
+      await page.evaluate('window.__waitForMap(30000)');
+      await page.evaluate(`window.__settle('first draw')`);
+      await page.evaluate(buildApplyScript(RIDE_SPEC));
+      await page.evaluate(STUB_PICK_ANY);
+      await page.evaluate(
+        buildApplyScript({
+          terrain: buildActivityTerrain({
+            subjectPoints: ROUTE,
+            pitch: camera.pitch,
+            pinned: verdict.pinned,
+          }),
+        })
+      );
+      await page.evaluate(`window.__settle('terrain on')`);
+      await page.evaluate(`window.__settle('refitted')`);
+      return page;
+    }
+
+    it(
+      'draws the card and opens the page at one bearing and pitch',
+      async () => {
+        const drawn = await drawCard();
+        expect(drawn.type).toBe('snapshot');
+        expect(drawn.bearing as number).toBeCloseTo(POSE.bearing, 3);
+        expect(drawn.pitch as number).toBeCloseTo(POSE.pitch, 3);
+
+        const page = await openActivityPage();
+        try {
+          const opened = await page.evaluate<{ bearing: number; pitch: number }>(ANGLE);
+          expect(opened.bearing).toBeCloseTo(drawn.bearing as number, 3);
+          expect(opened.pitch).toBeCloseTo(drawn.pitch as number, 3);
+          expect(await page.evaluate<number>('window.__picks.length')).toBe(0);
+          expect(page.errors()).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      },
+      PAGE_TIMEOUT_MS
+    );
+
+    it(
+      'keeps the bearing and pitch through a sheet move on a page nobody touched',
+      async () => {
+        const page = await openActivityPage();
+        try {
+          await page.evaluate(buildSettleInsetScript({ kind: 'refit', padding: RAISED }, 0));
+          await page.evaluate(`window.__settle('sheet moved')`);
+          const moved = await page.evaluate<{ bearing: number; pitch: number }>(ANGLE);
+          expect(moved.bearing).toBeCloseTo(POSE.bearing, 3);
+          expect(moved.pitch).toBeCloseTo(POSE.pitch, 3);
+        } finally {
+          await page.close();
+        }
       },
       PAGE_TIMEOUT_MS
     );

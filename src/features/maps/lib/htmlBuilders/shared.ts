@@ -191,9 +191,6 @@ export function tileHostWarmScript(): string {
  * compared as read. A point with no loaded DEM is clear. It answers null on a
  * map with no terrain query. `height(lng, lat)` is the terrain height it reads,
  * and `hidden(cam)` is the fraction of points hidden.
- * `inSight(cam, frame, allowMissed)` counts the points the camera both sees and
- * projects inside `frame`, a box in pixels, and stops as soon as more than
- * `allowMissed` are missed, since the count can then no longer win.
  *
  * `window._pickUnhiddenCamera(map, camera, coords, spans, fit)` keeps the
  * request camera at 5% hidden or less. Otherwise the least hidden of its turns
@@ -202,17 +199,6 @@ export function tileHostWarmScript(): string {
  * A page that fits its frame passes `fit`, which returns a candidate camera
  * fitted to the frame; each candidate is fitted before it is scored, and the
  * fit recentres it.
- *
- * `window._pickClearestCamera(map, camera, coords, fit, inset)` returns the
- * camera from `window._veloqCameraGrid(camera)` that shows the most route
- * points unhidden and inside the frame `inset` leaves, each candidate after the
- * first fitted by `fit` before it is scored. The grid is the request bearing
- * and its turns in 30 degree steps, nearest first, at the request pitch, then
- * the same turns at each lower pitch of 45 and 35. A fit is the costly step,
- * so the grid is ranked on its sight lines as it stands, and the four that see
- * the most, if they see more than the request camera, are the ones fitted and
- * scored. The first listed wins a tie, so the same route over the same terrain
- * gives the same camera, and a camera that shows every point ends the search.
  */
 export function terrainVisibilityScript(): string {
   return `
@@ -292,41 +278,6 @@ export function terrainVisibilityScript(): string {
           var count = 0;
           for (var p = 0; p < pts.length; p++) if (blocked(eye, pts[p])) count++;
           return count / pts.length;
-        },
-        seen: function(cam, allowMissed) {
-          var eye = eyeOf(cam);
-          var seen = 0, missed = 0;
-          for (var p = 0; p < pts.length; p++) {
-            if (!blocked(eye, pts[p])) seen++;
-            else if (++missed > allowMissed) break;
-          }
-          return seen;
-        },
-        inSight: function(cam, frame, allowMissed) {
-          var keep = map.getCenter();
-          var before = {
-            center: keep.lng === undefined ? [keep[0], keep[1]] : [keep.lng, keep.lat],
-            zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch(),
-          };
-          map.jumpTo({ center: cam.center, zoom: cam.zoom, bearing: cam.bearing, pitch: cam.pitch });
-          var framed = [];
-          try {
-            for (var f = 0; f < pts.length; f++) {
-              var at = map.project([pts[f].lng, pts[f].lat]);
-              framed.push(isFinite(at.x) && isFinite(at.y)
-                && at.x >= frame.left - EDGE_PX && at.x <= frame.right + EDGE_PX
-                && at.y >= frame.top - EDGE_PX && at.y <= frame.bottom + EDGE_PX);
-            }
-          } finally {
-            map.jumpTo(before);
-          }
-          var eye = eyeOf(cam);
-          var seen = 0, missed = 0;
-          for (var p = 0; p < pts.length; p++) {
-            if (framed[p] && !blocked(eye, pts[p])) seen++;
-            else if (++missed > allowMissed) break;
-          }
-          return seen;
         }
       };
     };
@@ -354,60 +305,6 @@ export function terrainVisibilityScript(): string {
       for (var c = 0; c < candidates.length; c++) {
         var h = sight.hidden(candidates[c]);
         if (h < bestHidden) { bestHidden = h; best = candidates[c]; }
-      }
-      return best;
-    };
-
-    window._veloqCameraGrid = function(camera) {
-      var TURNS = [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180];
-      var LOWER_PITCHES = [45, 35];
-      var pitches = [camera.pitch];
-      for (var lp = 0; lp < LOWER_PITCHES.length; lp++) {
-        if (LOWER_PITCHES[lp] < camera.pitch) pitches.push(LOWER_PITCHES[lp]);
-      }
-      var grid = [];
-      for (var p = 0; p < pitches.length; p++) {
-        for (var k = 0; k < TURNS.length; k++) {
-          grid.push({
-            center: camera.center, zoom: camera.zoom,
-            bearing: ((camera.bearing + TURNS[k]) % 360 + 360) % 360, pitch: pitches[p]
-          });
-        }
-      }
-      grid[0] = camera;
-      return grid;
-    };
-
-    window._pickClearestCamera = function(map, camera, coords, fit, inset) {
-      var sight = window._veloqRouteSight(map, camera.center, coords);
-      if (!sight) return camera;
-      var edges = typeof inset === 'number'
-        ? { top: inset, right: inset, bottom: inset, left: inset }
-        : inset || { top: 0, right: 0, bottom: 0, left: 0 };
-      var box = map.getContainer ? map.getContainer() : null;
-      var width = box ? box.clientWidth : map.transform.width;
-      var tall = box ? box.clientHeight : map.transform.height;
-      var frame = { left: edges.left, top: edges.top, right: width - edges.right, bottom: tall - edges.bottom };
-      var FINALISTS = 4;
-      var best = camera;
-      var bestSeen = sight.inSight(camera, frame, sight.count);
-      if (bestSeen === sight.count) return camera;
-      // A fit costs far more than a set of sight lines, so every camera in the grid is first
-      // scored as it stands, and only those that see more than the request camera, at most
-      // FINALISTS of them, most seen first and then in grid order, are fitted and scored in full.
-      var grid = window._veloqCameraGrid(camera);
-      var rough = [];
-      for (var c = 1; c < grid.length; c++) {
-        var roughSeen = sight.seen(grid[c], sight.count - bestSeen - 1);
-        if (roughSeen > bestSeen) rough.push({ at: c, seen: roughSeen });
-      }
-      rough.sort(function(a, b) { return b.seen - a.seen || a.at - b.at; });
-      var finalists = rough.slice(0, FINALISTS).sort(function(a, b) { return a.at - b.at; });
-      for (var n = 0; n < finalists.length && bestSeen < sight.count; n++) {
-        var picked = grid[finalists[n].at];
-        var candidate = fit ? fit(picked) || picked : picked;
-        var seen = sight.inSight(candidate, frame, sight.count - bestSeen - 1);
-        if (seen > bestSeen) { bestSeen = seen; best = candidate; }
       }
       return best;
     };

@@ -15,6 +15,7 @@ import { useTranslation } from 'react-i18next';
 
 import {
   ActivityMapView,
+  atTerrainPose,
   focusFitInset,
   type MapSideCover,
   lngLatFromLatLngPoint,
@@ -22,8 +23,10 @@ import {
   resolveTerrain3D,
   selectionCameraSpec,
   submitSectionCreation,
+  TERRAIN_POSE_PAGE_WAIT_MS,
   useContextPress,
   useInMapSurfaceSlot,
+  useTerrainPose,
   type CreationState,
   type LngLat,
   type MapPressEvent,
@@ -95,7 +98,8 @@ export function ActivityDetailMap({ activityId: id }: ActivityDetailMapProps) {
   const { data: streams, coordinates } = useActivityDetailStreams(id);
   const detail = useCardDetail(hostKey, id);
   // The camera is computed from the preview line the feed card draws, not from the
-  // full stream, so the same ride opens on the bearing its card showed.
+  // full stream, and turned to the angle the engine stored for the activity, so the same ride
+  // opens facing the way its card does.
   const { coordinates: previewCoordinates, altitude: previewAltitude } = useMapPreviewCoordinates(
     id,
     (detail?.hasGpsTrack ?? false) || coordinates.length > 0
@@ -217,17 +221,14 @@ export function ActivityDetailMap({ activityId: id }: ActivityDetailMapProps) {
     [activity?.id, onCameraCapture, undoCameraCapture, t]
   );
   const terrain3DMode = activity ? terrain3DModeFor(getTerrain3DMode, activity) : 'off';
-  const {
-    camera: saved3DCamera,
-    pinned: saved3DCameraPinned,
-    manualCamera: manual3DCamera,
-  } = useMemo(() => {
-    if (!activity?.id) return { camera: null, pinned: false, manualCamera: null };
+  const { verdict, manualCamera: manual3DCamera } = useMemo(() => {
+    const none = { show3D: false, camera: null, pinned: false };
+    if (!activity?.id) return { verdict: none, manualCamera: null };
     const lngLat = previewCoordinates.map((c): [number, number] => [c.longitude, c.latitude]);
     // A flat verdict still gives 3D turned on by hand a camera fitted to the route.
     const manualCamera =
       lngLat.length >= 2 ? calculateTerrainCamera(lngLat, previewAltitude).camera : null;
-    if (terrain3DMode === 'off') return { camera: null, pinned: false, manualCamera };
+    if (terrain3DMode === 'off') return { verdict: none, manualCamera };
     const verdict = resolveTerrain3D({
       mode: terrain3DMode,
       coordinates: lngLat,
@@ -236,10 +237,24 @@ export function ActivityDetailMap({ activityId: id }: ActivityDetailMapProps) {
       distance: activity.distance,
       override: getActivityCamera(activity.id) ?? null,
     });
-    return verdict.show3D
-      ? { camera: verdict.camera, pinned: verdict.pinned, manualCamera }
-      : { camera: null, pinned: false, manualCamera };
+    return { verdict: verdict.show3D ? verdict : none, manualCamera };
   }, [activity, terrain3DMode, previewCoordinates, previewAltitude, getActivityCamera]);
+  // The stored angle comes with the detail read, so the engine is asked only once that read has
+  // landed without one. The map waits briefly for the answer and opens flat meanwhile, then
+  // keeps whichever angle it opened on for the visit.
+  const wantsPose = verdict.show3D && !verdict.pinned && verdict.camera !== null;
+  const detailRead = detail !== null;
+  const { pose, settled } = useTerrainPose(id, {
+    stored: detail?.terrainPose,
+    wanted: wantsPose && detailRead,
+    waitMs: TERRAIN_POSE_PAGE_WAIT_MS,
+  });
+  const poseSettled = settled && (detailRead || !wantsPose);
+  const saved3DCamera = useMemo(
+    () => (poseSettled ? atTerrainPose(verdict, pose).camera : null),
+    [poseSettled, verdict, pose]
+  );
+  const saved3DCameraPinned = verdict.pinned;
 
   // The tool's progress belongs to the map; the tool itself is the stop store's.
   const [creationState, setCreationState] = useState<CreationState | undefined>(undefined);

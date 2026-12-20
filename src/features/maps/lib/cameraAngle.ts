@@ -326,7 +326,7 @@ interface Terrain3DInput {
   override: TerrainCamera | null;
 }
 
-interface Terrain3DVerdict {
+export interface Terrain3DVerdict {
   show3D: boolean;
   camera: TerrainCamera | null;
   /**
@@ -371,4 +371,24 @@ export function resolveTerrain3D(input: Terrain3DInput): Terrain3DVerdict {
     camera: hasTrack ? calculateTerrainCamera(coordinates, altitude).camera : null,
     pinned: false,
   };
+}
+
+/** The bearing and pitch, in degrees, the engine chose for an activity's 3D picture. */
+export interface TerrainPose {
+  bearing: number;
+  pitch: number;
+}
+
+/**
+ * The verdict drawn at the angle the engine stored for the activity, so the card, its stand-in
+ * and the activity's map face one way. Only the bearing and pitch are the stored angle: the centre
+ * and zoom stay the verdict's, since each surface fits them to its own frame. A saved camera is the
+ * athlete's and is never re-posed, and a flat verdict has no camera to turn.
+ */
+export function atTerrainPose(
+  verdict: Terrain3DVerdict,
+  pose: TerrainPose | null | undefined
+): Terrain3DVerdict {
+  if (!pose || !verdict.show3D || verdict.pinned || !verdict.camera) return verdict;
+  return { ...verdict, camera: { ...verdict.camera, bearing: pose.bearing, pitch: pose.pitch } };
 }

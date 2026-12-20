@@ -52,7 +52,7 @@ import type { ActivityType, ActivityStreams } from '@/types';
 import { BaseMapView } from './BaseMapView';
 import { type MapCameraState, type MapPressEvent } from './MapSurface';
 import { SlottedMapSurface, useInMapSurfaceSlot, useMapSurfaceSlotLive } from './MapSurfaceSlot';
-import { buildSubjectTerrain } from '@/features/maps/lib/terrainSpec';
+import { buildActivityTerrain } from '@/features/maps/lib/terrainSpec';
 import type { MapCameraSpec, MapTerrainSpec } from '@/features/maps/lib/htmlBuilders/mapSurface';
 import {
   SectionCreationOverlay,
@@ -220,7 +220,7 @@ interface ActivityMapViewProps {
     bearing: number;
     pitch: number;
   } | null;
-  /** The initial 3D camera is the athlete's own, and is never turned off a hiding ridge */
+  /** The initial 3D camera is the athlete's own, opened as it was kept and never refitted */
   initial3DCameraPinned?: boolean;
   /** Activity streams - required to compute per-point gradient coloring */
   streams?: ActivityStreams | null | undefined;
@@ -605,15 +605,15 @@ export const ActivityMapView = memo(function ActivityMapView({
   const hasRoute = routeCoords.length > 0;
   // 3D is this map tilted over the elevation model: the same sources, layers and taps, with pitch
   // and rotate gestures while it is on. A page with no elevation tiles says so and the map lies
-  // flat again. A camera the athlete chose is never turned off a ridge that hides the line.
+  // flat again. The page never turns the camera: it opens on the activity's stored angle, the one
+  // its feed card was drawn at.
   const terrainOn = is3DMode && hasRoute;
   const openingCamera = initial3DCamera ?? manual3DCamera ?? null;
   const terrainPitch = openingCamera?.pitch ?? TERRAIN_3D_CONFIG.defaultPitch;
   const terrainPinned = !!initial3DCamera && initial3DCameraPinned === true;
   const terrain = useMemo((): MapTerrainSpec | null => {
     if (!terrainOn) return null;
-    return buildSubjectTerrain({
-      subjectSource: 'route',
+    return buildActivityTerrain({
       subjectPoints: terrainPinned ? undefined : lngLatFromLatLng(validCoordinates),
       pitch: terrainPitch,
       pinned: terrainPinned,

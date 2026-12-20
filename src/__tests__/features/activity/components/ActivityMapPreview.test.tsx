@@ -14,6 +14,8 @@ import { ActivityIndicator, Dimensions } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { setVisibleRange } from '@/features/activity/lib/previewRange';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { activities as engineActivities } from '@/__tests__/__shared__/veloqrsStub';
+import { forgetTerrainPoses } from '@/features/maps/hooks/useTerrainPose';
 
 jest.mock('@/shared/native/engine', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/native/engine', [
@@ -371,6 +373,8 @@ async function renderCard(index = 0) {
       snapshotReady={true}
     />
   );
+  // The drape is asked for once the engine has answered with the activity's angle.
+  await act(async () => {});
   return { requestSnapshot, tree };
 }
 
@@ -1621,6 +1625,172 @@ vaultDescribe('ActivityMapPreview', () => {
           1
         );
       });
+    });
+  });
+
+  describe('ActivityMapPreview.storedPose', () => {
+    beforeAll(() => {
+      useVariant('@/shared/native/engine', 1);
+      useVariant('@/features/settings/stores/MapPreferencesContext', 0);
+      useVariant('@/features/maps/lib/storage/terrainPreviewCache', 2);
+      useVariant('@/features/maps/lib/terrainSnapshotEvents', 1);
+      useVariant('@/features/activity/hooks/useMapPreviewCoordinates', 1);
+      useVariant('veloqrs', 0);
+      useVariant('react-native-iap', 0);
+      useVariant('@/shared/storage', 0);
+      useVariant('@/shared/app/NetworkContext', 0);
+    });
+
+    /**
+     * Scenario: the engine keeps one 3D angle per activity, and the card's stand-in, its drape and
+     * the activity page all draw it. A feed row carries the angle once it is stored; an activity
+     * with none asks the engine, which chooses it on the elevation grid.
+     *
+     * Expected behaviour: a stored angle is drawn by the stand-in and the drape and nothing is
+     * asked. With none, the stand-in goes at once at the request angle and the drape waits for
+     * the answer, at the answered angle, or at the request angle when the answer is none. A flat
+     * card, a saved camera and a stored angle ask nothing, and an answer is held for the session.
+     */
+
+    const ask = engineActivities.resolveTerrainPose as unknown as jest.Mock;
+    const requestCamera = calculateTerrainCamera(
+      ALPINE_TRACK.map((p): [number, number] => [p.longitude, p.latitude]),
+      [400, 900, 1500]
+    ).camera;
+
+    const hillRun = (terrainPose?: { bearing: number; pitch: number }) =>
+      ({
+        id: 'hill-run',
+        sportType: 'Run',
+        distance: 8000,
+        elevationGain: 600,
+        hasGps: true,
+        terrainPose,
+      }) as FeedCard;
+
+    async function renderHillCard(card: FeedCard) {
+      const requestSnapshot = jest.fn();
+      const snapshotRef = {
+        current: { requestSnapshot, retryFailed: jest.fn(), holdForScroll: jest.fn() },
+      };
+      const tree = await render(
+        <ActivityMapPreview activity={card} snapshotRef={snapshotRef} snapshotReady={true} />
+      );
+      return { requestSnapshot, tree };
+    }
+
+    beforeEach(() => {
+      forgetTerrainPoses();
+      ask.mockReset();
+      ask.mockImplementation(async () => undefined);
+      mockTerrain3DMode = 'always';
+      mockCameraOverride = null;
+      mockHasOverride = false;
+      mockMapStyle = 'light';
+    });
+
+    it('draws the stand-in and the drape at a stored angle and asks nothing', async () => {
+      const { requestSnapshot } = await renderHillCard(hillRun({ bearing: 150, pitch: 30 }));
+      await act(async () => {});
+
+      expect(requestSnapshot).toHaveBeenCalledTimes(1);
+      const sent = requestSnapshot.mock.calls[0][0];
+      expect(sent).toEqual(
+        expect.objectContaining({
+          standIn: true,
+          firstPaint: true,
+          camera: { ...requestCamera, bearing: 150, pitch: 30 },
+        })
+      );
+      // The pool queues the drape from this request once the stand-in is saved, at its angle.
+      expect(sent.awaitsPose).toBeFalsy();
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it('draws the stand-in at once at the request angle and the drape at the answered one', async () => {
+      let answer: (pose: { bearing: number; pitch: number } | undefined) => void = () => {};
+      ask.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            answer = resolve;
+          })
+      );
+      const { requestSnapshot } = await renderHillCard(hillRun());
+
+      expect(ask).toHaveBeenCalledWith('hill-run');
+      expect(requestSnapshot).toHaveBeenCalledTimes(1);
+      expect(requestSnapshot).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          flat: true,
+          standIn: true,
+          awaitsPose: true,
+          camera: requestCamera,
+        })
+      );
+
+      await act(async () => answer({ bearing: 10, pitch: 60 }));
+
+      expect(requestSnapshot).toHaveBeenCalledTimes(2);
+      expect(requestSnapshot).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          flat: false,
+          standIn: false,
+          camera: { ...requestCamera, bearing: 10, pitch: 60 },
+        })
+      );
+    });
+
+    it('draws the drape at the request angle when the engine has no angle to give', async () => {
+      const { requestSnapshot } = await renderHillCard(hillRun());
+      await act(async () => {});
+
+      expect(requestSnapshot).toHaveBeenCalledTimes(2);
+      expect(requestSnapshot).toHaveBeenLastCalledWith(
+        expect.objectContaining({ flat: false, standIn: false, camera: requestCamera })
+      );
+    });
+
+    it('asks once for an activity and holds the answer for the session', async () => {
+      ask.mockImplementation(async () => ({ bearing: 10, pitch: 60 }));
+      const first = await renderHillCard(hillRun());
+      await act(async () => {});
+      first.tree.unmount();
+
+      const { requestSnapshot } = await renderHillCard(hillRun());
+      await act(async () => {});
+
+      expect(ask).toHaveBeenCalledTimes(1);
+      expect(requestSnapshot).toHaveBeenCalledTimes(1);
+      expect(requestSnapshot).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          standIn: true,
+          firstPaint: true,
+          camera: { ...requestCamera, bearing: 10, pitch: 60 },
+        })
+      );
+    });
+
+    it('keeps a saved camera over a stored angle and asks nothing', async () => {
+      mockCameraOverride = SAVED_ANGLE;
+      const { requestSnapshot } = await renderHillCard(hillRun({ bearing: 150, pitch: 30 }));
+      await act(async () => {});
+
+      expect(requestSnapshot).toHaveBeenLastCalledWith(
+        expect.objectContaining({ camera: SAVED_ANGLE, cameraPinned: true })
+      );
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a flat card', () => (mockTerrain3DMode = 'never'), undefined],
+      ['a card with a saved camera', () => (mockCameraOverride = SAVED_ANGLE), undefined],
+      ['a card with a stored angle', () => {}, { bearing: 150, pitch: 30 }],
+    ])('runs no search for %s', async (_, arrange, stored) => {
+      arrange();
+      await renderHillCard(hillRun(stored));
+      await act(async () => {});
+
+      expect(ask).not.toHaveBeenCalled();
     });
   });
 });

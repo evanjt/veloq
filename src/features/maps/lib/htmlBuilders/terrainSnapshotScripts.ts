@@ -43,10 +43,10 @@ export const SNAPSHOT_JPEG_QUALITY = 0.8;
 export const QUALITY_CACHE_VERSION = 7;
 
 /**
- * How long a render may wait for its tiles, counted from its start and
- * covering a turned camera too. A render not loaded by then posts
- * `snapshotError` rather than a picture with tiles missing. It stays under the
- * host's `SNAPSHOT_TIMEOUT_MS`, which fails a render without a retry.
+ * How long a render may wait for its tiles, counted from its start. A render
+ * not loaded by then posts `snapshotError` rather than a picture with tiles
+ * missing. It stays under the host's `SNAPSHOT_TIMEOUT_MS`, which fails a
+ * render without a retry.
  */
 const RENDER_TIMEOUT_MS = 6000;
 
@@ -112,6 +112,11 @@ export interface SnapshotRequest {
   upgrade?: boolean;
   // A deliberate stand-in whose successful save queues the terrain render.
   firstPaint?: boolean;
+  /**
+   * A stand-in drawn at the request angle while the engine chooses the activity's angle. Its save
+   * queues nothing: the card asks for the drape itself once the angle is known.
+   */
+  awaitsPose?: boolean;
   // The terrain render following a deliberate first paint, outside the retry cap.
   backgroundUpgrade?: boolean;
   // A flat image saved under the terrain key with a downgrade marker.
@@ -164,7 +169,6 @@ export function snapshotRenderScript(): string {
               // Stamped before anything is decided, so the elapsed posted back
               // covers the whole render and not the branch it ended up in.
               window._renderStart = Date.now();
-              var deadlineAt = window._renderStart + ${RENDER_TIMEOUT_MS};
               window._renderPath = 'setStyle';
               // Reset before either path can emit source events.
               window._tileStats = {};
@@ -187,7 +191,6 @@ export function snapshotRenderScript(): string {
               var isSatellite = request.isSatellite;
               var isDark = request.isDark;
               var isFlat = request.isFlat;
-              var cameraPinned = request.cameraPinned;
               var routeColor = request.routeColor;
               var routeCasingPaint = request.routeCasingPaint;
               var routeLineWidth = request.routeLineWidth;
@@ -199,7 +202,7 @@ export function snapshotRenderScript(): string {
               var skyConfig = request.skyConfig;
               var hillshadePaint = request.hillshadePaint;
               var gapBackground = request.gapBackground;
-              // The pitch the frame is drawn at, which a turned camera changes.
+              // The angle the frame is drawn at, posted with the picture.
               var drawnPitch = camera.pitch;
               var drawnBearing = camera.bearing;
               // A camera the athlete saved is theirs and is drawn as given. Every
@@ -346,8 +349,8 @@ export function snapshotRenderScript(): string {
                     mapStyle: mapStyle,
                     gen: myGen,
                     base64: base64,
-                    // The angle the frame was drawn at: a turned camera
-                    // differs from the request.
+                    // The angle the frame was drawn at, which the compass
+                    // reads: the map holds a pitch inside its own limit.
                     bearing: drawnBearing,
                     pitch: drawnPitch,
                     tileErrors: window._tileFailures(),
@@ -370,12 +373,9 @@ export function snapshotRenderScript(): string {
                 }
               }
 
-              // A 3D render is checked once its style has loaded: the camera
-              // turns and tilts to the one that shows the most of the route
-              // inside the frame, and the capture waits for the tiles the new
-              // view asks for, inside the same deadline the render started
-              // with, which keeps it short of the host's own timeout. A camera
-              // the athlete saved is theirs and is never turned.
+              // Every render is drawn at the angle it was asked for: the engine's stored angle,
+              // the request angle while it has none, or the camera the athlete saved. Only the
+              // centre and zoom are the page's, fitted to the frame on the terrain it has loaded.
               function readCamera() {
                 var c = window.map.getCenter();
                 return {
@@ -412,63 +412,17 @@ export function snapshotRenderScript(): string {
                 drawnBearing = camera.bearing;
               }
 
-              // A candidate camera as fitted, the map left where it was.
-              function fitCandidate(candidate) {
-                var keep = readCamera();
-                window.map.jumpTo({
-                  center: candidate.center, zoom: candidate.zoom,
-                  bearing: candidate.bearing, pitch: candidate.pitch,
-                });
-                fitRoute();
-                var fitted = readCamera();
-                window.map.jumpTo(keep);
-                return fitted;
-              }
-
+              // The fit again once the terrain has loaded, since the first one ran on whatever
+              // the map held, and then the capture.
               function captureAfterCamera() {
                 if (isStale()) return;
                 if (fitting) {
                   fitRoute();
                   camera = readCamera();
+                  drawnPitch = camera.pitch;
+                  drawnBearing = camera.bearing;
                 }
-                var picked = camera;
-                if (!isFlat && hasRoute && window._pickClearestCamera && !cameraPinned) {
-                  try {
-                    picked = window._pickClearestCamera(
-                      window.map, camera, coords,
-                      fitting ? fitCandidate : undefined, fitting ? fitInset : noInset
-                    );
-                  } catch (e) {
-                    window._rn_log('Camera check failed: ' + e.message);
-                  }
-                }
-                drawnPitch = picked.pitch;
-                drawnBearing = picked.bearing;
-                if (picked === camera) {
-                  requestAnimationFrame(function() { setTimeout(captureSnapshot, 50); });
-                  return;
-                }
-                window._rn_log('Turning to show more of the route, bearing ' + picked.bearing + ' pitch ' + picked.pitch);
-                window.map.jumpTo({
-                  center: picked.center, zoom: picked.zoom,
-                  bearing: picked.bearing, pitch: picked.pitch,
-                });
-                var turnPoll = setInterval(function() {
-                  if (isStale()) { clearInterval(turnPoll); clearTimeout(turnTimeout); return; }
-                  if (window.map.isStyleLoaded()) {
-                    clearInterval(turnPoll);
-                    clearTimeout(turnTimeout);
-                    // The turned view's terrain has loaded, so the fit is exact now.
-                    fitRoute();
-                    requestAnimationFrame(function() { setTimeout(captureSnapshot, 50); });
-                  }
-                }, 200);
-                var turnTimeout = setTimeout(function() {
-                  clearInterval(turnPoll);
-                  if (isStale()) return;
-                  window._rn_log('Turned camera timeout (${RENDER_TIMEOUT_MS / 1000}s)');
-                  postRenderError('Turned camera render timeout');
-                }, Math.max(0, deadlineAt - Date.now()));
+                requestAnimationFrame(function() { setTimeout(captureSnapshot, 50); });
               }
 
               // --- Helper: add route sources + layers via map API ---

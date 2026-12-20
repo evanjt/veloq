@@ -1355,16 +1355,18 @@ describe('ActivityMapView', () => {
 
           expect(screen.queryByTestId('webview', MAP_PAGE)).toBeNull();
           expect(screen.getAllByTestId('maplibre-map', MAP_PAGE)).toHaveLength(1);
+          // The route stays the subject of the refit, and the page holds the stored angle.
           expect(lastTerrain()).toEqual({
             exaggeration: TERRAIN_3D_CONFIG.defaultExaggeration,
             pitch: CAMERA_3D.pitch,
             subjectSource: 'route',
             subjectPoints: expect.any(Array),
             cameraPinned: false,
+            holdAngle: true,
           });
         });
 
-        it('pins a camera the athlete chose, so a ridge does not turn it', async () => {
+        it('pins a camera the athlete chose, so the page never refits it', async () => {
           await renderActivityMap({ initial3DCamera: CAMERA_3D, initial3DCameraPinned: true });
           await post({ type: 'mapReady' });
 
@@ -1385,6 +1387,7 @@ describe('ActivityMapView', () => {
             subjectSource: 'route',
             subjectPoints: expect.any(Array),
             cameraPinned: false,
+            holdAngle: true,
           });
           expect(mockPatches.slice(sentBefore).some((patch) => patch.sources)).toBe(false);
 

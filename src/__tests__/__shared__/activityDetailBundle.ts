@@ -23,6 +23,7 @@ export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailB
     strengthRecord: null,
     activityCount: 1,
     hasGpsTrack: false,
+    terrainPose: null,
     hasSamples: false,
     sectionCount: 0,
     routeGroups: [],

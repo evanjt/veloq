@@ -1258,6 +1258,34 @@ describe('TerrainSnapshotWebView', () => {
         expect(injected.filter((s) => s.includes('"activityId":"progressive"'))).toHaveLength(0);
       });
 
+      it('queues no terrain after a first paint whose card asks for the drape itself', async () => {
+        pool().requestSnapshot({
+          ...request('posing', true),
+          standIn: true,
+          firstPaint: true,
+          awaitsPose: true,
+        });
+        injected.length = 0;
+        mockCached.add('posing');
+        await landOnWorkerOne('posing');
+
+        expect(save).toHaveBeenCalledWith('posing', 'light', true, 'bytes', {
+          downgradedTo: 'flat',
+        });
+        expect(injected.filter((s) => s.includes('"activityId":"posing"'))).toHaveLength(0);
+      });
+
+      it('saves no stand-in over a drape that landed before it', async () => {
+        mockCacheById = false;
+        pool().requestSnapshot({ ...request('late', true), standIn: true, awaitsPose: true });
+        mockCached.add('late_light_true');
+        await landOnWorkerOne('late');
+
+        expect(save).not.toHaveBeenCalledWith('late', 'light', true, 'bytes', {
+          downgradedTo: 'flat',
+        });
+      });
+
       it('keeps a failed drape for recovery without drawing its cached stand-in again', async () => {
         mockCached.add('cached');
         pool().requestSnapshot({ ...exhausted('cached', false), backgroundUpgrade: true });

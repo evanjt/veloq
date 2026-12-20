@@ -11,13 +11,7 @@
  *
  * Kept as a pure function so callers can memoize it off the worker list.
  */
-import {
-  consoleBridgeScript,
-  MAX_MAP_PITCH,
-  mapLibreHead,
-  terrainVisibilityScript,
-  visibleInsetScript,
-} from './shared';
+import { consoleBridgeScript, MAX_MAP_PITCH, mapLibreHead, visibleInsetScript } from './shared';
 import { dropRetiredTileCachesScript } from '@/features/maps/lib/tileCacheBudget';
 import { regionalSatelliteSourceIds } from '@/features/maps/components/mapStyles';
 import { snapshotRenderScript } from './terrainSnapshotScripts';
@@ -142,7 +136,6 @@ export function buildSnapshotWorkerHtml(workerId: number): string {
 
 ${dropRetiredTileCachesScript()}
 
-${terrainVisibilityScript()}
 ${visibleInsetScript()}
 
     window._rn_log('Initialising MapLibre (worker ${workerId})...');

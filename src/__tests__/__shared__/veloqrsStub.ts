@@ -1429,6 +1429,8 @@ export const activities = {
   debugCloneActivity: jest.fn(),
   getActivityHighlightsBundle: jest.fn(),
   getActivityDetailData: jest.fn(),
+  // The engine answers no pose until a test gives one, as it does for an activity it cannot pose.
+  resolveTerrainPose: jest.fn(async () => undefined),
 };
 
 /** The section delegates, answering what the closed handle does: empty lists and `false` for a write. */

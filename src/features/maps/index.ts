@@ -78,10 +78,13 @@ export { useMapFullscreen } from './hooks/useMapFullscreen';
 export { useTerrainFallback } from './hooks/useTerrainFallback';
 export { useSharedTerrain3D } from './hooks/useHostTerrain3D';
 export { buildSubjectTerrain } from './lib/terrainSpec';
+export { useTerrainPose, TERRAIN_POSE_PAGE_WAIT_MS } from './hooks/useTerrainPose';
 export {
+  atTerrainPose,
   calculateFlatCamera,
   calculateTerrainCamera,
   resolveTerrain3D,
+  type TerrainPose,
   SMART_3D_MIN_RELIEF_M,
   SMART_3D_RELIEF_PARTS,
   type TerrainCamera,

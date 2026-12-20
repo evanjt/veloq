@@ -428,7 +428,7 @@ export function surfaceRuntimeScript(config: MapSurfaceHtmlConfig): string {
     function _turnSubjectCamera(spec) {
       var map = window.map;
       if (!window._veloq.terrain || window._veloq.terrain !== spec) return false;
-      if (spec.cameraPinned || _athleteMoved || !window._pickUnhiddenCamera) return false;
+      if (spec.cameraPinned || spec.holdAngle || _athleteMoved || !window._pickUnhiddenCamera) return false;
       try {
         var coordinates = _subjectCoordinates(spec);
         if (!coordinates || coordinates.length < 2) return false;
