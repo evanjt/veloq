@@ -1186,6 +1186,14 @@ mod tests {
                 [3 * 86_400],
             )
             .expect("age the row");
+        engine
+            .db
+            .execute(
+                "UPDATE push_announced SET first_posted_at = first_posted_at - ?1
+                 WHERE activity_id = 'a1'",
+                [3 * 86_400],
+            )
+            .expect("age the announcement");
         for i in 0..KEPT + 5 {
             engine
                 .record_push_run(
@@ -1200,5 +1208,51 @@ mod tests {
 
         assert!(engine.last_posted_push("a1").expect("the read").is_none());
         assert_eq!(read_from(&engine.db).expect("the read").len() as i64, KEPT);
+    }
+
+    /// Scenario: a ride was posted an hour ago, and twenty-five runs for other
+    /// rides have been recorded since.
+    ///
+    /// Expected behaviour: the ride is still news, so its entry stays on record
+    /// for the next run to compare with, whatever the runs after it.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_posted_entry_within_the_news_age_outlives_the_runs_after_it() {
+        let (_tmp, mut engine) = engine();
+        assert!(settle(
+            &mut engine,
+            "a1",
+            PushRunOutcome::Posted,
+            "New PR",
+            "PR on Hill"
+        ));
+        engine
+            .db
+            .execute(
+                "UPDATE push_runs SET ts = ts - ?1 WHERE activity_id = 'a1'",
+                [3_600],
+            )
+            .expect("age the row");
+        engine
+            .db
+            .execute(
+                "UPDATE push_announced SET first_posted_at = first_posted_at - ?1
+                 WHERE activity_id = 'a1'",
+                [3_600],
+            )
+            .expect("age the announcement");
+        for i in 0..KEPT + 5 {
+            engine
+                .record_push_run(
+                    &format!("b{i}"),
+                    PushRunOutcome::Unchanged.as_str(),
+                    None,
+                    None,
+                    KEPT,
+                )
+                .expect("the write");
+        }
+
+        assert!(engine.last_posted_push("a1").expect("the read").is_some());
     }
 }

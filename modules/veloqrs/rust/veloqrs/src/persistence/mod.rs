@@ -1173,6 +1173,14 @@ impl PersistentEngine {
                )",
             rusqlite::params![kept, news_secs],
         )?;
+        // The confirmed entry for a ride is the one the platform holds, so it
+        // leaves the table on the same window as the posted run it came from.
+        // Past that window the ride is no longer news and is not announced again.
+        tx.execute(
+            "DELETE FROM push_announced
+             WHERE first_posted_at < (SELECT MAX(ts) FROM push_runs) - ?1",
+            [news_secs],
+        )?;
         tx.commit()
     }
 
