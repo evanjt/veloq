@@ -200,8 +200,8 @@ pub(crate) fn group_summaries(conn: &Connection) -> Vec<crate::persistence::Grou
 /// order read one row per group and the page alone pays for its members.
 /// The representative's distance is joined in only when `with_distances`
 /// says the order needs it, and is otherwise left for `fill_page_details`.
-/// The groups come in the order they were written, which is the order a
-/// tie keeps.
+/// The groups come most members first and then by id, the order routes are
+/// minted in, which is the order a tie keeps.
 pub(crate) fn group_keys(
     conn: &Connection,
     with_distances: bool,
@@ -223,7 +223,7 @@ pub(crate) fn group_keys(
     group_summaries_where(
         conn,
         distance,
-        &format!("{join} ORDER BY route_groups.rowid"),
+        &format!("{join} ORDER BY route_groups.activity_count DESC, route_groups.id"),
         [],
         &names,
     )
@@ -234,7 +234,7 @@ pub(crate) fn group_keys(
 /// distances and names. The bounds are tested as a box in the query and left to the caller for
 /// the exact rule, so the rows read and the names looked up are the groups near the point and
 /// not every group of the library. A group with no stored count is counted from its members
-/// after the read. In the order the groups were written.
+/// after the read. In the order routes are minted in.
 pub(crate) fn group_keys_near(
     conn: &Connection,
     latitude: f64,
@@ -253,7 +253,7 @@ pub(crate) fn group_keys_near(
            AND ((route_groups.bounds_max_lat >= ?2 AND route_groups.bounds_min_lat <= ?3
                  AND route_groups.bounds_max_lng >= ?4 AND route_groups.bounds_min_lng <= ?5)
                 OR route_groups.id = ?6)
-         ORDER BY route_groups.rowid",
+         ORDER BY route_groups.activity_count DESC, route_groups.id",
         params![
             min_activities,
             latitude - lat_pad,
@@ -276,8 +276,8 @@ pub(crate) fn group_keys_near(
 }
 
 /// One page of the groups with at least `min_activities` members, most
-/// members first and ties in the order they were written, read through
-/// the count index so the read stops at the page. Only a group with a
+/// members first and ties by id, read through the count index so the read
+/// stops at the page. Only a group with a
 /// stored count is placed, so a caller checks `group_sizes` first.
 pub(crate) fn group_keys_page(
     conn: &Connection,
@@ -289,7 +289,7 @@ pub(crate) fn group_keys_page(
         conn,
         "0.0",
         "WHERE route_groups.activity_count >= ?1
-         ORDER BY route_groups.activity_count DESC, route_groups.rowid
+         ORDER BY route_groups.activity_count DESC, route_groups.id
          LIMIT ?2 OFFSET ?3",
         params![min_activities, limit, offset],
         &HashMap::new(),

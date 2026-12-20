@@ -696,12 +696,13 @@ pub(super) fn measure_match_percentages(
     calculated
 }
 
-/// Load route groups for a worker with its own database connection.
+/// Load route groups for a worker with its own database connection, in the
+/// order the catalogue writer mints them, whatever order the rows were written.
 pub(super) fn load_groups_from_db(conn: &Connection) -> Vec<RouteGroup> {
     let mut stmt = match conn.prepare(
         "SELECT id, representative_id, activity_ids,
                 bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng,
-                activity_ids_blob FROM route_groups",
+                activity_ids_blob FROM route_groups ORDER BY activity_count DESC, id",
     ) {
         Ok(stmt) => stmt,
         Err(error) => {
@@ -753,46 +754,230 @@ mod regroup_on_reopen_tests;
 #[path = "tests/matcher_revision_upgrade.rs"]
 mod matcher_revision_upgrade_tests;
 
-/// Insert route groups into an emptied `route_groups`, the one writer of its
-/// rows. Every row carries its member count, which the size tally's triggers
-/// and the route list's paged read key on: a row without one sends every list
-/// read back to decoding each group's members.
+/// One `route_groups` row as the catalogue writer stores it. Every row carries
+/// its member count, which the size tally's triggers and the route list's
+/// paged read key on: a row without one sends every list read back to decoding
+/// each group's members.
+#[derive(Debug, PartialEq)]
+struct GroupRow {
+    representative_id: String,
+    activity_ids: String,
+    sport_type: String,
+    bounds: [Option<f64>; 4],
+    activity_count: Option<i64>,
+    activity_ids_blob: Option<Vec<u8>>,
+}
+
+impl GroupRow {
+    fn of(group: &RouteGroup) -> SqlResult<Self> {
+        // Dual-write: JSON for backward compatibility, blob for fast reads.
+        let activity_ids = serde_json::to_string(&group.activity_ids)
+            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
+        Ok(Self {
+            representative_id: group.representative_id.clone(),
+            activity_ids,
+            sport_type: String::new(),
+            bounds: [
+                group.bounds.map(|b| b.min_lat),
+                group.bounds.map(|b| b.max_lat),
+                group.bounds.map(|b| b.min_lng),
+                group.bounds.map(|b| b.max_lng),
+            ],
+            activity_count: i64::try_from(group.activity_ids.len()).ok(),
+            activity_ids_blob: codec::serialize(&group.activity_ids).ok(),
+        })
+    }
+}
+
+/// Insert route groups that `route_groups` does not hold yet, for a test that
+/// lays a catalogue down without a regroup.
+#[cfg(test)]
 pub(super) fn insert_route_groups<'a>(
     conn: &Connection,
     groups: impl IntoIterator<Item = &'a RouteGroup>,
 ) -> SqlResult<()> {
-    // Dual-write: JSON for backward compatibility, blob for fast reads.
-    let mut stmt = conn.prepare(
-        "INSERT INTO route_groups (id, representative_id, activity_ids, sport_type,
-                                   bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng,
-                                   activity_count, activity_ids_blob)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    )?;
     for group in groups {
-        let activity_ids_json = serde_json::to_string(&group.activity_ids)
-            .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
-        let activity_ids_blob = codec::serialize(&group.activity_ids).ok();
-        stmt.execute(params![
-            group.group_id,
-            group.representative_id,
-            activity_ids_json,
-            "",
-            group.bounds.map(|b| b.min_lat),
-            group.bounds.map(|b| b.max_lat),
-            group.bounds.map(|b| b.min_lng),
-            group.bounds.map(|b| b.max_lng),
-            group.activity_ids.len() as u32,
-            activity_ids_blob,
-        ])?;
+        insert_group_row(conn, &group.group_id, &GroupRow::of(group)?)?;
     }
     Ok(())
 }
 
-/// Replace the stored route catalogue with `groups`, inside the caller's
+fn insert_group_row(conn: &Connection, id: &str, row: &GroupRow) -> SqlResult<()> {
+    conn.prepare_cached(
+        "INSERT INTO route_groups (id, representative_id, activity_ids, sport_type,
+                                   bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng,
+                                   activity_count, activity_ids_blob)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )?
+    .execute(params![
+        id,
+        row.representative_id,
+        row.activity_ids,
+        row.sport_type,
+        row.bounds[0],
+        row.bounds[1],
+        row.bounds[2],
+        row.bounds[3],
+        row.activity_count,
+        row.activity_ids_blob,
+    ])?;
+    Ok(())
+}
+
+/// Bring `route_groups` to `groups`, writing only the rows that differ: a
+/// route the regroup dissolved is deleted, a new one inserted, a changed one
+/// updated in place and an unchanged one left alone, so a regroup that moves
+/// one route writes one route and marks no other as changed.
+///
+/// The athlete's choice of representative stays on a route that keeps both
+/// its id and that representative, and on no other: an updated row keeps the
+/// mark only while its representative is the one it had.
+fn write_route_groups(conn: &Connection, groups: &[RouteGroup]) -> SqlResult<()> {
+    let stored: HashMap<String, GroupRow> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, representative_id, activity_ids, sport_type,
+                    bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng,
+                    activity_count, activity_ids_blob
+             FROM route_groups",
+        )?;
+        stmt.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                GroupRow {
+                    representative_id: row.get(1)?,
+                    activity_ids: row.get(2)?,
+                    sport_type: row.get(3)?,
+                    bounds: [row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?],
+                    activity_count: row.get(8)?,
+                    activity_ids_blob: row.get(9)?,
+                },
+            ))
+        })?
+        .collect::<SqlResult<_>>()?
+    };
+    let live: HashSet<&str> = groups.iter().map(|g| g.group_id.as_str()).collect();
+    let mut delete = conn.prepare("DELETE FROM route_groups WHERE id = ?")?;
+    for id in stored.keys().filter(|id| !live.contains(id.as_str())) {
+        delete.execute(params![id])?;
+    }
+    drop(delete);
+
+    let mut update = conn.prepare(
+        "UPDATE route_groups SET
+             representative_chosen = representative_chosen AND representative_id = ?2,
+             representative_id = ?2, activity_ids = ?3, sport_type = ?4,
+             bounds_min_lat = ?5, bounds_max_lat = ?6, bounds_min_lng = ?7, bounds_max_lng = ?8,
+             activity_count = ?9, activity_ids_blob = ?10
+         WHERE id = ?1",
+    )?;
+    let mut sorted: Vec<&RouteGroup> = groups.iter().collect();
+    sorted.sort_by(|a, b| mint_order(a, b));
+    for group in sorted {
+        let row = GroupRow::of(group)?;
+        match stored.get(&group.group_id) {
+            Some(held) if *held == row => {}
+            Some(_) => {
+                update.execute(params![
+                    group.group_id,
+                    row.representative_id,
+                    row.activity_ids,
+                    row.sport_type,
+                    row.bounds[0],
+                    row.bounds[1],
+                    row.bounds[2],
+                    row.bounds[3],
+                    row.activity_count,
+                    row.activity_ids_blob,
+                ])?;
+            }
+            None => insert_group_row(conn, &group.group_id, &row)?,
+        }
+    }
+    Ok(())
+}
+
+/// Bring `activity_matches` to one row per member of each route, writing only
+/// the rows that differ. A member takes the first figure `matches` holds for it
+/// in its route, and one with none, or whose track is unreadable, stands at
+/// zero and the same direction. A row is written only for a member of its
+/// route: a held map can still carry an activity that left a route whose id
+/// survived, and every reader of the rows takes them as membership.
+///
+/// An excluded row is the athlete taking one attempt out of a route, the one
+/// record among the match rows. A pair that survives keeps its row, and so its
+/// exclusion; a pair that does not survive takes the exclusion with it.
+fn write_activity_matches(
+    conn: &Connection,
+    groups: &[RouteGroup],
+    matches: &HashMap<String, Vec<ActivityMatchInfo>>,
+) -> SqlResult<()> {
+    let mut wanted: HashMap<(&str, &str), (f64, String)> = HashMap::new();
+    for group in groups {
+        let route = group.group_id.as_str();
+        let members: HashSet<&str> = group.activity_ids.iter().map(String::as_str).collect();
+        for m in matches.get(&group.group_id).into_iter().flatten() {
+            if members.contains(m.activity_id.as_str()) {
+                wanted
+                    .entry((route, m.activity_id.as_str()))
+                    .or_insert_with(|| (m.match_percentage, m.direction.to_string()));
+            }
+        }
+        for id in &group.activity_ids {
+            wanted
+                .entry((route, id.as_str()))
+                .or_insert_with(|| (0.0, Direction::Same.to_string()));
+        }
+    }
+
+    let stored: Vec<(String, String, f64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT route_id, activity_id, match_percentage, direction FROM activity_matches",
+        )?;
+        stmt.query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })?
+        .collect::<SqlResult<_>>()?
+    };
+    let mut delete =
+        conn.prepare("DELETE FROM activity_matches WHERE route_id = ? AND activity_id = ?")?;
+    let mut update = conn.prepare(
+        "UPDATE activity_matches SET match_percentage = ?, direction = ?
+         WHERE route_id = ? AND activity_id = ?",
+    )?;
+    for (route, activity, percentage, direction) in &stored {
+        match wanted.remove(&(route.as_str(), activity.as_str())) {
+            None => {
+                delete.execute(params![route, activity])?;
+            }
+            Some(want) if want.0 == *percentage && want.1 == *direction => {}
+            Some((p, d)) => {
+                update.execute(params![p, d, route, activity])?;
+            }
+        }
+    }
+    drop((delete, update));
+
+    let mut insert = conn.prepare(
+        "INSERT INTO activity_matches (route_id, activity_id, match_percentage, direction)
+         VALUES (?, ?, ?, ?)",
+    )?;
+    // Written in the routes' order, as the rows a regroup adds are read back.
+    for group in groups {
+        for id in &group.activity_ids {
+            if let Some((p, d)) = wanted.remove(&(group.group_id.as_str(), id.as_str())) {
+                insert.execute(params![group.group_id, id, p, d])?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Bring the stored route catalogue to `groups`, inside the caller's
 /// transaction: the groups, the athlete's representative choices, the names of
 /// dissolved routes, the route numbers, the match rows, the registry and the
 /// rule the groups were made under. Both group writers save through this, so a
-/// regroup stores the same rows whichever of them ran it.
+/// regroup stores the same rows whichever of them ran it, and each writes only
+/// the rows the regroup changed.
 pub(super) fn write_group_catalogue(
     conn: &Connection,
     groups: &[RouteGroup],
@@ -800,23 +985,7 @@ pub(super) fn write_group_catalogue(
     matches: &HashMap<String, Vec<ActivityMatchInfo>>,
     match_config: &tracematch::MatchConfig,
 ) -> SqlResult<()> {
-    let chosen = chosen_representatives(conn)?;
-    // An excluded match row is the athlete taking one attempt out of a route,
-    // the one record among the match rows, so it rides across for every pair
-    // that survives.
-    let excluded: Vec<(String, String)> = {
-        let mut stmt =
-            conn.prepare("SELECT route_id, activity_id FROM activity_matches WHERE excluded = 1")?;
-        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<SqlResult<_>>()?
-    };
-    conn.execute("DELETE FROM route_groups", [])?;
-    conn.execute("DELETE FROM activity_matches", [])?;
-
-    let mut sorted: Vec<&RouteGroup> = groups.iter().collect();
-    sorted.sort_by(|a, b| mint_order(a, b));
-    insert_route_groups(conn, sorted)?;
-    mark_chosen_representatives(conn, &chosen)?;
+    write_route_groups(conn, groups)?;
 
     // A name outlives its route only while the id survives. The remap keeps that
     // id, so this drops only the names of routes the regroup actually dissolved,
@@ -834,46 +1003,13 @@ pub(super) fn write_group_catalogue(
     drop(delete_name);
     mint_route_numbers(conn, groups)?;
 
-    // A match row is written only for a member of its route: a held map can
-    // still carry an activity that left a route whose id survived, and every
-    // reader of the rows takes them as membership.
-    let mut insert = conn.prepare(
-        "INSERT OR IGNORE INTO activity_matches (route_id, activity_id, match_percentage, direction)
-         VALUES (?, ?, ?, ?)",
-    )?;
-    for group in groups {
-        let members: HashSet<&str> = group.activity_ids.iter().map(|s| s.as_str()).collect();
-        for m in matches.get(&group.group_id).into_iter().flatten() {
-            if members.contains(m.activity_id.as_str()) {
-                insert.execute(params![
-                    group.group_id,
-                    m.activity_id,
-                    m.match_percentage,
-                    m.direction.to_string(),
-                ])?;
-            }
-        }
-        // A member the grouping reported no pair for, or whose track is unreadable.
-        for id in &group.activity_ids {
-            insert.execute(params![group.group_id, id, 0.0f64, "same"])?;
-        }
-    }
-    drop(insert);
-    let mut exclude = conn.prepare(
-        "UPDATE activity_matches SET excluded = 1 WHERE route_id = ? AND activity_id = ?",
-    )?;
-    for (route_id, activity_id) in &excluded {
-        exclude.execute(params![route_id, activity_id])?;
-    }
-    drop(exclude);
+    write_activity_matches(conn, groups, matches)?;
 
     super::route_identity::write_identity(conn, identity)?;
     stamp_groups_match_rule(conn, match_config)
 }
 
 /// Each route whose representative the athlete chose, with that representative.
-/// A writer that deletes and reinserts the groups reads this first and hands it
-/// to [`mark_chosen_representatives`] after.
 pub(super) fn chosen_representatives(conn: &Connection) -> SqlResult<Vec<(String, String)>> {
     let mut stmt = conn.prepare(
         "SELECT id, representative_id FROM route_groups WHERE representative_chosen = 1",
@@ -945,23 +1081,6 @@ pub(super) fn groups_of_live_members(
         .collect()
 }
 
-/// Record again each choice in `chosen` whose route, rewritten, still holds the
-/// chosen representative. A route the regroup dissolved, or one whose chosen
-/// representative left it, keeps no record.
-pub(super) fn mark_chosen_representatives(
-    conn: &Connection,
-    chosen: &[(String, String)],
-) -> SqlResult<()> {
-    let mut mark = conn.prepare(
-        "UPDATE route_groups SET representative_chosen = 1
-         WHERE id = ? AND representative_id = ?",
-    )?;
-    for (route_id, representative_id) in chosen {
-        mark.execute(params![route_id, representative_id])?;
-    }
-    Ok(())
-}
-
 #[cfg(test)]
 type RepresentativeWriteHook = Box<dyn FnOnce() + Send>;
 
@@ -1004,7 +1123,7 @@ impl PersistentEngine {
                 "SELECT id, representative_id, activity_ids,
                         bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng,
                         activity_ids_blob
-                 FROM route_groups",
+                 FROM route_groups ORDER BY activity_count DESC, id",
             )?;
 
             self.groups = stmt
@@ -1663,8 +1782,8 @@ impl PersistentEngine {
     }
 
     pub(super) fn save_groups(&mut self) -> SqlResult<()> {
-        // The DELETE + rebuild below must be atomic: a failure mid-way would
-        // otherwise permanently drop every route group and activity match.
+        // The catalogue write below must be atomic: a failure mid-way would
+        // otherwise leave the groups and their match rows disagreeing.
         super::begin_write_txn(&self.db)?;
 
         let result = (|| -> SqlResult<u64> {

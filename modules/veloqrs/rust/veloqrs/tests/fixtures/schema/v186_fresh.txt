@@ -728,7 +728,7 @@ table route_groups
   column representative_chosen type=INTEGER notnull=1 default=0 pk=0
   column representative_id type=TEXT notnull=1 default=<none> pk=0
   column sport_type type=TEXT notnull=1 default=<none> pk=0
-  index idx_route_groups_activity_count unique=0 origin=c partial=0 cols=[activity_count]
+  index idx_route_groups_list_count unique=0 origin=c partial=0 cols=[activity_count,id]
   index auto(id) unique=1 origin=pk partial=0 cols=[id]
 table route_line_layer
   column generation type=INTEGER notnull=1 default=<none> pk=0
@@ -1191,7 +1191,7 @@ index idx_ride_identity_start_utc :: CREATE INDEX idx_ride_identity_start_utc ON
 index idx_ride_originals_lost :: CREATE INDEX idx_ride_originals_lost ON ride_originals(activity_id) WHERE lost_at IS NOT NULL
 index idx_ride_sources_activity :: CREATE INDEX idx_ride_sources_activity ON ride_sources(activity_id)
 index idx_ride_uploads_state :: CREATE INDEX idx_ride_uploads_state ON ride_uploads(target, state)
-index idx_route_groups_activity_count :: CREATE INDEX idx_route_groups_activity_count ON route_groups(activity_count DESC)
+index idx_route_groups_list_count :: CREATE INDEX idx_route_groups_list_count ON route_groups(activity_count DESC, id)
 index idx_section_activities_activity :: CREATE INDEX idx_section_activities_activity ON section_activities(activity_id)
 index idx_section_activities_coverage :: CREATE INDEX idx_section_activities_coverage ON section_activities(section_id, coverage)
 index idx_section_activities_perf :: CREATE INDEX idx_section_activities_perf ON section_activities(section_id, excluded, lap_time)

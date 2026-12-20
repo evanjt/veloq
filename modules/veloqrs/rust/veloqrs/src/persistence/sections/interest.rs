@@ -229,6 +229,18 @@ impl PersistentEngine {
                 if unflagged_lifts.contains(&r.id) {
                     enrichment.is_lift = false;
                 }
+                // A section whose profile and scores came out as it holds them
+                // is not written, so a ranking that moves one section's scores
+                // writes one row and marks no other section as changed.
+                let held = &self.sections[idx];
+                let unchanged = held.enrichment == enrichment
+                    && held.rank.as_ref().is_some_and(|rank| {
+                        rank.score == r.rank.score && rank.sport_score == r.rank.sport_score
+                    });
+                if unchanged {
+                    applied.push((idx, RankedSection { enrichment, ..r }));
+                    continue;
+                }
                 stmt.execute(params![
                     enrichment.elevation_gain_m,
                     enrichment.avg_grade_percent,

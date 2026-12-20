@@ -1341,8 +1341,9 @@ END;"#,
     ///
     /// Each order index leads with the removed flag, because a removed section
     /// follows every shown one, and ends with the id, which breaks ties. A
-    /// group's ties keep the order the groups were written in, which is the
-    /// rowid every index ends with.
+    /// group's ties are broken by its id too, the order routes are minted in,
+    /// so a list reads the same however its groups came to be written. The
+    /// count index that broke them by rowid is dropped.
     fn ensure_route_list_counts(conn: &Connection) -> SqlResult<()> {
         use sections::queries::pooled::{SECTION_REMOVED, SECTION_USER_DEFINED};
         conn.execute_batch(&format!(
@@ -1354,8 +1355,9 @@ CREATE INDEX IF NOT EXISTS idx_sections_list_distance
     ON sections({SECTION_REMOVED}, distance_meters DESC, id);
 CREATE INDEX IF NOT EXISTS idx_sections_list_signature
     ON sections({SECTION_REMOVED}, COALESCE(rank_score, -1.0) DESC, id);
-CREATE INDEX IF NOT EXISTS idx_route_groups_activity_count
-    ON route_groups(activity_count DESC);
+DROP INDEX IF EXISTS idx_route_groups_activity_count;
+CREATE INDEX IF NOT EXISTS idx_route_groups_list_count
+    ON route_groups(activity_count DESC, id);
 
 CREATE TRIGGER IF NOT EXISTS section_list_counts_ai AFTER INSERT ON sections BEGIN
     INSERT INTO section_list_counts (section_type, user_defined, removed, n)

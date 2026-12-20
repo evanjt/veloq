@@ -16,8 +16,9 @@
 //!
 //! A second case stores one activity and regroups, detects, applies and ranks,
 //! against both libraries: the peak live memory of one new activity, on every
-//! thread, does not grow with the library, and its steps on the caller's
-//! connection grow no faster than the library does.
+//! thread, does not grow with the library, nor do the rows it writes on the
+//! caller's connection, and its steps there grow no faster than the library
+//! does.
 //!
 //! Ratios gate, so a new field moves the absolute numbers without failing;
 //! the absolute bytes are printed as a table only.
@@ -1225,9 +1226,34 @@ fn measure<T>(read: impl FnOnce() -> T, lower: impl FnOnce(T) -> Lowered) -> Low
 
 static STEPS: AtomicUsize = AtomicUsize::new(0);
 
+/// The statement each step is charged to, and the steps charged to each, kept
+/// only while `STEP_TRACE` is set in the environment.
+static STEP_TALLY: Mutex<Option<StepTally>> = Mutex::new(None);
+
+/// The statement being charged, and the steps charged to each statement.
+type StepTally = (String, Vec<(String, usize)>);
+
 fn count_step() -> bool {
     STEPS.fetch_add(1, Ordering::Relaxed);
+    if let Ok(mut tally) = STEP_TALLY.try_lock()
+        && let Some((current, counts)) = tally.as_mut()
+    {
+        match counts.iter_mut().find(|(sql, _)| sql == current) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((current.clone(), 1)),
+        }
+    }
     false
+}
+
+fn charge_steps_to(event: rusqlite::trace::TraceEvent<'_>) {
+    if let rusqlite::trace::TraceEvent::Stmt(_, sql) = event
+        && let Ok(mut tally) = STEP_TALLY.lock()
+        && let Some((current, _)) = tally.as_mut()
+        && !sql.starts_with("--")
+    {
+        *current = sql.chars().take(160).collect();
+    }
 }
 
 /// The SQLite virtual machine steps `work` takes on `engine`'s connection.
@@ -1236,6 +1262,17 @@ fn steps_in<T>(
     work: impl FnOnce(&mut PersistentEngine) -> T,
 ) -> (T, usize) {
     STEPS.store(0, Ordering::Relaxed);
+    let traced = std::env::var_os("STEP_TRACE").is_some();
+    if traced {
+        *STEP_TALLY.lock().expect("tally") = Some((String::new(), Vec::new()));
+        engine
+            .measurement_connection()
+            .trace_v2(
+                rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+                Some(charge_steps_to),
+            )
+            .expect("install statement trace");
+    }
     engine
         .measurement_connection()
         .progress_handler(1, Some(count_step))
@@ -1245,6 +1282,21 @@ fn steps_in<T>(
         .measurement_connection()
         .progress_handler(1, None::<fn() -> bool>)
         .expect("remove step counter");
+    if traced {
+        engine
+            .measurement_connection()
+            .trace_v2(
+                rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+                None::<fn(rusqlite::trace::TraceEvent<'_>)>,
+            )
+            .expect("remove statement trace");
+        if let Some((_, mut counts)) = STEP_TALLY.lock().expect("tally").take() {
+            counts.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+            for (sql, n) in counts.iter().take(25) {
+                println!("{n:>9}  {sql}");
+            }
+        }
+    }
     (value, STEPS.load(Ordering::Relaxed))
 }
 
@@ -1520,8 +1572,9 @@ fn no_read_steps_through_more_rows_than_the_rows_it_returns() {
 /// Stores one activity on ground the library already holds, then does what a
 /// sync does after it: regroups, detects, applies what the detector found and
 /// ranks the catalogue. Returns the peak live bytes on every thread, the
-/// detector's included, and the steps taken on the calling thread's connection.
-fn store_one_activity(library: usize) -> (isize, usize) {
+/// detector's included, and the steps taken and the rows written, triggers'
+/// included, on the calling thread's connection.
+fn store_one_activity(library: usize) -> (isize, usize, u64) {
     let mut engine = seeded(library);
     let first = engine.detect_sections_background();
     let (main, cache_update) = first.recv_with_cache();
@@ -1534,8 +1587,9 @@ fn store_one_activity(library: usize) -> (isize, usize) {
         .expect("save processed ids");
     engine.get_groups();
 
-    let ((), peak) = peak_above_start(|| {
-        let ((), steps) = steps_in(&mut engine, |e| {
+    let (rows, peak) = peak_above_start(|| {
+        let (rows, steps) = steps_in(&mut engine, |e| {
+            let written_before = e.measurement_connection().total_changes();
             let id = "new".to_string();
             e.add_activity(id.clone(), track(0), "Ride".into())
                 .expect("add the activity");
@@ -1564,29 +1618,43 @@ fn store_one_activity(library: usize) -> (isize, usize) {
             e.save_processed_activity_ids(&processed)
                 .expect("save processed ids");
             e.rank_catalogue_for_test().expect("rank");
+            e.measurement_connection().total_changes() - written_before
         });
         STEPS.store(steps, Ordering::Relaxed);
+        rows
     });
-    (peak, STEPS.load(Ordering::Relaxed))
+    (peak, STEPS.load(Ordering::Relaxed), rows)
 }
 
 #[test]
 fn storing_one_activity_costs_the_same_in_a_larger_library() {
     let _alone = exclusive();
-    let (peak_small, steps_small) = store_one_activity(SMALL);
-    let (peak_large, steps_large) = store_one_activity(LARGE);
+    let (peak_small, steps_small, rows_small) = store_one_activity(SMALL);
+    let (peak_large, steps_large, rows_large) = store_one_activity(LARGE);
     println!(
-        "one activity: peak {peak_small} B and {steps_small} steps against {SMALL} activities, \
-         {peak_large} B and {steps_large} steps against {LARGE}"
+        "one activity: peak {peak_small} B, {steps_small} steps and {rows_small} rows written \
+         against {SMALL} activities, {peak_large} B, {steps_large} steps and {rows_large} rows \
+         against {LARGE}"
     );
     assert!(
         peak_large as f64 <= peak_small as f64 * MARGIN,
         "storing one activity peaked at {peak_large} B against {LARGE} activities and \
          {peak_small} B against {SMALL}. It holds something for every activity in the library."
     );
-    // The counts a store refreshes (owed bests, section coverage, the groups)
-    // each read one row per activity, so the steps follow the library. A loop
-    // inside a loop over the activities would take nine times as many.
+    // A regroup or a ranking that moves one route or one section writes that
+    // row, and every row it writes marks the link feed, so a rewrite of the
+    // whole catalogue shows here as rows that follow the library.
+    assert!(
+        rows_large as f64 <= rows_small as f64 * MARGIN,
+        "storing one activity wrote {rows_large} rows against {LARGE} activities and \
+         {rows_small} against {SMALL}. It rewrites rows of every route or section it did \
+         not change."
+    );
+    // The reads still take a row of every activity: the regroup reads every
+    // signature, and the climb bests, the section passes and the ranking's
+    // norms are each read whole, so the steps follow the library. A loop
+    // inside a loop over the activities would take nine times as many. Set
+    // STEP_TRACE to print the statements the steps are charged to.
     let ceiling = LARGE as f64 / SMALL as f64 * MARGIN;
     assert!(
         steps_large as f64 <= steps_small as f64 * ceiling,

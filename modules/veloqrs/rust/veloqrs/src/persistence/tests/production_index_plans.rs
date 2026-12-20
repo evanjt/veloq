@@ -142,7 +142,7 @@ fn the_default_routes_lists_page_through_their_order_indexes() {
 
     for (table, index) in [
         ("sections", "idx_sections_list_visits"),
-        ("route_groups", "idx_route_groups_activity_count"),
+        ("route_groups", "idx_route_groups_list_count"),
     ] {
         let plans = plans_of(&mut engine, table, |engine| {
             engine.get_routes_screen_data(query.clone());

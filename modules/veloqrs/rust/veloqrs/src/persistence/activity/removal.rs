@@ -44,8 +44,8 @@ fn wipe_derived_catalogue(db: &rusqlite::Connection) -> SqlResult<usize> {
     // and the `activity_matches` entry in `persistence/tables.rs` declares it
     // the record part of an otherwise derived table. Both group writers hold
     // this policy through `write_group_catalogue` in `persistence/routes.rs`,
-    // which snapshots the exclusions and restores them across its own delete.
-    // This wipe was the one that did not,
+    // which keeps the row of every pair that survives a regroup, and so its
+    // exclusion. This wipe was the one that did not,
     // so a clear took every exclusion the athlete had made.
     //
     // The spared row outlives its group until the next regroup re-mints one.
