@@ -24,6 +24,7 @@ import {
   cropPng,
   judgeStep,
   parseUiDump,
+  scrollToFit,
   showsAnywhere,
   staleCaptures,
   tapTookEffect,
@@ -1364,6 +1365,27 @@ describe('the crop of a docs picture', () => {
       /outside the 1080x2400 screen/
     );
     expect(() => cropBox({ left: 10, top: 10, right: 10, bottom: 50 }, 1080, 2400)).toThrow();
+  });
+});
+
+describe('the scroll that brings a cropped element whole above the tab bar', () => {
+  const view = { top: 280, bottom: 2140 };
+  const card = (top: number, bottom: number) => ({ left: 44, top, right: 1036, bottom });
+
+  it('moves a card that runs under the tab bar by the part hidden', () => {
+    expect(scrollToFit(card(2004, 2740), view)).toBe(600);
+  });
+
+  it('moves nothing for a card already whole in view', () => {
+    expect(scrollToFit(card(900, 1500), view)).toBe(0);
+  });
+
+  it('stops with the top of a card taller than the view at the top of the view', () => {
+    expect(scrollToFit(card(1200, 3600), view)).toBe(920);
+  });
+
+  it('moves nothing for a card whose top is at the top of the view already', () => {
+    expect(scrollToFit(card(280, 3600), view)).toBe(0);
   });
 });
 

@@ -476,8 +476,9 @@ impl PersistentEngine {
                 consensus_state_blob, polyline_blob, point_density_blob,
                 elevation_gain_m, avg_grade_percent,
                 rep_start_index, rep_end_index, rep_reversed, geometry_source,
-                elevation_loss_m, max_grade_percent, straightness, klass, is_lift, rank_score, sport_rank_score
-            ) VALUES (?, 'auto', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {IS_LIFT_UNLESS_UNFLAGGED}, ?, ?)"
+                elevation_loss_m, max_grade_percent, straightness, klass, is_lift, rank_score, sport_rank_score,
+                start_lat, start_lng
+            ) VALUES (?, 'auto', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, {IS_LIFT_UNLESS_UNFLAGGED}, ?, ?, ?, ?)"
         ))?;
         // OR REPLACE: two passes of one activity can share a `start_index` on a
         // short section, and a UNIQUE violation would abort the whole apply.
@@ -509,10 +510,12 @@ impl PersistentEngine {
         // bulk write and recount the saved rows once below.
         schema_info::set(&tx, SECTION_SUMMARY_BULK_KEY, "1")?;
 
-        // The apply stores sensor means before replacing section rows. Each
-        // mean is taken from one chunk of activities' series, and only the
-        // means outlive the chunk, so the write holds one chunk at a time
-        // rather than the whole library.
+        // The apply stores sensor means before replacing section rows. A span
+        // whose mean the last write stored keeps it, since a changed series
+        // clears its means where it is written. Every other mean is taken from
+        // one chunk of activities' series, and only the means outlive the
+        // chunk, so the write holds one chunk at a time rather than the whole
+        // library.
         let traversal_means: HashMap<String, HashMap<(u32, u32), SensorMeans>> = {
             let mut spans: HashMap<&str, HashSet<(u32, u32)>> = HashMap::new();
             for section in &sorted_sections {
@@ -523,18 +526,44 @@ impl PersistentEngine {
                         .insert((portion.start_index, portion.end_index));
                 }
             }
-            let ids: Vec<&str> = spans.keys().copied().collect();
             let mut means: HashMap<String, HashMap<(u32, u32), SensorMeans>> =
-                HashMap::with_capacity(ids.len());
-            for chunk in ids.chunks(STREAM_READ_CHUNK) {
+                HashMap::with_capacity(spans.len());
+            // Which series each activity still has to decode.
+            let mut wanted: Vec<(&str, bool, bool)> = Vec::new();
+            for (&id, id_spans) in &spans {
+                let mut per_span: HashMap<(u32, u32), SensorMeans> =
+                    HashMap::with_capacity(id_spans.len());
+                let (mut want_heart, mut want_power) = (false, false);
+                for &span in id_spans {
+                    let held = carried_measures.span_means(id, span).unwrap_or_default();
+                    want_heart |= held.heart_rate.is_none();
+                    want_power |= held.power.is_none();
+                    per_span.insert(
+                        span,
+                        SensorMeans {
+                            heart_rate: held.heart_rate,
+                            power: held.power,
+                        },
+                    );
+                }
+                means.insert(id.to_string(), per_span);
+                if want_heart || want_power {
+                    wanted.push((id, want_heart, want_power));
+                }
+            }
+            for chunk in wanted.chunks(STREAM_READ_CHUNK) {
                 let mut heart: HashMap<String, Vec<Option<f64>>> = HashMap::new();
                 let mut power: HashMap<String, Vec<Option<f64>>> = HashMap::new();
+                let wants: HashMap<&str, (bool, bool)> =
+                    chunk.iter().map(|&(id, h, p)| (id, (h, p))).collect();
                 let sql = format!(
                     "SELECT activity_id, kind, data FROM activity_streams WHERE kind IN ('heartrate', 'watts') AND activity_id IN ({})",
                     question_marks(chunk.len())
                 );
-                let params_vec: Vec<&dyn rusqlite::ToSql> =
-                    chunk.iter().map(|s| s as &dyn rusqlite::ToSql).collect();
+                let params_vec: Vec<&dyn rusqlite::ToSql> = chunk
+                    .iter()
+                    .map(|(id, _, _)| id as &dyn rusqlite::ToSql)
+                    .collect();
                 if let Ok(mut stmt) = tx.prepare(&sql)
                     && let Ok(rows) = stmt.query_map(params_vec.as_slice(), |row| {
                         let id: String = row.get(0)?;
@@ -544,6 +573,17 @@ impl PersistentEngine {
                     })
                 {
                     for (id, kind, bytes) in rows.flatten() {
+                        let (want_heart, want_power) =
+                            wants.get(id.as_str()).copied().unwrap_or_default();
+                        if !(if kind == "heartrate" {
+                            want_heart
+                        } else {
+                            want_power
+                        }) {
+                            continue;
+                        }
+                        #[cfg(test)]
+                        DECODED_SERIES.with(|n| n.set(n.get() + 1));
                         if let Some(series) = codec::decode_stored_series(&tx, &id, &kind, &bytes) {
                             if kind == "heartrate" {
                                 heart.insert(id, series);
@@ -553,26 +593,18 @@ impl PersistentEngine {
                         }
                     }
                 }
-                for &id in chunk {
-                    let per_span = spans[id]
-                        .iter()
-                        .map(|&(start, end)| {
-                            let means = SensorMeans {
-                                heart_rate: mean_over_traversal(
-                                    heart.get(id).map(Vec::as_slice),
-                                    start,
-                                    end,
-                                ),
-                                power: mean_over_traversal(
-                                    power.get(id).map(Vec::as_slice),
-                                    start,
-                                    end,
-                                ),
-                            };
-                            ((start, end), means)
-                        })
-                        .collect();
-                    means.insert(id.to_string(), per_span);
+                for &(id, _, _) in chunk {
+                    let per_span = means.get_mut(id).expect("every wanted id has spans");
+                    for (&(start, end), taken) in per_span.iter_mut() {
+                        if taken.heart_rate.is_none() {
+                            taken.heart_rate =
+                                mean_over_traversal(heart.get(id).map(Vec::as_slice), start, end);
+                        }
+                        if taken.power.is_none() {
+                            taken.power =
+                                mean_over_traversal(power.get(id).map(Vec::as_slice), start, end);
+                        }
+                    }
                 }
             }
             means
@@ -661,6 +693,7 @@ impl PersistentEngine {
                 distance_meters: section.distance_meters,
                 polyline_blob: &polyline_blob,
             };
+            let start = super::geometry::start_of(&section.polyline);
             section_stmt.execute(params![
                 section.id,
                 name_to_save,
@@ -706,6 +739,8 @@ impl PersistentEngine {
                 i32::from(section.enrichment.is_lift),
                 section.rank.as_ref().map(|r| r.score),
                 section.rank.as_ref().map(|r| r.sport_score),
+                start.map(|(lat, _)| lat),
+                start.map(|(_, lng)| lng),
             ])?;
 
             // Populate junction table with full portion details. A pass the

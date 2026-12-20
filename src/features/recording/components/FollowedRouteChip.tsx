@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { FfiFollowDirection, FfiFollowStatus } from 'veloqrs';
+import { FfiFollowDirection, FfiFollowStatus, type FfiRouteFollow } from 'veloqrs';
 
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { formatDistance, formatDuration } from '@/shared/format/format';
@@ -29,18 +29,29 @@ interface FollowedRouteChipProps {
   onStop: () => void;
 }
 
+interface FollowedRouteViewProps extends FollowedRouteChipProps {
+  guidance: FfiRouteFollow | null;
+  /** Compass heading of the last fix, null when the device gave none. */
+  heading: number | null;
+}
+
 /**
  * The route being followed, with the guidance the engine keeps for the ride and the one press
  * that stops it: the distance left, a turn within 150 m, how far away an unjoined route is, or a
  * warning with an arrow back once the ride is off the route. With no guidance it shows the
  * route's length and best time.
  */
-export function FollowedRouteChip({ route, onStop }: FollowedRouteChipProps) {
+export function FollowedRouteChip(props: FollowedRouteChipProps) {
+  const guidance = useRecordingLiveStore((s) => s.guidance);
+  const heading = useRecordingLiveStore((s) => s.heading);
+  return <FollowedRouteView {...props} guidance={guidance} heading={heading} />;
+}
+
+/** The chip for a given guidance, so the gallery can draw each state the ride passes through. */
+export function FollowedRouteView({ route, onStop, guidance, heading }: FollowedRouteViewProps) {
   const { t } = useTranslation();
   const isMetric = useMetricSystem();
   const { isDark } = useTheme();
-  const guidance = useRecordingLiveStore((s) => s.guidance);
-  const heading = useRecordingLiveStore((s) => s.heading);
 
   const offRoute = guidance?.status === FfiFollowStatus.OffRoute;
   // Starts at the state on mount: a screen reopened while off route is not a departure.

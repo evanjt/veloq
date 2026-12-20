@@ -7,9 +7,12 @@
 
 import { FfiJobState, settings, type FfiJobDetail, type FfiJobsListData } from 'veloqrs';
 import { useIsFocused } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
+import { getEngine } from '@/shared/native/engine';
+import { useEngineStatus } from '@/shared/native/engineStatus';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
+import { useEngineReady } from '@/shared/native/useEngineReady';
 import { useSyncState } from '@/shared/native/useSyncStatus';
 
 import type { DailyLimit } from '../lib/dailyLimitLines';
@@ -35,47 +38,132 @@ export function useDailyLimit(): DailyLimit | null {
 
 const NO_LIST: FfiJobsListData = { rows: [], history: [] };
 
+const LIST_CHANNELS = [
+  'activities',
+  'detectionApplied',
+  'backfillPhase',
+  'streamBackfillPhase',
+  'cutoverSettled',
+  'requestBudgetChanged',
+] as const;
+
+/**
+ * The one list every mounted reader shares. The header of each tab mounts a
+ * reader, and a read counts the whole library's owed work, so a copy per
+ * reader would repeat it. The store takes the read once per announcement and
+ * hands the same rows to every reader.
+ */
+const listStore = {
+  data: null as FfiJobsListData | null,
+  readers: 0,
+  focused: 0,
+  lastKey: null as string | null,
+  listeners: new Set<() => void>(),
+  unsubscribes: [] as Array<() => void>,
+  timer: null as ReturnType<typeof setInterval> | null,
+
+  read(): FfiJobsListData {
+    try {
+      return settings.getJobsListData() ?? NO_LIST;
+    } catch {
+      // empty-on-error: an unanswered read draws no rows rather than a wrong state.
+      return NO_LIST;
+    }
+  },
+
+  snapshot(): FfiJobsListData {
+    if (listStore.data === null) listStore.data = listStore.read();
+    return listStore.data;
+  },
+
+  refresh() {
+    listStore.data = listStore.read();
+    listStore.syncTimer();
+    listStore.listeners.forEach((listener) => listener());
+  },
+
+  /** Read again for a reason the engine does not announce, once however many readers share it. */
+  refreshFor(key: string) {
+    if (listStore.lastKey === key) return;
+    const first = listStore.lastKey === null;
+    listStore.lastKey = key;
+    // The first key is the state the mount already read.
+    if (!first) listStore.refresh();
+  },
+
+  subscribe(listener: () => void) {
+    listStore.listeners.add(listener);
+    return () => {
+      listStore.listeners.delete(listener);
+    };
+  },
+
+  /** A reader is mounted and the engine is open: listen to the channels while any reader is. */
+  attach(): () => void {
+    listStore.readers += 1;
+    if (listStore.readers === 1) {
+      const engine = getEngine();
+      listStore.unsubscribes = engine
+        ? LIST_CHANNELS.map((channel) => engine.subscribe(channel, listStore.refresh))
+        : [];
+    }
+    listStore.syncTimer();
+    return () => {
+      listStore.readers -= 1;
+      if (listStore.readers === 0) {
+        listStore.unsubscribes.forEach((unsubscribe) => unsubscribe());
+        listStore.unsubscribes = [];
+        // Nothing listens from here, so what is held goes stale unseen.
+        listStore.data = null;
+        listStore.lastKey = null;
+        listStore.syncTimer();
+      }
+    };
+  },
+
+  /** A reader in front of the athlete, which is the only reader a tick is for. */
+  focus(): () => void {
+    listStore.focused += 1;
+    listStore.syncTimer();
+    return () => {
+      listStore.focused -= 1;
+      listStore.syncTimer();
+    };
+  },
+
+  /** The tick reads live progress, so it runs only while a job runs and a reader is in front. */
+  syncTimer() {
+    const wanted =
+      listStore.readers > 0 &&
+      listStore.focused > 0 &&
+      (listStore.data?.rows.some((row) => row.state === FfiJobState.Running) ?? false);
+    if (wanted && listStore.timer === null) {
+      listStore.timer = setInterval(listStore.refresh, 1000);
+    } else if (!wanted && listStore.timer !== null) {
+      clearInterval(listStore.timer);
+      listStore.timer = null;
+    }
+  },
+};
+
 /**
  * Every job the engine runs as one row, the day's request share and the newest
- * past runs, from the one screen read. It is taken on the channels that move a
- * job's state, and on a one-second tick only while the screen is in front and
- * a job is running, so a count and a wait's time stay current without the read
- * running on every frame.
+ * past runs, from the one screen read. One read serves every mounted reader:
+ * it is taken on the channels that move a job's state, and on a one-second
+ * tick only while a reader is in front and a job is running, so a count and a
+ * wait's time stay current without the read running on every frame.
  */
 export function useJobsList(): FfiJobsListData {
   const syncState = useSyncState();
   const focused = useIsFocused();
-  const [tick, setTick] = useState(0);
-  const readEngine = useEngineRead(
-    [
-      'activities',
-      'detectionApplied',
-      'backfillPhase',
-      'streamBackfillPhase',
-      'cutoverSettled',
-      'requestBudgetChanged',
-    ],
-    [syncState, tick]
-  );
-  const data = useMemo(
-    () =>
-      readEngine(() => {
-        try {
-          return settings.getJobsListData() ?? NO_LIST;
-        } catch {
-          // empty-on-error: an unanswered read draws no rows rather than a wrong state.
-          return NO_LIST;
-        }
-      }),
-    [readEngine]
-  );
-  const anyRunning = data.rows.some((row) => row.state === FfiJobState.Running);
+  const ready = useEngineReady();
+  const opened = useEngineStatus((s) => s.readyNonce);
+  useEffect(() => (ready ? listStore.attach() : undefined), [ready]);
+  useEffect(() => (focused ? listStore.focus() : undefined), [focused]);
   useEffect(() => {
-    if (!focused || !anyRunning) return undefined;
-    const timer = setInterval(() => setTick((value) => value + 1), 1000);
-    return () => clearInterval(timer);
-  }, [focused, anyRunning]);
-  return data;
+    listStore.refreshFor(`${syncState}:${opened}`);
+  }, [syncState, opened]);
+  return useSyncExternalStore(listStore.subscribe, listStore.snapshot, listStore.snapshot);
 }
 
 /**

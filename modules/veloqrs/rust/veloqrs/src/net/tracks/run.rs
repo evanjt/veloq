@@ -957,7 +957,9 @@ fn start_fetch_and_store_run_ending(
                 None
             } else {
                 crate::persistence::with_persistent_engine_for(install, |engine| {
-                    engine.attach_finalize(total_attached_portions, true)
+                    let finalised = engine.attach_finalize(total_attached_portions, true);
+                    engine.settle_best_efforts_judgement();
+                    finalised
                 })
             };
             if finalised.is_none() {

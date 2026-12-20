@@ -455,14 +455,19 @@ struct GroupMeasurement {
 /// minimum distance both ways, its length, and its direction.
 type MemberMeasurement = (String, f64, usize, Direction);
 
-/// Measures every member of one route other than `representative_id` against
-/// the representative. A route with no such member loads no track. Otherwise
-/// the representative is loaded and indexed once, each member is loaded on its
-/// own, and the pairs run in parallel. Everything loaded drops on return, so a
-/// regroup holds one route's tracks at a time rather than the library's.
+/// Members loaded and compared together. A route's pass holds the
+/// representative, its index and one chunk of members, whatever the route's size.
+const MEASURE_CHUNK: usize = 8;
+
+/// Measures the members of one route other than `representative_id` against
+/// the representative, only those in `only` when it is given. A route with no
+/// such member loads no track. Otherwise the representative is loaded and
+/// indexed once, members are loaded a chunk at a time, and each chunk's pairs
+/// run in parallel before the chunk drops.
 fn measure_group(
     representative_id: &str,
     members: &[String],
+    only: Option<&HashSet<String>>,
     load_track: &impl Fn(&str) -> Option<Vec<GpsPoint>>,
     match_config: &tracematch::MatchConfig,
 ) -> (Vec<MemberMeasurement>, GroupMeasurement) {
@@ -470,7 +475,12 @@ fn measure_group(
     use rayon::prelude::*;
 
     let mut stats = GroupMeasurement::default();
-    if members.iter().all(|id| id == representative_id) {
+    let to_measure: Vec<&String> = members
+        .iter()
+        .filter(|id| id.as_str() != representative_id)
+        .filter(|id| only.is_none_or(|ids| ids.contains(id.as_str())))
+        .collect();
+    if to_measure.is_empty() {
         return (Vec::new(), stats);
     }
     let Some(rep_track) = load_track(representative_id).filter(|t| t.len() >= 2) else {
@@ -480,32 +490,89 @@ fn measure_group(
     stats.points_loaded += rep_track.len();
     let rep_index = TrackIndex::new(Arc::new(rep_track));
 
-    let mut loaded: Vec<(&String, Arc<Vec<GpsPoint>>)> = Vec::new();
-    for id in members.iter().filter(|id| *id != representative_id) {
-        if let Some(track) = load_track(id).filter(|t| t.len() >= 2) {
-            stats.tracks_loaded += 1;
-            stats.points_loaded += track.len();
-            loaded.push((id, Arc::new(track)));
+    let mut results = Vec::new();
+    for chunk in to_measure.chunks(MEASURE_CHUNK) {
+        let mut loaded: Vec<(&String, Arc<Vec<GpsPoint>>)> = Vec::new();
+        for id in chunk {
+            if let Some(track) = load_track(id).filter(|t| t.len() >= 2) {
+                stats.tracks_loaded += 1;
+                stats.points_loaded += track.len();
+                loaded.push((id, Arc::new(track)));
+            }
         }
+        stats.pairs += loaded.len();
+        let measured: Vec<MemberMeasurement> = loaded
+            .par_iter()
+            .map(|(id, activity_track)| {
+                let rep_points = rep_index.points();
+                let amd_1_to_2 = rep_index.average_min_distance_from(activity_track);
+                let amd_2_to_1 = TrackIndex::new(Arc::clone(activity_track))
+                    .average_min_distance_from(rep_points);
+                (
+                    (*id).clone(),
+                    (amd_1_to_2 + amd_2_to_1) / 2.0,
+                    activity_track.len(),
+                    endpoint_direction(activity_track, rep_points, match_config.endpoint_threshold),
+                )
+            })
+            .collect();
+        results.extend(measured);
     }
-    stats.pairs = loaded.len();
-
-    let results = loaded
-        .par_iter()
-        .map(|(id, activity_track)| {
-            let rep_points = rep_index.points();
-            let amd_1_to_2 = rep_index.average_min_distance_from(activity_track);
-            let amd_2_to_1 =
-                TrackIndex::new(Arc::clone(activity_track)).average_min_distance_from(rep_points);
-            (
-                (*id).clone(),
-                (amd_1_to_2 + amd_2_to_1) / 2.0,
-                activity_track.len(),
-                endpoint_direction(activity_track, rep_points, match_config.endpoint_threshold),
-            )
-        })
-        .collect();
     (results, stats)
+}
+
+/// The members of `group` whose percentage a regroup measures again, or `None`
+/// when the whole route is owed. With the representative unchanged since
+/// `previous`, a stored percentage and direction stand for a member whose track
+/// has not moved and which holds a measured row, so only the rest are owed.
+pub(super) fn members_owing_measurement(
+    previous: &[RouteGroup],
+    group: &RouteGroup,
+    held: &HashMap<String, Vec<ActivityMatchInfo>>,
+    moved_tracks: &HashSet<String>,
+) -> Option<HashSet<String>> {
+    let before = previous.iter().find(|p| p.group_id == group.group_id)?;
+    if before.representative_id != group.representative_id {
+        return None;
+    }
+    let measured: HashMap<&str, f64> = held
+        .get(&group.group_id)
+        .into_iter()
+        .flatten()
+        .map(|m| (m.activity_id.as_str(), m.match_percentage))
+        .collect();
+    Some(
+        group
+            .activity_ids
+            .iter()
+            .filter(|id| {
+                moved_tracks.contains(*id)
+                    || measured
+                        .get(id.as_str())
+                        .is_none_or(|percentage| *percentage == 0.0)
+            })
+            .cloned()
+            .collect(),
+    )
+}
+
+/// The member filter for every owed route: each route that keeps its
+/// representative names only the members owed a measurement.
+pub(super) fn owed_members(
+    previous: &[RouteGroup],
+    groups: &[RouteGroup],
+    owed: &HashSet<String>,
+    held: &HashMap<String, Vec<ActivityMatchInfo>>,
+    moved_tracks: &HashSet<String>,
+) -> HashMap<String, HashSet<String>> {
+    groups
+        .iter()
+        .filter(|g| owed.contains(&g.group_id))
+        .filter_map(|g| {
+            members_owing_measurement(previous, g, held, moved_tracks)
+                .map(|members| (g.group_id.clone(), members))
+        })
+        .collect()
 }
 
 /// Each member's match against its route's representative, measured on the
@@ -519,13 +586,16 @@ fn measure_group(
 /// route's. `scope` narrows the work to the groups it names, and no track of
 /// any other group is loaded; their percentages are returned as `seed` holds
 /// them. `representative_override` measures against a representative other
-/// than the stored one.
+/// than the stored one. `only_members` narrows an in-scope route to the
+/// members it names, which keep every other row as `seed` holds it; a route
+/// it does not name is measured whole.
 pub(super) fn measure_match_percentages(
     groups: &[RouteGroup],
     seed: &HashMap<String, Vec<ActivityMatchInfo>>,
     match_config: &tracematch::MatchConfig,
     load_track: impl Fn(&str) -> Option<Vec<GpsPoint>>,
     scope: Option<&HashSet<String>>,
+    only_members: &HashMap<String, HashSet<String>>,
     representative_override: Option<&str>,
 ) -> HashMap<String, Vec<ActivityMatchInfo>> {
     use crate::matching::amd_to_percentage;
@@ -564,9 +634,15 @@ pub(super) fn measure_match_percentages(
             }
         }
 
+        let only = if representative_override.is_some() {
+            None
+        } else {
+            only_members.get(&group.group_id)
+        };
         let (results, stats) = measure_group(
             representative_id,
             &group.activity_ids,
+            only,
             &load_track,
             match_config,
         );
@@ -1415,6 +1491,13 @@ impl PersistentEngine {
             &prior_matches,
             &moved_tracks,
         );
+        let only_members = owed_members(
+            measured_against,
+            &self.groups,
+            &owed,
+            &prior_matches,
+            &moved_tracks,
+        );
         // Re-key the grouping's match info (which carries each member's
         // direction) by the stable ids the remap assigned, or the direction
         // lookup in route highlights would miss the new id and default every
@@ -1423,8 +1506,19 @@ impl PersistentEngine {
         // drop the ids the grouping no longer emits.
         for (old_id, matches) in result.activity_matches {
             let id = id_map.get(&old_id).cloned().unwrap_or(old_id);
-            if owed.contains(&id) {
-                self.activity_matches.insert(id, matches);
+            if !owed.contains(&id) {
+                continue;
+            }
+            let entry = self.activity_matches.entry(id.clone()).or_default();
+            let kept = only_members.get(&id);
+            for info in matches {
+                let keeps_held = kept.is_some_and(|ids| !ids.contains(&info.activity_id))
+                    && entry.iter().any(|m| m.activity_id == info.activity_id);
+                if keeps_held {
+                    continue;
+                }
+                entry.retain(|m| m.activity_id != info.activity_id);
+                entry.push(info);
             }
         }
         let live: std::collections::HashSet<String> =
@@ -1440,6 +1534,7 @@ impl PersistentEngine {
             &self.match_config,
             |id| self.load_gps_track_from_db(id),
             Some(&owed),
+            &only_members,
             None,
         );
 
@@ -1512,6 +1607,7 @@ impl PersistentEngine {
             &self.match_config,
             |id| self.load_gps_track_from_db(id),
             scope.as_ref(),
+            &HashMap::new(),
             representative_override,
         )
     }
@@ -2015,6 +2111,7 @@ impl PersistentEngine {
             &self.match_config,
             |id| self.load_gps_track_from_db(id),
             None,
+            &HashMap::new(),
             Some(activity_id),
         )
         .remove(route_id)

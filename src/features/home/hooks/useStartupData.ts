@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { runWhenIdle } from '@/shared/async/runWhenIdle';
+import { runWhenIdle, type Cancel } from '@/shared/async/runWhenIdle';
 import { useForeground } from '@/shared/app/useRetryTriggers';
 import { BODY_STORED_CHANNEL, payloadKind } from '@/shared/native/engineChannels';
 import { timeAppWork } from '@/shared/debug/renderTimer';
@@ -219,15 +219,42 @@ export function useStartupData(previewActivityIds: string[]): {
     }));
   }, []);
 
-  // One deferred read, cancelled by whoever scheduled it. The effects below own
-  // their own copy because each cancels on its own dependency change.
-  const readSoon = useCallback(() => {
-    return runWhenIdle(() => {
-      const next = fetchStartupData(idsRef.current);
-      if (next) publish(next);
-      else if (!answered.current) setFailed(true);
-    });
-  }, [publish]);
+  // The one pending read of the bundle. Every cause below asks for it, and a cause that finds
+  // it already queued rides on it, since the read takes the latest ids and the latest engine
+  // state when it runs. A sync's one read is spent by whichever ask came from inside the sync.
+  const pendingRead = useRef<Cancel | null>(null);
+  const spendsSyncRead = useRef(false);
+  const readSoon = useCallback(
+    (inSync = false) => {
+      if (inSync) spendsSyncRead.current = true;
+      if (pendingRead.current) return;
+      pendingRead.current = runWhenIdle(() => {
+        pendingRead.current = null;
+        const spends = spendsSyncRead.current;
+        spendsSyncRead.current = false;
+        const next = fetchStartupData(idsRef.current);
+        if (!next) {
+          if (!answered.current) setFailed(true);
+          return;
+        }
+        publish(next);
+        // The sync's one read is spent on a bundle that saw the library. The
+        // profile and wellness land before any activity, so a read ahead of the
+        // first stored rows saw nothing, and holding the rows behind it left the
+        // card's week and the previews on that until the settle.
+        if (spends && bundleHoldsActivities(next)) readThisSync.current = true;
+      });
+    },
+    [publish]
+  );
+
+  useEffect(
+    () => () => {
+      pendingRead.current?.();
+      pendingRead.current = null;
+    },
+    []
+  );
 
   useForeground(() => {
     readSoon();
@@ -238,74 +265,54 @@ export function useStartupData(previewActivityIds: string[]): {
     if (inFlight) {
       if (readThisSync.current) {
         held.current = true;
-        return undefined;
+        return;
       }
     } else {
       readThisSync.current = false;
     }
-
-    return runWhenIdle(() => {
-      const next = fetchStartupData(idsRef.current);
-      if (!next) {
-        if (!answered.current) setFailed(true);
-        return;
-      }
-      publish(next);
-      // The sync's one read is spent on a bundle that saw the library. The
-      // profile and wellness land before any activity, so a read ahead of the
-      // first stored rows saw nothing, and holding the rows behind it left the
-      // card's week and the previews on that until the settle.
-      if (inFlight && bundleHoldsActivities(next)) readThisSync.current = true;
-    });
-  }, [trigger, idsKey, publish]);
+    readSoon(inFlight);
+  }, [trigger, idsKey, readSoon]);
 
   useEffect(() => {
     if (!settleSeen.current) {
       settleSeen.current = true;
-      return undefined;
+      return;
     }
     readThisSync.current = false;
     // A settle with nothing held back has nothing new to report when the last
     // read already saw whatever the sync landed. When no read has answered,
     // because the engine was not open or a read failed, the card is blank.
-    if (!held.current && answered.current) return undefined;
+    if (!held.current && answered.current) return;
     held.current = false;
-
-    return runWhenIdle(() => {
-      const next = fetchStartupData(idsRef.current);
-      if (next) publish(next);
-      else if (!answered.current) setFailed(true);
-    });
-  }, [settled, publish]);
+    readSoon();
+  }, [settled, readSoon]);
 
   // The first run is the mount, where the read above has already been scheduled.
   const wellnessSeen = useRef(false);
   useEffect(() => {
     if (!wellnessSeen.current) {
       wellnessSeen.current = true;
-      return undefined;
+      return;
     }
-    return readSoon();
+    readSoon();
   }, [wellnessStored, readSoon]);
 
-  // The first run is the mount, where the read above has already been scheduled.
   const openSeen = useRef(false);
   useEffect(() => {
     if (!openSeen.current) {
       openSeen.current = true;
-      return undefined;
+      return;
     }
-    return readSoon();
+    readSoon();
   }, [opened, readSoon]);
 
-  // The first run is the mount, where the read above has already been scheduled.
   const bestsSeen = useRef(false);
   useEffect(() => {
     if (!bestsSeen.current) {
       bestsSeen.current = true;
-      return undefined;
+      return;
     }
-    return readSoon();
+    readSoon();
   }, [bestsJudged, bestEffortsVisits, readSoon]);
 
   // A pull to refresh reads queries the card is not painted from, so without

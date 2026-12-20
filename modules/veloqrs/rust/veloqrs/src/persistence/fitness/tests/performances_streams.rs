@@ -320,3 +320,80 @@ fn a_lap_on_corrected_or_unknown_elevation_or_on_a_lift_has_no_climb_rate() {
         (None, None)
     );
 }
+
+/// Scenario: a one-sport section of twenty attempts on recorded elevation,
+/// opened cold, then read again over another range.
+///
+/// Expected behaviour: the open decodes each attempt's track and clock once,
+/// and a range change on the warm section decodes none.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn opening_a_section_decodes_each_attempt_once_and_a_range_change_none() {
+    use crate::persistence::sections::lap_climb;
+    const ATTEMPTS: usize = 20;
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("climb_decodes.db");
+    let mut engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+    seed_section(&engine);
+    for i in 0..ATTEMPTS {
+        let id = format!("ride{i}");
+        engine
+            .add_activity(id.clone(), climbing_points(1201), "Ride".into())
+            .unwrap();
+        engine
+            .record_elevation_source(&[(id.clone(), crate::persistence::ELEVATION_SOURCE_DEVICE)])
+            .unwrap();
+        engine
+            .store_time_stream(&id, &(0..1201).collect::<Vec<u32>>())
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_activities (section_id, activity_id, direction,
+                    start_index, end_index, distance_meters, lap_time, lap_pace)
+                 VALUES ('section', ?1, 'same', 0, 1200, 400.0, 1200.0, 0.33)",
+                params![id],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                    elapsed_time, elevation_gain, sport_type)
+                 VALUES (?1, 'Hill', ?2, 400, 1200, 1200, 300, 'Ride')",
+                params![id, 1_767_225_600 + i as i64 * 86_400],
+            )
+            .unwrap();
+    }
+    crate::persistence::read_pool::bind(&engine.db_path);
+    let read = |days: u32| {
+        crate::persistence::read_pool::with_read_conn(|conn| {
+            crate::persistence::screens::pooled::section_detail_performance(
+                conn,
+                "section",
+                days,
+                None,
+                None,
+                crate::persistence::sections::lap_curves::pooled::CurveRead::Held,
+            )
+        })
+        .expect("reader")
+    };
+    crate::persistence::read_cache::clear();
+    lap_climb::reset_series_decodes();
+    let cold = read(0);
+    assert_eq!(lap_climb::series_decodes(), ATTEMPTS);
+    assert_eq!(cold.performances.records.len(), ATTEMPTS);
+    assert!(
+        cold.performances
+            .records
+            .iter()
+            .flat_map(|r| &r.laps)
+            .all(|lap| lap.vam_m_per_h.is_some())
+    );
+
+    lap_climb::reset_series_decodes();
+    read(90);
+    assert_eq!(lap_climb::series_decodes(), 0);
+}

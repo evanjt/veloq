@@ -41,6 +41,14 @@ jest.mock('veloqrs', () =>
   )
 );
 
+let mockFocused = true;
+
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  ...require('@/__tests__/__shared__/setupStandIns').routerStandIn(),
+  useIsFocused: () => mockFocused,
+}));
+
 jest.mock('@/shared/app/NetworkContext', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/app/NetworkContext', [
     () => ({
@@ -342,6 +350,34 @@ describe('engineBackedActivities', () => {
       });
     });
 
+    it('reads its pages once on return after announcements while hidden, asking for no window', async () => {
+      const handlers: ((payload?: unknown) => void)[] = [];
+      (engine.subscribe as jest.Mock).mockImplementation(
+        (event: string, cb: (payload?: unknown) => void) => {
+          if (event === 'activities') handlers.push(cb);
+          return () => {
+            const at = handlers.indexOf(cb);
+            if (at >= 0) handlers.splice(at, 1);
+          };
+        }
+      );
+      const { rerender } = await renderHook(() => useInfiniteActivities(), { wrapper });
+      await waitFor(() => expect(engine.getFeedCards).toHaveBeenCalledTimes(1));
+      expect(engine.syncActivitiesWindow).toHaveBeenCalledTimes(1);
+
+      mockFocused = false;
+      await act(async () => await rerender({}));
+      await act(async () => {
+        for (let i = 0; i < 3; i += 1) handlers.forEach((cb) => cb());
+      });
+      expect(engine.getFeedCards).toHaveBeenCalledTimes(1);
+
+      mockFocused = true;
+      await act(async () => await rerender({}));
+      await waitFor(() => expect(engine.getFeedCards).toHaveBeenCalledTimes(2));
+      expect(engine.syncActivitiesWindow).toHaveBeenCalledTimes(1);
+    });
+
     it('can page back to the newest window after the cap evicts it', async () => {
       const { result } = await renderHook(() => useInfiniteActivities(), { wrapper });
       const head = () => (result.current.data?.pageParams[0] as { newest: string }).newest;
@@ -391,15 +427,22 @@ describe('engineBackedActivities', () => {
       });
       await waitFor(() => expect(result.current.hasNextPage).toBe(false));
     });
+    it('opens the first page from the dates read, not the filter ranges', async () => {
+      const { result } = await renderHook(() => useInfiniteActivities(), { wrapper });
+      await waitFor(() => expect(result.current.data?.pageParams).toHaveLength(1));
+      expect(activities.getFeedDateSpan).toHaveBeenCalled();
+      expect(activities.getFeedFilterBounds).not.toHaveBeenCalled();
+    });
+
     it('stops paging after the oldest stored activity when no census date is held', async () => {
       const { result } = await renderHook(() => useInfiniteActivities(), { wrapper });
       await waitFor(() => expect(result.current.data?.pageParams).toHaveLength(1));
       const first = result.current.data?.pageParams[0] as { oldest: string };
       const oldest = addDaysToDay(first.oldest, -5);
-      (activities.getFeedFilterBounds as jest.Mock).mockReturnValue({
+      (activities.getFeedDateSpan as jest.Mock).mockReturnValue({
         oldestTs: Date.parse(`${oldest}T12:00:00Z`) / 1000,
       });
-      await act(() => client.invalidateQueries({ queryKey: queryKeys.activities.filterBounds }));
+      await act(() => client.invalidateQueries({ queryKey: queryKeys.activities.dateSpan }));
 
       await waitFor(() => expect(result.current.hasNextPage).toBe(true));
       await act(async () => {
@@ -409,7 +452,7 @@ describe('engineBackedActivities', () => {
     });
 
     it('keeps paging when neither a census date nor a stored activity is known', async () => {
-      (activities.getFeedFilterBounds as jest.Mock).mockReturnValue(null);
+      (activities.getFeedDateSpan as jest.Mock).mockReturnValue(null);
       const { result } = await renderHook(() => useInfiniteActivities(), { wrapper });
       await waitFor(() => expect(result.current.data?.pageParams).toHaveLength(1));
       await act(async () => {

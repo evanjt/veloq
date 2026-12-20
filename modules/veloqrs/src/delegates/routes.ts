@@ -11,6 +11,7 @@ import type {
   FfiNearbyPlace,
   FfiRouteDetailData,
   FfiRoutePerformanceResult,
+  FfiRetiredCounts,
   FfiRoutesScreenData,
   FfiRoutesScreenQuery,
   FfiSectionPerformanceData,
@@ -144,6 +145,15 @@ export function getRoutesScreenData(
   // from a scroll, so it is held to the frame budget.
   const place = query.groupOffset === 0 && query.sectionOffset === 0 ? 'mount' : 'gesture';
   return host.timed('getRoutesScreenData', () => host.engine.routes().getScreenData(query), place);
+}
+
+/**
+ * How many sections the ledger retired and how many of those it archived, counted by the engine
+ * without building the retired list. Read from a mount, for the entry points to the retired screen.
+ */
+export function getRetiredCounts(host: DelegateHost): FfiRetiredCounts | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getRetiredCounts', () => host.engine.routes().getRetiredCounts(), 'mount');
 }
 
 /**

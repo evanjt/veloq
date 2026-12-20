@@ -443,3 +443,87 @@ fn a_hand_attached_ride_covering_part_of_a_section_holds_no_record_after_a_recou
     );
     assert_eq!(record_holder(&engine, "auto-line"), vec!["sprint"]);
 }
+
+/// Twenty sections, each crossed by three timed rides, with badges computed
+/// from scratch.
+fn twenty_sections() -> (PersistentEngine, Vec<String>) {
+    let engine = library(false);
+    let ids: Vec<String> = (0..20).map(|i| format!("piece-{i:02}")).collect();
+    for id in &ids {
+        engine
+            .db
+            .execute(
+                "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                    distance_meters, is_user_defined, version, created_at,
+                    bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng)
+                 VALUES (?, 'auto', ?, 'Ride', '[]', 400.0, 0, 1, '2026-01-01T00:00:00Z',
+                    46.2, 46.21, 7.3, 7.31)",
+                params![id, id],
+            )
+            .unwrap();
+        for (ride, _, _) in RIDES {
+            let lap = match ride {
+                "steady" => 120.0,
+                "tempo" => 100.0,
+                _ => 90.0,
+            };
+            engine
+                .db
+                .execute(
+                    "INSERT INTO section_activities (section_id, activity_id, direction,
+                        start_index, end_index, distance_meters, lap_time)
+                     VALUES (?, ?, 'same', 1, 8, 400.0, ?)",
+                    params![id, ride, lap],
+                )
+                .unwrap();
+        }
+    }
+    engine.refresh_section_rank_inputs();
+    engine.recompute_activity_indicators().unwrap();
+    (engine, ids)
+}
+
+/// Scenario: a ride lands on two of twenty sections and beats both records.
+/// Expected behaviour: the tail of the detection apply works out those two
+/// sections and no others, the table equals a whole pass, and a second tail
+/// with nothing new works out none.
+#[test]
+fn a_new_ride_on_two_of_twenty_sections_rewrites_those_two() {
+    use crate::persistence::indicators::take_sections_rewritten as rewritten;
+    let (mut engine, ids) = twenty_sections();
+    engine
+        .add_activity("late".into(), ride(), "Ride".into())
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE activities SET start_date = ? WHERE id = 'late'",
+            params![1_702_000_000],
+        )
+        .unwrap();
+    for id in [&ids[3], &ids[11]] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_activities (section_id, activity_id, direction,
+                    start_index, end_index, distance_meters, lap_time)
+                 VALUES (?, 'late', 'same', 1, 8, 400.0, 70.0)",
+                params![id],
+            )
+            .unwrap();
+    }
+    engine.refresh_section_rank_inputs();
+    rewritten();
+
+    engine.apply_sections_finalize();
+
+    assert_eq!(rewritten(), 2);
+    assert_eq!(record_holder(&engine, &ids[3]), vec!["late"]);
+    assert_eq!(record_holder(&engine, &ids[11]), vec!["late"]);
+    assert_eq!(record_holder(&engine, &ids[0]), vec!["sprint"]);
+    assert_current(&engine, "a detection tail");
+
+    rewritten();
+    engine.apply_sections_finalize();
+    assert_eq!(rewritten(), 0);
+}

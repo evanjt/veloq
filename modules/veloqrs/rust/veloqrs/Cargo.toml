@@ -311,6 +311,11 @@ path = "tests/coverage_backfill_memory.rs"
 
 # Standalone: installs a counting global allocator, which would count every other test's allocations.
 [[test]]
+name = "rank_peak_memory"
+path = "tests/rank_peak_memory.rs"
+
+# Standalone: installs a counting global allocator, which would count every other test's allocations.
+[[test]]
 name = "geojson_feature"
 path = "tests/geojson_feature.rs"
 

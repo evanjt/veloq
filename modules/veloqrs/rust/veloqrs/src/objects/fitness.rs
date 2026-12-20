@@ -69,6 +69,8 @@ impl FitnessManager {
     fn get_best_efforts_data(&self, days: f64) -> Result<crate::FfiBestEffortsData, VeloqError> {
         let days = crate::ffi_types::int_from_wire(days);
         let clock = crate::clock::Clock::now();
+        // A best a writer left unjudged is judged before it is shown.
+        crate::persistence::climb_bests::settle_before_read()?;
         with_reader_try(|conn| {
             crate::persistence::screens::pooled::best_efforts_data(conn, days, clock)
         })

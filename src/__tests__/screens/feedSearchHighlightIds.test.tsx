@@ -242,6 +242,24 @@ async function openFilterPanel() {
   await fireEvent(screen.getByTestId('native-header-search'), 'focus');
 }
 
+/**
+ * Types each text into the header search, then lets the search settle. The settle runs on
+ * a timer, so a loaded machine must not decide whether it lands inside a wait.
+ */
+async function typeSearch(...texts: string[]) {
+  jest.useFakeTimers();
+  try {
+    for (const text of texts) {
+      await fireEvent.changeText(screen.getByTestId('native-header-search'), text);
+    }
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+    });
+  } finally {
+    jest.useRealTimers();
+  }
+}
+
 async function renderFeed() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   const view = await render(
@@ -394,7 +412,7 @@ describe('feed search does not re-read the highlight bundle', () => {
     mockFeedData = { pages: [activities] };
     await view.rerenderFeed();
     await waitFor(() => expect(screen.getByTestId('card-a1').props.children).toBe('Renamed ride'));
-    await fireEvent.changeText(screen.getByTestId('native-header-search'), 'renamed');
+    await typeSearch('renamed');
     expect(screen.getByTestId('card-a1')).toBeTruthy();
   });
   it('asks the engine for the unfiltered feed and not again per keystroke', async () => {
@@ -405,10 +423,7 @@ describe('feed search does not re-read the highlight bundle', () => {
     expect(firstIds).toEqual(['a1', 'a2', 'a3']);
     const callsBeforeTyping = getActivityHighlightsBundle.mock.calls.length;
 
-    const input = screen.getByTestId('native-header-search');
-    for (const query of ['z', 'ze', 'zeb', 'zebr', 'zebra']) {
-      await fireEvent.changeText(input, query);
-    }
+    await typeSearch('z', 'ze', 'zeb', 'zebr', 'zebra');
 
     await waitFor(() => expect(screen.queryByTestId('card-a1')).toBeNull());
     expect(screen.getByTestId('card-a2')).toBeTruthy();
@@ -422,9 +437,9 @@ describe('feed search does not re-read the highlight bundle', () => {
       await waitFor(() => expect(getActivityHighlightsBundle).toHaveBeenCalled());
       const baseline = getActivityHighlightsBundle.mock.calls.length;
 
-      await fireEvent.changeText(screen.getByTestId('native-header-search'), 'zebra');
+      await typeSearch('zebra');
       await waitFor(() => expect(screen.queryByTestId('card-a1')).toBeNull());
-      await fireEvent.changeText(screen.getByTestId('native-header-search'), '');
+      await typeSearch('');
       await waitFor(() => expect(screen.getByTestId('card-a1')).toBeTruthy());
 
       await openFilterPanel();
@@ -440,11 +455,11 @@ describe('feed search does not re-read the highlight bundle', () => {
     await waitFor(() => expect(getActivityHighlightsBundle).toHaveBeenCalled());
     const baseline = getActivityHighlightsBundle.mock.calls.length;
 
-    await fireEvent.changeText(screen.getByTestId('native-header-search'), 'nothing matches this');
+    await typeSearch('nothing matches this');
     await waitFor(() => expect(screen.queryByTestId('card-a2')).toBeNull());
     expect(getActivityHighlightsBundle.mock.calls.length).toBe(baseline);
 
-    await fireEvent.changeText(screen.getByTestId('native-header-search'), 'ride');
+    await typeSearch('ride');
     await waitFor(() => expect(screen.getByTestId('card-a1')).toBeTruthy());
 
     expect(getActivityHighlightsBundle.mock.calls.length).toBe(baseline);
@@ -543,7 +558,7 @@ describe('a date range narrows the feed like a search or a sport chip', () => {
 
   it('clears a search and a chip that match nothing in one tap', async () => {
     await renderFeed();
-    await fireEvent.changeText(screen.getByTestId('native-header-search'), 'nothing matches this');
+    await typeSearch('nothing matches this');
     await openFilterPanel();
     await fireEvent.press(screen.getByTestId('home-filter-run'));
     await waitFor(() => expect(screen.getByTestId('home-empty-state')).toBeTruthy());

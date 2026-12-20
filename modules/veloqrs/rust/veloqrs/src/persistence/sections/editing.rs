@@ -489,7 +489,7 @@ impl PersistentEngine {
                 section_id
             ],
         )?;
-        Ok(())
+        geometry::store_start(&self.db, section_id, line)
     }
 
     /// Trim a section's bounds by slicing its polyline to the given index range.

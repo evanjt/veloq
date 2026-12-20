@@ -11,7 +11,11 @@ import { act, renderHook } from '@testing-library/react-native';
 
 import { SyncState } from 'veloqrs';
 import { getEngine } from '@/shared/native/engine';
-import { useDailyLimit, useStagedHistory } from '@/features/settings/hooks/useBackgroundJobs';
+import {
+  useDailyLimit,
+  useJobsList,
+  useStagedHistory,
+} from '@/features/settings/hooks/useBackgroundJobs';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/veloqrsStub').withOverrides(
@@ -28,6 +32,7 @@ jest.mock('@/shared/native/engine', () => ({
 
 const mockGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
 
+let listReads = 0;
 let dailyLimit: { used: number; perDay: number; resetsAtMs: number } | undefined;
 let stagedHistory: { done: number; total: number; daysToFinish?: number } | undefined;
 const listeners = new Map<string, Set<() => void>>();
@@ -35,7 +40,10 @@ const listeners = new Map<string, Set<() => void>>();
 function engine() {
   return {
     getSyncStatus: () => ({ state: SyncState.Idle, inFlight: 0, completed: 0, total: 0 }),
-    getJobsListData: () => ({ rows: [], history: [], dailyLimit, stagedHistory }),
+    getJobsListData: () => {
+      listReads += 1;
+      return { rows: [], history: [], dailyLimit, stagedHistory };
+    },
     subscribe: (event: string, callback: () => void) => {
       const forEvent = listeners.get(event) ?? new Set<() => void>();
       forEvent.add(callback);
@@ -48,6 +56,7 @@ function engine() {
 describe('jobs reads', () => {
   beforeEach(() => {
     listeners.clear();
+    listReads = 0;
     dailyLimit = undefined;
     stagedHistory = undefined;
     mockGetEngine.mockImplementation(() => engine());
@@ -72,12 +81,37 @@ describe('jobs reads', () => {
   });
 
   it("carries the staged cut's history progress, and none when the engine reports none", async () => {
-    expect(renderHook(() => useStagedHistory()).result.current).toBeNull();
+    const none = renderHook(() => useStagedHistory());
+    expect(none.result.current).toBeNull();
+    none.unmount();
     stagedHistory = { done: 412, total: 1840, daysToFinish: 3 };
     expect(renderHook(() => useStagedHistory()).result.current).toEqual({
       done: 412,
       total: 1840,
       daysToFinish: 3,
     });
+  });
+
+  it('takes one engine read per announcement however many readers are mounted', async () => {
+    const readers = [1, 2, 3].map(() => renderHook(() => useJobsList()));
+    const mounted = listReads;
+
+    await act(() => {
+      listeners.get('activities')?.forEach((callback) => callback());
+    });
+
+    expect(listReads - mounted).toBe(1);
+    readers.forEach((reader) => reader.unmount());
+  });
+
+  it('reads again when a reader mounts after every other has unmounted', async () => {
+    renderHook(() => useJobsList()).unmount();
+    const before = listReads;
+    dailyLimit = { used: 5, perDay: 800, resetsAtMs: Date.UTC(2026, 10, 9) };
+
+    const { result } = renderHook(() => useJobsList());
+
+    expect(listReads).toBeGreaterThan(before);
+    expect(result.current.dailyLimit?.used).toBe(5);
   });
 });

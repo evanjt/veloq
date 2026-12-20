@@ -21,6 +21,7 @@ import {
 } from '../components/section';
 import { RANGE_DAYS, type SectionTimeRange } from '../constants';
 import { useRouteDetailData } from '../hooks/useRouteDetailData';
+import { bumpDetailRefresh, useDetailRefreshKey } from '../lib/sharedDetailRead';
 import { useSectionCardReads } from '../hooks/useSectionCardReads';
 import { useRouteDetailPerformance } from '../hooks/useSectionDetailData';
 import { attemptBasis } from '../lib/attemptBasis';
@@ -178,8 +179,8 @@ export function RouteCalendarCard({
 }: DetailCalendarCardProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const [refreshKey, setRefreshKey] = useState(0);
-  const { data: detail, status } = useRouteDetailData(id, refreshKey);
+  const refreshKey = useDetailRefreshKey(id);
+  const { data: detail, status } = useRouteDetailData(id);
   const timeRange = rangeOf(range);
   const { data: performance } = useRouteDetailPerformance(
     id,
@@ -194,7 +195,7 @@ export function RouteCalendarCard({
       <DetailFallback
         isDark={isDark}
         status={status}
-        onRetry={() => setRefreshKey((key) => key + 1)}
+        onRetry={() => bumpDetailRefresh(id)}
         notFoundMessage={t('routeDetail.routeNotFound')}
       />
     );

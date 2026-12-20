@@ -232,6 +232,16 @@ impl RouteManager {
         })
     }
 
+    /// How many sections the ledger retired and how many of those it archived,
+    /// counted in SQL for the entry points to the retired screen.
+    fn get_retired_counts(&self) -> Result<crate::FfiRetiredCounts, VeloqError> {
+        with_reader(|conn| {
+            let (ledger, archived) =
+                crate::persistence::sections::history::pooled::retired_counts(conn);
+            crate::FfiRetiredCounts { ledger, archived }
+        })
+    }
+
     fn get_screen_data(
         &self,
         query: crate::FfiRoutesScreenQuery,

@@ -2,7 +2,7 @@
 //! pooled across the catalogue and within the section's sport, written
 //! back as columns beside the profile the detector computed.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::{Result as SqlResult, Row, params};
 use tracematch::{
@@ -203,7 +203,21 @@ impl PersistentEngine {
                         sport_rank_score = ?
                  WHERE id = ?"
             ))?;
+            let mut keep_measure = tx.prepare(
+                "INSERT OR REPLACE INTO section_rank_measures (section_id, inputs, apex, converge)
+                 VALUES (?, ?, ?, ?)",
+            )?;
             for r in ranked {
+                // A measure stands on the inputs its digest names, so one taken
+                // from a line redrawn since is kept and simply not matched.
+                if r.measure.fresh {
+                    keep_measure.execute(params![
+                        r.id,
+                        r.measure.inputs,
+                        r.measure.apex,
+                        r.measure.converge,
+                    ])?;
+                }
                 let Some(idx) = self.sections.iter().position(|s| {
                     s.id == r.id
                         && s.polyline.len() == r.polyline_len
@@ -231,6 +245,10 @@ impl PersistentEngine {
                 applied.push((idx, RankedSection { enrichment, ..r }));
             }
         }
+        tx.execute(
+            "DELETE FROM section_rank_measures WHERE section_id NOT IN (SELECT id FROM sections)",
+            [],
+        )?;
         tx.commit()?;
         let ranked: HashMap<usize, RankedSection> = applied.into_iter().collect();
         let indices: Vec<usize> = ranked.keys().copied().collect();
@@ -265,6 +283,7 @@ pub(crate) struct RankedSection {
     distance_meters: f64,
     enrichment: Enrichment,
     rank: RankFeatures,
+    measure: TrackMeasure,
 }
 
 impl RankPlan {
@@ -276,6 +295,12 @@ impl RankPlan {
     /// detector decides. Effort per pass is the pass's average heart rate as a
     /// percentile of the athlete's own activities in that sport; a pass
     /// without one sits at neutral.
+    ///
+    /// Only two features read a track, and each is measured section by
+    /// section, holding the tracks of that section's riders and of no other.
+    /// A section whose stored measure was taken from the same line, passes and
+    /// tracks is not measured again. The rest of the features are measured
+    /// over the whole catalogue at once, from the passes and dates alone.
     pub(crate) fn compute(mut self, conn: &rusqlite::Connection) -> SqlResult<Vec<RankedSection>> {
         for s in self.sections.iter_mut() {
             if lacks_profile(&s.enrichment) && s.polyline.len() >= 2 {
@@ -320,14 +345,16 @@ impl RankPlan {
             }
         }
 
-        let mut passes: HashMap<String, HashMap<String, Vec<RankTraversal>>> = HashMap::new();
+        // Riders in id order, so a section's features are summed in one order
+        // on every ranking and a stored measure is comparable with a new one.
+        let mut passes: HashMap<String, BTreeMap<String, Vec<RankTraversal>>> = HashMap::new();
         {
             let mut stmt = conn.prepare(&format!(
                 "SELECT sa.section_id, sa.activity_id, sa.direction, sa.start_index,
                         sa.end_index, sa.avg_hr
                  FROM section_activities sa JOIN sections s ON s.id = sa.section_id
                  WHERE sa.excluded = 0{}
-                 ORDER BY sa.section_id, sa.activity_id, sa.start_index",
+                 ORDER BY sa.section_id, sa.activity_id, sa.start_index, sa.end_index",
                 crate::persistence::records::complete_traversal_clause("sa", "s")
             ))?;
             for r in stmt.query_map([], |r| {
@@ -367,22 +394,8 @@ impl RankPlan {
             .values()
             .flat_map(|m| m.keys().map(String::as_str))
             .collect();
-        let mut tracks: HashMap<String, Vec<GpsPoint>> = HashMap::with_capacity(needed.len());
-        crate::persistence::activities::for_each_track_on(conn, &needed, |id, pts| {
-            tracks.insert(id.to_string(), pts.to_vec());
-        });
-        let outings: HashMap<String, RankOuting> = tracks
-            .iter()
-            .map(|(id, pts)| {
-                (
-                    id.clone(),
-                    RankOuting {
-                        date: meta.get(id).and_then(|m| m.1.as_deref()),
-                        points: pts,
-                    },
-                )
-            })
-            .collect();
+        let stored_tracks = stored_track_sizes(conn, &needed)?;
+        let measures = self.measures(conn, &passes, &meta, &stored_tracks)?;
 
         let candidates: Vec<RankCandidate> = self
             .sections
@@ -391,24 +404,31 @@ impl RankPlan {
                 id: &s.id,
                 polyline: &s.polyline,
                 distance_meters: s.distance_meters,
-                members: passes
-                    .get(&s.id)
-                    .map(|by_activity| {
-                        by_activity
-                            .iter()
-                            .map(|(aid, traversals)| RankMember {
-                                activity_id: aid,
-                                traversals: traversals.clone(),
-                            })
-                            .collect()
-                    })
-                    .unwrap_or_default(),
+                members: passes.get(&s.id).map(rank_members).unwrap_or_default(),
             })
             .collect();
-        let proximity = self.proximity;
-        // Measuring the features is the whole cost of ranking, and the pooled
-        // and per-sport scores are two percentiles over the same measurements.
-        let measured = tracematch::rank_features(&candidates, &outings, proximity, None);
+        // Every rider with a stored track, by date and with no points: the
+        // dates decide the months, the recency and the newest outing the
+        // recency counts from, and no feature they feed reads a point.
+        let dated: HashMap<String, RankOuting> = stored_tracks
+            .keys()
+            .map(|id| {
+                (
+                    (*id).to_string(),
+                    RankOuting {
+                        date: meta.get(*id).and_then(|m| m.1.as_deref()),
+                        points: &[],
+                    },
+                )
+            })
+            .collect();
+        // The pooled and per-sport scores are two percentiles over the same
+        // measurements, so the features are measured once for both.
+        let mut measured = tracematch::rank_features(&candidates, &dated, self.proximity, None);
+        for ((_, f), m) in measured.iter_mut().zip(&measures) {
+            f.apex = m.apex;
+            f.converge = m.converge;
+        }
         let features: HashMap<&str, &RankFeatures> =
             measured.iter().map(|(id, f)| (id.as_str(), f)).collect();
 
@@ -437,7 +457,8 @@ impl RankPlan {
         Ok(self
             .sections
             .iter()
-            .map(|s| {
+            .zip(measures)
+            .map(|(s, measure)| {
                 let mut rank = pooled.get(&s.id).cloned().unwrap_or_default();
                 rank.sport_score = sport_scores.get(&s.id).copied().unwrap_or(rank.score);
                 RankedSection {
@@ -446,10 +467,256 @@ impl RankPlan {
                     distance_meters: s.distance_meters,
                     enrichment: s.enrichment.clone(),
                     rank,
+                    measure,
                 }
             })
             .collect())
     }
+
+    /// The track measures of every section, in section order: the stored one
+    /// where it was taken from the same inputs, else one taken now.
+    ///
+    /// A section is measured holding its own riders' tracks. A track stays
+    /// read while a section still to be measured is ridden by it, and the
+    /// lot is let go once more than [`HELD_TRACK_POINTS`] are held, so the
+    /// peak is bounded by that and one section's riders, never by the
+    /// library.
+    fn measures(
+        &self,
+        conn: &rusqlite::Connection,
+        passes: &HashMap<String, BTreeMap<String, Vec<RankTraversal>>>,
+        meta: &HashMap<String, (String, Option<String>)>,
+        stored_tracks: &HashMap<&str, (i64, i64)>,
+    ) -> SqlResult<Vec<TrackMeasure>> {
+        let no_riders = BTreeMap::new();
+        let riders = |s: &RankSection| passes.get(&s.id).unwrap_or(&no_riders);
+        let stored = stored_measures(conn)?;
+        let mut out: Vec<TrackMeasure> = Vec::with_capacity(self.sections.len());
+        let mut owed: Vec<usize> = Vec::new();
+        for (idx, s) in self.sections.iter().enumerate() {
+            let inputs = measure_inputs(s, riders(s), stored_tracks, self.proximity);
+            match stored.get(s.id.as_str()) {
+                Some(m) if m.inputs == inputs => out.push(TrackMeasure {
+                    fresh: false,
+                    ..m.clone()
+                }),
+                _ => {
+                    out.push(TrackMeasure {
+                        inputs,
+                        apex: 0.0,
+                        converge: 0.0,
+                        fresh: true,
+                    });
+                    owed.push(idx);
+                }
+            }
+        }
+
+        // Sections on the same ground in turn, so a rider shared by
+        // neighbours is read once while the shelf has room.
+        owed.sort_by_key(|&idx| (ground_cell(&self.sections[idx].polyline), idx));
+        let mut rides_left: HashMap<&str, usize> = HashMap::new();
+        for &idx in &owed {
+            for aid in riders(&self.sections[idx]).keys() {
+                *rides_left.entry(aid.as_str()).or_default() += 1;
+            }
+        }
+        let mut shelf: HashMap<&str, Vec<GpsPoint>> = HashMap::new();
+        let mut held_points = 0usize;
+        for idx in owed {
+            let s = &self.sections[idx];
+            let by_activity = riders(s);
+            for aid in by_activity.keys() {
+                let aid = aid.as_str();
+                if shelf.contains_key(aid) || !stored_tracks.contains_key(aid) {
+                    continue;
+                }
+                let points = match crate::persistence::codec::read_track(conn, aid) {
+                    crate::persistence::codec::TrackRead::Present(points) => points,
+                    _ => Vec::new(),
+                };
+                held_points += points.len();
+                shelf.insert(aid, points);
+            }
+            let outings: HashMap<String, RankOuting> = by_activity
+                .keys()
+                .filter_map(|aid| {
+                    let points = shelf.get(aid.as_str())?;
+                    Some((
+                        aid.clone(),
+                        RankOuting {
+                            date: meta.get(aid).and_then(|m| m.1.as_deref()),
+                            points,
+                        },
+                    ))
+                })
+                .collect();
+            let candidate = RankCandidate {
+                id: &s.id,
+                polyline: &s.polyline,
+                distance_meters: s.distance_meters,
+                members: rank_members(by_activity),
+            };
+            let features = tracematch::rank_features(
+                std::slice::from_ref(&candidate),
+                &outings,
+                self.proximity,
+                None,
+            );
+            drop(outings);
+            if let Some((_, f)) = features.first() {
+                out[idx].apex = f.apex;
+                out[idx].converge = f.converge;
+            }
+            SECTIONS_MEASURED.with(|n| n.set(n.get() + 1));
+
+            for aid in by_activity.keys() {
+                let aid = aid.as_str();
+                let left = rides_left.get_mut(aid).map_or(0, |n| {
+                    *n -= 1;
+                    *n
+                });
+                if left == 0
+                    && let Some(points) = shelf.remove(aid)
+                {
+                    held_points -= points.len();
+                }
+            }
+            if held_points > HELD_TRACK_POINTS {
+                shelf.clear();
+                held_points = 0;
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// A section's riders as ranking reads them, in id order.
+fn rank_members(riders: &BTreeMap<String, Vec<RankTraversal>>) -> Vec<RankMember<'_>> {
+    riders
+        .iter()
+        .map(|(aid, traversals)| RankMember {
+            activity_id: aid,
+            traversals: traversals.clone(),
+        })
+        .collect()
+}
+
+/// The track points ranking holds at once across sections: about 8 MB of
+/// fixes. One section's riders are held whatever their size.
+const HELD_TRACK_POINTS: usize = 250_000;
+
+thread_local! {
+    /// Sections measured from their riders' tracks on this thread, a work
+    /// counter for the tests that hold a ranking to measuring only what
+    /// changed.
+    static SECTIONS_MEASURED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many sections this thread has measured from tracks.
+#[cfg(test)]
+pub(crate) fn sections_measured_on_this_thread() -> usize {
+    SECTIONS_MEASURED.with(std::cell::Cell::get)
+}
+
+/// The two features of a section that read its riders' tracks, and the digest
+/// of what they were measured from.
+#[derive(Clone)]
+pub(crate) struct TrackMeasure {
+    inputs: Vec<u8>,
+    apex: f64,
+    converge: f64,
+    /// Measured by this ranking, so owed a write.
+    fresh: bool,
+}
+
+/// The point count and byte length of each stored track among `wanted`. A
+/// ride with a stored track is one ranking dates, and its size stands for the
+/// track in a measure's digest.
+fn stored_track_sizes<'a>(
+    conn: &rusqlite::Connection,
+    wanted: &HashSet<&'a str>,
+) -> SqlResult<HashMap<&'a str, (i64, i64)>> {
+    let mut stmt =
+        conn.prepare("SELECT activity_id, point_count, length(track_data) FROM gps_tracks")?;
+    let mut out = HashMap::with_capacity(wanted.len());
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let id: String = row.get(0)?;
+        if let Some(&id) = wanted.get(id.as_str()) {
+            out.insert(id, (row.get(1)?, row.get(2)?));
+        }
+    }
+    Ok(out)
+}
+
+/// The measures earlier rankings stored, by section.
+fn stored_measures(conn: &rusqlite::Connection) -> SqlResult<HashMap<String, TrackMeasure>> {
+    let mut stmt =
+        conn.prepare("SELECT section_id, inputs, apex, converge FROM section_rank_measures")?;
+    stmt.query_map([], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            TrackMeasure {
+                inputs: r.get(1)?,
+                apex: r.get(2)?,
+                converge: r.get(3)?,
+                fresh: false,
+            },
+        ))
+    })?
+    .collect()
+}
+
+/// The digest of everything a section's track measures read: the proximity,
+/// the line's positions, and for each rider in id order its passes' indices
+/// and its stored track's size.
+fn measure_inputs(
+    s: &RankSection,
+    riders: &BTreeMap<String, Vec<RankTraversal>>,
+    stored_tracks: &HashMap<&str, (i64, i64)>,
+    proximity: f64,
+) -> Vec<u8> {
+    fn word(digest: &mut crate::remote::digest::Sha256Stream, v: u64) {
+        digest.update(&v.to_le_bytes());
+    }
+    let mut digest = crate::remote::digest::Sha256Stream::new();
+    word(&mut digest, proximity.to_bits());
+    word(&mut digest, s.polyline.len() as u64);
+    for p in &s.polyline {
+        word(&mut digest, p.latitude.to_bits());
+        word(&mut digest, p.longitude.to_bits());
+    }
+    word(&mut digest, riders.len() as u64);
+    for (aid, traversals) in riders {
+        word(&mut digest, aid.len() as u64);
+        digest.update(aid.as_bytes());
+        match stored_tracks.get(aid.as_str()) {
+            Some(&(points, bytes)) => {
+                word(&mut digest, 1);
+                word(&mut digest, points as u64);
+                word(&mut digest, bytes as u64);
+            }
+            None => word(&mut digest, 0),
+        }
+        word(&mut digest, traversals.len() as u64);
+        for t in traversals {
+            word(&mut digest, t.start as u64);
+            word(&mut digest, t.end as u64);
+        }
+    }
+    digest.finish().to_vec()
+}
+
+/// A tenth of a degree square holding the line's first point, so sections on
+/// the same ground are measured one after another.
+fn ground_cell(polyline: &[GpsPoint]) -> (i64, i64) {
+    polyline.first().map_or((0, 0), |p| {
+        (
+            (p.latitude * 10.0).floor() as i64,
+            (p.longitude * 10.0).floor() as i64,
+        )
+    })
 }
 
 /// The `is_lift` column of the enrichment write, as SQL.
@@ -488,6 +755,13 @@ impl PersistentEngine {
         self.edit_section(section_id, |section| section.enrichment.is_lift = is_lift);
         self.invalidate_section_cache(section_id);
         Ok(())
+    }
+
+    /// Rank the catalogue now on the caller's lock, as a detection apply does,
+    /// so a test can read what one ranking costs without a detection run.
+    #[doc(hidden)]
+    pub fn rank_catalogue_for_test(&mut self) -> Result<(), String> {
+        self.rank_catalogue().map_err(|e| e.to_string())
     }
 
     /// Run the enrichment pass's `is_lift` write alone, with the detector's
@@ -654,6 +928,219 @@ mod tests {
         assert_eq!(current.recency_days, original.recency_days);
         assert_eq!(current.converge, original.converge);
         assert_eq!(current.apex, original.apex);
+    }
+
+    /// A ride of 300 fixes heading north from `origin`, a lane to the east of
+    /// it per `lane`.
+    fn ride_from(origin: (f64, f64), lane: u32) -> Vec<GpsPoint> {
+        (0..300)
+            .map(|i| GpsPoint {
+                latitude: origin.0 + f64::from(i) * 0.0001,
+                longitude: origin.1 + f64::from(lane) * 0.000_02,
+                elevation: Some(400.0 + f64::from(i % 40)),
+            })
+            .collect()
+    }
+
+    /// Sections on three separate grounds, each cut from a different stretch
+    /// of the rides that pass it, with the passes each holds.
+    const GROUNDS: [(&str, (f64, f64), usize); 3] = [
+        ("g0", (46.0, 7.0), 40),
+        ("g1", (46.5, 7.5), 120),
+        ("g2", (47.0, 8.0), 200),
+    ];
+
+    /// Store a ride over `ground` dated `start`, passing its section.
+    fn ride_over(engine: &mut PersistentEngine, ground: usize, id: &str, lane: u32, start: i64) {
+        let (section, origin, from) = GROUNDS[ground];
+        engine
+            .add_activity(id.to_string(), ride_from(origin, lane), "Ride".to_string())
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "UPDATE activities SET start_date = ? WHERE id = ?",
+                params![start, id],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_activities (section_id, activity_id, direction,
+                    start_index, end_index, distance_meters)
+                 VALUES (?, ?, 'same', ?, ?, 1000.0)",
+                params![
+                    section,
+                    id,
+                    i64::try_from(from).unwrap(),
+                    i64::try_from(from + 59).unwrap()
+                ],
+            )
+            .unwrap();
+    }
+
+    fn engine_on_three_grounds(dir: &std::path::Path) -> PersistentEngine {
+        let mut engine = PersistentEngine::new(dir.join("grounds.db").to_str().unwrap()).unwrap();
+        for (section, origin, from) in GROUNDS {
+            let cut = &ride_from(origin, 0)[from..from + 60];
+            engine
+                .db
+                .execute(
+                    "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                        distance_meters, is_user_defined, version, created_at,
+                        bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng)
+                     VALUES (?, 'auto', ?, 'Ride', ?, 1000.0, 0, 1, '2026-01-01T00:00:00Z',
+                        ?, ?, ?, ?)",
+                    params![
+                        section,
+                        section,
+                        serde_json::to_string(cut).unwrap(),
+                        cut[0].latitude,
+                        cut[59].latitude,
+                        origin.1,
+                        origin.1
+                    ],
+                )
+                .unwrap();
+        }
+        let day = 86_400;
+        for (n, ground) in [0, 0, 1, 1, 1, 2, 2].into_iter().enumerate() {
+            let n = u32::try_from(n).unwrap();
+            ride_over(
+                &mut engine,
+                ground,
+                &format!("r{n}"),
+                n,
+                1_767_225_600 + i64::from(n) * 9 * day,
+            );
+        }
+        engine.load_sections().unwrap();
+        engine
+    }
+
+    /// Every visible section's pooled score, by id, from one ranking over the
+    /// whole library at once with every rider's track held.
+    fn whole_library_scores(engine: &PersistentEngine) -> Vec<(String, f64)> {
+        let mut by_section: BTreeMap<String, Vec<(String, usize, usize)>> = BTreeMap::new();
+        let mut stmt = engine
+            .db
+            .prepare(
+                "SELECT section_id, activity_id, start_index, end_index FROM section_activities",
+            )
+            .unwrap();
+        for row in stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .unwrap()
+        {
+            let (sid, aid, start, end): (String, String, i64, i64) = row.unwrap();
+            let index = |i: i64| usize::try_from(i).unwrap();
+            by_section
+                .entry(sid)
+                .or_default()
+                .push((aid, index(start), index(end)));
+        }
+        let mut tracks: HashMap<String, (Option<String>, Vec<GpsPoint>)> = HashMap::new();
+        for (aid, _, _) in by_section.values().flatten() {
+            let start: i64 = engine
+                .db
+                .query_row(
+                    "SELECT start_date FROM activities WHERE id = ?",
+                    [aid],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            let points = crate::persistence::codec::read_track(&engine.db, aid)
+                .points()
+                .to_vec();
+            tracks.insert(aid.clone(), (Some(iso_date(start)), points));
+        }
+        let outings: HashMap<String, RankOuting> = tracks
+            .iter()
+            .map(|(id, (date, points))| {
+                (
+                    id.clone(),
+                    RankOuting {
+                        date: date.as_deref(),
+                        points,
+                    },
+                )
+            })
+            .collect();
+        let candidates: Vec<RankCandidate> = engine
+            .sections
+            .iter()
+            .map(|s| {
+                let mut riders = by_section.get(&s.id).cloned().unwrap_or_default();
+                riders.sort();
+                RankCandidate {
+                    id: &s.id,
+                    polyline: &s.polyline,
+                    distance_meters: s.distance_meters,
+                    members: riders
+                        .iter()
+                        .map(|(aid, start, end)| RankMember {
+                            activity_id: tracks.get_key_value(aid).unwrap().0,
+                            traversals: vec![RankTraversal {
+                                start: *start,
+                                end: *end,
+                                direction: Direction::Same,
+                                effort: None,
+                            }],
+                        })
+                        .collect(),
+                }
+            })
+            .collect();
+        let mut scored = tracematch::rank(
+            &candidates,
+            &outings,
+            engine.section_config.proximity_threshold,
+            None,
+        );
+        scored.sort_by(|a, b| a.0.cmp(&b.0));
+        scored.into_iter().map(|(id, f)| (id, f.score)).collect()
+    }
+
+    fn pooled_scores(engine: &PersistentEngine) -> Vec<(String, f64)> {
+        scores(engine)
+            .into_iter()
+            .map(|(id, r)| (id, r.expect("a ranked section").0))
+            .collect()
+    }
+
+    /// Scenario: three sections on separate ground are ranked, then one new
+    /// ride passes one of them and the catalogue is ranked again.
+    ///
+    /// Expected behaviour: each ranking's scores are the scores of one pass
+    /// over the whole library holding every track, to the last bit. The
+    /// second measures only the section the new ride crosses, and a ranking
+    /// that has lost every stored measure measures all three again and scores
+    /// the same.
+    #[test]
+    fn a_new_ride_measures_only_its_sections_and_ranks_as_the_whole_library_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut engine = engine_on_three_grounds(dir.path());
+
+        let before = sections_measured_on_this_thread();
+        engine.rank_catalogue().unwrap();
+        assert_eq!(sections_measured_on_this_thread() - before, 3);
+        assert_eq!(pooled_scores(&engine), whole_library_scores(&engine));
+
+        ride_over(&mut engine, 1, "r9", 9, 1_767_225_600 + 200 * 86_400);
+        let before = sections_measured_on_this_thread();
+        engine.rank_catalogue().unwrap();
+        assert_eq!(sections_measured_on_this_thread() - before, 1);
+        let incremental = pooled_scores(&engine);
+        assert_eq!(incremental, whole_library_scores(&engine));
+
+        engine
+            .db
+            .execute("DELETE FROM section_rank_measures", [])
+            .unwrap();
+        let before = sections_measured_on_this_thread();
+        engine.rank_catalogue().unwrap();
+        assert_eq!(sections_measured_on_this_thread() - before, 3);
+        assert_eq!(pooled_scores(&engine), incremental);
     }
 
     #[test]

@@ -278,7 +278,7 @@ describe('detectionSettings', () => {
     });
 
     describe('the retired sections row', () => {
-      const mockedRead = routes.getRoutesScreenData as unknown as jest.Mock;
+      const mockedRead = routes.getRetiredCounts as unknown as jest.Mock;
 
       beforeEach(() => {
         mockedRead.mockReset();
@@ -288,7 +288,7 @@ describe('detectionSettings', () => {
       vaultIt(
         'stays in place but disabled, saying none retired, while the library retired nothing',
         async () => {
-          mockedRead.mockReturnValue({ ledgerRetiredCount: 0 });
+          mockedRead.mockReturnValue({ ledger: 0, archived: 0 });
           const tree = await render(<DetectionSettingsScreen />);
 
           const row = tree.getByTestId('retired-sections-row');
@@ -300,7 +300,7 @@ describe('detectionSettings', () => {
       );
 
       vaultIt('shows the count and opens the retired sections once some retired', async () => {
-        mockedRead.mockReturnValue({ ledgerRetiredCount: 2 });
+        mockedRead.mockReturnValue({ ledger: 2, archived: 0 });
         const tree = await render(<DetectionSettingsScreen />);
 
         const row = tree.getByTestId('retired-sections-row');

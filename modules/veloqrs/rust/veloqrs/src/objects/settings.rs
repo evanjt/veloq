@@ -111,8 +111,46 @@ impl SettingsManager {
     }
 
     /// The fixed export privacy facts shown when backup settings opens.
+    /// Its `suggestion` is left empty: `export_home_suggestion` answers it for
+    /// the sheet that offers it.
     fn backup_screen_data(&self) -> Result<crate::FfiBackupScreenData, VeloqError> {
-        with_reader(crate::persistence::screens::backup_screen_data)?
+        with_reader(|conn| crate::persistence::screens::backup_screen_data_with(conn, false))?
+    }
+
+    /// When the last backup ran, in milliseconds since the epoch, or nothing
+    /// before the first.
+    fn last_backup_at(&self) -> Result<Option<f64>, VeloqError> {
+        with_reader(crate::persistence::screens::last_backup_at)?
+    }
+
+    /// The scopes a backup carries beside the metadata record.
+    fn backup_scopes(&self) -> Result<Vec<crate::persistence::tables::FfiBackupScope>, VeloqError> {
+        with_reader(crate::persistence::screens::backup_scopes)?
+    }
+
+    /// The id of the running backup for `cancel_run`, or nothing running. Read
+    /// from the job, not the database.
+    fn running_backup_run(&self) -> Option<f64> {
+        crate::objects::record_backup_run().map(|run| run as f64)
+    }
+
+    /// Where the athlete's rides start and finish most often, for the sheet
+    /// that offers it as the export home. None when a home is set or there is
+    /// too little to cluster.
+    fn export_home_suggestion(
+        &self,
+    ) -> Result<Option<crate::persistence::SuggestedHome>, VeloqError> {
+        with_reader(|conn| {
+            let setting = |key| crate::persistence::settings::setting_from(conn, key);
+            let set =
+                setting("__export_home_lat")?.is_some() && setting("__export_home_lng")?.is_some();
+            Ok::<_, rusqlite::Error>(if set {
+                None
+            } else {
+                crate::persistence::export::suggest_export_home_from(conn)
+            })
+        })?
+        .map_err(|error| VeloqError::database(error.to_string()))
     }
 
     /// Turn one backup scope on or off for this install. Metadata is in every

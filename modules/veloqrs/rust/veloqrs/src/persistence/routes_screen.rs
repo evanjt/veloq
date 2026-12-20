@@ -32,15 +32,20 @@ pub(super) fn routes_screen_data(
     let section_page = pooled_route_section_page(conn, &query, now_wall);
     let activity_count = activities::pooled::activity_count(conn).unwrap_or(0);
     let (section_length_min_m, section_length_max_m) = section_length_bounds(conn);
-    let route_bounds = route_catalogue_bounds(conn, query.min_group_activity_count);
+    // The filters are drawn over the head read's ranges, and the screen keeps
+    // them while it pages, so a later page does not work them out again.
+    let route_bounds = if query.group_offset == 0 && query.section_offset == 0 {
+        read_cache::route_bounds(conn, query.min_group_activity_count, || {
+            route_catalogue_bounds(conn, query.min_group_activity_count)
+        })
+    } else {
+        RouteBounds::default()
+    };
     let (group_empty_reason, section_empty_reason) =
         catalogue_empty_reasons(conn, query.min_group_activity_count);
-    // The graveyard the retired screen lists, read once and shared by its two
-    // figures: the ledger's whole retired list, and of it the subset that the
-    // cutover or a record restore archived.
-    let retired = sections::history::pooled::retired_sections(conn);
-    let ledger_retired_count = retired.len() as u32;
-    let archived_retired_count = sections::history::pooled::archived_retired_count(conn, &retired);
+    // The retired screen's two figures, counted without building the list.
+    let (ledger_retired_count, archived_retired_count) =
+        sections::history::pooled::retired_counts(conn);
     crate::FfiRoutesScreenData {
         activity_count,
         group_count: group_page.total_count,
@@ -93,7 +98,8 @@ fn section_length_bounds(conn: &Connection) -> (Option<f64>, Option<f64>) {
 /// What the route filters are drawn over: every route the minimum leaves,
 /// whatever the sport, search or filters, so a range the athlete drags does
 /// not move as they drag it.
-struct RouteBounds {
+#[derive(Clone, Default)]
+pub(crate) struct RouteBounds {
     length_m: Option<(f64, f64)>,
     usual_time_s: Option<(f64, f64)>,
     families: Vec<crate::FfiSportFamily>,
@@ -196,6 +202,44 @@ fn usual_time(
         n if n % 2 == 1 => Some(times[mid] as f64),
         _ => Some((times[mid - 1] + times[mid]) as f64 / 2.0),
     }
+}
+
+/// The moving time of a route's best attempt, by the rules the route's own
+/// record keeps: one sport (a route ridden in two has no best), the forward
+/// direction before the reverse, and only attempts within the usual distance
+/// band of their sport and direction. A partial match never counts.
+fn best_time(attempts: &[routes::pooled::RouteAttempt]) -> Option<i64> {
+    use std::collections::HashMap;
+    let mut timed = attempts
+        .iter()
+        .filter(|a| a.moving_time > 0 && a.distance > 0.0);
+    let sport = &timed.next()?.sport_type;
+    if !attempts
+        .iter()
+        .filter(|a| a.moving_time > 0 && a.distance > 0.0)
+        .all(|a| &a.sport_type == sport)
+    {
+        return None;
+    }
+    let mut buckets: HashMap<tracematch::Direction, Vec<&routes::pooled::RouteAttempt>> =
+        HashMap::new();
+    for attempt in attempts
+        .iter()
+        .filter(|a| a.moving_time > 0 && a.distance > 0.0)
+    {
+        buckets.entry(attempt.direction).or_default().push(attempt);
+    }
+    let fastest = |direction| {
+        let own = buckets.get(&direction)?;
+        let distances: Vec<f64> = own.iter().map(|a| a.distance).collect();
+        own.iter()
+            .zip(crate::persistence::records::counted_for_route_record(
+                sport, &distances,
+            ))
+            .filter_map(|(a, counted)| counted.then_some(a.moving_time))
+            .min()
+    };
+    fastest(tracematch::Direction::Same).or_else(|| fastest(tracematch::Direction::Reverse))
 }
 
 /// Whether one attempt is in a chosen sport family and a chosen month, which
@@ -538,14 +582,10 @@ fn pooled_group_rows(
                 distance_meters: g.distance_meters,
                 encoded_polyline,
                 sport_types: g.sport_types,
-                best_time: fitness::performances::route_performances_of(
-                    conn,
-                    &g.group_id,
-                    None,
-                    None,
-                )
-                .best
-                .map(|p| p.moving_time as f64),
+                best_time: attempts
+                    .get(&g.group_id)
+                    .and_then(|own| best_time(own))
+                    .map(|time| time as f64),
                 usual_time_s: attempts
                     .get(&g.group_id)
                     .and_then(|own| usual_time(own, &families)),

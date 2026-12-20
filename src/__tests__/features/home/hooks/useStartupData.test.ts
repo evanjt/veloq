@@ -508,6 +508,29 @@ describe('useStartupData.deferredBundle', () => {
       expect(engineUseStartupDataDeferredBundle.getStartupData).toHaveBeenCalledTimes(2);
     });
 
+    it('reads the bundle once when a settle, wellness and an open land before the read runs', async () => {
+      const handlers = new Map<string, (payload?: unknown) => void>();
+      engineUseStartupDataDeferredBundle.subscribe.mockImplementation(
+        (event: string, cb: (payload?: unknown) => void) => {
+          handlers.set(event, cb);
+          return () => {};
+        }
+      );
+      const { result } = await renderHook(() => useStartupData(['a']));
+      await flushInteractions();
+      expect(result.current.data).not.toBeNull();
+      const before = engineUseStartupDataDeferredBundle.getStartupData.mock.calls.length;
+
+      await act(() => {
+        handlers.get('syncSettled')?.();
+        handlers.get('bodyStored')?.({ kind: 'wellness' });
+        result.current.refresh();
+      });
+      await flushInteractions();
+
+      expect(engineUseStartupDataDeferredBundle.getStartupData.mock.calls.length - before).toBe(1);
+    });
+
     it('keeps the last bundle on screen while the next read is pending', async () => {
       const { result, rerender } = await renderHook(
         ({ ids }: { ids: string[] }) => useStartupData(ids),

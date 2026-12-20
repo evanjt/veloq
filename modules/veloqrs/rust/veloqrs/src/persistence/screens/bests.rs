@@ -33,7 +33,23 @@ pub(crate) const SWIM_CHECKPOINTS: [(f64, crate::FfiBestEffortKind); 5] = [
 ];
 
 /// The climbing families the screen ranks, named by their base sport.
-pub(super) const CLIMB_SPORTS: [&str; 2] = ["Ride", "Run"];
+pub(crate) const CLIMB_SPORTS: [&str; 2] = ["Ride", "Run"];
+
+#[cfg(test)]
+thread_local! {
+    static CLIMB_ROW_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many times this thread has read a family's climb rows.
+#[cfg(test)]
+pub(crate) fn climb_row_reads() -> usize {
+    CLIMB_ROW_READS.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+pub(crate) fn reset_climb_row_reads() {
+    CLIMB_ROW_READS.with(|count| count.set(0));
+}
 
 /// A curve sample stands for a duration checkpoint only within a second of it.
 pub(super) const DURATION_TOLERANCE_S: f64 = 1.0;
@@ -134,6 +150,60 @@ pub(crate) fn pace_bests(
         .collect()
 }
 
+/// The best window per stored length in each of `sinces`, with the activity
+/// holding it, for one climbing family. Each entry is the period from that
+/// start (all time for `None`) to `until`. The family's rows are read once,
+/// whatever the number of periods, and a tie goes to the lowest activity id.
+pub(crate) fn climb_best_windows(
+    conn: &rusqlite::Connection,
+    sport: &str,
+    sinces: &[Option<i64>],
+    until: Option<i64>,
+) -> rusqlite::Result<Vec<std::collections::HashMap<u32, (f64, String)>>> {
+    let family = crate::sport::climbing_family(sport);
+    let sql = format!(
+        "SELECT b.window_s, b.vam, b.activity_id, a.start_date
+         FROM activity_climb_bests b
+         JOIN activities a ON a.id = b.activity_id
+         LEFT JOIN activity_metrics am ON am.activity_id = a.id
+         JOIN gps_tracks g ON g.activity_id = b.activity_id
+         WHERE {} IN ({}) AND (?1 IS NULL OR a.start_date <= ?1)
+           AND g.elevation_source IN ({}, {}) AND b.window_s != {}
+         ORDER BY b.activity_id",
+        crate::persistence::records::activity_sport_sql(),
+        crate::sport::sql_list(&family),
+        crate::persistence::ELEVATION_SOURCE_DEVICE,
+        crate::persistence::ELEVATION_SOURCE_RECORDED,
+        crate::persistence::climb_bests::NO_WINDOW_S
+    );
+    #[cfg(test)]
+    CLIMB_ROW_READS.with(|count| count.set(count.get() + 1));
+    let mut best: Vec<std::collections::HashMap<u32, (f64, String)>> =
+        vec![std::collections::HashMap::new(); sinces.len()];
+    let mut stmt = conn.prepare_cached(&sql)?;
+    let rows = stmt.query_map(rusqlite::params![until], |row| {
+        Ok((
+            row.get::<_, u32>(0)?,
+            row.get::<_, f64>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, Option<i64>>(3)?,
+        ))
+    })?;
+    for row in rows {
+        let (window_s, vam, activity_id, start) = row?;
+        if !vam.is_finite() {
+            continue;
+        }
+        for (since, held) in sinces.iter().zip(best.iter_mut()) {
+            let inside = since.is_none_or(|since| start.is_some_and(|start| start >= since));
+            if inside && held.get(&window_s).is_none_or(|(top, _)| vam > *top) {
+                held.insert(window_s, (vam, activity_id.clone()));
+            }
+        }
+    }
+    Ok(best)
+}
+
 /// One climbing family's best window per stored length over the period, each
 /// with the activity holding it. The rows are kept per activity by the climb
 /// writer, so this is a maximum per length and decodes no track.
@@ -146,23 +216,6 @@ pub(super) fn climb_bests(
     use crate::metrics::vertical_power::{CLIMB_WINDOWS_S, watts_per_kg_of_vam};
 
     let family = crate::sport::climbing_family(sport);
-    // SQLite takes the bare `activity_id` from the row holding the maximum.
-    let sql = format!(
-        "SELECT b.window_s, MAX(b.vam), b.activity_id
-         FROM activity_climb_bests b
-         JOIN activities a ON a.id = b.activity_id
-         LEFT JOIN activity_metrics am ON am.activity_id = a.id
-         JOIN gps_tracks g ON g.activity_id = b.activity_id
-         WHERE {} IN ({}) AND (?1 IS NULL OR a.start_date >= ?1)
-           AND (?2 IS NULL OR a.start_date <= ?2)
-           AND g.elevation_source IN ({}, {}) AND b.window_s != {}
-         GROUP BY b.window_s",
-        crate::persistence::records::activity_sport_sql(),
-        crate::sport::sql_list(&family),
-        crate::persistence::ELEVATION_SOURCE_DEVICE,
-        crate::persistence::ELEVATION_SOURCE_RECORDED,
-        crate::persistence::climb_bests::NO_WINDOW_S
-    );
     // A track with no elevation names no series. One fetched with elevation
     // and no series named is owed its name, so it is not without elevation.
     let excluded_sql = format!(
@@ -181,21 +234,7 @@ pub(super) fn climb_bests(
     let source_excluded: i64 = conn
         .prepare_cached(&excluded_sql)?
         .query_row(rusqlite::params![since, until], |row| row.get(0))?;
-    let mut best_by_window = std::collections::HashMap::new();
-    let mut stmt = conn.prepare_cached(&sql)?;
-    let rows = stmt.query_map(rusqlite::params![since, until], |row| {
-        Ok((
-            row.get::<_, u32>(0)?,
-            row.get::<_, f64>(1)?,
-            row.get::<_, String>(2)?,
-        ))
-    })?;
-    for row in rows {
-        let (window_s, vam, activity_id) = row?;
-        if vam.is_finite() {
-            best_by_window.insert(window_s, (vam, activity_id));
-        }
-    }
+    let mut best_by_window = climb_best_windows(conn, sport, &[since], until)?.remove(0);
     let owed = crate::persistence::climb_bests::owed_among(conn, &family, since, until)?;
     Ok(crate::FfiClimbBests {
         sport: sport.to_string(),

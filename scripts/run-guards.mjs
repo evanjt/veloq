@@ -1135,6 +1135,13 @@ const GUARDS = [
       'a new index read that can be undefined, in a directory whose count under noUncheckedIndexedAccess only falls, and reads the whole tree',
   },
   {
+    name: 'lint:screen-read-gate',
+    kind: 'correctness',
+    cmd: node('lint-screen-read-gate.mjs'),
+    catches:
+      'an engine screen read added under persistence/screens and left out of the table the read-cost gate measures, so its bytes, allocations and SQLite steps can grow with the library with no test failing',
+  },
+  {
     name: 'lint:file-size',
     kind: 'style',
     cmd: node('lint-file-size.mjs'),

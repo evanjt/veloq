@@ -421,9 +421,7 @@ impl PersistentEngine {
         let written = self
             .write_activities_batch(&activities, Origin::INTERVALS)
             .and_then(|written| {
-                for id in &climb_moved {
-                    super::climb_bests::refresh(&self.db, id)?;
-                }
+                super::climb_bests::refresh_all(&self.db, climb_moved.iter().copied())?;
                 Ok(written)
             });
         let written = match written {
@@ -1399,8 +1397,6 @@ impl PersistentEngine {
     ///
     /// A row outside `wanted` is skipped before its blob is read, so an
     /// unwanted track costs neither the copy out of SQLite nor the decode.
-    /// The only caller ranks the sections' own members, which on a real
-    /// library is a fraction of the rows.
     ///
     /// A corrupt row is logged and visited with an empty slice. The returned
     /// [`TrackWalk`] counts what the walk saw and what it lost, so a caller
@@ -3801,6 +3797,8 @@ mod tests {
         // `pace_history` is the library's reading: a removal clears the
         // activity it names and keeps the snapshot.
         // `activity_terrain_pose` is reached by its foreign key cascade.
+        // `section_history_activity` indexes the ids the ledger rows name; the
+        // ledger is kept past a removal, and the index follows its rows.
         let cascaded = [
             "gps_tracks",
             "signatures",
@@ -3819,6 +3817,7 @@ mod tests {
             "ride_uploads",
             "pace_history",
             "activity_terrain_pose",
+            "section_history_activity",
         ];
         let uncovered: Vec<&String> = tables
             .iter()

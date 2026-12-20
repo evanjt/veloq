@@ -5390,6 +5390,16 @@ fn seed_route_of_fourteen(engine: &mut crate::persistence::PersistentEngine) {
             rusqlite::params![serde_json::to_string(&ids).unwrap()],
         )
         .expect("group");
+    for id in &ids {
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_matches (route_id, activity_id, match_percentage, direction)
+                 VALUES ('g1', ?1, 100.0, 'same')",
+                rusqlite::params![id],
+            )
+            .expect("match");
+    }
     engine
         .db
         .execute(
@@ -5438,8 +5448,7 @@ fn the_widget_read_leaves_out_attempts_the_athlete_excluded_from_the_route() {
     engine
         .db
         .execute(
-            "INSERT INTO activity_matches (route_id, activity_id, match_percentage, direction, excluded)
-             VALUES ('g1', 'a5', 100.0, 'same', 1)",
+            "UPDATE activity_matches SET excluded = 1 WHERE route_id = 'g1' AND activity_id = 'a5'",
             [],
         )
         .expect("exclusion");

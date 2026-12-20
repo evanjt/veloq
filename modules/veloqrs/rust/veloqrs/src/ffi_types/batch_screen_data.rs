@@ -468,6 +468,20 @@ impl FfiRouteFilters {
     }
 }
 
+/// The two figures the entry points to the retired screen gate on, read
+/// without the routes screen read around them.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Record,
+)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiRetiredCounts {
+    /// Sections the ledger lists as retired, a record restore's pending states
+    /// included. Unit: count.
+    pub ledger: u32,
+    /// Of those, the ones that hold an `archived` row. Unit: count.
+    pub archived: u32,
+}
+
 /// Everything the Routes screen asks for in one call. The order, the search and
 /// the filters are arguments because they have to be applied before the page is
 /// taken: a sort over the page returns the longest route of the first fifty,

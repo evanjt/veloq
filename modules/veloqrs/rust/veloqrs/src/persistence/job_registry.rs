@@ -16,6 +16,7 @@
 //! it finished, `Failed` when it did not, and `Idle` when it has never run or
 //! its last run ended on a hold that has since lifted.
 
+use crate::poison::Recover;
 use rusqlite::Connection;
 
 use super::job_now::JobMark;
@@ -361,6 +362,17 @@ pub(crate) struct OwedWork {
     failed: Vec<(BackgroundJob, u32)>,
 }
 
+/// The counts last taken and the database stamp they were taken under. The
+/// jobs list is read on a one-second tick while a job runs, and between two
+/// commits the library owes the same work, so the tick takes none of them
+/// again until a commit moves the stamp.
+static HELD_OWED: std::sync::Mutex<Option<(u64, OwedWork)>> = std::sync::Mutex::new(None);
+
+#[cfg(test)]
+thread_local! {
+    static COUNTS_TAKEN: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl OwedWork {
     /// Nothing owed and nothing held.
     #[cfg(test)]
@@ -390,6 +402,41 @@ impl OwedWork {
     /// of the library, and the running import's counts are read only while
     /// one runs.
     pub(crate) fn read(conn: &Connection, live: &LiveJobs) -> rusqlite::Result<Self> {
+        // A running import's counts come from its run's own rows and move
+        // with it, so a read while one runs is never held.
+        let import_running = live.import.as_ref().is_some_and(import_in_flight);
+        let stamp = if import_running {
+            None
+        } else {
+            crate::persistence::read_cache::stamp(conn)
+        };
+        let Some(stamp) = stamp else {
+            return Self::count(conn, live);
+        };
+        let held = HELD_OWED.lock_recover().clone();
+        if let Some((held_stamp, mut owed)) = held
+            && held_stamp == stamp
+        {
+            // Due by the clock rather than by a commit, so it is asked again.
+            owed.library_check = crate::persistence::library_check::check_due(
+                conn,
+                crate::persistence::attempts::now_ms(),
+            );
+            return Ok(owed);
+        }
+        let owed = Self::count(conn, live)?;
+        *HELD_OWED.lock_recover() = Some((stamp, owed.clone()));
+        Ok(owed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn counts_taken() -> usize {
+        COUNTS_TAKEN.with(std::cell::Cell::get)
+    }
+
+    fn count(conn: &Connection, live: &LiveJobs) -> rusqlite::Result<Self> {
+        #[cfg(test)]
+        COUNTS_TAKEN.with(|taken| taken.set(taken.get() + 1));
         let whole = |n: i64| u64::try_from(n).unwrap_or(0);
         let series = crate::persistence::streams::pooled::backfill_remaining(
             conn,

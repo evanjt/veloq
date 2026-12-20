@@ -28,12 +28,15 @@ const DAY: i64 = 86_400;
 const NOW: i64 = 1_757_000_000;
 
 static STATEMENTS: Mutex<usize> = Mutex::new(0);
+/// One counted read at a time: the counter is shared by every test here.
+static COUNTING: Mutex<()> = Mutex::new(());
 
 fn count(_sql: &str) {
     *STATEMENTS.lock_recover() += 1;
 }
 
 fn statements_in(engine: &mut PersistentEngine, read: impl FnOnce(&mut PersistentEngine)) -> usize {
+    let _one_at_a_time = COUNTING.lock_recover();
     *STATEMENTS.lock_recover() = 0;
     crate::test_trace::trace_statements!(engine.db, count);
     read(engine);
@@ -200,6 +203,18 @@ fn reads(small: Ids, large: Ids) -> Vec<(&'static str, Read)> {
     vec![
         ("stats", Box::new(|_, e| consume(e.stats()))),
         (
+            "last_backup_at",
+            Box::new(|_, e| {
+                consume(crate::persistence::screens::last_backup_at(&e.db).unwrap());
+            }),
+        ),
+        (
+            "backup_scopes",
+            Box::new(|_, e| {
+                consume(crate::persistence::screens::backup_scopes(&e.db).unwrap());
+            }),
+        ),
+        (
             "activity_count",
             Box::new(|_, e| {
                 consume(e.activity_count());
@@ -360,6 +375,19 @@ fn no_screen_read_issues_more_statements_for_a_larger_library() {
     }
 }
 
+#[test]
+fn the_count_of_rides_intervals_does_not_hold_is_the_length_of_the_list() {
+    let engine = seeded(SMALL);
+    let listed = crate::persistence::origin::rides_intervals_does_not_hold(&engine.db)
+        .unwrap()
+        .len();
+    let counted =
+        crate::persistence::origin::count_rides_intervals_does_not_hold(&engine.db).unwrap();
+    assert_eq!(counted as usize, listed);
+    let screen = crate::persistence::screens::backup_screen_data(&engine.db).unwrap();
+    assert_eq!(screen.rides_not_on_intervals as usize, listed);
+}
+
 static STEPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 fn count_step() -> bool {
@@ -390,6 +418,8 @@ fn steps_in(engine: &mut PersistentEngine, read: impl FnOnce(&mut PersistentEngi
 fn step_ceiling(name: &str) -> f64 {
     match name {
         "stats"
+        | "last_backup_at"
+        | "backup_scopes"
         | "activity_count"
         | "map_screen_data"
         | "section_detail_performance"
@@ -768,4 +798,329 @@ fn test_map_screen_data_section_overlay_gate() {
             .len() as u32,
         count
     );
+}
+
+fn with_retired_sections(retired: usize) -> PersistentEngine {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    for i in 0..retired {
+        let id = format!("gone_{i}");
+        engine
+            .append_section_history(&id, "dissolved", None, None)
+            .expect("retire");
+        if i % 2 == 0 {
+            engine
+                .append_section_history(&id, "archived", Some("{\"sport_type\":\"Ride\"}"), Some(1))
+                .expect("archive");
+        }
+    }
+    engine
+}
+
+/// A ledger of `rows` rows on one section, naming the ids `other{n}` and, on
+/// one row, `target`.
+fn ledger_of(rows: usize) -> PersistentEngine {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    engine
+        .db
+        .execute(
+            "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                distance_meters, is_user_defined, version, created_at)
+             VALUES ('s1', 'auto', 'Line', 'Ride', '[]', 1000.0, 0, 1, '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .expect("section");
+    for n in 0..rows {
+        let ids = if n == rows / 2 {
+            "\"target\"".to_string()
+        } else {
+            format!("\"other{n}\"")
+        };
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_history (section_id, at, kind, details)
+                 VALUES ('s1', ?1, 'formed', ?2)",
+                rusqlite::params![
+                    format!("2026-01-01T00:{:02}:{:02}Z", n / 60 % 60, n % 60),
+                    format!("{{\"around\":[{ids}],\"source\":\"x\"}}")
+                ],
+            )
+            .expect("history");
+    }
+    engine
+}
+
+fn routes_read_statements(engine: &mut PersistentEngine) -> (usize, u32, u32) {
+    let mut counts = (0, 0);
+    let statements = statements_in(engine, |e| {
+        let data = e.get_routes_screen_data(crate::FfiRoutesScreenQuery::default());
+        counts = (data.ledger_retired_count, data.archived_retired_count);
+    });
+    (statements, counts.0, counts.1)
+}
+
+#[test]
+fn routes_screen_data_counts_retired_sections_in_a_fixed_number_of_statements() {
+    let mut few = with_retired_sections(5);
+    let mut many = with_retired_sections(50);
+    let (few_statements, few_ledger, few_archived) = routes_read_statements(&mut few);
+    let (many_statements, many_ledger, many_archived) = routes_read_statements(&mut many);
+    assert_eq!((few_ledger, few_archived), (5, 3));
+    assert_eq!((many_ledger, many_archived), (50, 25));
+    assert_eq!(
+        many_statements, few_statements,
+        "the retired counts are read per retired section"
+    );
+}
+
+fn routes_page_statements(engine: &mut PersistentEngine, group_offset: u32) -> (usize, usize) {
+    let mut shown = 0;
+    let statements = statements_in(engine, |e| {
+        let data = e.get_routes_screen_data(crate::FfiRoutesScreenQuery {
+            group_limit: 100,
+            group_offset,
+            section_limit: 1,
+            min_group_activity_count: 2,
+            ..Default::default()
+        });
+        shown = data.groups.len();
+    });
+    (statements, shown)
+}
+
+#[test]
+fn routes_screen_data_reads_a_page_of_routes_in_a_fixed_number_of_statements() {
+    let mut few = seeded(5 * ACTIVITIES_PER_SECTION);
+    let mut many = seeded(50 * ACTIVITIES_PER_SECTION);
+    let (few_statements, few_shown) = routes_page_statements(&mut few, 0);
+    let (many_statements, many_shown) = routes_page_statements(&mut many, 0);
+    assert_eq!((few_shown, many_shown), (5, 50));
+    assert_eq!(
+        many_statements, few_statements,
+        "the page reads something for each route it shows"
+    );
+}
+
+#[test]
+fn routes_screen_data_reads_no_filter_range_for_a_later_page() {
+    let mut head = seeded(5 * ACTIVITIES_PER_SECTION);
+    let mut later = seeded(50 * ACTIVITIES_PER_SECTION);
+    let (first, first_shown) = routes_page_statements(&mut head, 0);
+    let (next, next_shown) = routes_page_statements(&mut later, 45);
+    assert_eq!((first_shown, next_shown), (5, 5));
+    assert!(
+        next < first,
+        "a later page of five routes ran {next} statements and the first page of five {first}: \
+         it works out the ranges again"
+    );
+}
+
+#[test]
+fn retired_counts_equal_the_retired_list_and_its_archived_subset() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let departures = [
+        ("a", "dissolved", None),
+        ("b", "merged", Some("{\"into\":\"x\"}")),
+        ("c", "superseded", Some("{\"into\":\"x\"}")),
+        ("d", "superseded", Some("{\"superseded_by\":\"x\"}")),
+        (
+            "e",
+            "superseded",
+            Some("{\"into\":null,\"superseded_by\":\"x\"}"),
+        ),
+        ("f", "superseded", Some("{}")),
+        ("g", "superseded", Some("not json")),
+        ("h", "superseded", None),
+    ];
+    for (id, kind, details) in departures {
+        engine
+            .append_section_history(id, kind, details, None)
+            .expect("departure");
+    }
+    for id in ["a", "c", "f", "h"] {
+        engine
+            .append_section_history(id, "archived", Some("{}"), Some(1))
+            .expect("archive");
+    }
+    let list = engine.retired_sections();
+    let archived = list
+        .iter()
+        .filter(|r| ["a", "c", "f", "h"].contains(&r.section_id.as_str()))
+        .count() as u32;
+    let data = engine.get_routes_screen_data(crate::FfiRoutesScreenQuery::default());
+    assert_eq!(data.ledger_retired_count, list.len() as u32);
+    assert_eq!(data.archived_retired_count, archived);
+    assert_eq!((list.len(), archived), (4, 2));
+}
+
+/// A library of rides in which every ride is the source of its own section,
+/// so the ranked list is longer than the cut the insights read keeps.
+fn sectioned(sections: usize) -> PersistentEngine {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    for i in 0..sections {
+        let id = format!("a{i}");
+        engine
+            .add_activity(id.clone(), track(i), "Ride".into())
+            .expect("add activity");
+        engine
+            .set_activity_metrics(vec![crate::types::ActivityMetrics {
+                activity_id: id.clone(),
+                name: format!("Ride {id}"),
+                date: NOW - (i as i64) * DAY,
+                distance: 12_345.0,
+                moving_time: 3_600,
+                elapsed_time: 3_600,
+                elevation_gain: 0.0,
+                avg_hr: None,
+                avg_power: None,
+                sport_type: "Ride".into(),
+                training_load: None,
+                ftp: None,
+                power_zone_times: None,
+                hr_zone_times: None,
+            }])
+            .expect("metrics");
+        engine
+            .create_section(CreateSectionParams {
+                sport_type: "Ride".into(),
+                polyline: track(i),
+                distance_meters: 1_100.0,
+                name: Some(format!("Lookout {i:04}")),
+                source_activity_id: Some(id),
+                start_index: Some(0),
+                end_index: Some(POINTS_PER_TRACK as u32 - 1),
+            })
+            .expect("create section");
+    }
+    for i in 0..sections {
+        let section_id = engine.get_section_summaries()[i].id.clone();
+        for k in 0..ACTIVITIES_PER_SECTION {
+            let lap_time = 300.0 + (k as f64) * 20.0 + (i % 7) as f64;
+            engine
+                .db
+                .execute(
+                    "INSERT INTO section_activities (section_id, activity_id, direction,
+                         start_index, end_index, distance_meters, lap_time, lap_pace, excluded)
+                     VALUES (?1, ?2, 'same', ?5, ?5 + 40, 800.0, ?3, ?4, 0)",
+                    rusqlite::params![
+                        section_id,
+                        format!("a{}", (i + k) % sections),
+                        lap_time,
+                        800.0 / lap_time,
+                        100 * (k as i64 + 1)
+                    ],
+                )
+                .expect("traversal");
+        }
+    }
+    engine.load().expect("load");
+    engine
+}
+
+#[test]
+fn insights_data_enriches_only_the_sections_it_keeps() {
+    let mut params = insights_params();
+    params.active_window_days = 10_000;
+    params.ranked_limit = 5;
+    let mut small = sectioned(20);
+    let mut large = sectioned(200);
+
+    let mut kept = 0;
+    let a = statements_in(&mut small, |e| {
+        let data = e.insights_data(&params);
+        eprintln!(
+            "DBG {:?} {} {:?}",
+            data.sport_types,
+            data.section_count,
+            data.ranked_sections.len()
+        );
+        kept = data.ranked_sections.iter().map(|b| b.sections.len()).sum();
+        consume(data);
+    });
+    assert_eq!(kept, 5, "the cut keeps five sections");
+    let b = statements_in(&mut large, |e| consume(e.insights_data(&params)));
+    assert!(
+        b <= a,
+        "insights_data ran {b} statements against 200 sections and {a} against 20: \
+         it enriches sections it then drops"
+    );
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_changes_naming_an_activity_cost_the_same_in_a_longer_ledger() {
+    let names = std::collections::BTreeMap::new();
+    let find = |engine: &mut PersistentEngine| {
+        steps_in(engine, |e| {
+            consume(
+                crate::persistence::sections::history::pooled::ledger_changes_naming_activity(
+                    &e.db, "target", &names,
+                ),
+            )
+        })
+    };
+    let (mut short, mut long) = (ledger_of(100), ledger_of(1_000));
+    let (a, b) = (find(&mut short), find(&mut long));
+    assert!(
+        b < a * 2,
+        "finding one activity's changes took {b} steps in a ledger of 1000 rows and {a} in one \
+         of 100. It reads every row."
+    );
+}
+
+#[test]
+fn the_ledger_index_follows_inserts_edits_deletes_and_a_backfill() {
+    let engine = ledger_of(3);
+    let listed = |id: &str| -> Vec<i64> {
+        let mut stmt = engine
+            .db
+            .prepare(
+                "SELECT history_id FROM section_history_activity WHERE activity_id = ?1
+                 ORDER BY history_id",
+            )
+            .unwrap();
+        stmt.query_map([id], |r| r.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect()
+    };
+    assert_eq!(listed("target"), [2]);
+
+    engine
+        .db
+        .execute(
+            "UPDATE section_history SET details = '{\"from\":\"moved\",\"around\":[]}' WHERE id = 2",
+            [],
+        )
+        .unwrap();
+    assert!(listed("target").is_empty());
+    assert_eq!(listed("moved"), [2]);
+
+    engine
+        .db
+        .execute("DELETE FROM section_history WHERE id = 2", [])
+        .unwrap();
+    assert!(listed("moved").is_empty());
+
+    // The backfill an upgrade runs reaches rows written before the triggers.
+    engine
+        .db
+        .execute_batch("DELETE FROM section_history_activity")
+        .unwrap();
+    let migration = include_str!("../../migrations/m20261220_140000_section_history_activity.sql");
+    let backfill = migration
+        .split("INSERT OR IGNORE INTO section_history_activity")
+        .skip(1)
+        .take(2)
+        .map(|part| {
+            let end = part.find(";\n").unwrap();
+            format!(
+                "INSERT OR IGNORE INTO section_history_activity{}",
+                &part[..end]
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(";\n");
+    engine.db.execute_batch(&backfill).unwrap();
+    assert_eq!(listed("other0"), [1]);
 }

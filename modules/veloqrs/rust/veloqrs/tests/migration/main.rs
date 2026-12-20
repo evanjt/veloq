@@ -131,6 +131,8 @@ mod migration_push_runs_posted_entry;
 
 mod migration_garmin_checks;
 
+mod migration_section_rank_measures;
+
 mod migration_activity_terrain_pose;
 
 mod migration_push_claims;

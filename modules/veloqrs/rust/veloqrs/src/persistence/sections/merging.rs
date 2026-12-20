@@ -281,7 +281,6 @@ impl PersistentEngine {
 /// rather than carrying a second copy, so a pooled read and the engine's
 /// cannot drift.
 pub(crate) mod pooled {
-    use std::collections::BTreeMap;
 
     use rusqlite::{Connection, Result as SqlResult};
 
@@ -419,10 +418,14 @@ pub(crate) mod pooled {
             .collect()
     }
 
+    /// Degrees of latitude that cover 300 m with room to spare; a degree is at
+    /// least 110.5 km.
+    const CENTER_BOX_DEGREES: f64 = 0.0035;
+
     pub(crate) fn merge_candidates(
         conn: &Connection,
         section_id: &str,
-        corridor_names: &BTreeMap<String, String>,
+        corridor_names: &impl crate::persistence::sections::named::pooled::SectionNames,
     ) -> Vec<crate::FfiMergeCandidate> {
         // Get the query section's data
         let query_data: Option<(f64, f64, f64)> = conn
@@ -452,15 +455,25 @@ pub(crate) mod pooled {
             return vec![];
         }
 
-        // Find nearby sections (within 300m center distance)
+        // Find nearby sections (within 300m center distance). The query keeps
+        // only centres inside a box a little wider than that radius, so the
+        // exact distance below is taken for the few that are near rather than
+        // for every section.
+        let box_lat = CENTER_BOX_DEGREES;
+        let box_lng = CENTER_BOX_DEGREES / center_lat.to_radians().cos().abs().max(0.01);
         let mut stmt = match conn.prepare(
             "SELECT s.id, s.name, s.sport_types, s.distance_meters,
                     s.visit_count,
                     (COALESCE(s.bounds_min_lat, 0) + COALESCE(s.bounds_max_lat, 0)) / 2.0,
                     (COALESCE(s.bounds_min_lng, 0) + COALESCE(s.bounds_max_lng, 0)) / 2.0
              FROM sections s
-             WHERE s.id != ? AND s.disabled = 0 AND s.superseded_by IS NULL
+             WHERE s.id != ?1 AND s.disabled = 0 AND s.superseded_by IS NULL
                AND s.bounds_min_lat IS NOT NULL
+               AND ABS((COALESCE(s.bounds_min_lat, 0) + COALESCE(s.bounds_max_lat, 0)) / 2.0 - ?2) <= ?4
+               AND MIN(
+                       ABS((COALESCE(s.bounds_min_lng, 0) + COALESCE(s.bounds_max_lng, 0)) / 2.0 - ?3),
+                       360.0 - ABS((COALESCE(s.bounds_min_lng, 0) + COALESCE(s.bounds_max_lng, 0)) / 2.0 - ?3)
+                   ) <= ?5
              ORDER BY s.id",
         ) {
             Ok(s) => s,
@@ -468,17 +481,20 @@ pub(crate) mod pooled {
         };
 
         let rows = stmt
-            .query_map(rusqlite::params![section_id], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,         // id
-                    row.get::<_, Option<String>>(1)?, // name
-                    row.get::<_, Option<String>>(2)?, // sport_types
-                    row.get::<_, f64>(3)?,            // distance_meters
-                    row.get::<_, u32>(4)?,            // visit_count
-                    row.get::<_, f64>(5)?,            // center_lat
-                    row.get::<_, f64>(6)?,            // center_lng
-                ))
-            })
+            .query_map(
+                rusqlite::params![section_id, center_lat, center_lng, box_lat, box_lng],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,         // id
+                        row.get::<_, Option<String>>(1)?, // name
+                        row.get::<_, Option<String>>(2)?, // sport_types
+                        row.get::<_, f64>(3)?,            // distance_meters
+                        row.get::<_, u32>(4)?,            // visit_count
+                        row.get::<_, f64>(5)?,            // center_lat
+                        row.get::<_, f64>(6)?,            // center_lng
+                    ))
+                },
+            )
             .ok();
 
         let mut candidates: Vec<crate::FfiMergeCandidate> = Vec::new();
@@ -487,7 +503,7 @@ pub(crate) mod pooled {
             for row in rows.flatten() {
                 let (id, name, sport_types, distance_meters, visit_count, lat, lng) = row;
                 // Corridor names outrank generated row names on auto sections.
-                let name = corridor_names.get(&id).cloned().or(name);
+                let name = corridor_names.name_of(&id).or(name);
 
                 let center_dist = super::haversine_distance(center_lat, center_lng, lat, lng);
                 if center_dist > 300.0 {

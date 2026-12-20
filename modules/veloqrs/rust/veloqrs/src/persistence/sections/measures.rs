@@ -12,6 +12,12 @@
 //! The track and stream halves are owned where they change: a stored track that
 //! differs from the one it replaces clears its rows ([`clear_for_replaced_track`]),
 //! and a moved time stream clears the lap columns of its activity.
+//!
+//! The heart rate and power means of a traversal are a function of the span and
+//! the two series alone, so they are carried by activity and span whatever line
+//! the section has now. A series written with different bytes clears them
+//! (`write_activity_streams`), and one dropped leaves them, since a pruned
+//! ride's means cannot be worked out again.
 
 use super::DERIVED_SECTION_PREDICATE;
 use rusqlite::{Connection, Result as SqlResult, params};
@@ -82,6 +88,13 @@ impl PassKey {
     }
 }
 
+/// The stored heart rate and power means of one traversal span.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct SpanMeans {
+    pub heart_rate: Option<f64>,
+    pub power: Option<f64>,
+}
+
 struct SectionMeasures {
     line: u64,
     passes: HashMap<PassKey, PassMeasure>,
@@ -91,6 +104,7 @@ struct SectionMeasures {
 #[derive(Default)]
 pub(super) struct CarriedMeasures {
     sections: HashMap<String, SectionMeasures>,
+    means: HashMap<String, HashMap<(u32, u32), SpanMeans>>,
 }
 
 impl CarriedMeasures {
@@ -169,7 +183,42 @@ impl CarriedMeasures {
                 section.passes.insert(key, measure);
             }
         }
+        drop(passes);
+
+        let mut means = conn.prepare(
+            "SELECT activity_id, start_index, end_index, avg_hr, avg_power
+             FROM section_activities
+             WHERE avg_hr IS NOT NULL OR avg_power IS NOT NULL",
+        )?;
+        let rows = means.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, u32>(1)?,
+                row.get::<_, u32>(2)?,
+                SpanMeans {
+                    heart_rate: row.get(3)?,
+                    power: row.get(4)?,
+                },
+            ))
+        })?;
+        for row in rows {
+            let (activity_id, start, end, span) = row?;
+            let held = carried
+                .means
+                .entry(activity_id)
+                .or_default()
+                .entry((start, end))
+                .or_default();
+            held.heart_rate = held.heart_rate.or(span.heart_rate);
+            held.power = held.power.or(span.power);
+        }
         Ok(carried)
+    }
+
+    /// The means a traversal span held at the last write, `None` where it held
+    /// neither.
+    pub(super) fn span_means(&self, activity_id: &str, span: (u32, u32)) -> Option<SpanMeans> {
+        self.means.get(activity_id)?.get(&span).copied()
     }
 
     /// The measure a pass held, when its section is still on the same line.
@@ -200,7 +249,7 @@ pub(crate) fn clear_for_replaced_track(
     conn.execute(
         "UPDATE section_activities
          SET coverage = NULL, coverage_empty = 0, lap_time = NULL, lap_pace = NULL,
-             projected_m = NULL, time_empty = 0
+             projected_m = NULL, time_empty = 0, avg_hr = NULL, avg_power = NULL
          WHERE activity_id = ?1
            AND EXISTS (SELECT 1 FROM gps_tracks
                        WHERE activity_id = ?1 AND track_data IS NOT ?2)",

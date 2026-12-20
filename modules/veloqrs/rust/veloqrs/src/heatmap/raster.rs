@@ -530,6 +530,17 @@ pub(crate) mod work {
         static PEAK_DECODED: Cell<usize> = const { Cell::new(0) };
         static BUFFERS: Cell<usize> = const { Cell::new(0) };
         static FIGURES: Cell<usize> = const { Cell::new(0) };
+        static GROUP_ROWS: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// `rows` route group rows were decoded for a nearby read.
+    pub(crate) fn group_rows_read(rows: usize) {
+        GROUP_ROWS.with(|c| c.set(c.get() + rows));
+    }
+
+    /// The group rows decoded since the last call.
+    pub(crate) fn take_group_rows() -> usize {
+        GROUP_ROWS.with(|c| c.replace(0))
     }
 
     /// A route's or a section's row figures were read.

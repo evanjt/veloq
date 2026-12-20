@@ -321,12 +321,17 @@ export function useRoutesScreenData(opts?: {
       hasMoreGroupsRef.current = hasMore.hasMoreGroups;
       hasMoreSectionsRef.current = hasMore.hasMoreSections;
 
-      const data: PaginatedRoutesData = pageData(result, {
-        groups: [...groupsRef.current],
-        sections: [...sectionsRef.current],
-        hasMoreGroups: hasMore.hasMoreGroups,
-        hasMoreSections: hasMore.hasMoreSections,
-      });
+      const isHead = groupOffset === 0 && sectionOffset === 0;
+      const data: PaginatedRoutesData = pageData(
+        result,
+        {
+          groups: [...groupsRef.current],
+          sections: [...sectionsRef.current],
+          hasMoreGroups: hasMore.hasMoreGroups,
+          hasMoreSections: hasMore.hasMoreSections,
+        },
+        isHead ? undefined : (lastResultRef.current ?? undefined)
+      );
 
       lastResultRef.current = data;
       return { data, error: null };
@@ -464,8 +469,8 @@ export function useRoutesScreenData(opts?: {
 
 /**
  * How many sections the ledger retired, for the entry points to the retired screen: the Sections
- * list, detection settings and the change card. The count is this file's routes screen read, asked
- * for no rows, and it is that read's own `ledgerRetiredCount`, so no entry point keeps a copy.
+ * list, detection settings and the change card. The engine counts it in SQL, the same figure the
+ * routes screen read carries as `ledgerRetiredCount`, so no entry point builds the retired list.
  *
  * The retired screen decodes every retired section with its versions, which is too heavy to call
  * from a settings row to learn whether to draw a link. Zero while the engine is not open, and zero
@@ -479,7 +484,7 @@ export function useRetiredSectionCount(): number {
  * How many of the ledger's retired sections the cutover or a record restore archived, which is
  * what the feed's sections-changed card gates on. A section a later detect dissolved is retired
  * but archived nothing, so it is in the ledger count and not in this one. Read beside the ledger
- * count from the same routes screen read.
+ * count from the same engine read.
  */
 export function useArchivedRetiredCount(): number {
   return useRetiredCounts().archived;
@@ -539,29 +544,10 @@ interface RetiredCounts {
 const NO_RETIRED: RetiredCounts = { ledger: 0, archived: 0 };
 
 function retiredCounts(): RetiredCounts {
-  const result = attemptEngineRead(() =>
-    routes.getRoutesScreenData({
-      groupLimit: 0,
-      groupOffset: 0,
-      sectionLimit: 0,
-      sectionOffset: 0,
-      minGroupActivityCount: 0,
-      groupSort: FfiGroupSort.Activities,
-      groupSearch: '',
-      sectionSort: FfiSectionSort.Visits,
-      sectionSearch: '',
-      sectionFilters: NO_FILTERS,
-      routeFilters: NO_ROUTE_FILTERS,
-      userLat: 0,
-      userLng: 0,
-    })
-  );
+  const result = attemptEngineRead(() => routes.getRetiredCounts());
   if (!result.ok) {
     console.warn('[Routes] Could not read the retired section count:', result.error);
     return NO_RETIRED;
   }
-  return {
-    ledger: result.value?.ledgerRetiredCount ?? 0,
-    archived: result.value?.archivedRetiredCount ?? 0,
-  };
+  return result.value ?? NO_RETIRED;
 }

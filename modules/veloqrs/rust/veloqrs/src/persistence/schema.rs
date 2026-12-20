@@ -19,7 +19,7 @@ pub(super) mod template;
 /// pass and read by the post-migration hooks. `PRAGMA user_version` is the
 /// other record, the one `rusqlite_migration` skips on, and it ends one for
 /// one with the migration list.
-pub const SUPPORTED_SCHEMA_VERSION: i32 = 181;
+pub const SUPPORTED_SCHEMA_VERSION: i32 = 186;
 
 /// The number of migrations applied once `013_wellness_raw_body.sql` has run.
 const WELLNESS_RAW_MIGRATION: i64 = 13;
@@ -209,6 +209,11 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/m20261220_034016_push_announced.sql"),
     include_str!("../migrations/m20261220_044637_activity_terrain_pose.sql"),
     include_str!("../migrations/m20261220_103025_terrain_pose_window_class.sql"),
+    include_str!("../migrations/m20261220_115537_section_rank_measures.sql"),
+    include_str!("../migrations/m20261220_115922_section_start.sql"),
+    include_str!("../migrations/m20261220_131634_pack_state_stamp.sql"),
+    include_str!("../migrations/m20261220_140000_section_history_activity.sql"),
+    include_str!("../migrations/m20261220_153000_settings_link_owed_mark.sql"),
 ];
 
 const _: () = assert!(
@@ -594,6 +599,10 @@ impl PersistentEngine {
         sections::numbers::ensure_section_numbers(conn, current_version < 47)?;
         Self::ensure_section_rank_triggers(conn)?;
         Self::ensure_route_list_counts(conn)?;
+        // After every rebuild of `sections`, which drops the trigger, and
+        // before the fill, so a start stored from here on follows its line.
+        sections::geometry::ensure_start_follows_line(conn)?;
+        sections::geometry::fill_starts(conn);
         // After every rebuild of a feeding table, which drops the triggers
         // named on it with the old table.
         super::link_feed::ensure_triggers(conn)?;

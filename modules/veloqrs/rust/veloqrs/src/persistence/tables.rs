@@ -748,6 +748,11 @@ static TABLES: &[Table] = &[
         "the ledger of what happened to a section and when",
     ).feeds(&[item(Sections, "section_id")]),
     t(
+        "section_history_activity",
+        Derived,
+        "the activity ids each ledger row names, kept level with the ledger by triggers",
+    ).feeds_none(),
+    t(
         "section_intents",
         Record,
         "hand cuts, trims and the athlete's own sections",
@@ -761,6 +766,11 @@ static TABLES: &[Table] = &[
         "section_rank_dirty_activity",
         Derived,
         "the activities whose sections' stored ranking inputs are owed a recompute",
+    ).feeds_none(),
+    t(
+        "section_rank_measures",
+        Derived,
+        "what the catalogue ranking measured of each section from its riders' tracks, measured again from them",
     ).feeds_none(),
     t(
         "section_rank_inputs",

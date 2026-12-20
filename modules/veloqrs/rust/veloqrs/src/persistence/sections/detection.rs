@@ -1989,7 +1989,7 @@ impl PersistentEngine {
         if let Some(p) = progress {
             p.set_phase("recomputing_indicators", 1);
         }
-        if let Err(e) = self.recompute_activity_indicators() {
+        if let Err(e) = self.recompute_owed_indicators() {
             log::warn!(
                 "veloqrs: [apply_sections_finalize] Indicator recomputation failed: {}",
                 e

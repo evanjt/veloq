@@ -23,6 +23,7 @@ import type {
   GpxFile as FfiGpxFile,
   FitCourseFile as FfiFitCourseFile,
   FfiBackupScope,
+  SuggestedHome,
   FfiBackupScreenData,
   FfiCacheScreenData,
   FfiHistoryRangeEstimate,
@@ -161,6 +162,30 @@ export function parseEquipmentSetupJson(host: DelegateHost, json: string): FfiEq
 export function getBackupScreenData(host: DelegateHost): FfiBackupScreenData | undefined {
   if (!host.ready) return undefined;
   return host.timed('getBackupScreenData', () => host.engine.settings().backupScreenData());
+}
+
+/** When the last backup ran, in milliseconds since the epoch; null before the first, undefined when the engine is not open. */
+export function getLastBackupAt(host: DelegateHost): number | null | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getLastBackupAt', () => host.engine.settings().lastBackupAt()) ?? null;
+}
+
+/** The scopes a backup carries beside the metadata record. Empty when the engine is not open. */
+export function getBackupScopes(host: DelegateHost): FfiBackupScope[] {
+  if (!host.ready) return [];
+  return host.timed('getBackupScopes', () => host.engine.settings().backupScopes());
+}
+
+/** The id of the running backup, for `cancelRun`. Undefined when none runs or the engine is not open. */
+export function getRunningBackupRun(host: DelegateHost): number | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getRunningBackupRun', () => host.engine.settings().runningBackupRun());
+}
+
+/** Where the athlete's rides start and finish most often, when no export home is set. */
+export function getExportHomeSuggestion(host: DelegateHost): SuggestedHome | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getExportHomeSuggestion', () => host.engine.settings().exportHomeSuggestion());
 }
 
 /** Turn one backup scope on or off for this install. A failed write throws the engine's error. */

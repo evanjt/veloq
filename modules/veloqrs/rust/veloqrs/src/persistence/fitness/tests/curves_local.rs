@@ -2057,3 +2057,148 @@ fn a_library_intervals_icu_serves_in_full_gets_no_phone_figures() {
     assert!(marks(&engine).is_empty());
     assert!(pace_readings(&engine, "Run").is_empty());
 }
+
+// ----------------------------------------------------------------------------
+// Daily figures worked out again only where a ride changed them
+// ----------------------------------------------------------------------------
+
+/// A library of weekly Garmin rides over three years, fitted once.
+fn three_year_library() -> (TempDir, PersistentEngine) {
+    let (dir, engine) = engine();
+    for week in 0..156_i64 {
+        let watts = 180.0 + (week % 7) as f64 * 10.0;
+        add_activity(
+            &engine,
+            &format!("src-w{week}"),
+            "Ride",
+            RIDE_AT - (week + 1) * 7 * DAY_S,
+            &power_streams(vec![watts; 1300]),
+        );
+    }
+    refresh(&engine.db, NOW).unwrap();
+    (dir, engine)
+}
+
+type EftpFigures = (Vec<(String, f64)>, Vec<(String, f64, f64)>);
+
+fn stored_eftp_figures(engine: &PersistentEngine) -> EftpFigures {
+    let days = engine
+        .db
+        .prepare("SELECT date, eftp FROM wellness_computed WHERE eftp IS NOT NULL ORDER BY date")
+        .unwrap()
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    (days, marks(engine))
+}
+
+/// Forget what the last fit was made from, so the next one is the whole.
+fn forget_last_fit(engine: &PersistentEngine) {
+    engine
+        .db
+        .execute(
+            "DELETE FROM settings WHERE key LIKE 'curves_local.fit.%'",
+            [],
+        )
+        .unwrap();
+}
+
+fn remove_ride(engine: &PersistentEngine, id: &str) {
+    for table in ["activity_curves", "activity_metrics"] {
+        engine
+            .db
+            .execute(&format!("DELETE FROM {table} WHERE activity_id = ?1"), [id])
+            .unwrap();
+    }
+}
+
+#[test]
+fn a_new_ride_fits_only_the_days_it_can_move_and_a_second_pass_fits_none() {
+    let (_dir, engine) = three_year_library();
+    assert_eq!(rebuild_daily_eftp(&engine.db).unwrap(), 0);
+    add_activity(
+        &engine,
+        "src-new",
+        "Ride",
+        RIDE_AT + 3 * DAY_S,
+        &power_streams(vec![320.0; 1300]),
+    );
+
+    let fitted = rebuild_daily_eftp(&engine.db).unwrap();
+
+    assert!((1..=91).contains(&fitted), "{fitted} days fitted");
+    assert_eq!(rebuild_daily_eftp(&engine.db).unwrap(), 0);
+}
+
+#[test]
+fn a_late_arriving_old_ride_leaves_every_stored_figure_as_a_whole_fit_would() {
+    let (_dir, engine) = three_year_library();
+    add_activity(
+        &engine,
+        "src-late",
+        "Ride",
+        RIDE_AT - 40 * DAY_S,
+        &power_streams(vec![400.0; 1300]),
+    );
+    let fitted = rebuild_daily_eftp(&engine.db).unwrap();
+    assert!(fitted <= 91, "{fitted} days fitted");
+    let incremental = stored_eftp_figures(&engine);
+
+    forget_last_fit(&engine);
+    rebuild_daily_eftp(&engine.db).unwrap();
+
+    assert_eq!(stored_eftp_figures(&engine), incremental);
+}
+
+#[test]
+fn a_removed_ride_leaves_every_stored_figure_as_a_whole_fit_would() {
+    let (_dir, engine) = three_year_library();
+    remove_ride(&engine, "src-w3");
+    remove_ride(&engine, "src-w70");
+    let fitted = rebuild_daily_eftp(&engine.db).unwrap();
+    assert!(fitted <= 2 * 91, "{fitted} days fitted");
+    let incremental = stored_eftp_figures(&engine);
+
+    forget_last_fit(&engine);
+    rebuild_daily_eftp(&engine.db).unwrap();
+
+    assert_eq!(stored_eftp_figures(&engine), incremental);
+}
+
+#[test]
+fn figures_wiped_since_the_last_fit_are_fitted_again_in_whole() {
+    let (_dir, engine) = three_year_library();
+    let before = stored_eftp_figures(&engine);
+    assert!(!before.0.is_empty());
+    engine
+        .db
+        .execute("UPDATE wellness_computed SET eftp = NULL", [])
+        .unwrap();
+
+    rebuild_daily_eftp(&engine.db).unwrap();
+
+    assert_eq!(stored_eftp_figures(&engine), before);
+}
+
+#[test]
+fn a_new_run_fits_only_the_days_it_can_move_and_a_second_pass_fits_none() {
+    let (_dir, engine) = engine();
+    for week in 0..60_i64 {
+        add_activity(
+            &engine,
+            &format!("src-run{week}"),
+            "Run",
+            RIDE_AT - (week + 1) * 7 * DAY_S,
+            &run_streams(4.0),
+        );
+    }
+    refresh(&engine.db, NOW).unwrap();
+    assert_eq!(rebuild_pace_history(&engine.db).unwrap(), 0);
+    add_activity(&engine, "src-run-new", "Run", RIDE_AT, &run_streams(4.0));
+
+    let fitted = rebuild_pace_history(&engine.db).unwrap();
+
+    assert!((1..=43).contains(&fitted), "{fitted} days fitted");
+    assert_eq!(rebuild_pace_history(&engine.db).unwrap(), 0);
+}

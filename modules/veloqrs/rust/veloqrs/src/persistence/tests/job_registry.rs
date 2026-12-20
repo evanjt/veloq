@@ -1293,3 +1293,51 @@ mod failed_activities {
         assert_eq!(row(&rows, BackgroundJob::Detection).failed_activities, 0);
     }
 }
+
+mod owed_counts_held_between_commits {
+    use super::*;
+    use crate::persistence::job_registry::OwedWork;
+    use crate::persistence::{read_cache, read_pool};
+
+    fn list_on_pool() -> crate::FfiJobsListData {
+        read_pool::with_read_conn(|conn| jobs_list_data_under(conn, &LiveJobs::resting()))
+            .expect("the pool is bound")
+            .expect("the jobs list answers")
+    }
+
+    /// Scenario: the jobs list is read on a one-second tick while a job runs,
+    /// and every read counts the library's owed work.
+    ///
+    /// Expected behaviour: a read with no commit since the last runs no owed
+    /// count, and the next read after a commit sees what the commit changed.
+    #[test]
+    fn a_read_with_no_commit_between_runs_no_count_and_a_commit_is_seen() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("owed.db");
+        let engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+        read_pool::bind(&engine.db_path);
+
+        let first = list_on_pool();
+        let after_first = OwedWork::counts_taken();
+        let second = list_on_pool();
+
+        assert_eq!(OwedWork::counts_taken(), after_first, "the tick recounted");
+        assert_eq!(first.rows.len(), second.rows.len());
+
+        owe_streams(&engine, 3);
+        let third = list_on_pool();
+
+        assert_eq!(
+            OwedWork::counts_taken(),
+            after_first + 1,
+            "a commit was missed"
+        );
+        let owed =
+            |data: &crate::FfiJobsListData| row(&data.rows, BackgroundJob::StreamBackfill).owed;
+        assert_eq!(owed(&third), owed(&first) + 3);
+
+        read_cache::close();
+        read_pool::close();
+    }
+}

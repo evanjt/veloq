@@ -510,6 +510,10 @@ interface NativeModuleInterface {
     query: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_activitymanager_get_feed_date_span(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_activitymanager_get_feed_filter_bounds(
     uniffiSelf: bigint,
     sportFamilies: Uint8Array,
@@ -1372,6 +1376,10 @@ interface NativeModuleInterface {
     sportType: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_routemanager_get_retired_counts(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_routemanager_get_screen_data(
     uniffiSelf: bigint,
     query: Uint8Array,
@@ -1640,6 +1648,10 @@ interface NativeModuleInterface {
     preset: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_backup_scopes(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_backup_screen_data(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -1712,6 +1724,10 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_export_home_suggestion(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_export_privacy_preview(
     uniffiSelf: bigint,
     homeLat: number,
@@ -1766,6 +1782,10 @@ interface NativeModuleInterface {
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_jobs_list_data(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_last_backup_at(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
@@ -1825,6 +1845,10 @@ interface NativeModuleInterface {
     screen: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_running_backup_run(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_screen_layout(
     uniffiSelf: bigint,
     screen: Uint8Array,
@@ -2608,6 +2632,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_count(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_detail_data(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_feed_cards(): number;
+  ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_feed_date_span(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_feed_filter_bounds(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_given_up_tracks(): number;
   ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_gps_fetch_candidates(): number;
@@ -2777,6 +2802,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_routemanager_get_detail_performance(): number;
   ubrn_uniffi_veloqrs_checksum_method_routemanager_get_nearby_places(): number;
   ubrn_uniffi_veloqrs_checksum_method_routemanager_get_performances(): number;
+  ubrn_uniffi_veloqrs_checksum_method_routemanager_get_retired_counts(): number;
   ubrn_uniffi_veloqrs_checksum_method_routemanager_get_screen_data(): number;
   ubrn_uniffi_veloqrs_checksum_method_routemanager_get_summaries(): number;
   ubrn_uniffi_veloqrs_checksum_method_routemanager_include_activity(): number;
@@ -2827,6 +2853,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_acknowledge_fitness_source_change(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_add_library_source(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_apply_notification_preset(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_backup_scopes(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_backup_screen_data(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_begin_source_read(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_build_activity_fit_file(): number;
@@ -2842,6 +2869,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_equipment_setup(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_equipment_setup_json(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_experimental_examples(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_export_home_suggestion(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_export_privacy_preview(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_get_athlete_profile(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_get_setting(): number;
@@ -2852,6 +2880,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_job_detail_data(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_job_failure_activities(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_jobs_list_data(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_last_backup_at(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_layout_screens(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_library_sources(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_library_state(): number;
@@ -2865,6 +2894,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_remove_library_source(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_replace_equipment_setup(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_reset_screen_layout(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_running_backup_run(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_screen_layout(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_athlete_profile(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_backup_scope(): number;

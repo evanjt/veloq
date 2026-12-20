@@ -24,7 +24,7 @@ claims:
 
 Under the fitness chart there is a card for how your body is doing: **{{label metrics.hrv}}**, **{{label wellness.restingHR}}**, **{{label wellness.sleep}}**, **{{label wellness.sleepScore}}** and **{{label wellness.weight}}**.
 
-{{walk tab-fitness}}
+{{walk fitness-wellness}}
 
 If nothing gives Veloq wellness data, the card is not there at all. Pick a range and each row shows the low, high and average for it. Drag to read a day.
 

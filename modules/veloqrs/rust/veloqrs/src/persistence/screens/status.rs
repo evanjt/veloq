@@ -4,9 +4,41 @@ use super::history::activity_year_counts;
 use crate::persistence::fitness::sport_settings::POWER_ZONE_OPEN_TOP_PERCENT;
 use crate::persistence::fitness::sport_settings::{SportSettings, ThresholdField};
 
-/// The fixed facts on backup settings, read from one SQLite snapshot.
+/// When the last backup ran, in milliseconds since the epoch: one settings
+/// row, with no activity row read.
+pub fn last_backup_at(
+    conn: &rusqlite::Connection,
+) -> Result<Option<f64>, crate::error::VeloqError> {
+    crate::persistence::settings::setting_from(conn, LAST_BACKUP_KEY)
+        .map(|raw| raw.and_then(|raw| raw.parse::<f64>().ok()))
+        .map_err(|error| crate::error::VeloqError::database(error.to_string()))
+}
+
+const LAST_BACKUP_KEY: &str = "__last_auto_backup";
+
+/// The scopes a backup carries beside the metadata record.
+pub fn backup_scopes(
+    conn: &rusqlite::Connection,
+) -> Result<Vec<crate::persistence::tables::FfiBackupScope>, crate::error::VeloqError> {
+    crate::persistence::seal::scope_choice::chosen_scopes(conn, cfg!(target_os = "ios"))
+        .map(|scopes| scopes.into_iter().map(Into::into).collect())
+        .map_err(|error| crate::error::VeloqError::database(error.to_string()))
+}
+
+/// The fixed facts on backup settings, read from one SQLite snapshot, with the
+/// home suggestion the Connect site shows.
 pub fn backup_screen_data(
     conn: &rusqlite::Connection,
+) -> Result<crate::FfiBackupScreenData, crate::error::VeloqError> {
+    backup_screen_data_with(conn, true)
+}
+
+/// The backup screen read. The home suggestion clusters every ride's start, so
+/// it is worked out only when `offer_home` asks, and the screen that offers it
+/// asks for it on its own.
+pub fn backup_screen_data_with(
+    conn: &rusqlite::Connection,
+    offer_home: bool,
 ) -> Result<crate::FfiBackupScreenData, crate::error::VeloqError> {
     use crate::error::VeloqError;
     let setting = |key| {
@@ -16,7 +48,7 @@ pub fn backup_screen_data(
     let home_lat = setting("__export_home_lat")?;
     let home_lng = setting("__export_home_lng")?;
     let radius_m = setting("__export_privacy_radius_m")?;
-    let suggestion = if home_lat.is_some() && home_lng.is_some() {
+    let suggestion = if !offer_home || (home_lat.is_some() && home_lng.is_some()) {
         None
     } else {
         crate::persistence::export::suggest_export_home_from(conn)
@@ -59,12 +91,10 @@ pub fn backup_screen_data(
             .map_err(|error| VeloqError::database(error.to_string()))?
         },
         wellness_written_at: wellness_written_at.map(|seconds| seconds as f64 * 1000.0),
-        rides_not_on_intervals: u32::try_from(
-            crate::persistence::origin::rides_intervals_does_not_hold(conn)
-                .map_err(|error| VeloqError::database(error.to_string()))?
-                .len(),
+        rides_not_on_intervals: crate::persistence::origin::count_rides_intervals_does_not_hold(
+            conn,
         )
-        .unwrap_or(u32::MAX),
+        .map_err(|error| VeloqError::database(error.to_string()))?,
         home_lat,
         home_lng,
         radius_m,
@@ -141,7 +171,7 @@ pub(super) fn backup_status(
     let database = |error: rusqlite::Error| crate::error::VeloqError::database(error.to_string());
     let setting =
         |key: &str| crate::persistence::settings::setting_from(conn, key).map_err(database);
-    let last_backup_at = setting("__last_auto_backup")?.and_then(|raw| raw.parse::<f64>().ok());
+    let last_backup_at = setting(LAST_BACKUP_KEY)?.and_then(|raw| raw.parse::<f64>().ok());
     let held =
         crate::persistence::seal::pack_run::rides_held_by_destination(conn).map_err(database)?;
     let destinations = setting(crate::persistence::seal::pack_run::DESTINATION_STAMPS_KEY)?

@@ -1092,6 +1092,49 @@
       }
     }
   },
+  "fitness-best-efforts": {
+    "sha": "24e4842a97",
+    "build": "24e4842a97",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "tab": "fitness",
+          "label": "navigation.fitness"
+        },
+        {
+          "tap": "fitness-best-efforts-button",
+          "label": "bestEffortsScreen.title"
+        }
+      ],
+      "route": "best-efforts"
+    },
+    "sources": {
+      "src/app/best-efforts.tsx": "3762ae5bbe20c4c7c93239faba434f17e259eebc",
+      "src/features/activity/components/FilterSliders.tsx": "ec51113040f47fab207c121db918db87708e54cb",
+      "src/features/fitness/screens/FitnessScreen.tsx": "0f77f280bfb1880d8b2c8ff29aa4092e5bd6431c",
+      "src/i18n/locales/en-GB.json": "cf781550dd32cf6faceb14a1fab9f227fd5a04bf",
+      "src/shared/app/screenHeaders.ts": "dcbb122dcbfe2c73f225eafcda272896c69f64e4",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 1080,
+      "bottom": 2340
+    },
+    "picture": "site/src/assets/walks/fitness-best-efforts.png",
+    "dark": {
+      "picture": "site/src/assets/walks/fitness-best-efforts--dark.png",
+      "build": "24e4842a97",
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "right": 1080,
+        "bottom": 2340
+      }
+    }
+  },
   "fitness-chart": {
     "sha": "b9c90616ca",
     "build": "b9c90616ca",
@@ -1172,6 +1215,45 @@
         "top": 768,
         "right": 1036,
         "bottom": 1787
+      }
+    }
+  },
+  "fitness-wellness": {
+    "sha": "24e4842a97",
+    "build": "24e4842a97",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "tab": "fitness",
+          "label": "navigation.fitness"
+        }
+      ],
+      "route": "fitness",
+      "crop": "wellness-trends-chart"
+    },
+    "sources": {
+      "src/app/(tabs)/fitness/index.tsx": "2d0ca924acddc5b643669c560a32f283cb39f39a",
+      "src/features/fitness/screens/FitnessScreen.tsx": "0f77f280bfb1880d8b2c8ff29aa4092e5bd6431c",
+      "src/i18n/locales/en-GB.json": "cf781550dd32cf6faceb14a1fab9f227fd5a04bf",
+      "src/shared/app/screenHeaders.ts": "dcbb122dcbfe2c73f225eafcda272896c69f64e4",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 44,
+      "top": 778,
+      "right": 1036,
+      "bottom": 2057
+    },
+    "picture": "site/src/assets/walks/fitness-wellness.png",
+    "dark": {
+      "picture": "site/src/assets/walks/fitness-wellness--dark.png",
+      "build": "24e4842a97",
+      "bounds": {
+        "left": 44,
+        "top": 773,
+        "right": 1036,
+        "bottom": 2052
       }
     }
   },
@@ -1305,8 +1387,8 @@
     }
   },
   "insights-strength": {
-    "sha": "b9c90616ca",
-    "build": "b9c90616ca",
+    "sha": "24e4842a97",
+    "build": "24e4842a97",
     "theme": "light",
     "walk": {
       "steps": [
@@ -1323,8 +1405,8 @@
     },
     "sources": {
       "src/app/(tabs)/insights/index.tsx": "0ab2e0d768607aea5944288ad4fda5e069649ae9",
-      "src/i18n/locales/en-GB.json": "59db7546f097c83ae33cf4917b1c7d9b04ea21b4",
-      "src/shared/app/screenHeaders.ts": "559c55ebb5273a8ecb849a192bad659041b1b419",
+      "src/i18n/locales/en-GB.json": "cf781550dd32cf6faceb14a1fab9f227fd5a04bf",
+      "src/shared/app/screenHeaders.ts": "dcbb122dcbfe2c73f225eafcda272896c69f64e4",
       "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609",
       "src/shared/ui/SwipeableTabs.tsx": "86901f43b836c3c85278186fbb6e13d784111568"
     },
@@ -1337,7 +1419,7 @@
     "picture": "site/src/assets/walks/insights-strength.png",
     "dark": {
       "picture": "site/src/assets/walks/insights-strength--dark.png",
-      "build": "b9c90616ca",
+      "build": "24e4842a97",
       "bounds": {
         "left": 0,
         "top": 0,

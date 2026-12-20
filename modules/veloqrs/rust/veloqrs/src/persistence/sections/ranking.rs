@@ -1821,6 +1821,13 @@ pub(crate) mod pooled {
                     i.trend,
                 ])?;
             }
+            // The badges are owed the same sections the marks name, and the
+            // marks are about to go.
+            crate::persistence::indicators::ensure_owed_table(conn)?;
+            conn.execute(
+                &format!("INSERT OR IGNORE INTO temp.indicator_owed (section_id) {DIRTY_SECTIONS}"),
+                [],
+            )?;
             conn.execute("DELETE FROM section_rank_dirty", [])?;
             conn.execute("DELETE FROM section_rank_dirty_activity", [])?;
             Ok(fresh.len())
@@ -1990,34 +1997,119 @@ pub(crate) mod pooled {
             .collect()
     }
 
-    /// The activity a ranked section's best time was set in: the traversal in
-    /// this sport at the stored best time on the stored best date. The rank
-    /// inputs keep the time and the date and not the activity, so the match is
-    /// made here, for the sections a read keeps. `None` when no traversal
-    /// matches, which a stale cache can cause, and never a guess.
-    fn best_activity(
+    /// The activity each ranked section's best time was set in: the traversal
+    /// in this sport at the stored best time on the stored best date, the
+    /// lowest activity id when several match. The rank inputs keep the time
+    /// and the date and not the activity, so the match is made here, for the
+    /// sections a read keeps, in one statement per chunk. A section with no
+    /// match is absent, which a stale cache can cause, and never a guess.
+    /// `wanted` is (section id, best time, best date).
+    fn best_activities(
         conn: &Connection,
         sport: &str,
-        ranked: &crate::FfiRankedSection,
-        best_date: Option<f64>,
-    ) -> Option<String> {
-        let date = best_date?;
-        conn.query_row(
-            &format!(
-                "SELECT sa.activity_id
-                 FROM sections s
+        wanted: &[(&str, f64, f64)],
+    ) -> HashMap<String, String> {
+        let mut out: HashMap<String, String> = HashMap::new();
+        for chunk in wanted.chunks(200) {
+            let rows = vec!["(?, ?, ?)"; chunk.len()].join(", ");
+            let sql = format!(
+                "WITH want(section_id, lap_time, date) AS (VALUES {rows})
+                 SELECT w.section_id, sa.activity_id
+                 FROM want w
+                 JOIN sections s ON s.id = w.section_id
                  JOIN section_activities sa ON s.id = sa.section_id
                  JOIN activity_metrics am ON sa.activity_id = am.activity_id
-                 WHERE s.id = ?1 AND am.sport_type = ?2 AND sa.excluded = 0
-                   AND sa.lap_time = ?3 AND am.date = ?4{}
-                 ORDER BY sa.activity_id
-                 LIMIT 1",
+                 WHERE am.sport_type = ? AND sa.excluded = 0
+                   AND sa.lap_time = w.lap_time AND am.date = w.date{}
+                 ORDER BY w.section_id, sa.activity_id",
                 complete_traversal_clause("sa", "s")
-            ),
-            rusqlite::params![ranked.section_id, sport, ranked.best_time_secs, date as i64],
-            |row| row.get(0),
-        )
-        .ok()
+            );
+            let mut params: Vec<rusqlite::types::Value> = Vec::with_capacity(chunk.len() * 3 + 1);
+            for (id, time, date) in chunk {
+                params.push((*id).to_string().into());
+                params.push((*time).into());
+                params.push((*date as i64).into());
+            }
+            params.push(sport.to_string().into());
+            let mut stmt = match conn.prepare(&sql) {
+                Ok(s) => s,
+                Err(e) => {
+                    log::error!("veloqrs: [RankedSections] Failed to prepare query: {}", e);
+                    continue;
+                }
+            };
+            let found = stmt.query_map(rusqlite::params_from_iter(params), |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+            });
+            match found {
+                Ok(iter) => {
+                    for (section, activity) in iter.filter_map(|r| r.ok()) {
+                        out.entry(section).or_insert(activity);
+                    }
+                }
+                Err(e) => log::error!("veloqrs: [RankedSections] Query failed: {}", e),
+            }
+        }
+        out
+    }
+
+    /// The laps and best activities read for some sections of one sport.
+    pub(crate) struct Enrichment {
+        efforts: HashMap<String, Vec<crate::FfiSeriesPoint>>,
+        best_activities: HashMap<String, String>,
+    }
+
+    impl Enrichment {
+        /// Sets the laps and the best activity on `section`, empty and absent
+        /// for one that was not asked for.
+        pub(crate) fn apply(
+            &self,
+            section_id: &str,
+            recent_efforts: &mut Vec<crate::FfiSeriesPoint>,
+            best_activity_id: &mut Option<String>,
+        ) {
+            *recent_efforts = self.efforts.get(section_id).cloned().unwrap_or_default();
+            *best_activity_id = self.best_activities.get(section_id).cloned();
+        }
+    }
+
+    /// Reads the laps and the best activity for the sections a read keeps,
+    /// one sport's, in a statement per chunk of sections. `wanted` is
+    /// (section id, best time, stored best date), a section once.
+    pub(crate) fn enrichment(
+        conn: &Connection,
+        sport: &str,
+        wanted: &[(&str, f64, Option<f64>)],
+    ) -> Enrichment {
+        let ids: Vec<&str> = wanted.iter().map(|(id, _, _)| *id).collect();
+        let dated: Vec<(&str, f64, f64)> = wanted
+            .iter()
+            .filter_map(|(id, time, date)| Some((*id, *time, (*date)?)))
+            .collect();
+        Enrichment {
+            efforts: recent_efforts(conn, sport, &ids),
+            best_activities: best_activities(conn, sport, &dated),
+        }
+    }
+
+    /// Enriches `ranked`, one sport's sections each beside its best date.
+    fn enrich_sport(
+        conn: &Connection,
+        sport: &str,
+        ranked: &mut [(crate::FfiRankedSection, Option<f64>)],
+    ) {
+        let wanted: Vec<(&str, f64, Option<f64>)> = ranked
+            .iter()
+            .map(|(r, date)| (r.section_id.as_str(), r.best_time_secs, *date))
+            .collect();
+        let found = enrichment(conn, sport, &wanted);
+        for (r, _) in ranked {
+            found.apply(
+                &r.section_id.clone(),
+                &mut r.recent_efforts,
+                &mut r.best_activity_id,
+            );
+        }
     }
 
     /// The record traversal's stored mean power and distance: the traversal in
@@ -2051,13 +2143,11 @@ pub(crate) mod pooled {
         .ok()
     }
 
-    /// One sport's inputs scored, cut to `limit`, with the laps read for the
-    /// sections that stay. With a cutoff, only the sections whose newest
-    /// traversal is at least that old are scored, so the engagement term is
-    /// normalised over them alone.
-    fn rank_sport_with_dates(
-        conn: &Connection,
-        sport: &str,
+    /// One sport's inputs scored and cut to `limit`, each beside its stored
+    /// best date, with nothing read from the traversals. With a cutoff, only
+    /// the sections whose newest traversal is at least that old are scored,
+    /// so the engagement term is normalised over them alone.
+    fn score_sport(
         mut inputs: Vec<RankInputs>,
         limit: u32,
         last_traversal_at_or_before: Option<i64>,
@@ -2094,17 +2184,24 @@ pub(crate) mod pooled {
                 .unwrap_or(std::cmp::Ordering::Equal)
         });
         ranked.truncate(limit as usize);
+        ranked.into_iter().map(|(r, i)| (r, i.best_date)).collect()
+    }
 
-        let kept: Vec<&str> = ranked.iter().map(|(r, _)| r.section_id.as_str()).collect();
-        let mut efforts = recent_efforts(conn, sport, &kept);
+    /// One sport's inputs scored, cut to `limit`, with the laps read for the
+    /// sections that stay. With a cutoff, only the sections whose newest
+    /// traversal is at least that old are scored, so the engagement term is
+    /// normalised over them alone.
+    fn rank_sport_with_dates(
+        conn: &Connection,
+        sport: &str,
+        inputs: Vec<RankInputs>,
+        limit: u32,
+        last_traversal_at_or_before: Option<i64>,
+        names: &BTreeMap<String, String>,
+    ) -> Vec<(crate::FfiRankedSection, Option<f64>)> {
+        let mut ranked = score_sport(inputs, limit, last_traversal_at_or_before, names);
+        enrich_sport(conn, sport, &mut ranked);
         ranked
-            .into_iter()
-            .map(|(mut r, inputs)| {
-                r.recent_efforts = efforts.remove(&r.section_id).unwrap_or_default();
-                r.best_activity_id = best_activity(conn, sport, &r, inputs.best_date);
-                (r, inputs.best_date)
-            })
-            .collect()
     }
 
     fn rank_sport(
@@ -2155,8 +2252,9 @@ pub(crate) mod pooled {
         ranked
     }
 
-    /// One sport's sections whose newest traversal is at least `days` old.
-    pub(crate) fn stale_ranked_sections(
+    /// One sport's sections whose newest traversal is at least `days` old,
+    /// scored and not enriched: the caller enriches what it keeps.
+    pub(crate) fn stale_scored_sections(
         conn: &Connection,
         sport_type: &str,
         stale_threshold_days: u32,
@@ -2164,7 +2262,28 @@ pub(crate) mod pooled {
     ) -> Vec<(crate::FfiRankedSection, Option<f64>)> {
         let cutoff = stale_cutoff(wall_now(), stale_threshold_days);
         let inputs = read_inputs(conn).remove(sport_type).unwrap_or_default();
-        rank_sport_with_dates(conn, sport_type, inputs, u32::MAX, Some(cutoff), names)
+        score_sport(inputs, u32::MAX, Some(cutoff), names)
+    }
+
+    /// One sport's scored sections, each beside its stored best date.
+    pub(crate) type ScoredSport = (String, Vec<(crate::FfiRankedSection, Option<f64>)>);
+
+    /// Every sport's sections scored and ordered, with neither laps nor best
+    /// activity read, each beside its stored best date. The caller cuts the
+    /// lists and enriches what it keeps with [`enrich_sport`].
+    pub(crate) fn scored_sections_by_sports(
+        conn: &Connection,
+        sport_types: &[String],
+        names: &BTreeMap<String, String>,
+    ) -> Vec<ScoredSport> {
+        let mut by_sport = read_inputs(conn);
+        sport_types
+            .iter()
+            .map(|sport| {
+                let inputs = by_sport.remove(sport).unwrap_or_default();
+                (sport.clone(), score_sport(inputs, u32::MAX, None, names))
+            })
+            .collect()
     }
 
     /// The ranked sections per sport, from one read of the stored inputs.

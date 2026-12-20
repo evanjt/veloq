@@ -521,6 +521,12 @@ fn packed_tables(conn: &Connection) -> Result<Vec<&'static str>, RowsError> {
     Ok(names)
 }
 
+/// The ride-keyed tables [`read_tables`] reads, for a stamp of what a pack is
+/// made from.
+pub(super) fn stamped_mirror_tables(conn: &Connection) -> Result<Vec<&'static str>, RowsError> {
+    packed_tables(conn)
+}
+
 /// Derived ride-keyed tables whose rows a ride carries once the series they
 /// came from is gone, as a retention prune leaves it: nothing rebuilds them
 /// then. A ride that still has its series carries none of them, since they

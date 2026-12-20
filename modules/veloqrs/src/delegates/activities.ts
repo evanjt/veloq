@@ -24,6 +24,7 @@ import type {
   FfiActivityBodiesQuery,
   FfiFeedCard,
   FfiFeedCardsPage,
+  FfiFeedDateSpan,
   FfiFeedFilterBounds,
   FfiSportFamily,
   FfiFeedFilters,
@@ -497,6 +498,12 @@ export function searchFeedCards(
       filters: { ...NO_FEED_FILTERS, ...query.filters },
     })
   );
+}
+
+/** The first and last stored start, read without the filter ranges. */
+export function getFeedDateSpan(host: DelegateHost): FfiFeedDateSpan | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getFeedDateSpan', () => host.engine.activities().getFeedDateSpan());
 }
 
 /** The span of the library the feed's filter bars draw across, as the engine reads it. */

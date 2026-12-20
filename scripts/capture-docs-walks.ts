@@ -32,6 +32,7 @@ import {
   headingAbove,
   judgeStep,
   parseUiDump,
+  scrollToFit,
   showsAnywhere,
   showsLabel,
   staleCaptures,
@@ -66,6 +67,10 @@ const ENGLISH = ['en-GB', 'en-US', 'en-AU'] as const;
 
 /** Swipes a scroll takes before a step gives up on its element. */
 const SCROLLS = 12;
+/** The share of the screen's height the header takes, above the page. */
+const HEADER_SHARE = 0.12;
+/** Pixels of a drag the touch slop takes before the page moves. */
+const TOUCH_SLOP = 80;
 /** How long a screen may take to settle after a tap, in milliseconds. */
 const SETTLE_MS = 5000;
 
@@ -220,6 +225,39 @@ function scrollToCrop(crop: string, route: string): ScreenNode[] {
     drag(width, Math.round(height * 0.7), Math.round(height * 0.35));
   }
   throw new Error(`${crop} never came on screen on ${route}`);
+}
+
+/** The part of the screen a page scrolls in, from the header's foot to the tab bar's top. */
+function pageView(nodes: ScreenNode[]): { top: number; bottom: number } {
+  const { height } = screenSize(nodes);
+  return {
+    top: Math.round(height * HEADER_SHARE),
+    bottom: findNode(nodes, 'bottom-tab-bar')?.bounds.top ?? height,
+  };
+}
+
+/**
+ * Drags the page until the element a walk crops to is whole above the tab bar, so a tall card
+ * under the fold is not cut by it. It stops when a drag moves nothing, and keeps what it has.
+ */
+function scrollWhole(crop: string): ScreenNode[] {
+  let nodes = readScreen();
+  for (let moves = 0; moves < SCROLLS; moves++) {
+    const target = findNode(nodes, crop);
+    if (!target) return nodes;
+    const view = pageView(nodes);
+    const distance = scrollToFit(target.bounds, view);
+    if (distance === 0) return nodes;
+    const { width } = screenSize(nodes);
+    // The first stretch of a drag is lost to the touch slop, so the drag goes that much further.
+    const from = Math.round(view.bottom - 40);
+    const room = Math.max(0, target.bounds.top - view.top);
+    drag(width, from, from - Math.min(distance + TOUCH_SLOP, room));
+    const after = readScreen();
+    if (signature(after) === signature(nodes)) return after;
+    nodes = after;
+  }
+  return nodes;
 }
 
 /** Whether a walk starts on a screen that is not a tab, which is drawn before demo mode. */
@@ -494,10 +532,11 @@ function capture(args: string[]): number {
     const titleKey = index.headers.get(walk.route)?.titleKey;
     try {
       const performed = perform(id, walk, context, titleKey ? labels(titleKey) : []);
-      const screen =
+      const reached =
         walk.crop !== undefined && !findNode(performed.screen, walk.crop)
           ? scrollToCrop(walk.crop, walk.route)
           : performed.screen;
+      const screen = walk.crop !== undefined ? scrollWhole(walk.crop) : reached;
       const { width, height } = screenSize(screen);
       let bounds: Bounds = { left: 0, top: 0, right: width, bottom: height };
       if (walk.crop !== undefined) {

@@ -32,6 +32,8 @@ The detector cannot tell some values apart. Proximity below {{fact detection.ran
 
 ## Preview first
 
-The settings screen can preview a rescan, and says how many sections there were before and how many there would be after.
+The settings screen can preview a rescan. Pick a preset or let go of a slider, and the preview counts how many sections stay as they are, change, appear and disappear. Nothing is written until you keep the result.
+
+{{gallery preview-diff-strip after-rescan}}
 
 The distances that decide whether a pair of activities is the same route are not settings. They are in [constants](../constants/).

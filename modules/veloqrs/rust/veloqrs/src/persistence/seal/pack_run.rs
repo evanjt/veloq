@@ -26,7 +26,7 @@ use super::pack::{
     ManifestObject, ManifestPack, Month, PACK_FORMAT_VERSION, PackRide, RideEntry, activity_name,
     manifest_name, pack_name, write_manifest_with, write_pack,
 };
-use super::ride_bytes::packed_entries;
+use super::ride_bytes::{ROWS_FORMAT_VERSION, packed_entries};
 use super::{Randomness, Sealing};
 use crate::persistence::export::held_read;
 use crate::persistence::library_export::{
@@ -158,6 +158,9 @@ fn list_months(
 pub(super) struct Sealed {
     pub(super) key_id: Vec<u8>,
     digest: Vec<u8>,
+    /// What [`month_stamp`] gave when the month was last gathered, none for a
+    /// row saved before stamps.
+    stamp: Option<Vec<u8>>,
     pub(super) ride_keys: Vec<String>,
     object_bytes: u64,
 }
@@ -166,7 +169,7 @@ pub(super) struct Sealed {
 /// row names the newest pack holding its rides.
 pub(super) fn read_state(conn: &Connection) -> Result<BTreeMap<Month, Sealed>, String> {
     let mut statement = conn
-        .prepare("SELECT month, key_id, digest, ride_keys, object_bytes FROM pack_state")
+        .prepare("SELECT month, key_id, digest, ride_keys, object_bytes, stamp FROM pack_state")
         .map_err(sql)?;
     let rows = statement
         .query_map([], |row| {
@@ -176,12 +179,13 @@ pub(super) fn read_state(conn: &Connection) -> Result<BTreeMap<Month, Sealed>, S
                 row.get::<_, Vec<u8>>(2)?,
                 row.get::<_, String>(3)?,
                 row.get::<_, i64>(4)?,
+                row.get::<_, Option<Vec<u8>>>(5)?,
             ))
         })
         .map_err(sql)?;
     let mut state = BTreeMap::new();
     for row in rows {
-        let (month, key_id, digest, ride_keys, object_bytes) = row.map_err(sql)?;
+        let (month, key_id, digest, ride_keys, object_bytes, stamp) = row.map_err(sql)?;
         // A row this build cannot read is a month with no row: sealed again.
         let (Ok(month), Ok(ride_keys), Ok(object_bytes)) = (
             month.parse::<Month>(),
@@ -195,6 +199,7 @@ pub(super) fn read_state(conn: &Connection) -> Result<BTreeMap<Month, Sealed>, S
             Sealed {
                 key_id,
                 digest,
+                stamp,
                 ride_keys,
                 object_bytes,
             },
@@ -212,7 +217,15 @@ struct Gathered {
     unreadable: Vec<UnreadableOriginal>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Months gathered on this thread, for the tests that count them.
+    pub(super) static GATHERED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 fn gather(conn: &Connection, listed: &[Listed]) -> Result<Gathered, String> {
+    #[cfg(test)]
+    GATHERED.with(|n| n.set(n.get() + 1));
     let mut digest = Sha256Stream::new();
     digest.update(&PACK_FORMAT_VERSION.to_le_bytes());
     let mut rides = Vec::with_capacity(listed.len());
@@ -262,6 +275,105 @@ fn gather(conn: &Connection, listed: &[Listed]) -> Result<Gathered, String> {
     })
 }
 
+/// Tables a ride's pack is read from beyond the ride-keyed mirror tables, keyed
+/// by `activity_id` apart from `activities`, which is keyed by `id`.
+const STAMPED_TABLES: &[&str] = &[
+    "activity_bodies",
+    "gps_tracks",
+    "time_streams",
+    "activity_streams",
+    "interval_bodies",
+    "ride_identity",
+    "activity_census",
+    "ride_sources",
+    "ride_parts",
+    "ride_originals",
+    "ride_original_extras",
+];
+
+/// A stamp of everything a month's pack is made from, taken from the stored
+/// cells as they are, with no decoding, compressing or entry building and no
+/// ride held beyond its row. It moves when any cell of any table a pack reads
+/// moves, and with the pack and rows formats. A month whose stamp matches the
+/// one saved with its last run is left as that run sealed it.
+fn month_stamp(
+    conn: &Connection,
+    listed: &[Listed],
+    pack_format: u16,
+    rows_format: u8,
+) -> Result<[u8; 32], String> {
+    let mut stamp = Sha256Stream::new();
+    stamp.update(&pack_format.to_le_bytes());
+    stamp.update(&[rows_format]);
+    let mut tables: Vec<&str> = STAMPED_TABLES.to_vec();
+    tables.extend(super::ride_bytes::stamped_mirror_tables(conn).map_err(pack_error)?);
+    tables.sort_unstable();
+    tables.dedup();
+    for ride in listed {
+        stamp_text(&mut stamp, &ride.key);
+        stamp_text(&mut stamp, &ride.source);
+        stamp.update(&ride.date.to_le_bytes());
+        stamp.update(&[u8::from(ride.kept)]);
+        stamp_row(conn, &mut stamp, "activities", "id", &ride.key)?;
+        for table in &tables {
+            stamp_row(conn, &mut stamp, table, "activity_id", &ride.key)?;
+        }
+    }
+    Ok(stamp.finish())
+}
+
+fn stamp_text(stamp: &mut Sha256Stream, text: &str) {
+    stamp.update(&(text.len() as u64).to_le_bytes());
+    stamp.update(text.as_bytes());
+}
+
+/// Every cell of `table`'s rows for `key`, each tagged with its type and
+/// length. A table this library does not have adds its name and nothing else.
+fn stamp_row(
+    conn: &Connection,
+    stamp: &mut Sha256Stream,
+    table: &str,
+    key_column: &str,
+    key: &str,
+) -> Result<(), String> {
+    use rusqlite::types::ValueRef;
+    stamp_text(stamp, table);
+    let Ok(mut statement) = conn.prepare_cached(&format!(
+        "SELECT * FROM {table} WHERE {key_column} = ?1 ORDER BY rowid"
+    )) else {
+        return Ok(());
+    };
+    let width = statement.column_count();
+    let mut rows = statement.query(params![key]).map_err(sql)?;
+    while let Some(row) = rows.next().map_err(sql)? {
+        stamp.update(b"r");
+        for index in 0..width {
+            match row.get_ref(index).map_err(sql)? {
+                ValueRef::Null => stamp.update(b"n"),
+                ValueRef::Integer(v) => {
+                    stamp.update(b"i");
+                    stamp.update(&v.to_le_bytes());
+                }
+                ValueRef::Real(v) => {
+                    stamp.update(b"f");
+                    stamp.update(&v.to_bits().to_le_bytes());
+                }
+                ValueRef::Text(v) => {
+                    stamp.update(b"t");
+                    stamp.update(&(v.len() as u64).to_le_bytes());
+                    stamp.update(v);
+                }
+                ValueRef::Blob(v) => {
+                    stamp.update(b"b");
+                    stamp.update(&(v.len() as u64).to_le_bytes());
+                    stamp.update(v);
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Write `bytes` to `name` in `dir` whole or not at all.
 pub(super) fn stage(dir: &Path, name: &str, bytes: &[u8]) -> Result<PathBuf, String> {
     use std::io::Write;
@@ -281,6 +393,7 @@ struct Month1 {
     keys: Vec<String>,
     object_bytes: u64,
     digest: [u8; 32],
+    stamp: [u8; 32],
     /// Sealed this run, so the destination does not hold this object yet.
     restaged: bool,
 }
@@ -334,6 +447,24 @@ fn pack_months(
         if let Some(why) = stop() {
             return Err(why);
         }
+        let stamp =
+            held_read(|| month_stamp(conn, rides, PACK_FORMAT_VERSION, ROWS_FORMAT_VERSION))?;
+        let held = previous
+            .get(month)
+            .filter(|row| row.key_id == sealing.key_id)
+            .filter(|row| row.stamp.as_deref() == Some(stamp.as_slice()));
+        if let Some(row) = held {
+            // Nothing the pack is made from has moved since it was sealed.
+            sealed.push(Month1 {
+                month: *month,
+                keys: row.ride_keys.clone(),
+                object_bytes: row.object_bytes,
+                digest: row.digest.clone().try_into().unwrap_or([0; 32]),
+                stamp,
+                restaged: false,
+            });
+            continue;
+        }
         let gathered = held_read(|| gather(conn, rides))?;
         if gathered.rides.is_empty() {
             continue;
@@ -354,6 +485,17 @@ fn pack_months(
                 keys: row.ride_keys.clone(),
                 object_bytes: row.object_bytes,
                 digest: row.digest.clone().try_into().unwrap_or(gathered.digest),
+                // A month kept only because a part is owed a repair has moved
+                // since its pack was sealed, so the stamp stays the one the
+                // pack was sealed under and the month gathers once it is free.
+                stamp: if row.digest == gathered.digest {
+                    stamp
+                } else {
+                    row.stamp
+                        .as_deref()
+                        .and_then(|held| held.try_into().ok())
+                        .unwrap_or([0; 32])
+                },
                 restaged: false,
             });
             continue;
@@ -370,6 +512,7 @@ fn pack_months(
             keys: gathered.rides.iter().map(|ride| ride.key.clone()).collect(),
             object_bytes: object.len() as u64,
             digest: gathered.digest,
+            stamp,
             restaged: true,
         });
     }
@@ -560,8 +703,8 @@ fn save_state(conn: &Connection, sealing: &Sealing, sealed: &[Month1]) -> Result
         let kept = !month.restaged && carried.contains(&month.month.to_string());
         transaction
             .execute(
-                "INSERT INTO pack_state (month, key_id, digest, ride_keys, rides, object_bytes, carried)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                "INSERT INTO pack_state (month, key_id, digest, ride_keys, rides, object_bytes, carried, stamp)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
                 params![
                     month.month.to_string(),
                     sealing.key_id.as_slice(),
@@ -570,6 +713,7 @@ fn save_state(conn: &Connection, sealing: &Sealing, sealed: &[Month1]) -> Result
                     month.keys.len() as i64,
                     month.object_bytes as i64,
                     kept,
+                    month.stamp.as_slice(),
                 ],
             )
             .map_err(sql)?;
@@ -687,6 +831,8 @@ pub(crate) fn seal_objects(
             keys: gathered.rides.iter().map(|ride| ride.key.clone()).collect(),
             object_bytes: object.len() as u64,
             digest: gathered.digest,
+            // An export keeps no state, so no run compares this.
+            stamp: [0; 32],
             restaged: true,
         });
         unreadable.extend(gathered.unreadable);

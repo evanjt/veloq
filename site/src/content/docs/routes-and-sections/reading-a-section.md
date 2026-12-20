@@ -22,7 +22,9 @@ A section's page is a list of every time you crossed it, put in order.
 
 Veloq draws a line across the road at the start of the section and another at the end. Your time is how long you took between the two. It does not matter where your device happened to log a point, because the crossing is worked out between the two points either side of the line. <!-- figure: a count of the fixes either side of a crossing, not a constant -->
 
-If you started recording a few metres late or stopped a few metres early, Veloq adds the missing ground at the speed you were going at that end. When it had to add {{fact sections.estimatedFromMetres}} metres or more, the time is marked as an **estimate**. Less than that is inside the noise of a crossing, so the time stays plain.
+If you started recording a few metres late or stopped a few metres early, Veloq adds the missing ground at the speed you were going at that end. When it had to add {{fact sections.estimatedFromMetres}} metres or more, the time is marked **{{label sections.estimated}}** in the laps list. Less than that is inside the noise of a crossing, so the time stays plain.
+
+{{gallery section-lap-list estimated-lap}}
 
 An activity that never got close enough to a gate has no time. It still counts as a visit, but it is not ranked.
 

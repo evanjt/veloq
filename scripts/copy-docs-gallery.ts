@@ -6,12 +6,14 @@
  *   npx tsx scripts/copy-docs-gallery.ts <run folder>
  *
  * The run folder holds the run's `manifest.json` and its pictures. A page naming a variant the run
- * lacks in either theme fails the copy and nothing is written.
+ * lacks keeps the picture an earlier run drew for it, so a run of a few entries adds to the index.
+ * A name the run lacks in either theme and the index does not hold fails the copy, and nothing is
+ * written.
  */
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 
-import { GALLERY_FILE, GALLERY_PICTURES_DIR } from '../site/src/gallery';
+import { GALLERY_FILE, GALLERY_PICTURES_DIR, type GalleryIndex } from '../site/src/gallery';
 import { GALLERY_TOKEN } from './lib/docsGallery';
 import { readPages } from './lib/docsLabels';
 import { planGalleryPictures, type WantedVariant } from './lib/docsGalleryPictures';
@@ -41,9 +43,17 @@ const wanted: WantedVariant[] = [...names].sort().map((name) => {
   return { entry, variant };
 });
 
+const indexFile = resolve(root, GALLERY_FILE);
+const earlier: GalleryIndex = existsSync(indexFile)
+  ? (JSON.parse(readFileSync(indexFile, 'utf8')) as GalleryIndex)
+  : {};
 const plan = planGalleryPictures(manifest, wanted);
-if (plan.problems.length > 0) {
-  for (const problem of plan.problems) console.error(`copy-docs-gallery: ${problem}`);
+const kept = Object.fromEntries(Object.entries(earlier).filter(([name]) => names.has(name)));
+const problems = plan.problems.filter(
+  (problem) => !Object.keys(kept).some((name) => problem.startsWith(`${name}:`))
+);
+if (problems.length > 0) {
+  for (const problem of problems) console.error(`copy-docs-gallery: ${problem}`);
   process.exit(1);
 }
 mkdirSync(resolve(root, GALLERY_PICTURES_DIR), { recursive: true });
@@ -51,5 +61,5 @@ for (const copy of plan.copies) {
   mkdirSync(dirname(resolve(root, copy.to)), { recursive: true });
   copyFileSync(resolve(runDir, copy.from), resolve(root, copy.to));
 }
-writeFileSync(resolve(root, GALLERY_FILE), `${JSON.stringify(plan.index, null, 2)}\n`);
+writeFileSync(indexFile, `${JSON.stringify({ ...kept, ...plan.index }, null, 2)}\n`);
 console.log(`copied ${plan.copies.length} pictures from run ${manifest.run}`);

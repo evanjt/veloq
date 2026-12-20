@@ -42,9 +42,9 @@ jest.mock('@/features/settings/lib/autobackup', () => ({
 }));
 
 const mockScreen = settings.getBackupScreenData as jest.Mock;
+const mockLastBackup = settings.getLastBackupAt as jest.Mock;
 const mockRead = {
-  mockReturnValue: (at: number | null) =>
-    mockScreen.mockReturnValue({ lastBackupAt: at ?? undefined }),
+  mockReturnValue: (at: number | null) => mockLastBackup.mockReturnValue(at ?? undefined),
 };
 const mockEnabled = isAutoBackupEnabled as jest.MockedFunction<typeof isAutoBackupEnabled>;
 const mockPaused = isBackupPausedForRecoveryKey as jest.MockedFunction<
@@ -74,7 +74,14 @@ describe('the settings backup time is read on focus', () => {
 
     for (let render = 0; render < 20; render++) await rerender(undefined);
 
-    expect(mockScreen).toHaveBeenCalledTimes(1);
+    expect(mockLastBackup).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the one stamp and never the whole backup screen', async () => {
+    await renderHook(() => useLastBackupTimestamp());
+
+    expect(mockLastBackup).toHaveBeenCalledTimes(1);
+    expect(mockScreen).not.toHaveBeenCalled();
   });
 
   it('reads again when the screen is focused after a backup elsewhere', async () => {

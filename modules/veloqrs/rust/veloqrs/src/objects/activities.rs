@@ -316,6 +316,12 @@ impl ActivityManager {
         with_reader_try(|conn| crate::persistence::activities::pooled::feed_card_page(conn, &query))
     }
 
+    /// The first and last stored start, read from the metrics alone. The
+    /// feed's first page needs these two dates and not the filter ranges.
+    fn get_feed_date_span(&self) -> Result<crate::FfiFeedDateSpan, VeloqError> {
+        with_reader_try(crate::persistence::screens::pooled::feed_date_span)
+    }
+
     /// The span of the library the feed's filter bars draw across. The bars
     /// read it rather than a constant, so a library of ten years and one of
     /// three draw their own range. Sport families narrow the distance and

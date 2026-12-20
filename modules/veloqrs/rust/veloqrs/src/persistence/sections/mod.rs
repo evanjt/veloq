@@ -417,6 +417,13 @@ pub(crate) const DERIVED_SECTION_PREDICATE: &str = concat!(
 /// long-ride library is around 100 MB on top of the pool that is already there.
 const STREAM_READ_CHUNK: usize = 150;
 
+#[cfg(test)]
+thread_local! {
+    /// Series the catalogue write decoded on this thread, for the tests that
+    /// pin how much of the library one save reads.
+    static DECODED_SERIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl PersistentEngine {
     /// Load sections from database.
     pub(super) fn load_sections(&mut self) -> SqlResult<()> {

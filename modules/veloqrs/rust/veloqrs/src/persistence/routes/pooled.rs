@@ -229,6 +229,52 @@ pub(crate) fn group_keys(
     )
 }
 
+/// The groups with at least `min_activities` members whose bounds lie within `radius_metres` of
+/// the point, and the `followed` group wherever it lies when it has that many, with their
+/// distances and names. The bounds are tested as a box in the query and left to the caller for
+/// the exact rule, so the rows read and the names looked up are the groups near the point and
+/// not every group of the library. A group with no stored count is counted from its members
+/// after the read. In the order the groups were written.
+pub(crate) fn group_keys_near(
+    conn: &Connection,
+    latitude: f64,
+    longitude: f64,
+    radius_metres: f64,
+    min_activities: u32,
+    followed: Option<&str>,
+) -> Vec<crate::persistence::GroupSummary> {
+    let lat_pad = radius_metres / crate::persistence::line_simplify::METRES_PER_DEGREE;
+    let lng_pad = lat_pad / latitude.to_radians().cos().abs().max(1e-6);
+    let mut summaries = group_summaries_where(
+        conn,
+        "COALESCE(m.distance, 0.0)",
+        "LEFT JOIN activity_metrics m ON m.activity_id = route_groups.representative_id
+         WHERE (route_groups.activity_count IS NULL OR route_groups.activity_count >= ?1)
+           AND ((route_groups.bounds_max_lat >= ?2 AND route_groups.bounds_min_lat <= ?3
+                 AND route_groups.bounds_max_lng >= ?4 AND route_groups.bounds_min_lng <= ?5)
+                OR route_groups.id = ?6)
+         ORDER BY route_groups.rowid",
+        params![
+            min_activities,
+            latitude - lat_pad,
+            latitude + lat_pad,
+            longitude - lng_pad,
+            longitude + lng_pad,
+            followed
+        ],
+        &HashMap::new(),
+    );
+    summaries.retain(|g| g.activity_count >= min_activities);
+    #[cfg(test)]
+    crate::heatmap::raster::work::group_rows_read(summaries.len());
+    let ids: Vec<&str> = summaries.iter().map(|g| g.group_id.as_str()).collect();
+    let mut names = route_names_for(conn, &ids);
+    for group in &mut summaries {
+        group.custom_name = names.remove(&group.group_id);
+    }
+    summaries
+}
+
 /// One page of the groups with at least `min_activities` members, most
 /// members first and ties in the order they were written, read through
 /// the count index so the read stops at the page. Only a group with a
@@ -426,6 +472,11 @@ pub(crate) struct RouteAttempt {
     pub(crate) date: i64,
     /// Unit: second.
     pub(crate) moving_time: i64,
+    /// Unit: metre.
+    pub(crate) distance: f64,
+    /// How the attempt runs against the route; the same direction when no
+    /// match was stored.
+    pub(crate) direction: tracematch::Direction,
 }
 
 /// The climb of each listed activity's stored body, by the feed's climb rule
@@ -470,33 +521,39 @@ pub(crate) fn route_attempts(
     group_ids: &[&str],
 ) -> HashMap<String, Vec<RouteAttempt>> {
     let members = group_members(conn, group_ids);
-    let excluded: std::collections::HashSet<(String, String)> = conn
-        .prepare(
-            "SELECT route_id, activity_id FROM activity_matches
-             WHERE excluded = 1 AND route_id IN (SELECT value FROM json_each(?1))",
-        )
-        .and_then(|mut stmt| {
-            stmt.query_map(params![json_array(group_ids)], |row| {
-                Ok((row.get(0)?, row.get(1)?))
-            })
-            .map(|rows| rows.flatten().collect())
-        })
-        .unwrap_or_default();
+    let mut excluded: std::collections::HashSet<(String, String)> = Default::default();
+    let mut directions: HashMap<(String, String), tracematch::Direction> = HashMap::new();
+    if let Ok(mut stmt) = conn.prepare(
+        "SELECT route_id, activity_id, excluded, direction FROM activity_matches
+         WHERE route_id IN (SELECT value FROM json_each(?1))",
+    ) && let Ok(rows) = stmt.query_map(params![json_array(group_ids)], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, Option<i64>>(2)?,
+            row.get::<_, String>(3)?,
+        ))
+    }) {
+        for (route, activity, out, direction) in rows.flatten() {
+            if out == Some(1) {
+                excluded.insert((route.clone(), activity.clone()));
+            }
+            if let Ok(direction) = direction.parse() {
+                directions.insert((route, activity), direction);
+            }
+        }
+    }
     let wanted: Vec<&str> = members.values().flatten().map(String::as_str).collect();
-    let metrics: HashMap<String, RouteAttempt> = conn
+    let metrics: HashMap<String, (String, i64, i64, f64)> = conn
         .prepare(
-            "SELECT activity_id, sport_type, date, moving_time FROM activity_metrics
+            "SELECT activity_id, sport_type, date, moving_time, distance FROM activity_metrics
              WHERE activity_id IN (SELECT value FROM json_each(?1)) AND moving_time > 0",
         )
         .and_then(|mut stmt| {
             stmt.query_map(params![json_array(&wanted)], |row| {
                 Ok((
                     row.get(0)?,
-                    RouteAttempt {
-                        sport_type: row.get(1)?,
-                        date: row.get(2)?,
-                        moving_time: row.get(3)?,
-                    },
+                    (row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?),
                 ))
             })
             .map(|rows| rows.flatten().collect())
@@ -508,7 +565,20 @@ pub(crate) fn route_attempts(
             let attempts: Vec<RouteAttempt> = ids
                 .into_iter()
                 .filter(|id| !excluded.contains(&(group_id.clone(), id.clone())))
-                .filter_map(|id| metrics.get(&id).cloned())
+                .filter_map(|id| {
+                    let (sport_type, date, moving_time, distance) = metrics.get(&id)?.clone();
+                    let direction = directions
+                        .get(&(group_id.clone(), id))
+                        .copied()
+                        .unwrap_or_default();
+                    Some(RouteAttempt {
+                        sport_type,
+                        date,
+                        moving_time,
+                        distance,
+                        direction,
+                    })
+                })
                 .collect();
             (!attempts.is_empty()).then_some((group_id, attempts))
         })

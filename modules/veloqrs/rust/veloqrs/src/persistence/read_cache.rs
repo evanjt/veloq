@@ -39,6 +39,11 @@ struct ReadCache {
     /// metrics row, asked on every map read, and answered from four or five
     /// values that change only when a sync lands.
     sport_types: Mutex<Option<Vec<String>>>,
+    /// The ranges the route filters are drawn over, with the minimum they were
+    /// worked out for. Each is an aggregate over every route's attempts, asked
+    /// on the head read of the routes screen, and it moves only when a commit
+    /// does.
+    route_bounds: Mutex<Option<(u32, super::routes_screen::RouteBounds)>>,
     /// What each section's wellness card can say, by section. Worked out over
     /// every section's attempts, so it is held until a commit moves the
     /// database rather than rebuilt for each page of the list.
@@ -205,6 +210,7 @@ static READ_CACHE: LazyLock<ReadCache> = LazyLock::new(|| ReadCache {
     generation: AtomicU64::new(0),
     stamp: Mutex::new(Stamp::default()),
     sport_types: Mutex::new(None),
+    route_bounds: Mutex::new(None),
     wellness_links: Mutex::new(None),
     signatures: Mutex::new(LruCache::new(
         NonZeroUsize::new(SIGNATURE_CAPACITY).expect("a cache with no room is a bug"),
@@ -239,6 +245,7 @@ pub(crate) fn clear() {
     hold_clear();
     READ_CACHE.generation.fetch_add(1, Ordering::AcqRel);
     *READ_CACHE.sport_types.lock_recover() = None;
+    *READ_CACHE.route_bounds.lock_recover() = None;
     *READ_CACHE.wellness_links.lock_recover() = None;
     READ_CACHE.signatures.lock_recover().clear();
     READ_CACHE.performances.lock_recover().clear();
@@ -396,6 +403,18 @@ pub fn retired_map(
 /// The sports the map filter offers, cached until the database moves.
 pub fn sport_types(conn: &Connection, fill: impl FnOnce() -> Vec<String>) -> Vec<String> {
     cached(conn, &READ_CACHE.sport_types, fill)
+}
+
+/// The route filters' ranges for a minimum activity count, cached until the
+/// database moves. A read for another minimum than the held one is answered
+/// from the database and held nowhere.
+pub(super) fn route_bounds(
+    conn: &Connection,
+    minimum: u32,
+    fill: impl Fn() -> super::routes_screen::RouteBounds,
+) -> super::routes_screen::RouteBounds {
+    let (held, bounds) = cached(conn, &READ_CACHE.route_bounds, || (minimum, fill()));
+    if held == minimum { bounds } else { fill() }
 }
 
 /// The wellness link mark of every section that has one, cached until the

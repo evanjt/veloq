@@ -419,6 +419,26 @@ impl PersistentEngine {
             )?;
         }
         for (kind, blob, samples) in packed {
+            let mean = match kind {
+                "heartrate" => Some("avg_hr"),
+                "watts" => Some("avg_power"),
+                _ => None,
+            };
+            if let Some(mean) = mean {
+                // A mean taken from a stored series stands until other bytes
+                // replace that series. A series arriving where none was stored
+                // leaves a recorded mean alone: it may be the one kept after
+                // the streams were pruned, which no series can give back.
+                self.db.execute(
+                    &format!(
+                        "UPDATE section_activities SET {mean} = NULL
+                         WHERE activity_id = ?1 AND {mean} IS NOT NULL
+                           AND EXISTS (SELECT 1 FROM activity_streams
+                                       WHERE activity_id = ?1 AND kind = ?2 AND data IS NOT ?3)"
+                    ),
+                    params![activity_id, kind, blob],
+                )?;
+            }
             self.db.execute(
                 "INSERT INTO activity_streams (activity_id, kind, data, sample_count, updated_at)
                  VALUES (?, ?, ?, ?, strftime('%s', 'now'))

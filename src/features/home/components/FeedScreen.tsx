@@ -1,4 +1,5 @@
 import { useTabFirstFrame } from '@/shared/debug/tabSwitchTiming';
+import { useSettledText } from '../hooks/useSettledText';
 import React, { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { Stack, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
 import type { SearchBarCommands } from 'react-native-screens';
@@ -101,6 +102,7 @@ const log = debug.create('Feed');
 
 /** A card counts as on screen once a tenth of it is. */
 // The preview pool mounts after the first renders settle, and again after a render error.
+const SEARCH_SETTLE_MS = 250;
 const SNAPSHOT_MOUNT_DELAY_MS = 500;
 const SNAPSHOT_MOUNT_RETRIES = 2;
 
@@ -138,7 +140,10 @@ function FeedScreenContent() {
     () => ({ paddingBottom: spacing.xl + scrollEndInset }),
     [scrollEndInset]
   );
-  const [searchQuery, setSearchQuery] = useState('');
+  // The field shows each keystroke. The engine reads the library for the text once typing
+  // pauses, since each read walks every body in the range on the JavaScript thread.
+  const [typedQuery, setSearchQuery] = useState('');
+  const [searchQuery, settleSearch] = useSettledText(typedQuery, SEARCH_SETTLE_MS);
   const [selectedTypeGroups, setSelectedTypeGroups] = useState<Set<FeedGroup>>(new Set());
   const [feedRange, setFeedRange] = useState<FeedRange | null>(null);
   const [pickedDistance, setDistanceRange] = useState<NumericRange | null>(null);
@@ -286,7 +291,11 @@ function FeedScreenContent() {
     if (hookTime > 50) log.log(`  ⏱ Total hooks: ${hookTime.toFixed(1)}ms`);
   }
 
-  const filterBounds = useFeedFilterBounds(selectedTypeGroups);
+  // The ranges and facets read every stored body, so they wait for the panel or for a range already picked.
+  const filterBounds = useFeedFilterBounds(
+    selectedTypeGroups,
+    panelOpen || !!(pickedDistance || pickedDuration || pickedClimb || pickedClimbPerKm)
+  );
   // Choosing a sport narrows the bars to it, and a range set over the whole library is fitted to them.
   const sportSpan = filterBounds.data;
   const distanceRange = useMemo(
@@ -382,7 +391,10 @@ function FeedScreenContent() {
   const filterChips = useFeedFilterChips(filter);
   const { data: libraryLabels } = useLibraryLabels();
   const openPanel = useCallback(() => setPanelOpen(true), []);
-  const closePanel = useCallback(() => setPanelOpen(false), []);
+  const submitSearch = useCallback(() => {
+    settleSearch();
+    setPanelOpen(false);
+  }, [settleSearch]);
   const closeSearch = useCallback(() => {
     setSearchQuery('');
     setPanelOpen(false);
@@ -595,7 +607,7 @@ function FeedScreenContent() {
         onChangeText: (event: { nativeEvent: { text: string } }) =>
           setSearchQuery(event.nativeEvent.text),
         // Submitting keeps the query and shuts the panel; cancelling or closing clears the query.
-        onSearchButtonPress: closePanel,
+        onSearchButtonPress: submitSearch,
         onCancelButtonPress: closeSearch,
         onClose: closeSearch,
         tintColor: themePalette(isDark).actionPrimary,
@@ -605,7 +617,7 @@ function FeedScreenContent() {
       },
       headerRight: () => <TabHeaderActions />,
     }),
-    [t, isDark, textPrimary, textSecondary, openPanel, closePanel, closeSearch]
+    [t, isDark, textPrimary, textSecondary, openPanel, submitSearch, closeSearch]
   );
 
   const renderFilteredEmpty = useCallback(

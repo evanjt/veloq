@@ -10,6 +10,7 @@ import { act, renderHook } from '@testing-library/react-native';
 
 import { useSectionDetailData } from '@/features/routes/hooks/useSectionDetailData';
 import { useRouteDetailData } from '@/features/routes/hooks/useRouteDetailData';
+import { bumpDetailRefresh } from '@/features/routes/lib/sharedDetailRead';
 import type { SectionDetailData } from 'veloqrs';
 
 // The routes namespace answers through the engine handle unless a test sets
@@ -228,5 +229,104 @@ describe('route detail read status', () => {
     } finally {
       delete mockRouteAnswer.detail;
     }
+  });
+});
+
+/**
+ * Scenario: the route's card, its map and its calendar mount as readers of one route, and the
+ * engine announces `groups` while they are mounted.
+ * Expected behaviour: one engine read answers every reader of a route at a given announcement,
+ * and a different route is read on its own.
+ */
+describe('route detail read shared across mounted readers', () => {
+  function emitterEngine(read: jest.Mock) {
+    const listeners = new Map<string, Set<() => void>>();
+    return {
+      emit: (event: string) => listeners.get(event)?.forEach((cb) => cb()),
+      engine: {
+        getRouteDetailData: read,
+        subscribe: (event: string, cb: () => void) => {
+          if (!listeners.has(event)) listeners.set(event, new Set());
+          listeners.get(event)?.add(cb);
+          return () => listeners.get(event)?.delete(cb);
+        },
+      },
+    };
+  }
+
+  const detail = (groupId: string, n: number) => ({
+    activityCount: n,
+    group: { groupId },
+  });
+
+  afterEach(() => mockGetEngine.mockReset());
+
+  it('reads the engine once for the card and the map of one route', async () => {
+    const read = jest.fn((groupId: string) => detail(groupId, 1));
+    const { engine } = emitterEngine(read);
+    mockGetEngine.mockReturnValue(engine);
+
+    await renderHook(() => useRouteDetailData('shared-card-map'));
+    await renderHook(() => useRouteDetailData('shared-card-map'));
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the engine once per groups announcement however many readers are mounted', async () => {
+    let n = 0;
+    const read = jest.fn((groupId: string) => detail(groupId, ++n));
+    const { emit, engine } = emitterEngine(read);
+    mockGetEngine.mockReturnValue(engine);
+
+    const first = await renderHook(() => useRouteDetailData('shared-announce'));
+    await renderHook(() => useRouteDetailData('shared-announce'));
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await act(async () => emit('groups'));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(first.result.current.data?.activityCount).toBe(2);
+  });
+
+  it('does not answer another route from the first route read', async () => {
+    const read = jest.fn((groupId: string) => detail(groupId, 1));
+    const { engine } = emitterEngine(read);
+    mockGetEngine.mockReturnValue(engine);
+
+    await renderHook(() => useRouteDetailData('shared-first'));
+    const other = await renderHook(() => useRouteDetailData('shared-second'));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(other.result.current.data?.group).toEqual({ groupId: 'shared-second' });
+  });
+
+  it('reads the route again for every reader once a refresh of it is made', async () => {
+    let n = 0;
+    const read = jest.fn((groupId: string) => detail(groupId, ++n));
+    const { engine } = emitterEngine(read);
+    mockGetEngine.mockReturnValue(engine);
+
+    const card = await renderHook(() => useRouteDetailData('shared-refresh'));
+    const map = await renderHook(() => useRouteDetailData('shared-refresh'));
+    expect(read).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      bumpDetailRefresh('shared-refresh');
+    });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(card.result.current.data?.activityCount).toBe(2);
+    expect(map.result.current.data?.activityCount).toBe(2);
+  });
+
+  it('reads again when a later mount follows every reader unmounting', async () => {
+    let n = 0;
+    const read = jest.fn((groupId: string) => detail(groupId, ++n));
+    const { engine } = emitterEngine(read);
+    mockGetEngine.mockReturnValue(engine);
+
+    const first = await renderHook(() => useRouteDetailData('shared-remount'));
+    expect(first.result.current.data?.activityCount).toBe(1);
+    first.unmount();
+
+    const second = await renderHook(() => useRouteDetailData('shared-remount'));
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(second.result.current.data?.activityCount).toBe(2);
   });
 });

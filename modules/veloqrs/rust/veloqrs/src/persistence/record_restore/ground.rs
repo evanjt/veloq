@@ -43,6 +43,17 @@ pub(super) fn pending_archived(conn: &Connection) -> Vec<PendingArchived> {
         .collect()
 }
 
+/// The sections the pending archived states belong to, each once.
+pub(crate) fn pending_retired_ids(conn: &Connection) -> Vec<String> {
+    let mut ids: Vec<String> = Vec::new();
+    for state in pending_archived(conn) {
+        if !ids.contains(&state.section_id) {
+            ids.push(state.section_id);
+        }
+    }
+    ids
+}
+
 /// The pending archived states as retired sections, so the athlete can roll
 /// back to one before any local section stands on its ground.
 pub(crate) fn pending_retired_sections(conn: &Connection) -> Vec<sections::RetiredSection> {

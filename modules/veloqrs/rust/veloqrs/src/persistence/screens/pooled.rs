@@ -617,19 +617,15 @@ pub fn best_efforts_data(
     Ok(data)
 }
 
-/// [`best_efforts_data`] over the `days` days to `end`, in the wall-clock
-/// seconds activity dates are kept in. An `end` before today is a period
-/// no stored curve describes, so it is worked out from the per-ride
-/// figures; `None`, or an `end` that falls today, is the period to now.
-pub fn best_efforts_data_ending(
+/// The power and pace sides of the Best Efforts screen over the `days` days to
+/// `end`: one figure per checkpoint for each sport, read from its stored curve.
+pub(crate) fn best_effort_sports(
     conn: &Connection,
     days: i64,
     end: Option<i64>,
     clock: crate::clock::Clock,
-) -> rusqlite::Result<crate::FfiBestEffortsData> {
-    use crate::persistence::curves::pooled::{
-        closed_window_end, pace_curve_ending, power_curve_ending,
-    };
+) -> rusqlite::Result<Vec<crate::FfiBestEffortsSport>> {
+    use crate::persistence::curves::pooled::{pace_curve_ending, power_curve_ending};
 
     let mut sports = Vec::with_capacity(super::BEST_EFFORT_SPORTS.len());
     for sport in super::BEST_EFFORT_SPORTS {
@@ -654,6 +650,22 @@ pub fn best_efforts_data_ending(
             efforts,
         });
     }
+    Ok(sports)
+}
+
+/// [`best_efforts_data`] over the `days` days to `end`, in the wall-clock
+/// seconds activity dates are kept in. An `end` before today is a period
+/// no stored curve describes, so it is worked out from the per-ride
+/// figures; `None`, or an `end` that falls today, is the period to now.
+pub fn best_efforts_data_ending(
+    conn: &Connection,
+    days: i64,
+    end: Option<i64>,
+    clock: crate::clock::Clock,
+) -> rusqlite::Result<crate::FfiBestEffortsData> {
+    use crate::persistence::curves::pooled::closed_window_end;
+
+    let sports = best_effort_sports(conn, days, end, clock)?;
 
     // Activity dates hold the wall clock, so the window edges are taken from it too.
     let until = closed_window_end(end, clock);
@@ -727,6 +739,10 @@ pub fn section_detail_performance_to(
 ) -> crate::FfiSectionPerformanceData {
     use crate::persistence::fitness::performances::{laps, pooled};
     let sports = laps::sports(conn, section_id);
+    let only_sport = match sports.as_slice() {
+        [(sport, _)] => Some(sport.as_str()),
+        _ => None,
+    };
     let section_distance = laps::section_distance(conn, section_id);
     super::section_detail_from(
         &sports,
@@ -747,7 +763,10 @@ pub fn section_detail_performance_to(
         },
         |sport| {
             crate::persistence::sections::lap_curves::pooled::cached_lap_curves(
-                conn, section_id, sport, curves,
+                conn,
+                section_id,
+                sport.or(only_sport),
+                curves,
             )
         },
         |sport, since, until| {
@@ -759,11 +778,18 @@ pub fn section_detail_performance_to(
         || crate::persistence::sections::geometry::recorded_line(conn, section_id),
         |sport| pooled::untimed_section_passes(conn, section_id, sport),
         |sport, since, until| laps::untimed_traversals(conn, section_id, sport, since, until),
-        |sport, rows| match rows {
-            laps::Rows::Included => pooled::cached_section_performances(conn, section_id, sport),
-            laps::Rows::Excluded => std::sync::Arc::new(pooled::section_performances_of(
-                conn, section_id, sport, rows,
-            )),
+        |sport, rows| {
+            // A section ridden in one sport reads the same rows with or without
+            // the filter, so both ask for the one cached entry.
+            let sport = sport.or(only_sport);
+            match rows {
+                laps::Rows::Included => {
+                    pooled::cached_section_performances(conn, section_id, sport)
+                }
+                laps::Rows::Excluded => {
+                    pooled::cached_excluded_section_performances(conn, section_id, sport)
+                }
+            }
         },
     )
 }
@@ -1600,22 +1626,37 @@ pub(super) fn insights_data_at(
 
     // One read for every sport, then one ranking per sport. The ranking is
     // within a sport and stays there; the scan it used to repeat per sport
-    // grew with the number of sports rather than with the sections.
-    let mut full_ranked_sections: Vec<crate::FfiRankedSectionsBySport> = if sections_ready {
-        ranking::ranked_sections_by_sports(conn, &sport_types, u32::MAX, &names)
+    // grew with the number of sports rather than with the sections. Nothing
+    // is read from the traversals here: the laps and best activities are
+    // read once at the end, for the sections that are kept.
+    let scored: Vec<ranking::ScoredSport> = if sections_ready {
+        ranking::scored_sections_by_sports(conn, &sport_types, &names)
     } else {
         Vec::new()
     };
-    let limited_ranked: Vec<crate::FfiRankedSectionsBySport> = full_ranked_sections
+    let best_dates: std::collections::HashMap<(&str, &str), Option<f64>> = scored
         .iter()
-        .map(|batch| crate::FfiRankedSectionsBySport {
-            sport_type: batch.sport_type.clone(),
-            sections: batch
-                .sections
+        .flat_map(|(sport, rows)| {
+            rows.iter()
+                .map(move |(r, date)| ((sport.as_str(), r.section_id.as_str()), *date))
+        })
+        .collect();
+    let limited_ranked: Vec<crate::FfiRankedSectionsBySport> = scored
+        .iter()
+        .map(|(sport, rows)| crate::FfiRankedSectionsBySport {
+            sport_type: sport.clone(),
+            sections: rows
                 .iter()
                 .take(p.ranked_limit as usize)
-                .cloned()
+                .map(|(r, _)| r.clone())
                 .collect(),
+        })
+        .collect();
+    let mut full_ranked_sections: Vec<crate::FfiRankedSectionsBySport> = scored
+        .iter()
+        .map(|(sport, rows)| crate::FfiRankedSectionsBySport {
+            sport_type: sport.clone(),
+            sections: rows.iter().map(|(r, _)| r.clone()).collect(),
         })
         .collect();
     let ranked_sections: Vec<crate::FfiRankedSectionsBySport> = limited_ranked
@@ -1775,9 +1816,31 @@ pub(super) fn insights_data_at(
             exclude_section_sports: &exclude,
             exclude_sections: &std::collections::HashSet::new(),
         },
-        |sport| ranking::stale_ranked_sections(conn, sport, p.stale_threshold_days, &names),
+        |sport| ranking::stale_scored_sections(conn, sport, p.stale_threshold_days, &names),
         |sport, at| crate::persistence::fitness::derivations::pooled::fitness_on(conn, sport, at),
     );
+    let mut stale_pr_opportunities = stale_pr_opportunities;
+    for sport in &sport_types {
+        let wanted: Vec<(&str, f64, Option<f64>)> = stale_pr_opportunities
+            .iter()
+            .filter(|o| &o.sport_type == sport)
+            .map(|o| (o.section_id.as_str(), o.best_time_secs, Some(o.pr_date)))
+            .collect();
+        if wanted.is_empty() {
+            continue;
+        }
+        let found = ranking::enrichment(conn, sport, &wanted);
+        for o in stale_pr_opportunities
+            .iter_mut()
+            .filter(|o| &o.sport_type == sport)
+        {
+            found.apply(
+                &o.section_id.clone(),
+                &mut o.recent_efforts,
+                &mut o.best_activity_id,
+            );
+        }
+    }
     let stale_pr_opportunities = crate::persistence::fitness::stale_pr::with_record_detail(
         stale_pr_opportunities,
         |o| {
@@ -1826,6 +1889,54 @@ pub(super) fn insights_data_at(
             }
             eligible
         });
+    }
+
+    // The laps and best activities, once per sport, for the sections the
+    // two lists keep.
+    let mut ranked_sections = ranked_sections;
+    for sport in &sport_types {
+        let kept = |batches: &[crate::FfiRankedSectionsBySport]| -> Vec<(String, f64)> {
+            batches
+                .iter()
+                .filter(|b| &b.sport_type == sport)
+                .flat_map(|b| {
+                    b.sections
+                        .iter()
+                        .map(|r| (r.section_id.clone(), r.best_time_secs))
+                })
+                .collect()
+        };
+        let mut ids = kept(&ranked_sections);
+        ids.extend(kept(&full_ranked_sections));
+        ids.sort_by(|a, b| a.0.cmp(&b.0));
+        ids.dedup_by(|a, b| a.0 == b.0);
+        if ids.is_empty() {
+            continue;
+        }
+        let wanted: Vec<(&str, f64, Option<f64>)> = ids
+            .iter()
+            .map(|(id, time)| {
+                let date = best_dates
+                    .get(&(sport.as_str(), id.as_str()))
+                    .copied()
+                    .flatten();
+                (id.as_str(), *time, date)
+            })
+            .collect();
+        let found = ranking::enrichment(conn, sport, &wanted);
+        for batch in ranked_sections
+            .iter_mut()
+            .chain(full_ranked_sections.iter_mut())
+            .filter(|b| &b.sport_type == sport)
+        {
+            for r in &mut batch.sections {
+                found.apply(
+                    &r.section_id.clone(),
+                    &mut r.recent_efforts,
+                    &mut r.best_activity_id,
+                );
+            }
+        }
     }
 
     let stale_pr_opportunities: Vec<_> = stale_pr_opportunities

@@ -156,3 +156,164 @@ fn the_catalogue_write_peaks_at_a_chunk_of_series_not_the_library() {
         "power {watts:?}"
     );
 }
+
+fn sized_library(rides: usize) -> (PersistentEngine, Vec<String>) {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let ids: Vec<String> = (0..rides).map(ride_id).collect();
+    for (ride, id) in ids.iter().enumerate() {
+        add_ride(&mut engine, ride, id, 100);
+    }
+    (engine, ids)
+}
+
+fn add_ride(engine: &mut PersistentEngine, ride: usize, id: &str, samples: usize) {
+    engine
+        .add_activity(id.to_string(), track(), "Ride".to_string())
+        .unwrap();
+    store_series(engine, id, ride, samples);
+}
+
+fn store_series(engine: &PersistentEngine, id: &str, ride: usize, samples: usize) {
+    engine
+        .store_activity_streams(
+            id,
+            &[
+                StreamDto {
+                    kind: "heartrate".to_string(),
+                    data: (0..samples).map(|s| heart_rate(ride, s)).collect(),
+                    data2: None,
+                    lists: None,
+                },
+                StreamDto {
+                    kind: "watts".to_string(),
+                    data: (0..samples).map(|s| power(ride, s)).collect(),
+                    data2: None,
+                    lists: None,
+                },
+            ],
+        )
+        .unwrap();
+}
+
+fn decoded() -> usize {
+    super::DECODED_SERIES.with(|n| n.replace(0))
+}
+
+fn stored_means(engine: &PersistentEngine, id: &str) -> (Option<f64>, Option<f64>) {
+    engine
+        .db
+        .query_row(
+            "SELECT avg_hr, avg_power FROM section_activities
+             WHERE section_id = 's_library' AND activity_id = ?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap()
+}
+
+fn window_means(ride: usize) -> (f64, f64) {
+    (
+        mean((0..TRAVERSAL as usize).map(|s| heart_rate(ride, s))),
+        mean((0..TRAVERSAL as usize).map(|s| power(ride, s))),
+    )
+}
+
+/// Scenario: a library already saved once gains one ride and is saved again.
+/// Expected behaviour: only the new ride's two series are decoded, and every
+/// row's means equal what a full rebuild would give.
+#[test]
+fn a_second_save_decodes_only_the_series_it_has_no_mean_for() {
+    let (mut engine, mut rides) = sized_library(5);
+    engine.sections = vec![section(&rides).into()];
+    engine.save_sections_with_events(&[]).unwrap();
+    assert_eq!(decoded(), 10);
+
+    add_ride(&mut engine, 5, "r0005", 100);
+    rides.push("r0005".to_string());
+    engine.sections = vec![section(&rides).into()];
+    engine.save_sections_with_events(&[]).unwrap();
+    assert_eq!(decoded(), 2, "only the new ride's series are read");
+
+    for (ride, id) in rides.iter().enumerate() {
+        let (hr, watts) = stored_means(&engine, id);
+        let (expected_hr, expected_watts) = window_means(ride);
+        assert!((hr.unwrap() - expected_hr).abs() < 1e-9, "{id} hr {hr:?}");
+        assert!(
+            (watts.unwrap() - expected_watts).abs() < 1e-9,
+            "{id} power {watts:?}"
+        );
+    }
+}
+
+/// Scenario: a ride's series is replaced between two saves.
+/// Expected behaviour: its row takes the mean of the new series, and the other
+/// rows keep theirs without a decode.
+#[test]
+fn a_replaced_series_is_measured_again() {
+    let (mut engine, rides) = sized_library(3);
+    engine.sections = vec![section(&rides).into()];
+    engine.save_sections_with_events(&[]).unwrap();
+    decoded();
+
+    store_series(&engine, "r0001", 40, 100);
+    engine.save_sections_with_events(&[]).unwrap();
+    assert_eq!(decoded(), 2);
+
+    let (hr, watts) = stored_means(&engine, "r0001");
+    let (expected_hr, expected_watts) = window_means(40);
+    assert!((hr.unwrap() - expected_hr).abs() < 1e-9, "hr {hr:?}");
+    assert!(
+        (watts.unwrap() - expected_watts).abs() < 1e-9,
+        "power {watts:?}"
+    );
+}
+
+/// Scenario: a ride was saved with no series, which then arrive.
+/// Expected behaviour: the next save measures the row.
+#[test]
+fn a_series_that_arrives_later_is_picked_up() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .add_activity("r0000".to_string(), track(), "Ride".to_string())
+        .unwrap();
+    let rides = vec!["r0000".to_string()];
+    engine.sections = vec![section(&rides).into()];
+    engine.save_sections_with_events(&[]).unwrap();
+    assert_eq!(stored_means(&engine, "r0000"), (None, None));
+
+    store_series(&engine, "r0000", 7, 100);
+    engine.save_sections_with_events(&[]).unwrap();
+    let (hr, _) = stored_means(&engine, "r0000");
+    assert!((hr.unwrap() - window_means(7).0).abs() < 1e-9);
+}
+
+/// Scenario: a ride's heart rate series is replaced and its power series is not.
+/// Expected behaviour: the next save measures the heart rate again and keeps the
+/// power mean it holds, decoding one series.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_replaced_heart_rate_series_keeps_the_power_mean() {
+    let (mut engine, rides) = sized_library(3);
+    engine.sections = vec![section(&rides).into()];
+    engine.save_sections_with_events(&[]).unwrap();
+    let (_, power_before) = stored_means(&engine, "r0001");
+    decoded();
+
+    engine
+        .store_activity_streams(
+            "r0001",
+            &[StreamDto {
+                kind: "heartrate".to_string(),
+                data: (0..100).map(|s| heart_rate(40, s)).collect(),
+                data2: None,
+                lists: None,
+            }],
+        )
+        .unwrap();
+    engine.save_sections_with_events(&[]).unwrap();
+    assert_eq!(decoded(), 1);
+
+    let (hr, power) = stored_means(&engine, "r0001");
+    assert!((hr.unwrap() - window_means(40).0).abs() < 1e-9, "hr {hr:?}");
+    assert_eq!(power, power_before);
+}

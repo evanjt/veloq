@@ -331,7 +331,11 @@ function engineAnswering(maxHr: () => number) {
   };
   const emit = (event: string, payload?: unknown) =>
     act(() => listeners[event]?.forEach((listener) => listener(payload)));
-  return { engine, emit, getActivityDetailData };
+  const emitTogether = (events: [string, unknown][]) =>
+    act(() => {
+      for (const [event, payload] of events) listeners[event]?.forEach((l) => l(payload));
+    });
+  return { engine, emit, emitTogether, getActivityDetailData };
 }
 
 function detail(poolSwim: FfiPoolSwim | undefined) {
@@ -601,6 +605,25 @@ describe('useActivityDetailData', () => {
       const { result } = await renderHook(() => useActivityDetailData('a1'));
 
       expect(result.current.data?.maxHR).toBe(196);
+    });
+
+    it('reads the bundle once when a body and a clock land together, in each mounted copy', async () => {
+      let maxHr = 185;
+      const { engine, emitTogether, getActivityDetailData } = engineAnswering(() => maxHr);
+      mockGetEngine.mockReturnValue(engine);
+      const first = await renderHook(() => useActivityDetailData('a1'));
+      const second = await renderHook(() => useActivityDetailData('a1'));
+      const reads = getActivityDetailData.mock.calls.length;
+
+      maxHr = 196;
+      await emitTogether([
+        ['bodyStored', { kind: 'activity_detail', activityId: 'a1' }],
+        ['timeStreamsStored', { activityIds: ['a1'] }],
+      ]);
+
+      expect(getActivityDetailData.mock.calls.length - reads).toBe(1);
+      expect(first.result.current.data?.maxHR).toBe(196);
+      expect(second.result.current.data?.maxHR).toBe(196);
     });
 
     describe('stream arrival', () => {

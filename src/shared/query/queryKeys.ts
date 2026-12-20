@@ -41,6 +41,7 @@ export const queryKeys = {
         ] as const,
     },
     filterBounds: ['activities-filter-bounds'] as const,
+    dateSpan: ['activities-date-span'] as const,
     detail: (id: string) => ['activity', id] as const,
     streams: (id: string) => ['activity-streams-v3', id] as const,
     intervals: (id: string) => ['activity-intervals', id] as const,

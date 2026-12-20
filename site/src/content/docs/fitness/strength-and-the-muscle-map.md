@@ -24,7 +24,7 @@ claims:
 
 Under **{{label insights.title}}**, the **{{label insights.strength}}** tab turns your sets into a picture of where the work is going. It shows once your library holds strength sessions.
 
-{{walk tab-insights}}
+{{walk insights-strength}}
 
 Pick a period, from a week to six months. Sets come from the file of a strength activity (a watch, say), or from a session you recorded in Veloq. Only working sets count. Rests, warm-ups and cool-downs do not.
 

@@ -630,6 +630,62 @@ fn an_upgraded_release_library_reads_back_through_the_screens() {
     }
 }
 
+/// The sections the routes screen lists nearest first from a point among them,
+/// with their distances.
+fn nearby_sections(engine: &PersistentEngine, at: (f64, f64)) -> Vec<(String, Option<f64>)> {
+    let data = engine.get_routes_screen_data(veloqrs::FfiRoutesScreenQuery {
+        user_lat: at.0,
+        user_lng: at.1,
+        section_sort: veloqrs::FfiSectionSort::Nearby,
+        section_limit: 50,
+        ..Default::default()
+    });
+    data.sections
+        .into_iter()
+        .map(|s| (s.id, s.nearby_distance_meters))
+        .collect()
+}
+
+/// Scenario: a release's library, which stored no section starts, opens on
+/// this build.
+///
+/// Expected behaviour: every section comes through with its start stored, and
+/// the Nearby list reads the same sections in the same order at the same
+/// distances as it does from each line's first point.
+#[test]
+fn an_upgraded_release_library_lists_its_sections_nearby_as_its_lines_place_them() {
+    let _serial_state = super::serial_state();
+    for (release, sql) in libraries() {
+        let (_dir, path) = replay(sql);
+        let sections_before: i64 = Connection::open(&path)
+            .expect("open before")
+            .query_row("SELECT COUNT(*) FROM sections", [], |row| row.get(0))
+            .expect("count");
+        let engine = open_and_load(&path);
+        let name = release.name;
+        let conn = Connection::open(&path).expect("open after");
+        let (sections, unstored, at): (i64, i64, (f64, f64)) = conn
+            .query_row(
+                "SELECT COUNT(*), SUM(start_lat IS NULL),
+                        MIN(bounds_min_lat), MIN(bounds_min_lng)
+                 FROM sections",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, (row.get(2)?, row.get(3)?))),
+            )
+            .expect("the stored starts");
+        assert_eq!(sections, sections_before, "{name}: sections lost");
+        assert_eq!(unstored, 0, "{name}: sections with no stored start");
+
+        let from_stored = nearby_sections(&engine, at);
+        conn.execute("UPDATE sections SET start_lat = NULL, start_lng = NULL", [])
+            .expect("forget the starts");
+        let from_lines = nearby_sections(&engine, at);
+
+        assert!(!from_lines.is_empty(), "{name}: nothing listed");
+        assert_eq!(from_stored, from_lines, "{name}");
+    }
+}
+
 /// The ground pairs the retired map reads, as the upgraded file stores them.
 fn stored_ground_pairs(path: &Path) -> Vec<(String, String)> {
     let conn = Connection::open(path).expect("open after");

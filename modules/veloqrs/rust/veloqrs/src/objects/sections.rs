@@ -858,7 +858,7 @@ impl SectionManager {
         section_id: String,
     ) -> Result<Vec<crate::FfiSectionHistoryEvent>, VeloqError> {
         with_reader(|conn| {
-            history::linked_section_history(conn, &section_id, &named::pooled::overlay_names(conn))
+            history::linked_section_history(conn, &section_id, &named::pooled::NamesOnDemand(conn))
         })
     }
 

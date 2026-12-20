@@ -1,7 +1,7 @@
 /**
  * Which scopes an automatic backup carries beside the metadata record.
  *
- * The engine owns the choice and reads it back through the backup screen read.
+ * The engine owns the choice and reads it back through its own read.
  * A run reads it once at its start and works from that answer, so a switch
  * flipped mid-run takes effect on the next run.
  */
@@ -15,7 +15,7 @@ export interface BackupScopes {
 /** The scopes the engine says a backup carries. Nothing but the record when the read fails. */
 export function readBackupScopes(): BackupScopes {
   try {
-    const scopes = settings.getBackupScreenData()?.scopes ?? [];
+    const scopes = settings.getBackupScopes();
     return {
       activity: scopes.includes(FfiBackupScope.Activity),
       wellness: scopes.includes(FfiBackupScope.Wellness),

@@ -1376,6 +1376,8 @@ impl PersistentEngine {
             if let Err(e) = route_lines::ensure_current(&self.db) {
                 log::warn!("veloqrs: [PersistentEngine] route line layer: {}", e);
             }
+            // A judgement a closed app left owed is made once the library loads.
+            self.settle_best_efforts_judgement();
         }
         // The tiers speak for the file as it stood before the first loader.
         self.seen_external_write_token = token_before_load;

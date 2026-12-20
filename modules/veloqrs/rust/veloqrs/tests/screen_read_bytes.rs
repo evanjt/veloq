@@ -9,6 +9,16 @@
 //! about one item lowers the same bytes from both. A read that lists the
 //! library lowers the same bytes per row it returns, within a margin, in every
 //! top-level field. Allocations follow the same rule on the calling thread.
+//! SQLite's virtual machine steps follow the same rule, so a scan inside SQLite
+//! fails where an allocation count would not see it. The library holds retired
+//! sections, sections without a name and tracks with device elevation and a
+//! clock, so a read that works those out for every row shows.
+//!
+//! A second case stores one activity and regroups, detects, applies and ranks,
+//! against both libraries: the peak live memory of one new activity, on every
+//! thread, does not grow with the library, and its steps on the caller's
+//! connection grow no faster than the library does.
+//!
 //! Ratios gate, so a new field moves the absolute numbers without failing;
 //! the absolute bytes are printed as a table only.
 //!
@@ -16,15 +26,26 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
+use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
+use std::sync::{Mutex, MutexGuard};
 
 use tracematch::GpsPoint;
+use veloqrs::fit::FitExerciseSet;
+use veloqrs::persistence::PersistentEngineStats;
+use veloqrs::persistence::job_runs::BackgroundJob;
+use veloqrs::persistence::source_kind::SourceKind;
 use veloqrs::persistence::wellness::WellnessRow;
 use veloqrs::sections::CreateSectionParams;
 use veloqrs::{
-    ActivityMetrics, FfiActivityBodiesQuery, FfiActivityDetailData, FfiBestEffortsData,
-    FfiFeedCardsPage, FfiFitnessScreenData, FfiFitnessScreenWindows, FfiMapScreenData,
-    FfiRouteDetailData, FfiRoutesScreenData, FfiRoutesScreenQuery, FfiSectionDetailData,
-    FfiSectionPerformanceData, FfiStartupData, FfiTimestampRange, PersistentEngine, UniFfiTag,
+    ActivityMetrics, FfiAccountScreenData, FfiActivityBodiesQuery, FfiActivityDetailData,
+    FfiBackupScreenData, FfiBestEffortsData, FfiCacheScreenData, FfiCalendarGrain,
+    FfiCalendarScreen, FfiCalendarScreenAsk, FfiExerciseDetailData, FfiExercisePickerData,
+    FfiFeedCardsPage, FfiFeedFilterBounds, FfiFitnessScreenData, FfiFitnessScreenWindows,
+    FfiInsightsData, FfiInsightsParams, FfiJobDetail, FfiJobsListData, FfiMapScreenData,
+    FfiRecordScreenData, FfiRetiredMapData, FfiRouteDetailData, FfiRoutesScreenData,
+    FfiRoutesScreenQuery, FfiSectionDetailData, FfiSectionPerformanceData, FfiSportFamily,
+    FfiStartupData, FfiThresholdsScreenData, FfiTimestampRange, FfiWidgetSnapshotData,
+    PersistentEngine, UniFfiTag,
 };
 
 // ------------------------------------------------------------ allocator
@@ -37,9 +58,21 @@ thread_local! {
     static ALLOCATED_BYTES: Cell<usize> = const { Cell::new(0) };
 }
 
+// Live and peak bytes on every thread, for the case whose work leaves the
+// calling thread. Only meaningful while no other test allocates, which
+// `exclusive` holds.
+static LIVE_BYTES: AtomicIsize = AtomicIsize::new(0);
+static PEAK_BYTES: AtomicIsize = AtomicIsize::new(0);
+
 fn record(bytes: usize) {
     let _ = ALLOCATIONS.try_with(|n| n.set(n.get() + 1));
     let _ = ALLOCATED_BYTES.try_with(|n| n.set(n.get() + bytes));
+    grow(bytes as isize);
+}
+
+fn grow(delta: isize) {
+    let now = LIVE_BYTES.fetch_add(delta, Ordering::Relaxed) + delta;
+    PEAK_BYTES.fetch_max(now, Ordering::Relaxed);
 }
 
 struct Counting;
@@ -54,16 +87,37 @@ unsafe impl GlobalAlloc for Counting {
         unsafe { System.alloc_zeroed(layout) }
     }
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        grow(-(layout.size() as isize));
         unsafe { System.dealloc(ptr, layout) }
     }
     unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        record(new_size);
+        let _ = ALLOCATIONS.try_with(|n| n.set(n.get() + 1));
+        let _ = ALLOCATED_BYTES.try_with(|n| n.set(n.get() + new_size));
+        grow(new_size as isize - layout.size() as isize);
         unsafe { System.realloc(ptr, layout, new_size) }
     }
 }
 
 #[global_allocator]
 static ALLOCATOR: Counting = Counting;
+
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// Held by every test, so the process-wide peak one of them reads is its own.
+fn exclusive() -> MutexGuard<'static, ()> {
+    ONE_AT_A_TIME
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The most live bytes, on any thread, `work` adds above what was live when it
+/// started.
+fn peak_above_start<T>(work: impl FnOnce() -> T) -> (T, isize) {
+    let start = LIVE_BYTES.load(Ordering::Relaxed);
+    PEAK_BYTES.store(start, Ordering::Relaxed);
+    let value = work();
+    (value, PEAK_BYTES.load(Ordering::Relaxed) - start)
+}
 
 /// Allocations and bytes allocated on this thread while `read` runs.
 fn allocations_in<T>(read: impl FnOnce() -> T) -> (T, usize, usize) {
@@ -101,7 +155,10 @@ fn track(seed: usize) -> Vec<GpsPoint> {
 
 /// A library of `activities` rides, four to a track, with a section on every
 /// track, so every route group and every section has four members whatever
-/// the library's size.
+/// the library's size. Every other section has no name, every track carries a
+/// clock beside its elevation, and each section has a retired one beside it,
+/// half of them archived, so the reads that count or work out any of that see
+/// it grow with the library.
 fn seeded(activities: usize) -> PersistentEngine {
     let mut engine = PersistentEngine::in_memory().expect("engine");
     for i in 0..activities {
@@ -146,14 +203,32 @@ fn seeded(activities: usize) -> PersistentEngine {
                     sport_type: "Ride".into(),
                     polyline: track(i),
                     distance_meters: 1_100.0,
-                    name: Some(format!("Section {i}")),
+                    name: (i / ACTIVITIES_PER_SECTION)
+                        .is_multiple_of(2)
+                        .then(|| format!("Section {i}")),
                     source_activity_id: Some(id.clone()),
                     start_index: Some(0),
                     end_index: Some(POINTS_PER_TRACK as u32 - 1),
                 })
                 .expect("create section");
+            let gone = format!("gone_{i}");
+            engine
+                .append_section_history(&gone, "dissolved", None, None)
+                .expect("retire");
+            if (i / ACTIVITIES_PER_SECTION).is_multiple_of(2) {
+                engine
+                    .append_section_history(
+                        &gone,
+                        "archived",
+                        Some("{\"sport_type\":\"Ride\"}"),
+                        Some(1),
+                    )
+                    .expect("archive");
+            }
         }
     }
+    seed_clocks(&mut engine, activities);
+    seed_strength(&mut engine, activities);
     seed_wellness(&mut engine);
     assert!(
         !engine.get_groups().is_empty(),
@@ -161,6 +236,58 @@ fn seeded(activities: usize) -> PersistentEngine {
     );
     engine.load().expect("load");
     engine
+}
+
+/// A clock, a second to a fix, for every track, so the reads that work a climb
+/// rate out of elevation and time have something to decode.
+fn seed_clocks(engine: &mut PersistentEngine, activities: usize) {
+    let ids: Vec<String> = (0..activities).map(|i| format!("a{i}")).collect();
+    let one: Vec<u32> = (0..POINTS_PER_TRACK as u32).collect();
+    let times: Vec<u32> = ids.iter().flat_map(|_| one.iter().copied()).collect();
+    let offsets: Vec<u32> = (0..activities)
+        .map(|i| (i * POINTS_PER_TRACK) as u32)
+        .collect();
+    engine.set_time_streams_flat(&ids, &times, &offsets);
+}
+
+/// A strength session for every track's first activity, in two exercise
+/// categories, each with two working sets, so the exercise reads hold rows
+/// that grow with the library rather than an empty list.
+fn seed_strength(engine: &mut PersistentEngine, activities: usize) {
+    for i in (0..activities).step_by(ACTIVITIES_PER_SECTION) {
+        let id = format!("s{i}");
+        let category = if (i / ACTIVITIES_PER_SECTION).is_multiple_of(2) {
+            25
+        } else {
+            26
+        };
+        engine
+            .set_activity_metrics(vec![ActivityMetrics {
+                activity_id: id.clone(),
+                name: format!("Lift {i}"),
+                date: NOW - (i as i64) * DAY,
+                distance: 0.0,
+                moving_time: 1_800,
+                elapsed_time: 1_800,
+                sport_type: "WeightTraining".into(),
+                ..ActivityMetrics::default()
+            }])
+            .expect("strength metrics");
+        let set = |order: u32, reps: u16| FitExerciseSet {
+            set_order: order,
+            exercise_category: category,
+            exercise_name: Some(1),
+            set_type: 0,
+            repetitions: Some(reps),
+            weight_kg: Some(60.0 + (i % 40) as f64),
+            duration_secs: Some(30.0),
+            start_time: None,
+            corrected_from: None,
+        };
+        engine
+            .store_exercise_sets(&id, &[set(0, 8), set(1, 5)])
+            .expect("strength sets");
+    }
 }
 
 /// A year of wellness days ending today, the same for both libraries. The
@@ -481,6 +608,223 @@ fn feed_cards(v: FfiFeedCardsPage) -> Lowered {
     )
 }
 
+fn insights(v: FfiInsightsData) -> Lowered {
+    lower!(FfiInsightsData, v;
+        blocks => |v: &FfiInsightsData| v.blocks.len(),
+        current_week,
+        previous_week,
+        chronic_period,
+        chronic_week_average,
+        weekly_totals => |v: &FfiInsightsData| v.weekly_totals.len(),
+        ftp_trend,
+        run_pace_trend,
+        swim_pace_trend,
+        recent_prs => |v: &FfiInsightsData| v.recent_prs.len(),
+        recent_pr_counts => |v: &FfiInsightsData| v.recent_pr_counts.len(),
+        section_count,
+        sport_types => |v: &FfiInsightsData| v.sport_types.len(),
+        ranked_sections => |v: &FfiInsightsData| {
+            v.ranked_sections.iter().map(|s| s.sections.len()).sum()
+        },
+        trend_sections => |v: &FfiInsightsData| {
+            v.trend_sections.iter().map(|s| s.sections.len()).sum()
+        },
+        trend_faster_count,
+        trend_slower_count,
+        route_insights => |v: &FfiInsightsData| v.route_insights.len(),
+        route_record_count,
+        route_faster_count,
+        route_slower_count,
+        efficiency_trends => |v: &FfiInsightsData| v.efficiency_trends.len(),
+        has_strength_data,
+        strength_series,
+        form,
+        week_over_week,
+        week_against_chronic,
+        hrv_trend,
+        hrv_withheld_since,
+        recent_section_changes => |v: &FfiInsightsData| v.recent_section_changes.len(),
+        stale_pr_opportunities => |v: &FfiInsightsData| v.stale_pr_opportunities.len(),
+        veloq_scored_rides,
+        served_rides,
+    )
+}
+
+/// The widget snapshot never crosses the FFI, the widget writer takes it in
+/// Rust, so its size is the length of its debug text, field by field.
+fn widget_snapshot(v: FfiWidgetSnapshotData) -> Lowered {
+    let text = |name: &'static str, bytes: usize, rows: Option<usize>| Field { name, bytes, rows };
+    let size = |value: &dyn std::fmt::Debug| format!("{value:?}").len();
+    let fields = vec![
+        text("sparklines", size(&v.sparklines), None),
+        text("summary", size(&v.summary), None),
+        text("latest", size(&v.latest), None),
+        text("latest_is_pr", size(&v.latest_is_pr), None),
+        text("latest_comparison", size(&v.latest_comparison), None),
+        text("latest_gps", size(&v.latest_gps), Some(v.latest_gps.len())),
+        text("ramp_rate", size(&v.ramp_rate), None),
+        text("strength_last30", size(&v.strength_last30), None),
+        text("athlete_sex", size(&v.athlete_sex), None),
+        text("form_as_percent", size(&v.form_as_percent), None),
+    ];
+    let total = fields.iter().map(|f| f.bytes).sum();
+    Lowered { total, fields }
+}
+
+fn jobs_list(v: FfiJobsListData) -> Lowered {
+    lower!(FfiJobsListData, v;
+        rows => |v: &FfiJobsListData| v.rows.len(),
+        daily_limit,
+        history => |v: &FfiJobsListData| v.history.len(),
+        staged_history,
+    )
+}
+
+fn backup_screen(v: FfiBackupScreenData) -> Lowered {
+    lower!(FfiBackupScreenData, v;
+        home_lat,
+        home_lng,
+        radius_m,
+        suggestion,
+        not_restored,
+        names_not_restored,
+        record_backup_run,
+        last_backup_at,
+        destinations => |v: &FfiBackupScreenData| v.destinations.len(),
+        sealed,
+        scopes => |v: &FfiBackupScreenData| v.scopes.len(),
+        rides_total,
+        rides_backed_up,
+        months_pending,
+        wellness_written_at,
+        rides_not_on_intervals,
+        wellness_unprotected => |v: &FfiBackupScreenData| v.wellness_unprotected.len(),
+        catch_up,
+    )
+}
+
+fn calendar(v: FfiCalendarScreen) -> Lowered {
+    lower!(FfiCalendarScreen, v;
+        today,
+        first_weekday,
+        planned_window,
+        plan_source,
+        days => |v: &FfiCalendarScreen| v.days.len(),
+        weeks => |v: &FfiCalendarScreen| v.weeks.len(),
+    )
+}
+
+fn feed_bounds(v: FfiFeedFilterBounds) -> Lowered {
+    lower!(FfiFeedFilterBounds, v;
+        oldest_ts,
+        newest_ts,
+        min_distance,
+        max_distance,
+        min_moving_time,
+        max_moving_time,
+        figures => |v: &FfiFeedFilterBounds| v.figures.len(),
+        sports => |v: &FfiFeedFilterBounds| v.sports.len(),
+        devices => |v: &FfiFeedFilterBounds| v.devices.len(),
+        labels => |v: &FfiFeedFilterBounds| v.labels.len(),
+    )
+}
+
+fn account(v: FfiAccountScreenData) -> Lowered {
+    lower!(FfiAccountScreenData, v;
+        providers => |v: &FfiAccountScreenData| v.providers.len(),
+        removed => |v: &FfiAccountScreenData| v.removed.len(),
+        addable => |v: &FfiAccountScreenData| v.addable.len(),
+        compare,
+    )
+}
+
+fn cache(v: FfiCacheScreenData) -> Lowered {
+    lower!(FfiCacheScreenData, v;
+        stream_store_bytes,
+        original_store_bytes,
+        working_data_bytes,
+        activity_year_counts => |v: &FfiCacheScreenData| v.activity_year_counts.len(),
+    )
+}
+
+fn record_sports(v: FfiRecordScreenData) -> Lowered {
+    lower!(FfiRecordScreenData, v;
+        library_sports => |v: &FfiRecordScreenData| v.library_sports.len(),
+    )
+}
+
+fn thresholds(v: FfiThresholdsScreenData) -> Lowered {
+    lower!(FfiThresholdsScreenData, v;
+        profile => |v: &FfiThresholdsScreenData| v.profile.len(),
+        sports => |v: &FfiThresholdsScreenData| v.sports.len(),
+        hr_zone_default_percents => |v: &FfiThresholdsScreenData| v.hr_zone_default_percents.len(),
+    )
+}
+
+fn retired_map(v: FfiRetiredMapData) -> Lowered {
+    lower!(FfiRetiredMapData, v;
+        retired => |v: &FfiRetiredMapData| v.retired.len(),
+        current => |v: &FfiRetiredMapData| v.current.len(),
+        pairs => |v: &FfiRetiredMapData| v.pairs.len(),
+        pairs_pending,
+    )
+}
+
+fn launch(v: PersistentEngineStats) -> Lowered {
+    lower!(PersistentEngineStats, v;
+        activity_count,
+        library_count,
+        signature_cache_size,
+        group_count,
+        section_count,
+        groups_dirty,
+        sections_dirty,
+        gps_track_count,
+        oldest_date,
+        newest_date,
+        activity_window_oldest,
+        sqlite_heap_bytes,
+        satellite_cache_bytes,
+    )
+}
+
+fn job_detail(v: FfiJobDetail) -> Lowered {
+    lower!(FfiJobDetail, v;
+        row,
+        progress,
+        limits,
+        runs => |v: &FfiJobDetail| v.runs.len(),
+        failures => |v: &FfiJobDetail| v.failures.len(),
+        owed_bytes,
+        garmin_pull,
+        route_matching_off,
+    )
+}
+
+fn exercise_detail(v: FfiExerciseDetailData) -> Lowered {
+    lower!(FfiExerciseDetailData, v;
+        exercise_category,
+        exercise_name,
+        sessions => |v: &FfiExerciseDetailData| v.sessions.len(),
+        records,
+        one_rep_max_change,
+    )
+}
+
+fn exercise_picker(v: FfiExercisePickerData) -> Lowered {
+    lower!(FfiExercisePickerData, v;
+        rows => |v: &FfiExercisePickerData| v.rows.len(),
+        equipment => |v: &FfiExercisePickerData| v.equipment.len(),
+        muscles => |v: &FfiExercisePickerData| v.muscles.len(),
+    )
+}
+
+/// The size of a value's debug text, for a read whose record does not cross
+/// the FFI as a UniFFI record.
+fn debug_bytes(value: &impl std::fmt::Debug) -> usize {
+    format!("{value:?}").len()
+}
+
 // ------------------------------------------------------------ reads
 
 /// What a read is about, which decides the rule its bytes are held to.
@@ -491,6 +835,10 @@ enum Shape {
     Item,
     /// Lists rows that may grow with the library: the same bytes per row.
     Listing,
+    /// Folds the whole library into an answer of fixed shape, a total, a range
+    /// or a ranking of a few, so the work may grow with the library and no
+    /// faster, and the bytes per row hold as for a listing.
+    Fold,
 }
 
 /// The first section and route group of a library, each with four members.
@@ -506,7 +854,7 @@ fn ids(engine: &mut PersistentEngine) -> Ids {
     }
 }
 
-type Read = fn(&PersistentEngine, &Ids) -> Lowered;
+type Read = fn(&mut PersistentEngine, &Ids) -> Lowered;
 
 fn map(engine: &PersistentEngine, route_lines: bool, sections: bool) -> FfiMapScreenData {
     engine.map_screen_data(
@@ -517,6 +865,71 @@ fn map(engine: &PersistentEngine, route_lines: bool, sections: bool) -> FfiMapSc
         route_lines,
         sections,
     )
+}
+
+fn insights_params() -> FfiInsightsParams {
+    let week = 7 * DAY;
+    FfiInsightsParams {
+        history_limit: 20,
+        current_start: (NOW - week) as f64,
+        current_end: NOW as f64,
+        prev_start: (NOW - 2 * week) as f64,
+        prev_end: (NOW - week) as f64,
+        chronic_start: (NOW - 4 * week) as f64,
+        today_start: (NOW - DAY) as f64,
+        include_sections: true,
+        ranked_limit: 20,
+        active_window_days: 180,
+        efficiency_per_sport: 5,
+        efficiency_min_hr_change_bpm: 1,
+        efficiency_limit: 10,
+        efficiency_min_efforts: 3,
+        strength_month: FfiTimestampRange {
+            start_ts: (NOW - 30 * DAY) as f64,
+            end_ts: NOW as f64,
+        },
+        strength_weeks: vec![FfiTimestampRange {
+            start_ts: (NOW - week) as f64,
+            end_ts: NOW as f64,
+        }],
+        wellness_oldest: "2026-01-01".to_string(),
+        wellness_newest: "2026-12-31".to_string(),
+        hrv_window_days: 7,
+        section_change_window_days: 14,
+        stale_threshold_days: 30,
+        stale_min_gain_percent: 3.0,
+        stale_max_opportunities: 3,
+        stale_min_traversals: 1,
+        recent_pr_window_days: 7,
+        recent_pr_min_outings: 3,
+    }
+}
+
+fn feed_query() -> FfiActivityBodiesQuery {
+    FfiActivityBodiesQuery {
+        filters: Default::default(),
+        oldest_ts: None,
+        newest_ts: None,
+        needle: String::new(),
+        sport_families: vec![],
+        offset: 0,
+        limit: None,
+        min_distance: None,
+        max_distance: None,
+        min_moving_time: None,
+        max_moving_time: None,
+        sort: None,
+    }
+}
+
+fn calendar_ask(grain: FfiCalendarGrain) -> FfiCalendarScreenAsk {
+    let today = chrono::Local::now().date_naive();
+    FfiCalendarScreenAsk {
+        oldest: (today - chrono::Duration::days(60)).to_string(),
+        newest: today.to_string(),
+        now_wall_seconds: NOW as f64,
+        grain,
+    }
 }
 
 /// Every read under the gate, its shape, and how to call it and lower it.
@@ -571,7 +984,7 @@ fn reads() -> Vec<(&'static str, Shape, Read)> {
                 routes_screen,
             )
         }),
-        ("startup_data", Shape::Listing, |e, _| {
+        ("startup_data", Shape::Fold, |e, _| {
             let ids: Vec<String> = (0..5).map(|i| format!("a{i}")).collect();
             measure(
                 || {
@@ -609,7 +1022,7 @@ fn reads() -> Vec<(&'static str, Shape, Read)> {
                 fitness,
             )
         }),
-        ("best_efforts_data", Shape::Listing, |e, _| {
+        ("best_efforts_data", Shape::Fold, |e, _| {
             measure(
                 || {
                     e.best_efforts_data(
@@ -626,24 +1039,174 @@ fn reads() -> Vec<(&'static str, Shape, Read)> {
         }),
         ("feed_cards", Shape::Listing, |e, _| {
             measure(
+                || e.feed_cards(&feed_query()).expect("feed cards"),
+                feed_cards,
+            )
+        }),
+        ("feed_cards_filtered", Shape::Listing, |e, _| {
+            measure(
                 || {
                     e.feed_cards(&FfiActivityBodiesQuery {
-                        filters: Default::default(),
-                        oldest_ts: None,
-                        newest_ts: None,
-                        needle: String::new(),
-                        sport_families: vec![],
-                        offset: 0,
-                        limit: None,
-                        min_distance: None,
-                        max_distance: None,
-                        min_moving_time: None,
-                        max_moving_time: None,
-                        sort: None,
+                        sport_families: vec![FfiSportFamily::Ride],
+                        min_distance: Some(1_000.0),
+                        max_moving_time: Some(7_200),
+                        ..feed_query()
                     })
-                    .expect("feed cards")
+                    .expect("filtered feed")
                 },
                 feed_cards,
+            )
+        }),
+        ("feed_cards_searched", Shape::Listing, |e, _| {
+            measure(
+                || {
+                    e.feed_cards(&FfiActivityBodiesQuery {
+                        needle: "ride 1".into(),
+                        ..feed_query()
+                    })
+                    .expect("searched feed")
+                },
+                feed_cards,
+            )
+        }),
+        ("feed_filter_bounds", Shape::Fold, |e, _| {
+            measure(
+                || e.feed_filter_bounds(&[]).expect("feed bounds"),
+                feed_bounds,
+            )
+        }),
+        ("insights_data", Shape::Fold, |e, _| {
+            measure(|| e.insights_data(&insights_params()), insights)
+        }),
+        ("jobs_list_data", Shape::Fold, |e, _| {
+            measure(|| e.jobs_list_data().expect("jobs list"), jobs_list)
+        }),
+        ("backup_screen_data", Shape::Fold, |e, _| {
+            measure(
+                || e.backup_screen_data().expect("backup screen"),
+                backup_screen,
+            )
+        }),
+        ("widget_snapshot_data", Shape::Fold, |e, _| {
+            measure(
+                || {
+                    e.widget_snapshot_data(
+                        NOW - 7 * DAY,
+                        NOW,
+                        NOW - 14 * DAY,
+                        NOW - 7 * DAY,
+                        30,
+                        200,
+                    )
+                },
+                widget_snapshot,
+            )
+        }),
+        ("calendar_screen_data_days", Shape::Listing, |e, _| {
+            measure(
+                || {
+                    e.calendar_screen_data(&calendar_ask(FfiCalendarGrain::Days))
+                        .expect("calendar days")
+                },
+                calendar,
+            )
+        }),
+        ("calendar_screen_data_weeks", Shape::Listing, |e, _| {
+            measure(
+                || {
+                    e.calendar_screen_data(&calendar_ask(FfiCalendarGrain::Weeks))
+                        .expect("calendar weeks")
+                },
+                calendar,
+            )
+        }),
+        ("account_screen_data", Shape::Fold, |e, _| {
+            measure(
+                || {
+                    e.account_screen_data(&[
+                        SourceKind::Intervals,
+                        SourceKind::Garmin,
+                        SourceKind::Files,
+                    ])
+                    .expect("account screen")
+                },
+                account,
+            )
+        }),
+        ("cache_screen_data", Shape::Fold, |e, _| {
+            measure(|| e.cache_screen_data().expect("cache screen"), cache)
+        }),
+        ("record_screen_data", Shape::Fold, |e, _| {
+            measure(
+                || e.record_screen_data().expect("record screen"),
+                record_sports,
+            )
+        }),
+        ("thresholds_screen_data", Shape::Item, |e, _| {
+            measure(|| e.thresholds_screen_data(), thresholds)
+        }),
+        ("retired_map_data", Shape::Listing, |e, _| {
+            measure(|| e.retired_map_data(), retired_map)
+        }),
+        ("launch_data", Shape::Fold, |e, _| {
+            measure(|| e.launch_data(None).expect("launch"), launch)
+        }),
+        ("job_detail_data", Shape::Fold, |e, _| {
+            measure(
+                || {
+                    e.job_detail_data(BackgroundJob::GarminPull)
+                        .expect("job detail")
+                },
+                job_detail,
+            )
+        }),
+        ("exercise_detail_data", Shape::Listing, |e, _| {
+            measure(
+                || e.exercise_detail_data(25).expect("exercise detail"),
+                exercise_detail,
+            )
+        }),
+        ("exercise_index_data", Shape::Fold, |e, _| {
+            measure(
+                || e.exercise_index_data().expect("exercise index"),
+                |rows| {
+                    // The rows the strength index hands across, field by field:
+                    // its catalogue columns, its three records and the one-rep
+                    // estimates, not the whole detail behind each row.
+                    let bytes = rows
+                        .iter()
+                        .map(|row| {
+                            debug_bytes(&(
+                                row.category,
+                                &row.name,
+                                &row.primary_muscles,
+                                &row.secondary_muscles,
+                                row.sessions,
+                                row.first_done,
+                                row.last_done,
+                                &row.detail.records,
+                                &row.recent_one_rep_max,
+                            ))
+                        })
+                        .sum();
+                    Lowered {
+                        total: bytes,
+                        fields: vec![Field {
+                            name: "exercises",
+                            bytes,
+                            rows: Some(rows.len()),
+                        }],
+                    }
+                },
+            )
+        }),
+        ("exercise_picker_data", Shape::Fold, |e, _| {
+            measure(
+                || {
+                    e.exercise_picker_data(&[], None, None, "", None, NOW)
+                        .expect("exercise picker")
+                },
+                exercise_picker,
             )
         }),
     ]
@@ -660,22 +1223,49 @@ fn measure<T>(read: impl FnOnce() -> T, lower: impl FnOnce(T) -> Lowered) -> Low
     lower(value)
 }
 
+static STEPS: AtomicUsize = AtomicUsize::new(0);
+
+fn count_step() -> bool {
+    STEPS.fetch_add(1, Ordering::Relaxed);
+    false
+}
+
+/// The SQLite virtual machine steps `work` takes on `engine`'s connection.
+fn steps_in<T>(
+    engine: &mut PersistentEngine,
+    work: impl FnOnce(&mut PersistentEngine) -> T,
+) -> (T, usize) {
+    STEPS.store(0, Ordering::Relaxed);
+    engine
+        .measurement_connection()
+        .progress_handler(1, Some(count_step))
+        .expect("install step counter");
+    let value = work(engine);
+    engine
+        .measurement_connection()
+        .progress_handler(1, None::<fn() -> bool>)
+        .expect("remove step counter");
+    (value, STEPS.load(Ordering::Relaxed))
+}
+
 struct Measured {
     lowered: Lowered,
     allocations: usize,
     allocated_bytes: usize,
+    steps: usize,
 }
 
-fn run(read: Read, engine: &PersistentEngine, ids: &Ids) -> Measured {
+fn run(read: Read, engine: &mut PersistentEngine, ids: &Ids) -> Measured {
     // The first call warms the read cache and the statement cache, which a
     // screen pays once; the second is the one the screen repeats.
     read(engine, ids);
-    let lowered = read(engine, ids);
+    let (lowered, steps) = steps_in(engine, |e| read(e, ids));
     let (allocations, allocated_bytes) = LAST_ALLOCATIONS.with(Cell::get);
     Measured {
         lowered,
         allocations,
         allocated_bytes,
+        steps,
     }
 }
 
@@ -688,7 +1278,7 @@ const MARGIN: f64 = 1.2;
 /// filtered out of every route group's summary. Each must still fail the
 /// allocation rule; once it passes, take it off this list so the rule holds
 /// it from then on.
-const ALLOCATES_PER_ROUTE_GROUP: &[&str] = &["activity_detail_data", "section_detail_data"];
+const ALLOCATES_PER_ROUTE_GROUP: &[&str] = &[];
 
 struct Pair {
     name: &'static str,
@@ -706,8 +1296,8 @@ fn measured() -> Vec<Pair> {
         .map(|(name, shape, read)| Pair {
             name,
             shape,
-            small: run(read, &small, &small_ids),
-            large: run(read, &large, &large_ids),
+            small: run(read, &mut small, &small_ids),
+            large: run(read, &mut large, &large_ids),
         })
         .collect();
     print_table(&pairs);
@@ -719,6 +1309,7 @@ fn print_table(pairs: &[Pair]) {
         "{:<36} {:>9} {:>9} {:>7} {:>7} {:>9} {:>9}",
         "read / field", "bytes 60", "bytes 180", "rows 60", "rows 180", "allocs 60", "allocs 180"
     );
+    println!("{:<36} {:>9} {:>9}", "", "steps 60", "steps 180");
     for pair in pairs {
         let (a, b) = (&pair.small, &pair.large);
         println!(
@@ -731,6 +1322,7 @@ fn print_table(pairs: &[Pair]) {
             a.allocations,
             b.allocations
         );
+        println!("{:<36} {:>9} {:>9}", "", a.steps, b.steps);
         for (fa, fb) in a.lowered.fields.iter().zip(&b.lowered.fields) {
             let rows = |f: &Field| f.rows.map_or(String::new(), |r| r.to_string());
             println!(
@@ -756,6 +1348,16 @@ fn grown_field(pair: &Pair) -> &'static str {
         .map_or("none", |(a, _)| a.name)
 }
 
+/// What a read's work may grow by between the two libraries: nothing for a
+/// read about one item, its rows for a listing, the library for a fold.
+fn work_growth(pair: &Pair) -> f64 {
+    match pair.shape {
+        Shape::Item => 1.0,
+        Shape::Listing => row_growth(pair),
+        Shape::Fold => LARGE as f64 / SMALL as f64,
+    }
+}
+
 /// The most any listed field's rows grew by, and at least one: what a
 /// read's work may grow by.
 fn row_growth(pair: &Pair) -> f64 {
@@ -773,6 +1375,7 @@ fn row_growth(pair: &Pair) -> f64 {
 
 #[test]
 fn every_field_of_a_read_is_in_its_table() {
+    let _alone = exclusive();
     for pair in measured() {
         for side in [&pair.small, &pair.large] {
             let sum: usize = side.lowered.fields.iter().map(|f| f.bytes).sum();
@@ -788,6 +1391,7 @@ fn every_field_of_a_read_is_in_its_table() {
 
 #[test]
 fn a_read_about_one_item_lowers_the_same_bytes_whatever_the_library() {
+    let _alone = exclusive();
     for pair in measured().iter().filter(|p| p.shape == Shape::Item) {
         let (a, b) = (pair.small.lowered.total, pair.large.lowered.total);
         assert_eq!(
@@ -804,7 +1408,8 @@ fn a_read_about_one_item_lowers_the_same_bytes_whatever_the_library() {
 
 #[test]
 fn a_listing_lowers_no_more_bytes_per_row_for_a_larger_library() {
-    for pair in measured().iter().filter(|p| p.shape == Shape::Listing) {
+    let _alone = exclusive();
+    for pair in measured().iter().filter(|p| p.shape != Shape::Item) {
         for (fa, fb) in pair
             .small
             .lowered
@@ -840,12 +1445,10 @@ fn a_listing_lowers_no_more_bytes_per_row_for_a_larger_library() {
 
 #[test]
 fn no_read_allocates_faster_than_the_rows_it_returns() {
+    let _alone = exclusive();
     for pair in measured() {
         // An item read's work stays level, whatever its rows did.
-        let growth = match pair.shape {
-            Shape::Item => 1.0,
-            Shape::Listing => row_growth(&pair),
-        };
+        let growth = work_growth(&pair);
         let (a, b) = (&pair.small, &pair.large);
         // The count, not the bytes: a list's capacity doubles, so the bytes
         // it allocates step by powers of two while its rows grow smoothly.
@@ -867,4 +1470,127 @@ fn no_read_allocates_faster_than_the_rows_it_returns() {
             pair.name, a.allocations, a.allocated_bytes, b.allocations, b.allocated_bytes
         );
     }
+}
+
+/// Reads whose steps are known to grow faster than the rule allows. Each must
+/// still fail the step rule; once it passes, take it off this list so the rule
+/// holds it from then on.
+const STEPS_PER_LIBRARY_ROW: &[&str] = &["routes_screen_data"];
+
+/// How many times dearer, in steps, a read may get for three times the
+/// library. A listing keeps to its rows. A fold may read the library once, so
+/// it keeps to the library's growth, which a loop inside a loop over the
+/// activities would exceed threefold. A read about one item looks things up,
+/// and stays under what the in-crate step table has long allowed it.
+fn step_growth(pair: &Pair) -> f64 {
+    match pair.shape {
+        Shape::Item => 2.6,
+        Shape::Listing => row_growth(pair) * MARGIN,
+        Shape::Fold => LARGE as f64 / SMALL as f64 * MARGIN,
+    }
+}
+
+#[test]
+fn no_read_steps_through_more_rows_than_the_rows_it_returns() {
+    let _alone = exclusive();
+    for pair in measured() {
+        let allowed = pair.small.steps as f64 * step_growth(&pair);
+        let within = pair.large.steps as f64 <= allowed;
+        if STEPS_PER_LIBRARY_ROW.contains(&pair.name) {
+            assert!(
+                !within,
+                "{} now steps no faster than its rows; take it off STEPS_PER_LIBRARY_ROW \
+                 so this rule holds it",
+                pair.name
+            );
+            continue;
+        }
+        assert!(
+            within,
+            "{} takes {} steps of SQLite against {SMALL} activities and {} against {LARGE}, \
+             over the {allowed:.0} its rows allow. It scans rather than looks up, and it \
+             blocks the JavaScript thread for every step.",
+            pair.name, pair.small.steps, pair.large.steps
+        );
+    }
+}
+
+// ------------------------------------------------------------ one new activity
+
+/// Stores one activity on ground the library already holds, then does what a
+/// sync does after it: regroups, detects, applies what the detector found and
+/// ranks the catalogue. Returns the peak live bytes on every thread, the
+/// detector's included, and the steps taken on the calling thread's connection.
+fn store_one_activity(library: usize) -> (isize, usize) {
+    let mut engine = seeded(library);
+    let first = engine.detect_sections_background();
+    let (main, cache_update) = first.recv_with_cache();
+    let (sections, processed) = main.unwrap_or_default();
+    engine
+        .apply_sections_with_cache(sections, cache_update)
+        .expect("apply the first detection");
+    engine
+        .save_processed_activity_ids(&processed)
+        .expect("save processed ids");
+    engine.get_groups();
+
+    let ((), peak) = peak_above_start(|| {
+        let ((), steps) = steps_in(&mut engine, |e| {
+            let id = "new".to_string();
+            e.add_activity(id.clone(), track(0), "Ride".into())
+                .expect("add the activity");
+            e.update_activity_metadata(
+                &id,
+                Some(NOW + DAY),
+                Some("ride"),
+                Some(12_345.0),
+                Some(3_600),
+            )
+            .expect("metadata");
+            e.set_time_streams_flat(
+                std::slice::from_ref(&id),
+                &(0..POINTS_PER_TRACK as u32).collect::<Vec<_>>(),
+                &[0],
+            );
+            assert!(
+                !e.get_groups().is_empty(),
+                "no route groups after the store"
+            );
+            let handle = e.detect_sections_background();
+            let (main, cache_update) = handle.recv_with_cache();
+            let (sections, processed) = main.unwrap_or_default();
+            e.apply_sections_with_cache(sections, cache_update)
+                .expect("apply the detection");
+            e.save_processed_activity_ids(&processed)
+                .expect("save processed ids");
+            e.rank_catalogue_for_test().expect("rank");
+        });
+        STEPS.store(steps, Ordering::Relaxed);
+    });
+    (peak, STEPS.load(Ordering::Relaxed))
+}
+
+#[test]
+fn storing_one_activity_costs_the_same_in_a_larger_library() {
+    let _alone = exclusive();
+    let (peak_small, steps_small) = store_one_activity(SMALL);
+    let (peak_large, steps_large) = store_one_activity(LARGE);
+    println!(
+        "one activity: peak {peak_small} B and {steps_small} steps against {SMALL} activities, \
+         {peak_large} B and {steps_large} steps against {LARGE}"
+    );
+    assert!(
+        peak_large as f64 <= peak_small as f64 * MARGIN,
+        "storing one activity peaked at {peak_large} B against {LARGE} activities and \
+         {peak_small} B against {SMALL}. It holds something for every activity in the library."
+    );
+    // The counts a store refreshes (owed bests, section coverage, the groups)
+    // each read one row per activity, so the steps follow the library. A loop
+    // inside a loop over the activities would take nine times as many.
+    let ceiling = LARGE as f64 / SMALL as f64 * MARGIN;
+    assert!(
+        steps_large as f64 <= steps_small as f64 * ceiling,
+        "storing one activity took {steps_large} steps against {LARGE} activities and \
+         {steps_small} against {SMALL}, over the {ceiling:.1}x the library's growth allows."
+    );
 }

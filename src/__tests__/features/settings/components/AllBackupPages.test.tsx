@@ -541,7 +541,8 @@ jest.mock('@/shared/native/engine', () =>
         isEngineReady: () => true,
         getEngine: () => ({
           getUnplacedBackupRecords: async () => [],
-          getBackupScreenData: () => ({ recordBackupRun: mockRecordRun }),
+          getBackupScreenData: () => ({}),
+          getRunningBackupRun: () => mockRecordRun,
           cancelRun: (run: number) => mockCancelRun(run),
           getWellnessSource: () => undefined,
           getLibrarySources: () => undefined,
@@ -985,6 +986,12 @@ describe('BackupSection', () => {
         expect(screen.getByTestId('backup-catch-up-days')).toHaveTextContent(
           'backup.catchUpDays:{"count":3}'
         );
+      });
+
+      it('opening the backup summary makes one backup screen read', async () => {
+        await render(<BackupSection part="summary" />);
+
+        expect(mockScreen).toHaveBeenCalledTimes(1);
       });
 
       it('links to the pages of the two jobs that fetch what is owed', async () => {

@@ -165,13 +165,15 @@ fn write(conn: &Connection, state: &State) -> SqlResult<()> {
 }
 
 /// Every cell the stored curves and climb rows hold a figure for, across the
-/// six periods.
+/// six periods. Each climbing family's rows are read once and answer every
+/// period.
 fn current_cells(conn: &Connection, clock: Clock) -> SqlResult<Vec<Cell>> {
+    use crate::persistence::screens::pooled::best_effort_sports;
+    use crate::persistence::screens::{CLIMB_SPORTS, climb_best_windows};
+
     let mut cells = Vec::new();
     for days in PERIOD_DAYS {
-        let data =
-            crate::persistence::screens::pooled::best_efforts_data_ending(conn, days, None, clock)?;
-        for sport in &data.sports {
+        for sport in best_effort_sports(conn, days, None, clock)? {
             let higher_is_better = sport.sport == "Ride";
             for effort in &sport.efforts {
                 let figure = if higher_is_better {
@@ -189,24 +191,31 @@ fn current_cells(conn: &Connection, clock: Clock) -> SqlResult<Vec<Cell>> {
                 }
             }
         }
-        for family in &data.climbing {
-            for best in &family.bests {
-                if let Some(vam) = best.vam {
-                    cells.push(Cell {
-                        key: cell_key(&climb_family(&family.sport), f64::from(best.window_s), days),
-                        figure: vam,
-                        holder: best.activity_id.clone(),
-                        higher_is_better: true,
-                    });
-                }
+    }
+    // Activity dates hold the wall clock, so the period edges are taken from it too.
+    let sinces: Vec<Option<i64>> = PERIOD_DAYS
+        .iter()
+        .map(|&days| (days > 0).then(|| clock.now_wall_seconds - days * 86_400))
+        .collect();
+    for sport in CLIMB_SPORTS {
+        let by_period = climb_best_windows(conn, sport, &sinces, None)?;
+        for (days, bests) in PERIOD_DAYS.into_iter().zip(by_period) {
+            for (window_s, (vam, holder)) in bests {
+                cells.push(Cell {
+                    key: cell_key(&climb_family(sport), f64::from(window_s), days),
+                    figure: vam,
+                    holder: Some(holder),
+                    higher_is_better: true,
+                });
             }
         }
     }
     Ok(cells)
 }
 
-/// Judge the stored curves and climb rows against the row and write it. Run
-/// after curves are stored and wherever climb rows land, never on a read.
+/// Judge the stored curves and climb rows against the row and write it, which
+/// settles a judgement a writer left owed. Run after curves are stored and
+/// where a batch of climb rows ends, and before a read that finds one owed.
 pub(crate) fn refresh(conn: &Connection, clock: Clock) -> SqlResult<()> {
     let current = current_cells(conn, clock)?;
     let mut arrivals = BTreeMap::new();
@@ -225,10 +234,10 @@ pub(crate) fn refresh(conn: &Connection, clock: Clock) -> SqlResult<()> {
     });
     // An unchanged state writes nothing, so a store that moves no best does
     // not mark the settings domain.
-    if state == stored {
-        return Ok(());
+    if state != stored {
+        write(conn, &state)?;
     }
-    write(conn, &state)
+    settings::delete_setting_on(conn, crate::persistence::climb_bests::JUDGEMENT_OWED_KEY)
 }
 
 /// Begin a visit to the page: see [`visit`]. One row write.

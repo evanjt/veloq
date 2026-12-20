@@ -110,3 +110,68 @@ fn a_group_with_no_timed_attempt_has_no_best_time() {
 
     assert_eq!(best_times(&engine), [("untimed".to_string(), None)]);
 }
+
+fn set_match(engine: &PersistentEngine, activity: &str, direction: &str) {
+    engine
+        .db
+        .execute(
+            "UPDATE activity_matches SET direction = ?2 WHERE activity_id = ?1",
+            params![activity, direction],
+        )
+        .expect("direction");
+}
+
+#[test]
+fn a_forward_attempt_is_the_best_time_even_when_a_reverse_one_is_faster() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    add_group(&mut engine, "both", &[900, 500]);
+    set_match(&engine, "both-1", "reverse");
+    add_group(&mut engine, "reverse_only", &[900, 500]);
+    set_match(&engine, "reverse_only-0", "reverse");
+    set_match(&engine, "reverse_only-1", "reverse");
+    add_group(&mut engine, "partial_only", &[900, 500]);
+    set_match(&engine, "partial_only-0", "partial");
+    set_match(&engine, "partial_only-1", "partial");
+
+    assert_eq!(
+        best_times(&engine),
+        [
+            ("both".to_string(), Some(900.0)),
+            ("partial_only".to_string(), None),
+            ("reverse_only".to_string(), Some(500.0)),
+        ]
+    );
+}
+
+#[test]
+fn an_attempt_far_outside_the_usual_distance_is_not_the_best_time() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    add_group(&mut engine, "cut_short", &[900, 800, 850, 300]);
+    engine
+        .db
+        .execute(
+            "UPDATE activity_metrics SET distance = 800.0 WHERE activity_id = 'cut_short-3'",
+            [],
+        )
+        .expect("distance");
+
+    assert_eq!(
+        best_times(&engine),
+        [("cut_short".to_string(), Some(800.0))]
+    );
+}
+
+#[test]
+fn a_route_ridden_in_two_sports_has_no_best_time() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    add_group(&mut engine, "mixed", &[900, 600]);
+    engine
+        .db
+        .execute(
+            "UPDATE activity_metrics SET sport_type = 'Run' WHERE activity_id = 'mixed-1'",
+            [],
+        )
+        .expect("sport");
+
+    assert_eq!(best_times(&engine), [("mixed".to_string(), None)]);
+}

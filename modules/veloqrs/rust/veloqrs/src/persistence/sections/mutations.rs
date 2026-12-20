@@ -262,6 +262,8 @@ impl PersistentEngine {
                 ],
             )
             .map_err(|e| format!("Failed to create section: {}", e))?;
+            super::geometry::store_start(&engine.db, &id, &params.polyline)
+                .map_err(|e| format!("Failed to create section: {}", e))?;
 
             engine.match_activities_to_section(&id, &params.polyline, &params.sport_type)?;
             if section_type == SectionType::Custom {

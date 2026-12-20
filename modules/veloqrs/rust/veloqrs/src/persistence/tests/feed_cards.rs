@@ -1304,3 +1304,68 @@ fn test_climb_order_puts_an_activity_with_none_last() {
         assert_eq!(card_ids(&engine, &q), expected, "descending {descending}");
     }
 }
+
+/// Scenario: the feed's first page asks for the library's dates, and the
+/// filter panel asks for the full bounds, with and without a sport chosen.
+///
+/// Expected behaviour: the dates read issues no statement over the stored
+/// bodies and the full bounds issue exactly one, whatever sport is chosen.
+#[test]
+fn test_feed_dates_read_no_body_and_the_bounds_read_them_once() {
+    use crate::poison::Recover;
+    use std::sync::Mutex;
+    static BODY_STATEMENTS: Mutex<usize> = Mutex::new(0);
+    fn count(sql: &str) {
+        if sql.contains("activity_bodies") {
+            *BODY_STATEMENTS.lock_recover() += 1;
+        }
+    }
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(
+        &mut engine,
+        &[
+            (
+                "a",
+                NOW - DAY,
+                r#"{"id":"a","type":"Ride","device_name":"Edge 530"}"#,
+            ),
+            (
+                "b",
+                NOW,
+                r#"{"id":"b","type":"Run","device_name":"Watch 9"}"#,
+            ),
+        ],
+    );
+    let mut body_statements = |read: &dyn Fn(&PersistentEngine)| {
+        *BODY_STATEMENTS.lock_recover() = 0;
+        crate::test_trace::trace_statements!(engine.db, count);
+        read(&engine);
+        crate::test_trace::untrace(&mut engine.db);
+        *BODY_STATEMENTS.lock_recover()
+    };
+
+    let span = std::cell::RefCell::new(None);
+    assert_eq!(
+        body_statements(&|engine| {
+            *span.borrow_mut() = Some(
+                crate::persistence::screens::pooled::feed_date_span(&engine.db).expect("span"),
+            );
+        }),
+        0
+    );
+    let span = span.into_inner().expect("span");
+    assert_eq!(span.oldest_ts, Some((NOW - DAY) as f64));
+    assert_eq!(span.newest_ts, Some(NOW as f64));
+
+    for families in [&[][..], &[crate::FfiSportFamily::Run][..]] {
+        assert_eq!(
+            body_statements(&|engine| {
+                crate::persistence::screens::pooled::feed_filter_bounds(&engine.db, families)
+                    .expect("bounds");
+            }),
+            1,
+            "{families:?}"
+        );
+    }
+}

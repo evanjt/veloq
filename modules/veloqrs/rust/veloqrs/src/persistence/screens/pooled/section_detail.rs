@@ -18,8 +18,13 @@ pub fn section_detail_data(conn: &Connection, section_id: &str) -> crate::FfiSec
     use crate::persistence::sections::pooled as sections_mod;
     use crate::persistence::sections::queries::pooled as sections;
 
-    let names = named::overlay_names(conn);
-    let section = sections::section(conn, section_id, &names).map(|raw| {
+    let names = named::NamesOnDemand(conn);
+    let section = sections::section(
+        conn,
+        section_id,
+        &named::overlay_names_for(conn, &[section_id]),
+    )
+    .map(|raw| {
         crate::FfiSection::from(raw)
             .with_portions(sections_mod::section_portions(conn, section_id))
             .with_last_date(sections_mod::section_last_date(conn, section_id))
@@ -70,7 +75,9 @@ pub fn section_detail_data(conn: &Connection, section_id: &str) -> crate::FfiSec
             let into_name = r
                 .into
                 .as_ref()
-                .and_then(|id| sections::section(conn, id, &names))
+                .and_then(|id| {
+                    sections::section(conn, id, &named::overlay_names_for(conn, &[id.as_str()]))
+                })
                 .and_then(|s| s.name);
             crate::FfiSectionRetirement {
                 kind: r.kind,

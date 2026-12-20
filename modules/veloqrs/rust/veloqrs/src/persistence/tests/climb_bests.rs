@@ -563,3 +563,145 @@ fn an_upgrade_clears_rows_written_before_the_final_step_fix_and_owes_them_again(
     assert_eq!(drain(&engine), 1);
     assert_eq!(rows(&engine, "a"), expected(&engine, "a"));
 }
+
+#[test]
+fn a_stored_batch_is_judged_once_however_many_activities_it_holds() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let batch: Vec<_> = (0..20)
+        .map(|n| {
+            (
+                format!("batch-{n}"),
+                track(hill_rep(10.0)),
+                "Run".to_string(),
+            )
+        })
+        .collect();
+    reset_test_refreshes();
+
+    engine.add_activities_batch(batch).unwrap();
+
+    assert_eq!(refreshes(), 20);
+    assert_eq!(judgements(), 1);
+}
+
+fn engine_with_tracks(count: usize) -> PersistentEngine {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let batch: Vec<_> = (0..count)
+        .map(|n| (format!("owed-{n}"), no_elevation(), "Run".to_string()))
+        .collect();
+    engine.add_activities_batch(batch).unwrap();
+    engine
+}
+
+#[test]
+fn clocks_landing_in_one_fetch_are_judged_once_when_it_ends() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = engine_with_tracks(20);
+    let times: Vec<u32> = (0..POINTS).collect();
+    reset_test_refreshes();
+
+    for n in 0..20 {
+        assert!(
+            engine
+                .store_track_series(&format!("owed-{n}"), &[], Some(&times))
+                .unwrap()
+        );
+    }
+    assert_eq!(refreshes(), 20);
+    assert_eq!(judgements(), 0);
+    assert!(judgement_owed(&engine.db));
+
+    engine.settle_best_efforts_judgement();
+
+    assert_eq!(judgements(), 1);
+    assert!(!judgement_owed(&engine.db));
+    engine.settle_best_efforts_judgement();
+    assert_eq!(judgements(), 1);
+}
+
+#[test]
+fn settled_elevations_are_judged_once_when_the_pass_ends() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = engine_with_tracks(20);
+    for n in 0..20 {
+        store_stream(&mut engine, &format!("owed-{n}"), POINTS);
+    }
+    engine.settle_best_efforts_judgement();
+    reset_test_refreshes();
+    let corrected: Vec<f64> = (0..POINTS).map(hill_rep(10.0)).collect();
+
+    for n in 0..20 {
+        assert!(
+            engine
+                .splice_track_elevation(
+                    &format!("owed-{n}"),
+                    &corrected,
+                    crate::persistence::ElevationSeries::Device
+                )
+                .unwrap()
+        );
+    }
+    assert_eq!(judgements(), 0);
+
+    engine.settle_best_efforts_judgement();
+
+    assert_eq!(judgements(), 1);
+}
+
+#[test]
+fn a_visit_judges_what_a_writer_left_owed_before_it_shows() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = engine_with_tracks(1);
+    let times: Vec<u32> = (0..POINTS).collect();
+    engine
+        .store_track_series("owed-0", &[], Some(&times))
+        .unwrap();
+    assert!(judgement_owed(&engine.db));
+    reset_test_refreshes();
+
+    engine.begin_best_efforts_visit(1_000).unwrap();
+
+    assert_eq!(judgements(), 1);
+    assert!(!judgement_owed(&engine.db));
+}
+
+#[test]
+fn a_judgement_left_owed_by_a_closed_app_is_made_at_the_next_open() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("owed.db");
+    let path = path.to_str().unwrap();
+    {
+        let mut engine = PersistentEngine::new(path).unwrap();
+        engine
+            .add_activities_batch(vec![("o".into(), no_elevation(), "Run".into())])
+            .unwrap();
+        owe_judgement(&engine.db).unwrap();
+    }
+    reset_test_refreshes();
+
+    let mut engine = PersistentEngine::new(path).unwrap();
+    engine.load().unwrap();
+
+    assert_eq!(judgements(), 1);
+    assert!(!judgement_owed(&engine.db));
+}
+
+#[test]
+fn one_judgement_reads_each_climbing_familys_rows_once_for_all_periods() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let batch: Vec<_> = [("run-a", "Run"), ("ride-a", "Ride")]
+        .into_iter()
+        .map(|(id, sport)| (id.to_string(), track(hill_rep(10.0)), sport.to_string()))
+        .collect();
+    engine.add_activities_batch(batch).unwrap();
+    crate::persistence::screens::reset_climb_row_reads();
+
+    crate::persistence::fitness::bests_seen::refresh(&engine.db, crate::clock::Clock::now())
+        .unwrap();
+
+    // One read for the Ride family and one for Run.
+    assert_eq!(crate::persistence::screens::climb_row_reads(), 2);
+}

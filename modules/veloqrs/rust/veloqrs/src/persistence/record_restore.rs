@@ -1710,11 +1710,19 @@ impl PersistentEngine {
             .map_err(|e| e.to_string())?;
         drop(statement);
         let original = original_line(row)?;
+        // The start is the placed line's, not the one the record carried.
+        let start = crate::persistence::sections::geometry::start_of(&points);
         for name in names {
             let value = match name.as_str() {
                 "polyline_blob" => {
                     rusqlite::types::Value::Blob(codec::serialize_track_points(&points))
                 }
+                "start_lat" => start.map_or(rusqlite::types::Value::Null, |(lat, _)| {
+                    rusqlite::types::Value::Real(lat)
+                }),
+                "start_lng" => start.map_or(rusqlite::types::Value::Null, |(_, lng)| {
+                    rusqlite::types::Value::Real(lng)
+                }),
                 "original_polyline_blob" => original
                     .as_deref()
                     .map_or(rusqlite::types::Value::Null, |line| {

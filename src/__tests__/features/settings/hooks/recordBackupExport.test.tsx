@@ -198,7 +198,7 @@ describe('stopping an export', () => {
     mockVeloqrsOverEngine = true;
     mockEngine = {
       runLibraryExport: (path: string) => mockRunRecordBackup(path),
-      getBackupScreenData: () => ({ recordBackupRun: run }),
+      getRunningBackupRun: () => run,
       cancelRun: (id: number) => mockCancelRun(id),
     };
   });

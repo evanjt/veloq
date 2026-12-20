@@ -302,16 +302,22 @@ pub(crate) mod pooled {
 
         let route_candidates: Vec<crate::persistence::GroupSummary> =
             if kinds.contains(&NearbyKind::Route) {
-                routes::group_keys(conn, true, true)
-                    .into_iter()
-                    .filter(|g| g.activity_count >= MIN_ROUTE_ACTIVITIES)
-                    .filter(|g| {
-                        followed == Some(g.group_id.as_str())
-                            || g.bounds.as_ref().is_some_and(|b| {
-                                metres_from_bounds(b, latitude, longitude) <= NEARBY_RADIUS_METRES
-                            })
-                    })
-                    .collect()
+                routes::group_keys_near(
+                    conn,
+                    latitude,
+                    longitude,
+                    NEARBY_RADIUS_METRES,
+                    MIN_ROUTE_ACTIVITIES,
+                    followed,
+                )
+                .into_iter()
+                .filter(|g| {
+                    followed == Some(g.group_id.as_str())
+                        || g.bounds.as_ref().is_some_and(|b| {
+                            metres_from_bounds(b, latitude, longitude) <= NEARBY_RADIUS_METRES
+                        })
+                })
+                .collect()
             } else {
                 Vec::new()
             };
@@ -371,9 +377,7 @@ pub(crate) mod pooled {
         let lat_pad = NEARBY_RADIUS_METRES / METRES_PER_DEGREE;
         let lng_pad = lat_pad / latitude.to_radians().cos().abs().max(0.01);
         let sql = format!(
-            "SELECT id, polyline_blob, polyline_json, representative_activity_id,
-                    rep_start_index, rep_end_index, rep_reversed
-             FROM sections
+            "SELECT id FROM sections
              WHERE {} AND bounds_min_lat IS NOT NULL
                AND bounds_max_lat >= ?1 AND bounds_min_lat <= ?2
                AND bounds_max_lng >= ?3 AND bounds_min_lng <= ?4",
@@ -382,42 +386,24 @@ pub(crate) mod pooled {
         let Ok(mut stmt) = conn.prepare(&sql) else {
             return Vec::new();
         };
-        let rows = stmt.query_map(
+        let ids = stmt.query_map(
             rusqlite::params![
                 latitude - lat_pad,
                 latitude + lat_pad,
                 longitude - lng_pad,
                 longitude + lng_pad
             ],
-            |row| {
-                let id: String = row.get(0)?;
-                let blob: Option<Vec<u8>> = row.get(1)?;
-                let json: Option<String> = row.get(2)?;
-                let rep: Option<String> = row.get(3)?;
-                let rep_start: Option<u32> = row.get(4)?;
-                let rep_end: Option<u32> = row.get(5)?;
-                let rep_reversed: bool = row.get(6)?;
-                Ok((id, blob, json, rep, rep_start, rep_end, rep_reversed))
-            },
+            |row| row.get::<_, String>(0),
         );
-        let Ok(rows) = rows else {
+        let Ok(ids) = ids else {
             return Vec::new();
         };
-        rows.filter_map(Result::ok)
-            .filter_map(|(id, blob, json, rep, rep_start, rep_end, rep_reversed)| {
-                let line = crate::persistence::sections::geometry::line(
-                    conn,
-                    blob.as_deref(),
-                    json.as_deref(),
-                    crate::persistence::sections::geometry::reference(
-                        rep.as_deref(),
-                        rep_start,
-                        rep_end,
-                        rep_reversed,
-                    ),
-                )
-                .ok()?;
-                let away = metres_to_point(line.first()?, latitude, longitude);
+        let ids: Vec<String> = ids.filter_map(Result::ok).collect();
+        ids.into_iter()
+            .filter_map(|id| {
+                let (lat, lng) = crate::persistence::sections::geometry::section_start(conn, &id)?;
+                let start = crate::GpsPoint::new(lat, lng);
+                let away = metres_to_point(&start, latitude, longitude);
                 (away <= NEARBY_RADIUS_METRES).then_some((away, id))
             })
             .collect()

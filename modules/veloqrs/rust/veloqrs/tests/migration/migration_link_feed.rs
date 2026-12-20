@@ -60,7 +60,17 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
     let _serial = super::serial_state();
     for release in RELEASES.iter().filter(|release| release.library.is_some()) {
         let (_dir, path) = replay(release);
-        let before = counts(&Connection::open(&path).expect("fixture"));
+        let (before, sections) = {
+            let conn = Connection::open(&path).expect("fixture");
+            let sections: Vec<(String, String)> = conn
+                .prepare("SELECT id FROM sections ORDER BY id")
+                .unwrap()
+                .query_map([], |row| Ok(("sections".to_string(), row.get(0)?)))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            (counts(&conn), sections)
+        };
 
         drop(open(&path));
         let conn = Connection::open(&path).expect("reopen");
@@ -77,7 +87,8 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
         // the calendar rows the activities domain carries. The library's
         // strength sets mark the strength domain. Resolving names the method
         // of the two days' intervals.icu HRV, which changes those days.
-        // Nothing else is marked.
+        // Storing where each section begins, which the release did not,
+        // marks every section. Nothing else is marked.
         let marks: Vec<(String, String)> = conn
             .prepare("SELECT domain, item FROM link_marks ORDER BY domain, item")
             .unwrap()
@@ -85,19 +96,19 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
             .unwrap()
             .map(Result::unwrap)
             .collect();
-        assert_eq!(
-            marks,
-            [
-                ("activities".to_string(), String::new()),
+        let expected: Vec<(String, String)> = [("activities".to_string(), String::new())]
+            .into_iter()
+            .chain([("sections".to_string(), String::new())])
+            .chain(sections)
+            .chain([
                 ("settings".to_string(), String::new()),
                 ("strength".to_string(), String::new()),
                 ("wellness".to_string(), String::new()),
                 ("wellness".to_string(), "2025-10-21".to_string()),
-                ("wellness".to_string(), "2025-10-22".to_string())
-            ],
-            "{}",
-            release.name
-        );
+                ("wellness".to_string(), "2025-10-22".to_string()),
+            ])
+            .collect();
+        assert_eq!(marks, expected, "{}", release.name);
 
         let after = counts(&conn);
         for (table, held) in &before {
@@ -130,6 +141,7 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
             marked,
             vec![
                 Domain::Activities,
+                Domain::Sections,
                 Domain::Routes,
                 Domain::Wellness,
                 Domain::Strength,
@@ -139,7 +151,7 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
             release.name
         );
         assert_eq!(
-            changes.domains[1].items,
+            changes.domains[2].items,
             vec!["probe-route".to_string()],
             "{}",
             release.name

@@ -43,7 +43,7 @@
   "modules/veloqrs/rust/veloqrs/src/objects/tiles.rs": 3,
   "modules/veloqrs/rust/veloqrs/src/persistence/activity/mod.rs": 1,
   "modules/veloqrs/rust/veloqrs/src/persistence/attempts.rs": 1,
-  "modules/veloqrs/rust/veloqrs/src/persistence/climb_bests.rs": 1,
+  "modules/veloqrs/rust/veloqrs/src/persistence/climb_bests.rs": 2,
   "modules/veloqrs/rust/veloqrs/src/persistence/cutover.rs": 11,
   "modules/veloqrs/rust/veloqrs/src/persistence/fitness/curve_backfill.rs": 1,
   "modules/veloqrs/rust/veloqrs/src/persistence/fitness/ride_metrics.rs": 3,

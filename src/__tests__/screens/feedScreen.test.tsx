@@ -8,6 +8,7 @@ import {
   SyncState,
   FfiInitOutcome,
   routesStatus,
+  activities,
   FfiSyncStep,
 } from 'veloqrs';
 import { getEngine } from '@/shared/native/engine';
@@ -822,7 +823,16 @@ describe('feedErrorState', () => {
   vaultIt('draws the shared empty state for a search that matches nothing', async () => {
     mockFeedRead.isError = false;
     await renderFeed();
-    await fireEvent.changeText(screen.getByTestId('native-header-search'), 'nowhere');
+    // The search settles on a timer, so a loaded machine must not decide when it lands.
+    jest.useFakeTimers();
+    try {
+      await fireEvent.changeText(screen.getByTestId('native-header-search'), 'nowhere');
+      await act(async () => {
+        jest.runOnlyPendingTimers();
+      });
+    } finally {
+      jest.useRealTimers();
+    }
     await waitFor(() => expect(screen.getByTestId('home-empty-state-title')).toBeTruthy());
     expect(screen.getByTestId('home-empty-state-title').props.children).toMatch(
       /^feed\.noActivitiesFor/
@@ -988,6 +998,14 @@ describe('feedPinnedCardGap', () => {
       expect(panel).toBeTruthy();
     });
 
+    it('reads the filter ranges only once the filter panel opens', async () => {
+      (activities.getFeedFilterBounds as jest.Mock).mockClear();
+      await renderFeedFeedPinnedCardGap(fontScale);
+      expect(activities.getFeedFilterBounds).not.toHaveBeenCalled();
+      await fireEvent(screen.getByTestId('native-header-search'), 'focus');
+      await waitFor(() => expect(activities.getFeedFilterBounds).toHaveBeenCalled());
+    });
+
     it('opens the panel when the search field takes focus and shuts it when search closes', async () => {
       await renderFeedFeedPinnedCardGap(fontScale);
       await fireEvent(screen.getByTestId('native-header-search'), 'focus');
@@ -1113,6 +1131,7 @@ describe('feedImportRun', () => {
     (getEngine as jest.Mock).mockReturnValue({
       getActivityHighlightsBundle: () => ({ indicators: [], routeHighlights: [], newGround: [] }),
       getFeedFilterBounds: () => undefined,
+      getFeedDateSpan: () => undefined,
       getLibrarySources: () => [],
       getLibraryState: () => ({ running: false, failed: [], capabilities: [] }),
       getSyncStatus: () => ({ state: 0, inFlight: 0, completed: 0, total: 0 }),
@@ -1169,6 +1188,35 @@ describe('feedImportRun', () => {
     for (const [query] of mockSearchFeedCards.mock.calls.slice(readsBefore)) {
       expect(query.filters?.importRun).toBeUndefined();
     }
+  });
+
+  /**
+   * Scenario: the athlete types five letters into the header search one after another.
+   * Expected behaviour: the engine reads the library once, for the finished text, and
+   * the field keeps showing what was typed.
+   */
+  it('reads the engine once for letters typed in quick succession', async () => {
+    mockRouteParams = {};
+    await renderImportRunFeed();
+    const field = screen.getByTestId('native-header-search');
+    const readsBefore = mockSearchFeedCards.mock.calls.length;
+
+    for (const text of ['r', 'ri', 'rid', 'ride', 'rides']) {
+      await fireEvent.changeText(field, text);
+      await act(async () => {
+        jest.advanceTimersByTime(40);
+      });
+    }
+    await act(async () => {
+      jest.advanceTimersByTime(1000);
+    });
+
+    const reads = mockSearchFeedCards.mock.calls
+      .slice(readsBefore)
+      .map(([query]) => query as { text?: string; filters?: { text?: string } });
+    expect(reads).toHaveLength(1);
+    expect(JSON.stringify(reads[0])).toContain('rides');
+    expect(screen.getByTestId('native-header-search')).toBe(field);
   });
 });
 

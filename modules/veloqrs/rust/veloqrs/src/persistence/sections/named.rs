@@ -935,6 +935,27 @@ pub(crate) mod pooled {
 
     use rusqlite::Connection;
 
+    /// Where a read looks up the name a section shows. A map holds names
+    /// already resolved; `NamesOnDemand` resolves the one id asked for, so a
+    /// read that shows a few sections does not name the whole catalogue.
+    pub(crate) trait SectionNames {
+        fn name_of(&self, id: &str) -> Option<String>;
+    }
+
+    impl SectionNames for BTreeMap<String, String> {
+        fn name_of(&self, id: &str) -> Option<String> {
+            self.get(id).cloned()
+        }
+    }
+
+    pub(crate) struct NamesOnDemand<'a>(pub(crate) &'a Connection);
+
+    impl SectionNames for NamesOnDemand<'_> {
+        fn name_of(&self, id: &str) -> Option<String> {
+            overlay_names_for(self.0, &[id]).remove(id)
+        }
+    }
+
     /// The name that shows over each section's row: its corridor name, or
     /// the numbered label of a section with no name of its own. The labels
     /// are read on every call, since they follow the language and the cache

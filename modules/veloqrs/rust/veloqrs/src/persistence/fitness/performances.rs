@@ -219,7 +219,7 @@ pub(crate) mod laps {
                         sa.coverage, sa.excluded, sa.projected_m";
         let excluded = rows.clause();
         let activity_sport = crate::persistence::records::activity_sport_sql();
-        let mut portions = match sport_type_filter {
+        match sport_type_filter {
             Some(sport) => read(
                 &format!(
                     "SELECT {COLUMNS}
@@ -240,15 +240,14 @@ pub(crate) mod laps {
                 ),
                 &[&section_id],
             ),
-        };
-        fill_climb_rates(conn, section_id, &mut portions);
-        portions
+        }
     }
 
     /// Sets each timed portion's climb rate, reading each activity's track
-    /// and clock once. A lift, and a portion of an activity with no recorded
+    /// and clock once. Only a read that draws the rates asks for it: a read
+    /// of passes that have no lap time needs none. A lift, and a portion of an activity with no recorded
     /// elevation, keeps `None`.
-    fn fill_climb_rates(conn: &Connection, section_id: &str, portions: &mut [Portion]) {
+    pub(crate) fn fill_climb_rates(conn: &Connection, section_id: &str, portions: &mut [Portion]) {
         use crate::persistence::sections::lap_climb;
         if portions.iter().all(|p| p.lap_time.is_none()) || lap_climb::is_lift(conn, section_id) {
             return;
@@ -666,6 +665,25 @@ pub(crate) mod pooled {
         })
     }
 
+    /// The excluded traversals of a section under one sport filter, cached
+    /// until the database moves, so the several reads a screen makes of them
+    /// decode each activity's track once.
+    pub(crate) fn cached_excluded_section_performances(
+        conn: &Connection,
+        section_id: &str,
+        sport_type_filter: Option<&str>,
+    ) -> Arc<SectionPerformanceResult> {
+        let key = format!("{section_id}:{}:excluded", sport_type_filter.unwrap_or(""));
+        crate::persistence::read_cache::performances(conn, &key, || {
+            section_performances_of(
+                conn,
+                section_id,
+                sport_type_filter,
+                super::laps::Rows::Excluded,
+            )
+        })
+    }
+
     /// The same answer [`PersistentEngine::get_section_performances_filtered`]
     /// gives, read from SQLite alone.
     pub(crate) fn section_performances(
@@ -711,11 +729,9 @@ pub(crate) mod pooled {
         let Some(distance) = laps::section_distance(conn, section_id) else {
             return laps::empty();
         };
-        laps::performances(
-            distance,
-            laps::portions(conn, section_id, sport_type_filter, rows),
-            |id| laps::activity_meta(conn, id),
-        )
+        let mut portions = laps::portions(conn, section_id, sport_type_filter, rows);
+        laps::fill_climb_rates(conn, section_id, &mut portions);
+        laps::performances(distance, portions, |id| laps::activity_meta(conn, id))
     }
 }
 
@@ -1327,7 +1343,8 @@ impl PersistentEngine {
             return laps::empty();
         };
 
-        let portions = laps::portions(&self.db, section_id, sport_type_filter, rows);
+        let mut portions = laps::portions(&self.db, section_id, sport_type_filter, rows);
+        laps::fill_climb_rates(&self.db, section_id, &mut portions);
 
         laps::performances(section_distance, portions, |id| {
             self.activity_metrics

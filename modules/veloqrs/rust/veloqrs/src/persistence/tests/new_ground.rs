@@ -16,7 +16,12 @@ const FIRST_COLUMN: u32 = 68_000;
 /// One point at the middle of each of `count` neighbouring tiles of a row,
 /// starting `from` tiles along from a fixed column.
 fn row_of_tiles(from: u32, count: u32) -> Vec<GpsPoint> {
-    let lat = tile_y_to_lat(f64::from(ROW) + 0.5, GROUND_ZOOM);
+    row_of_tiles_at(ROW, from, count)
+}
+
+/// [`row_of_tiles`] on the tile row `row`.
+fn row_of_tiles_at(row: u32, from: u32, count: u32) -> Vec<GpsPoint> {
+    let lat = tile_y_to_lat(f64::from(row) + 0.5, GROUND_ZOOM);
     (from..from + count)
         .map(|column| {
             let lon = tile_x_to_lon(f64::from(FIRST_COLUMN + column) + 0.5, GROUND_ZOOM);
@@ -357,4 +362,152 @@ fn the_owed_work_at_open_measures_a_library_on_a_thread_of_its_own() {
         );
     })
     .unwrap();
+}
+
+fn table(engine: &PersistentEngine) -> Vec<(String, u32, u32)> {
+    let mut stmt = engine
+        .db
+        .prepare("SELECT activity_id, tiles, new_tiles FROM activity_new_ground ORDER BY 1")
+        .unwrap();
+    stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+fn whole_pass(engine: &PersistentEngine) -> Vec<(String, u32, u32)> {
+    let mut rows: Vec<_> = measure_library(&engine.db)
+        .unwrap()
+        .into_iter()
+        .map(|(id, novelty)| (id, novelty.tiles, novelty.new_tiles))
+        .collect();
+    rows.sort();
+    rows
+}
+
+/// Measure what is owed and store it, returning how many tracks were decoded.
+fn refresh_owed(engine: &PersistentEngine) -> usize {
+    let generation = engine.new_ground.generation();
+    let measured = measure_owed(&engine.db).unwrap();
+    assert!(store_measured(&engine.db, &engine.new_ground, generation, &measured).unwrap());
+    measured.decoded
+}
+
+fn library_of_fifty(engine: &mut PersistentEngine) {
+    for n in 0..50u32 {
+        // Each on a tile row of its own, far from the row the arrivals use.
+        store_activity(
+            engine,
+            &format!("far{n:02}"),
+            1_000 + i64::from(n),
+            row_of_tiles_at(ROW + 1_000 + n * 10, 0, 6),
+        );
+    }
+    refresh_owed(engine);
+}
+
+#[test]
+fn a_newest_activity_on_other_ground_decodes_only_its_own_track() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    library_of_fifty(&mut engine);
+    assert_eq!(table(&engine).len(), 50);
+
+    store_activity(&mut engine, "arrival", 9_000, row_of_tiles(0, 5));
+
+    assert_eq!(refresh_owed(&engine), 1);
+    assert_eq!(table(&engine), whole_pass(&engine));
+    assert_eq!(stored(&engine, "arrival"), Some((5, 5)));
+}
+
+#[test]
+fn a_newest_activity_decodes_the_earlier_tracks_that_touch_it() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    library_of_fifty(&mut engine);
+    store_activity(&mut engine, "near_a", 2_000, row_of_tiles(0, 5));
+    store_activity(&mut engine, "near_b", 2_100, row_of_tiles(3, 5));
+    refresh_owed(&engine);
+
+    store_activity(&mut engine, "arrival", 9_000, row_of_tiles(2, 8));
+
+    assert_eq!(refresh_owed(&engine), 3);
+    assert_eq!(table(&engine), whole_pass(&engine));
+    assert_eq!(stored(&engine, "arrival"), Some((8, 2)));
+}
+
+#[test]
+fn an_old_arrival_measures_again_the_later_activities_it_touches() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    library_of_fifty(&mut engine);
+    store_activity(&mut engine, "later_a", 5_000, row_of_tiles(0, 6));
+    store_activity(&mut engine, "later_b", 6_000, row_of_tiles(10, 6));
+    refresh_owed(&engine);
+    assert_eq!(stored(&engine, "later_a"), Some((6, 6)));
+
+    store_activity(&mut engine, "backfilled", 3_000, row_of_tiles(4, 4));
+
+    let decoded = refresh_owed(&engine);
+    assert_eq!(table(&engine), whole_pass(&engine));
+    assert_eq!(stored(&engine, "later_a"), Some((6, 4)));
+    assert_eq!(stored(&engine, "later_b"), Some((6, 6)));
+    assert!(decoded <= 3, "decoded {decoded} tracks");
+}
+
+#[test]
+fn an_overlapping_arrival_between_two_others_matches_the_whole_pass() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    store_activity(&mut engine, "early", 1_000, row_of_tiles(0, 6));
+    store_activity(&mut engine, "late", 3_000, row_of_tiles(4, 8));
+    refresh_owed(&engine);
+
+    store_activity(&mut engine, "middle", 2_000, row_of_tiles(2, 6));
+
+    refresh_owed(&engine);
+    assert_eq!(table(&engine), whole_pass(&engine));
+    assert_eq!(stored(&engine, "late"), Some((8, 4)));
+}
+
+#[test]
+fn a_library_with_nothing_measured_takes_the_whole_pass() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    store_activity(&mut engine, "a", 1_000, row_of_tiles(0, 4));
+    store_activity(&mut engine, "b", 2_000, row_of_tiles(2, 4));
+
+    assert_eq!(refresh_owed(&engine), 2);
+    assert_eq!(table(&engine), whole_pass(&engine));
+}
+
+#[test]
+fn after_a_removal_the_table_equals_a_whole_pass() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    library_of_fifty(&mut engine);
+    store_activity(&mut engine, "first", 2_000, row_of_tiles(0, 5));
+    store_activity(&mut engine, "second", 3_000, row_of_tiles(0, 5));
+    refresh_owed(&engine);
+
+    engine.remove_activity("first").unwrap();
+    refresh_owed(&engine);
+
+    assert_eq!(table(&engine), whole_pass(&engine));
+    assert_eq!(stored(&engine, "second"), Some((5, 5)));
+}
+
+#[test]
+fn a_stale_partial_measurement_is_refused() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    store_activity(&mut engine, "first", 1_000, row_of_tiles(0, 5));
+    refresh_owed(&engine);
+    store_activity(&mut engine, "second", 2_000, row_of_tiles(0, 5));
+    let before = engine.new_ground.generation();
+    let stale = measure_owed(&engine.db).unwrap();
+
+    engine.remove_activity("first").unwrap();
+
+    assert!(!store_measured(&engine.db, &engine.new_ground, before, &stale).unwrap());
 }

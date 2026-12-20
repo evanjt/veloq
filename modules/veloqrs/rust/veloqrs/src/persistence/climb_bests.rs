@@ -32,6 +32,10 @@ use crate::sport::{UNPOWERED_ELEVATION_EXCLUDED, climbing_family, sql_list};
 /// no window, so it is not owed again until its inputs move.
 pub(crate) const NO_WINDOW_S: u32 = 0;
 
+/// The settings row that marks the Best Efforts judgement owed. Device-local:
+/// a backup does not carry it and `clear` removes it.
+pub(crate) const JUDGEMENT_OWED_KEY: &str = "__best_efforts_judgement_owed";
+
 /// Activities measured under one hold of the engine lock.
 const PAGE: usize = 25;
 
@@ -39,11 +43,19 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 
 thread_local! {
     static REFRESHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    static JUDGEMENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
 pub(crate) fn reset_test_refreshes() {
     REFRESHES.with(|count| count.set(0));
+    JUDGEMENTS.with(|count| count.set(0));
+}
+
+/// How many times this thread has judged the Best Efforts seen-state.
+#[cfg(test)]
+pub(crate) fn judgements() -> usize {
+    JUDGEMENTS.with(std::cell::Cell::get)
 }
 
 /// How many activities this thread has measured and rewritten.
@@ -60,20 +72,87 @@ pub(crate) fn refreshes() -> usize {
 /// owed and measures to no window at all gets the [`NO_WINDOW_S`] row, so it
 /// leaves the owed set until its inputs move.
 ///
-/// The climb cells of the Best Efforts seen-state are judged after the rows
-/// land, so a best from an import, a recording or a retype is new like one
-/// from a sync. The backfill writes through [`rewrite`] and judges once per page.
+/// The Best Efforts seen-state is judged against the new rows, so a best from
+/// an import, a recording or a retype is new like one from a sync. The
+/// judgement is only marked owed here ([`owe_judgement`]): the writer that ends
+/// a batch, page or fetch settles it once ([`settle_judgement`]), and a Best
+/// Efforts read or the next open settles one nobody did.
 pub(crate) fn refresh(conn: &Connection, activity_id: &str) -> SqlResult<()> {
     rewrite(conn, activity_id)?;
-    judge_seen(conn);
+    owe_judgement(conn)
+}
+
+/// [`refresh`] for a batch: every activity is rewritten, then the seen-state
+/// is judged once, so a batch costs one judgement and not one per activity.
+pub(crate) fn refresh_all<'a>(
+    conn: &Connection,
+    activity_ids: impl IntoIterator<Item = &'a str>,
+) -> SqlResult<()> {
+    let mut any = false;
+    for id in activity_ids {
+        rewrite(conn, id)?;
+        any = true;
+    }
+    if any {
+        owe_judgement(conn)?;
+        settle_judgement(conn);
+    }
     Ok(())
 }
 
-/// Judge the Best Efforts seen-state against the climb rows now stored. A
-/// failure leaves the highlight unjudged and never fails the write behind it.
-pub(crate) fn judge_seen(conn: &Connection) {
+/// Mark the Best Efforts judgement owed. The mark is a settings row, so it
+/// outlives the process, and it is written only when absent, so a batch of
+/// writers marks once.
+pub(crate) fn owe_judgement(conn: &Connection) -> SqlResult<()> {
+    conn.prepare_cached("INSERT OR IGNORE INTO settings (key, value, updated_at) VALUES (?1, '1', strftime('%s', 'now'))")?
+        .execute(params![JUDGEMENT_OWED_KEY])?;
+    Ok(())
+}
+
+/// Whether a writer has moved the climb rows or the curves since the last
+/// judgement.
+pub(crate) fn judgement_owed(conn: &Connection) -> bool {
+    conn.query_row(
+        "SELECT 1 FROM settings WHERE key = ?1",
+        params![JUDGEMENT_OWED_KEY],
+        |_| Ok(()),
+    )
+    .optional()
+    .ok()
+    .flatten()
+    .is_some()
+}
+
+/// Judge the Best Efforts seen-state if it is owed, once, and clear the mark.
+/// A failure leaves it owed, to be judged at the next settle, and never fails
+/// the write behind it.
+pub(crate) fn settle_judgement(conn: &Connection) {
+    if !judgement_owed(conn) {
+        return;
+    }
+    #[cfg(test)]
+    JUDGEMENTS.with(|count| count.set(count.get() + 1));
     if let Err(error) = super::fitness::bests_seen::refresh(conn, crate::clock::Clock::now()) {
         log::warn!("[Climb] best efforts seen-state not judged: {error}");
+    }
+}
+
+/// Judge what a writer left owed before a read shows it. A read with nothing
+/// owed takes no engine lock.
+pub(crate) fn settle_before_read() -> Result<(), crate::error::VeloqError> {
+    if crate::error::with_reader_try(|conn| {
+        Ok::<bool, crate::error::VeloqError>(judgement_owed(conn))
+    })? {
+        crate::error::with_engine(|engine| engine.settle_best_efforts_judgement())?;
+    }
+    Ok(())
+}
+
+impl PersistentEngine {
+    /// Judge the Best Efforts seen-state if a writer left it owed. A fetch or
+    /// a page calls it when it ends.
+    pub(crate) fn settle_best_efforts_judgement(&self) {
+        settle_judgement(&self.db);
     }
 }
 
@@ -253,7 +332,8 @@ impl PersistentEngine {
         }
         if !ids.is_empty() {
             in_connection_write_txn(&self.db, |conn| {
-                judge_seen(conn);
+                owe_judgement(conn)?;
+                settle_judgement(conn);
                 Ok(())
             })?;
         }

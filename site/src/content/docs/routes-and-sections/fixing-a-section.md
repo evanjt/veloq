@@ -32,7 +32,9 @@ Drag the start and end handles to cut the section where you want it. A trim has 
 
 ## Merge
 
-Two sections that are really one road can be joined. When a section has a similar one nearby, its page shows a notice saying so. Tap the notice and pick the other section. Veloq rebuilds the kept section over the activities of both.
+Two sections that are really one road can be joined. When a section has a similar one nearby, its page shows a notice saying so. Tap the notice and the **{{label sections.mergeSections}}** sheet opens. Pick the other section. Veloq rebuilds the kept section over the activities of both.
+
+{{gallery merge-confirm candidates}}
 
 Before it writes anything, the preview lists the activities a merge would leave out. Those are activities with no pass over the kept line. The activity stays in your library. It is just not counted on that section.
 

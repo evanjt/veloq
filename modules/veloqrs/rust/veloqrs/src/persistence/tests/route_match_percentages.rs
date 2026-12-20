@@ -137,6 +137,7 @@ fn test_measure_match_percentages_measures_direction_of_a_member_with_no_row() {
         &tracematch::MatchConfig::default(),
         |id| tracks.get(id).cloned(),
         None,
+        &HashMap::new(),
         None,
     );
 
@@ -175,6 +176,7 @@ fn test_measure_match_percentages_replaces_a_stored_direction_with_the_measured_
         &tracematch::MatchConfig::default(),
         |id| tracks.get(id).cloned(),
         None,
+        &HashMap::new(),
         Some("c"),
     );
 
@@ -241,6 +243,7 @@ fn measure_with_offset_member(reversed: bool, metres_east: f64) -> (f64, Directi
         &tracematch::MatchConfig::default(),
         |id| tracks.get(id).cloned(),
         None,
+        &HashMap::new(),
         None,
     );
     let member = measured["r_1"]
@@ -306,6 +309,7 @@ fn test_measure_match_percentages_descends_a_tree_per_point_on_a_well_ridden_rou
             &tracematch::MatchConfig::default(),
             |id| tracks.get(id).cloned(),
             None,
+            &HashMap::new(),
             None,
         );
         (measured, take_distance_evaluations())

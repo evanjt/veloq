@@ -115,16 +115,8 @@ function engineWith(over: Record<string, unknown> = {}) {
     setSettings: jest.fn((pairs: { key: string; value: string }[]) =>
       pairs.forEach((pair) => engine.setSetting(pair.key, pair.value))
     ),
-    getBackupScreenData: jest.fn(() => {
-      const homeLat = settings.get('__export_home_lat');
-      const homeLng = settings.get('__export_home_lng');
-      return {
-        homeLat,
-        homeLng,
-        radiusM: settings.get('__export_privacy_radius_m'),
-        suggestion: homeLat && homeLng ? null : HOME,
-      };
-    }),
+    getBackupScreenData: jest.fn(),
+    getExportHomeSuggestion: jest.fn(() => (settings.get('__export_home_lat') ? null : HOME)),
     subscribe: jest.fn(() => () => undefined),
     ...over,
   };
@@ -141,15 +133,19 @@ afterEach(() => {
 const lastMap = () => mapProps[mapProps.length - 1];
 
 describe('the export privacy row', () => {
-  vaultIt('reads the fixed settings in one screen call', async () => {
-    const { engine } = engineWith({
-      getSetting: jest.fn(() => {
-        throw new Error('separate read');
-      }),
-    });
+  it('reads the home from its own settings, never the whole backup screen', async () => {
+    const { engine } = engineWith();
     await render(<ExportPrivacyRow />);
-    expect(engine.getBackupScreenData).toHaveBeenCalledTimes(1);
-    expect(engine.getSetting).not.toHaveBeenCalled();
+    expect(engine.getBackupScreenData).not.toHaveBeenCalled();
+    expect(engine.getExportHomeSuggestion).toHaveBeenCalledTimes(1);
+  });
+
+  it('works out no suggestion once a home is stored', async () => {
+    const { engine, settings } = engineWith();
+    settings.set('__export_home_lat', String(HOME.latitude));
+    settings.set('__export_home_lng', String(HOME.longitude));
+    await render(<ExportPrivacyRow />);
+    expect(engine.getExportHomeSuggestion).not.toHaveBeenCalled();
   });
 
   vaultIt('offers the home the engine guessed', async () => {
@@ -184,12 +180,7 @@ describe('the export privacy row', () => {
 
   vaultIt('says a home is needed even when there is no place to suggest', async () => {
     engineWith({
-      getBackupScreenData: jest.fn(() => ({
-        homeLat: undefined,
-        homeLng: undefined,
-        radiusM: undefined,
-        suggestion: null,
-      })),
+      getExportHomeSuggestion: jest.fn(() => null),
     });
     const tree = await render(<ExportPrivacyRow />);
 
@@ -257,12 +248,7 @@ describe('the export privacy row', () => {
 
   vaultIt('says there is nothing to suggest rather than offering a point at zero', async () => {
     engineWith({
-      getBackupScreenData: jest.fn(() => ({
-        homeLat: undefined,
-        homeLng: undefined,
-        radiusM: undefined,
-        suggestion: null,
-      })),
+      getExportHomeSuggestion: jest.fn(() => null),
     });
     const tree = await render(<ExportPrivacyRow />);
 
@@ -474,12 +460,7 @@ describe('the export privacy row', () => {
 
   vaultIt('draws no map when there is nothing to suggest, rather than one at zero', async () => {
     engineWith({
-      getBackupScreenData: jest.fn(() => ({
-        homeLat: undefined,
-        homeLng: undefined,
-        radiusM: undefined,
-        suggestion: null,
-      })),
+      getExportHomeSuggestion: jest.fn(() => null),
     });
     const tree = await render(<ExportPrivacyRow />);
 

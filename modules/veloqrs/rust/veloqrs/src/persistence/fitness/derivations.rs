@@ -944,10 +944,11 @@ pub(crate) mod pooled {
         }
         let requested: HashSet<&str> = activity_ids.iter().map(|s| s.as_str()).collect();
 
-        let groups: Vec<(String, Vec<String>)> = group_membership(conn)
-            .into_iter()
-            .filter(|(_, members)| members.iter().any(|m| requested.contains(m.as_str())))
-            .collect();
+        let groups: Vec<(String, Vec<String>)> =
+            group_membership_of(conn, &routes_matching(conn, activity_ids))
+                .into_iter()
+                .filter(|(_, members)| members.iter().any(|m| requested.contains(m.as_str())))
+                .collect();
         if groups.is_empty() {
             log::debug!("route_highlights: groups=0 members=0 prs=0 trends=0");
             return Vec::new();
@@ -1033,34 +1034,6 @@ pub(crate) mod pooled {
             activity_id,
             &|id| efforts.get(id).cloned(),
         )
-    }
-
-    /// Every group and the activities in it.
-    ///
-    /// The blob is the current encoding and the JSON column the one before it,
-    /// the same order `load_groups` reads them in, so a library written by
-    /// either release answers the same.
-    fn group_membership(conn: &Connection) -> Vec<(String, Vec<String>)> {
-        let mut stmt =
-            match conn.prepare("SELECT id, activity_ids, activity_ids_blob FROM route_groups") {
-                Ok(stmt) => stmt,
-                Err(e) => {
-                    log::warn!("[highlights] groups: {e:?}");
-                    return Vec::new();
-                }
-            };
-        let rows = stmt.query_map([], |row| {
-            let id: String = row.get(0)?;
-            let members = crate::persistence::routes::decode_activity_ids(row, &id, 1, 2)?;
-            Ok((id, members))
-        });
-        match rows {
-            Ok(rows) => rows.flatten().collect(),
-            Err(e) => {
-                log::warn!("[highlights] groups: {e:?}");
-                Vec::new()
-            }
-        }
     }
 
     /// The route buckets the insights panel names, read for the groups with an
@@ -1157,6 +1130,32 @@ pub(crate) mod pooled {
             return Vec::new();
         };
         rows.flatten().collect()
+    }
+
+    /// The routes holding a match row for any of `activity_ids`, found through
+    /// the activity index so the read does not walk every route group. The
+    /// group's own member list is checked by the caller, so a row a regroup has
+    /// not rewritten names no group the activity left.
+    fn routes_matching(conn: &Connection, activity_ids: &[String]) -> Vec<String> {
+        let mut routes: Vec<String> = Vec::new();
+        for chunk in activity_ids.chunks(500) {
+            let marks = crate::persistence::sql::question_marks(chunk.len());
+            let read = conn
+                .prepare(&format!(
+                    "SELECT DISTINCT route_id FROM activity_matches WHERE activity_id IN ({marks})"
+                ))
+                .and_then(|mut stmt| {
+                    stmt.query_map(rusqlite::params_from_iter(chunk.iter()), |row| row.get(0))?
+                        .collect::<rusqlite::Result<Vec<String>>>()
+                });
+            match read {
+                Ok(found) => routes.extend(found),
+                Err(e) => log::warn!("[highlights] match rows: {e:?}"),
+            }
+        }
+        routes.sort();
+        routes.dedup();
+        routes
     }
 
     /// `group_membership` for `ids` alone.

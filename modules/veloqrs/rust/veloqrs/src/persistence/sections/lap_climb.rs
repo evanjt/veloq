@@ -54,9 +54,25 @@ pub(crate) fn is_lift(conn: &Connection, section_id: &str) -> bool {
     .is_ok_and(|v| v != 0)
 }
 
+thread_local! {
+    static SERIES_DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// How many activities' series this thread has read since the last reset.
+#[cfg(test)]
+pub(crate) fn series_decodes() -> usize {
+    SERIES_DECODES.with(std::cell::Cell::get)
+}
+
+#[cfg(test)]
+pub(crate) fn reset_series_decodes() {
+    SERIES_DECODES.with(|count| count.set(0));
+}
+
 /// The series of an activity whose track carries the device's or the phone's
 /// elevation and whose clock matches the track sample for sample.
 pub(crate) fn series_of(conn: &Connection, activity_id: &str) -> Option<ClimbSeries> {
+    SERIES_DECODES.with(|count| count.set(count.get() + 1));
     let source: i64 = conn
         .query_row(
             "SELECT elevation_source FROM gps_tracks WHERE activity_id = ?1",

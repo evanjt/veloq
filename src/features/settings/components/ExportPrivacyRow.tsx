@@ -58,6 +58,15 @@ function advisory<T>(what: string, read: () => T | null | undefined): T | null {
   }
 }
 
+/** The stored home and radius: three settings rows, with nothing else on the backup screen read. */
+function readStoredHome() {
+  return {
+    lat: settings.getSetting(HOME_LAT_KEY),
+    lng: settings.getSetting(HOME_LNG_KEY),
+    radius: settings.getSetting(RADIUS_KEY),
+  };
+}
+
 /** A whole percentage, never 0 for a share that is not zero. */
 export function endpointSharePercent(share: number): number {
   if (!(share > 0)) return 0;
@@ -76,9 +85,9 @@ export function HomePrivacyRow() {
   const readScreen = useEngineRead(['cutoverSettled']);
   const [generation, setGeneration] = useState(0);
   const radius = useMemo(() => {
-    const data = readScreen(() => settings.getBackupScreenData());
-    const homeSet = Boolean(data?.homeLat && data?.homeLng);
-    const metres = Number(data?.radiusM ?? '0');
+    const stored = readScreen(readStoredHome);
+    const homeSet = Boolean(stored.lat && stored.lng);
+    const metres = Number(stored.radius ?? '0');
     return homeSet && metres > 0 ? metres : 0;
     // `generation` re-reads after the sheet closes.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `generation` is read by no line of the body, it only forces the re-read
@@ -115,17 +124,20 @@ export function ExportPrivacyRow() {
   const ready = useEngineReady();
   const readScreen = useEngineRead(['cutoverSettled']);
   const stored = useMemo(() => {
-    const data = readScreen(() => settings.getBackupScreenData());
-    const lat = data?.homeLat;
-    const lng = data?.homeLng;
+    const data = readScreen(readStoredHome);
+    const lat = data.lat;
+    const lng = data.lng;
     const hasHome = Boolean(lat && lng);
-    const radius = Number(data?.radiusM ?? '0');
+    const radius = Number(data.radius ?? '0');
     return {
       hasHome,
       home: lat && lng ? { lat: Number(lat), lng: Number(lng) } : null,
       radius,
       enabled: radius > 0,
-      suggestion: data?.suggestion ?? null,
+      // Clustering every ride's start is worked out only for the sheet that offers it.
+      suggestion: hasHome
+        ? null
+        : advisory('read the suggested home', () => settings.getExportHomeSuggestion()),
     };
   }, [readScreen]);
 

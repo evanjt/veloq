@@ -504,5 +504,19 @@
   "strength-focus": [
     "set",
     "rest"
+  ],
+  "merge-confirm": [
+    "candidates"
+  ],
+  "section-lap-list": [
+    "estimated-lap"
+  ],
+  "followed-route": [
+    "on-route",
+    "off-route",
+    "back-on-route"
+  ],
+  "preview-diff-strip": [
+    "after-rescan"
   ]
 }

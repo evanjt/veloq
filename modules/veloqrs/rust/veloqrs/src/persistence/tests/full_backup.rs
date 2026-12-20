@@ -1399,6 +1399,11 @@ const SETTINGS_LEFT_OUT: &[(&str, &str)] = &[
         "a restore's own record of the work it still owes",
     ),
     (
+        "__best_efforts_judgement_owed",
+        "this library's own mark that a Best Efforts judgement is owed, which the next store \
+         or sync on the restored library writes and settles for itself",
+    ),
+    (
         "veloq-upload-permission",
         "the scope of this install's own sign-in",
     ),
@@ -1705,6 +1710,10 @@ fn every_part_and_derived_table_holds_a_row(db: &Connection) {
 /// A Derived table the library may leave empty, and why.
 const DERIVED_EXEMPT: &[(&str, &str)] = &[
     (
+        "section_history_activity",
+        "indexes the ids the ledger rows name, which a library whose ledger rows name no activity leaves empty",
+    ),
+    (
         "recorded_climbs",
         "settled only for an activity intervals.icu corrected from map heights, which this library has none of",
     ),
@@ -1807,6 +1816,13 @@ fn round_trip(form: LibraryExportForm) {
     let source = library(&source_dir.path().join("library.db"));
     every_kept_table_holds_a_row(&source.db);
     every_part_and_derived_table_holds_a_row(&source.db);
+    // The detect's ranking stores a track measure for every section it
+    // places, so a restore that measures them differently shows as a changed
+    // row rather than passing on a library that held none.
+    assert!(
+        rows_of(&source.db, "section_rank_measures") > 0,
+        "the detect's ranking stored no track measure"
+    );
 
     let archive = back_up(&source, source_dir.path(), form);
     // A column stamped with the time of the write comes back different only

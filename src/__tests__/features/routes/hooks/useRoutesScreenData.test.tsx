@@ -188,6 +188,7 @@ async function flushIdle() {
 }
 
 let mockedRead = routes.getRoutesScreenData as unknown as jest.Mock;
+let mockedCounts = routes.getRetiredCounts as unknown as jest.Mock;
 
 afterAll(settleVariants);
 
@@ -578,6 +579,7 @@ describe('useRetiredSectionCount', () => {
     useVariant('@/features/routes/hooks/useCustomSections', 1);
     useVariant('@/shared/async/runWhenIdle', 0);
     mockedRead = routes.getRoutesScreenData as unknown as jest.Mock;
+    mockedCounts = routes.getRetiredCounts as unknown as jest.Mock;
   });
 
   /**
@@ -593,38 +595,37 @@ describe('useRetiredSectionCount', () => {
   describe('useRetiredSectionCount', () => {
     beforeEach(() => {
       mockedRead.mockReset();
+      mockedCounts.mockReset();
       mockedGetEngine.mockReturnValue({ subscribe: () => () => {} } as never);
     });
 
-    it('reads the ledger count the routes screen read carries', () => {
-      mockedRead.mockReturnValue({ ledgerRetiredCount: 2, removedCount: 5 });
+    it('reads the ledger count the count read carries', () => {
+      mockedCounts.mockReturnValue({ ledger: 2, archived: 1 });
       const { result } = renderHook(() => useRetiredSectionCount());
       expect(result.current).toBe(2);
     });
 
-    vaultIt('asks for no rows, since an entry point needs only the number', () => {
-      mockedRead.mockReturnValue({ ledgerRetiredCount: 2 });
+    it('builds no page of the routes screen read, since an entry point needs only the number', () => {
+      mockedCounts.mockReturnValue({ ledger: 2, archived: 0 });
       renderHook(() => useRetiredSectionCount());
-      expect(mockedRead).toHaveBeenCalledWith(
-        expect.objectContaining({ groupLimit: 0, sectionLimit: 0 })
-      );
+      expect(mockedRead).not.toHaveBeenCalled();
     });
 
     vaultIt('is zero for a library that retired nothing', () => {
-      mockedRead.mockReturnValue({ ledgerRetiredCount: 0, removedCount: 3 });
+      mockedCounts.mockReturnValue({ ledger: 0, archived: 0 });
       const { result } = renderHook(() => useRetiredSectionCount());
       expect(result.current).toBe(0);
     });
 
     it('is zero and reads nothing while the engine is not open', () => {
       mockedGetEngine.mockReturnValue(null);
-      mockedRead.mockReturnValue(undefined);
+      mockedCounts.mockReturnValue(undefined);
       const { result } = renderHook(() => useRetiredSectionCount());
       expect(result.current).toBe(0);
     });
 
     it('is zero when the read cannot answer, so the entry points stay hidden', () => {
-      mockedRead.mockImplementation(() => {
+      mockedCounts.mockImplementation(() => {
         throw new Error('engine unavailable');
       });
       const { result } = renderHook(() => useRetiredSectionCount());
@@ -639,12 +640,12 @@ describe('useRetiredSectionCount', () => {
           return () => listeners.delete(event);
         },
       } as never);
-      mockedRead.mockReturnValue({ ledgerRetiredCount: 0 });
+      mockedCounts.mockReturnValue({ ledger: 0, archived: 0 });
 
       const { result } = renderHook(() => useRetiredSectionCount());
       expect(result.current).toBe(0);
 
-      mockedRead.mockReturnValue({ ledgerRetiredCount: 2 });
+      mockedCounts.mockReturnValue({ ledger: 2, archived: 0 });
       act(() => listeners.get('sections')?.());
       expect(result.current).toBe(2);
     });

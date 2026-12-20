@@ -17,6 +17,33 @@ const TREND_DEADBAND: f64 = 0.02;
 /// On next open, a version mismatch triggers a full clean recompute.
 const INDICATOR_ALGORITHM_VERSION: i32 = 7;
 
+#[cfg(test)]
+thread_local! {
+    /// Sections the badge passes on this thread have worked out, for tests
+    /// that pin how much a writer recomputes.
+    static SECTIONS_REWRITTEN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Sections the badge passes on this thread have worked out since the last
+/// call, then zero.
+#[cfg(test)]
+pub(crate) fn take_sections_rewritten() -> u64 {
+    SECTIONS_REWRITTEN.with(|n| n.replace(0))
+}
+
+/// The sections a write marked, held by this connection until their badges
+/// are rewritten. The ranking refresh clears its marks as a write commits, so
+/// the badge pass that follows a detection or a regroup would otherwise find
+/// nothing to say which sections changed. Temporary, because the badges are
+/// current whenever the process that wrote the marks is the one that rewrites
+/// them, and a process that ended between the two leaves them for the next
+/// whole pass.
+pub(crate) fn ensure_owed_table(conn: &rusqlite::Connection) -> SqlResult<()> {
+    conn.execute_batch(
+        "CREATE TEMP TABLE IF NOT EXISTS indicator_owed (section_id TEXT PRIMARY KEY)",
+    )
+}
+
 impl PersistentEngine {
     /// Recompute all activity indicators (PRs and trends) from scratch.
     ///
@@ -48,6 +75,60 @@ impl PersistentEngine {
         self.rewrite_indicators(Some(section_id))
     }
 
+    /// Rewrite the badges of the sections whose inputs changed since a pass
+    /// last judged them, and no others.
+    ///
+    /// A section is owed when a write marked it for the ranking (the marks
+    /// the ranking refresh drains into `indicator_owed`, and any still
+    /// standing), when the name its badges carry is not the name it shows now,
+    /// or when badges stand for a section no longer visible. The result equals
+    /// a whole pass: a record and a trend are earned inside one
+    /// `(section, direction, sport)` group, so a section nothing touched keeps
+    /// the rows it has. Laps still untimed are timed first, library-wide, as
+    /// the whole pass does, so a lap whose time lands late marks its section
+    /// before the owed set is read.
+    pub(crate) fn recompute_owed_indicators(&self) -> SqlResult<()> {
+        let backfilled = self.backfill_null_lap_times()?;
+        if backfilled > 0 {
+            log::info!(
+                "veloqrs: [indicators] Backfilled metrics for {} section portions from streams",
+                backfilled
+            );
+        }
+        ensure_owed_table(&self.db)?;
+        let mut owed = std::collections::BTreeSet::<String>::new();
+        {
+            let mut stmt = self.db.prepare(
+                "SELECT section_id FROM temp.indicator_owed
+                 UNION SELECT section_id FROM section_rank_dirty
+                 UNION SELECT section_id FROM section_activities
+                       WHERE activity_id IN (SELECT activity_id FROM section_rank_dirty_activity)",
+            )?;
+            for id in stmt.query_map([], |r| r.get::<_, String>(0))? {
+                owed.insert(id?);
+            }
+        }
+        let names = self.load_section_names(&self.db)?;
+        {
+            let mut stmt = self
+                .db
+                .prepare("SELECT DISTINCT target_id, target_name FROM activity_indicators")?;
+            for row in
+                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+            {
+                let (id, stored) = row?;
+                if names.get(&id).map(String::as_str).unwrap_or("") != stored {
+                    owed.insert(id);
+                }
+            }
+        }
+        for id in &owed {
+            self.rewrite_indicators(Some(id))?;
+        }
+        self.db.execute("DELETE FROM temp.indicator_owed", [])?;
+        Ok(())
+    }
+
     fn rewrite_indicators(&self, only_section: Option<&str>) -> SqlResult<()> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -72,6 +153,22 @@ impl PersistentEngine {
         // A writer that refreshes badges runs inside its own write
         // transaction, so the pass nests as a savepoint there and owns the
         // transaction otherwise.
+        #[cfg(test)]
+        {
+            let worked = match only_section {
+                Some(_) => 1,
+                None => self
+                    .db
+                    .query_row(
+                        "SELECT COUNT(*) FROM sections WHERE disabled = 0 AND superseded_by IS NULL",
+                        [],
+                        |r| r.get::<_, i64>(0).map(|n| n as u64),
+                    )
+                    .unwrap_or(0),
+            };
+            SECTIONS_REWRITTEN.with(|n| n.set(n.get() + worked));
+        }
+
         super::begin_write_txn(&self.db)?;
         let written = (|| -> SqlResult<usize> {
             let tx = &self.db;
@@ -80,7 +177,12 @@ impl PersistentEngine {
                     "DELETE FROM activity_indicators WHERE target_id = ?",
                     params![id],
                 )?,
-                None => tx.execute("DELETE FROM activity_indicators", [])?,
+                None => {
+                    // A whole pass settles every section, so nothing is owed.
+                    ensure_owed_table(tx)?;
+                    tx.execute("DELETE FROM temp.indicator_owed", [])?;
+                    tx.execute("DELETE FROM activity_indicators", [])?
+                }
             };
 
             // Section indicators only - route highlights are computed inline

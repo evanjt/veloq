@@ -11,7 +11,9 @@
 //! `activity_new_ground` holds one row per dated activity with a stored
 //! track, written by [`store`] from a pass over the whole library. An
 //! activity's value depends on every activity before it, so the table is
-//! rewritten whole and never patched. What is owed is read from the tables: a
+//! rewritten whole when nothing is measured yet or a long list is owed, and
+//! otherwise only for the activities with no row and the later ones their
+//! ground reaches. What is owed is read from the tables: a
 //! dated activity with a stored track and no row. A removal clears the table,
 //! since the ground it alone covered is new to the activities after it, and
 //! moves the engine's [`Validity`] generation, so a pass that measured before
@@ -114,6 +116,221 @@ pub(crate) fn measure_library(conn: &Connection) -> SqlResult<Vec<(String, Novel
         measured.push((id, novelty.unwrap_or(Novelty::NONE)));
     }
     Ok(measured)
+}
+
+/// What a measurement found: the rows to write, whether they replace the table
+/// or are written over it, and how many tracks were decoded to get them.
+pub(crate) struct Measured {
+    pub rows: Vec<(String, Novelty)>,
+    pub replaces: bool,
+    pub decoded: usize,
+}
+
+/// More affected activities than this are measured by the whole pass, which
+/// decodes each track once however many of them share ground.
+const PARTIAL_LIMIT: usize = 64;
+
+/// Tile width at [`GROUND_ZOOM`] in degrees of longitude, the margin that
+/// lets two tracks whose points lie in neighbouring tiles share one.
+const TILE_DEGREES: f64 = 360.0 / (1u32 << GROUND_ZOOM) as f64;
+
+/// An activity's place in start order, with the box its points lie in.
+struct Placed {
+    id: String,
+    start: i64,
+    min_lat: f64,
+    max_lat: f64,
+    min_lng: f64,
+    max_lng: f64,
+}
+
+impl Placed {
+    fn before(&self, other: &Placed) -> bool {
+        (self.start, &self.id) < (other.start, &other.id)
+    }
+
+    /// Whether the two boxes, each widened by a tile, overlap. A track with a
+    /// box that is not a number is treated as touching everything.
+    fn touches(&self, other: &Placed) -> bool {
+        let margin = TILE_DEGREES;
+        let overlap = self.min_lat - margin <= other.max_lat + margin
+            && other.min_lat - margin <= self.max_lat + margin
+            && self.min_lng - margin <= other.max_lng + margin
+            && other.min_lng - margin <= self.max_lng + margin;
+        let known = [
+            self.min_lat,
+            self.max_lat,
+            self.min_lng,
+            self.max_lng,
+            other.min_lat,
+            other.max_lat,
+            other.min_lng,
+            other.max_lng,
+        ]
+        .iter()
+        .all(|v| v.is_finite());
+        overlap || !known
+    }
+}
+
+fn placed_library(conn: &Connection) -> SqlResult<Vec<Placed>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT a.id, a.start_date, a.min_lat, a.max_lat, a.min_lng, a.max_lng {MEASURABLE}
+         ORDER BY a.start_date, a.id"
+    ))?;
+    stmt.query_map([], |row| {
+        Ok(Placed {
+            id: row.get(0)?,
+            start: row.get(1)?,
+            min_lat: row.get(2)?,
+            max_lat: row.get(3)?,
+            min_lng: row.get(4)?,
+            max_lng: row.get(5)?,
+        })
+    })?
+    .collect()
+}
+
+fn ground_of(conn: &Connection, id: &str) -> SqlResult<HashSet<(u32, u32)>> {
+    let blob: Vec<u8> = conn.query_row(
+        "SELECT track_data FROM gps_tracks WHERE activity_id = ?",
+        [id],
+        |row| row.get(0),
+    )?;
+    Ok(match TrackRead::of_row(conn, id, &blob) {
+        TrackRead::Present(points) => tiles_touched_by_track(&points, GROUND_ZOOM),
+        _ => HashSet::new(),
+    })
+}
+
+/// The rows a store owes, reading as little of the library as it can. With
+/// nothing measured, or a long list of activities to measure, that is the whole
+/// pass. Otherwise it is the activities with no row and the later ones their
+/// ground reaches, each measured against the earlier tracks whose boxes touch
+/// it, so a new newest activity decodes its own track and its neighbours' and
+/// no other. Every track is decoded once, and only the tracks of the activities
+/// being measured are held.
+pub(crate) fn measure_owed(conn: &Connection) -> SqlResult<Measured> {
+    let whole = |conn: &Connection| -> SqlResult<Measured> {
+        let rows = measure_library(conn)?;
+        Ok(Measured {
+            decoded: rows.len(),
+            rows,
+            replaces: true,
+        })
+    };
+    let held: i64 = conn.query_row("SELECT COUNT(*) FROM activity_new_ground", [], |row| {
+        row.get(0)
+    })?;
+    if held == 0 {
+        return whole(conn);
+    }
+    let library = placed_library(conn)?;
+    let mut owed_ids = HashSet::new();
+    {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT a.id {MEASURABLE}
+               AND NOT EXISTS (SELECT 1 FROM activity_new_ground n WHERE n.activity_id = a.id)"
+        ))?;
+        for id in stmt.query_map([], |row| row.get::<_, String>(0))? {
+            owed_ids.insert(id?);
+        }
+    }
+    let owed: Vec<&Placed> = library
+        .iter()
+        .filter(|p| owed_ids.contains(&p.id))
+        .collect();
+    let affected: Vec<&Placed> = library
+        .iter()
+        .filter(|p| owed_ids.contains(&p.id) || owed.iter().any(|o| o.before(p) && o.touches(p)))
+        .collect();
+    if affected.len() > PARTIAL_LIMIT {
+        return whole(conn);
+    }
+
+    // The ground of each affected activity, then what is left of it once the
+    // earlier tracks have been taken off.
+    let mut grounds = Vec::with_capacity(affected.len());
+    let mut decoded = 0;
+    for a in &affected {
+        grounds.push(ground_of(conn, &a.id)?);
+        decoded += 1;
+    }
+    let mut remaining = grounds.clone();
+    for e in &library {
+        let users: Vec<usize> = affected
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| e.before(a) && e.touches(a))
+            .map(|(i, _)| i)
+            .collect();
+        if users.is_empty() {
+            continue;
+        }
+        let held_at = affected.iter().position(|a| a.id == e.id);
+        let fresh;
+        let ground = match held_at {
+            Some(i) => &grounds[i],
+            None => {
+                fresh = ground_of(conn, &e.id)?;
+                decoded += 1;
+                &fresh
+            }
+        };
+        for i in users {
+            remaining[i].retain(|tile| !ground.contains(tile));
+        }
+    }
+    let rows = affected
+        .iter()
+        .zip(grounds.iter().zip(&remaining))
+        .map(|(a, (ground, left))| {
+            let tiles = ground.len();
+            let novelty = if tiles == 0 {
+                Novelty::NONE
+            } else {
+                Novelty {
+                    tiles: tiles as u32,
+                    new_tiles: left.len() as u32,
+                }
+            };
+            (a.id.clone(), novelty)
+        })
+        .collect();
+    Ok(Measured {
+        rows,
+        replaces: false,
+        decoded,
+    })
+}
+
+/// [`store`] for a measurement from [`measure_owed`]: a whole pass replaces the
+/// table, a partial one is written over the rows it names. The generation check
+/// is the same, so a measurement older than a removal is refused.
+pub(crate) fn store_measured(
+    conn: &Connection,
+    validity: &Validity,
+    measured_at: u64,
+    measured: &Measured,
+) -> SqlResult<bool> {
+    if measured.replaces {
+        return store(conn, validity, measured_at, &measured.rows);
+    }
+    if validity.generation != measured_at {
+        return Ok(false);
+    }
+    super::climb_bests::in_connection_write_txn(conn, |conn| {
+        let mut upsert = conn.prepare_cached(
+            "INSERT INTO activity_new_ground (activity_id, tiles, new_tiles)
+             SELECT ?1, ?2, ?3 WHERE EXISTS (SELECT 1 FROM activities WHERE id = ?1)
+             ON CONFLICT(activity_id) DO UPDATE SET
+                 tiles = excluded.tiles, new_tiles = excluded.new_tiles",
+        )?;
+        for (id, novelty) in &measured.rows {
+            upsert.execute(params![id, novelty.tiles, novelty.new_tiles])?;
+        }
+        Ok(true)
+    })
 }
 
 /// How many times the engine's table was cleared, and whether a clear is
@@ -240,8 +457,15 @@ fn run_pass(install: u64) {
             return;
         };
         let started_at = super::attempts::now_ms();
-        let measured = match crate::error::with_reader(measure_library) {
-            Ok(Ok(measured)) => measured,
+        let measured = match crate::error::with_reader(measure_owed) {
+            Ok(Ok(measured)) => {
+                log::debug!(
+                    "veloqrs: [new-ground] measured {} activities from {} decoded tracks",
+                    measured.rows.len(),
+                    measured.decoded
+                );
+                measured
+            }
             Ok(Err(error)) => {
                 log::warn!("veloqrs: [new-ground] measure failed: {error}");
                 return;
@@ -249,9 +473,9 @@ fn run_pass(install: u64) {
             Err(_) => return,
         };
         match with_persistent_engine_for(install, |engine| {
-            let stored = store(&engine.db, &engine.new_ground, measured_at, &measured);
+            let stored = store_measured(&engine.db, &engine.new_ground, measured_at, &measured);
             if matches!(stored, Ok(true)) {
-                record_run(&engine.db, started_at, measured.len());
+                record_run(&engine.db, started_at, measured.rows.len());
             }
             stored
         }) {

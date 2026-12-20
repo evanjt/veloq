@@ -304,6 +304,28 @@ function isFitParsedFor(payload: unknown, activityId: string): boolean {
   return (payload as { activityId?: unknown }).activityId === activityId;
 }
 
+const pendingLandings = new Map<string, Set<(read: DetailRead) => void>>();
+
+/**
+ * Read the bundle once for every landing announced in this turn, and hand the one answer
+ * to each mounted copy that asked. A body, a clock and a file landing together cost one
+ * read, and the last landing is always inside it because the read runs after them all.
+ */
+function readAfterLandings(activityId: string, deliver: (read: DetailRead) => void): void {
+  const waiting = pendingLandings.get(activityId);
+  if (waiting) {
+    waiting.add(deliver);
+    return;
+  }
+  const copies = new Set([deliver]);
+  pendingLandings.set(activityId, copies);
+  queueMicrotask(() => {
+    pendingLandings.delete(activityId);
+    const result = fetchActivityDetailData(activityId);
+    copies.forEach((copy) => copy(result));
+  });
+}
+
 function takePrefetched(activityId: string): ActivityDetailBundle | null {
   if (prefetched?.activityId !== activityId) return null;
   const { bundle } = prefetched;
@@ -356,16 +378,24 @@ export function useActivityDetailData(
     }
   }
 
-  const refresh = useCallback(() => {
-    if (!isMountedRef.current || !activityId) return;
-    const result = fetchActivityDetailData(activityId);
+  const apply = useCallback((result: DetailRead) => {
     if (!isMountedRef.current) return;
     if (result.data) {
       setRead(result);
     } else if (result.error !== undefined) {
       setRead((held) => ({ data: held.data, error: result.error }));
     }
-  }, [activityId]);
+  }, []);
+
+  const refresh = useCallback(() => {
+    if (!isMountedRef.current || !activityId) return;
+    apply(fetchActivityDetailData(activityId));
+  }, [activityId, apply]);
+
+  const refreshOnLanding = useCallback(() => {
+    if (!isMountedRef.current || !activityId) return;
+    readAfterLandings(activityId, apply);
+  }, [activityId, apply]);
 
   // The detail body, the streams and a pool swim's lengths can land after the
   // screen opens.
@@ -373,20 +403,20 @@ export function useActivityDetailData(
     const engine = enabled && activityId ? getEngine() : null;
     if (!engine || !activityId) return undefined;
     const offBody = engine.subscribe(BODY_STORED_CHANNEL, (payload) => {
-      if (isDetailBodyFor(payload, activityId)) refresh();
+      if (isDetailBodyFor(payload, activityId)) refreshOnLanding();
     });
     const offTime = engine.subscribe('timeStreamsStored', (payload) => {
-      if (isTimeStreamFor(payload, activityId)) refresh();
+      if (isTimeStreamFor(payload, activityId)) refreshOnLanding();
     });
     const offFit = engine.subscribe('fitParsed', (payload) => {
-      if (isFitParsedFor(payload, activityId)) refresh();
+      if (isFitParsedFor(payload, activityId)) refreshOnLanding();
     });
     return () => {
       offBody();
       offTime();
       offFit();
     };
-  }, [activityId, enabled, refresh]);
+  }, [activityId, enabled, refreshOnLanding]);
 
   const data = read.data ?? initial.data;
 

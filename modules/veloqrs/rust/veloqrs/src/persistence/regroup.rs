@@ -350,13 +350,20 @@ fn measure_group_matches(
     let refused = std::cell::Cell::new(false);
     let mut held = read_piece(|| stored_matches(conn))?;
     let owed = super::routes::groups_owing_measurement(previous, groups, &held, moved_tracks);
+    let only_members = super::routes::owed_members(previous, groups, &owed, &held, moved_tracks);
     for (old_id, matches) in reported {
         let id = id_map.get(&old_id).cloned().unwrap_or(old_id);
         if !owed.contains(&id) {
             continue;
         }
+        let kept = only_members.get(&id);
         let entry = held.entry(id).or_default();
         for info in matches {
+            if kept.is_some_and(|ids| !ids.contains(&info.activity_id))
+                && entry.iter().any(|m| m.activity_id == info.activity_id)
+            {
+                continue;
+            }
             entry.retain(|m| m.activity_id != info.activity_id);
             entry.push(info);
         }
@@ -384,6 +391,7 @@ fn measure_group_matches(
             }
         },
         Some(&owed),
+        &only_members,
         None,
     );
     (!refused.get()).then_some(measured)
@@ -801,7 +809,10 @@ impl PersistentEngine {
         if committed {
             self.backfill_section_coverage();
         }
-        if committed && let Err(e) = self.recompute_activity_indicators() {
+        // A route regroup moves no section badge. The coverage backfill above
+        // does, on the sections whose rows it measured, so only those are
+        // rewritten.
+        if committed && let Err(e) = self.recompute_owed_indicators() {
             log::warn!("veloqrs: [regroup] Indicator recomputation failed: {}", e);
         }
         let indicators = indicators_start.elapsed();

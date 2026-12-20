@@ -431,6 +431,29 @@
     "route": "fitness",
     "crop": "fitness-performance-curve"
   },
+  "fitness-best-efforts": {
+    "steps": [
+      {
+        "tab": "fitness",
+        "label": "navigation.fitness"
+      },
+      {
+        "tap": "fitness-best-efforts-button",
+        "label": "bestEffortsScreen.title"
+      }
+    ],
+    "route": "best-efforts"
+  },
+  "fitness-wellness": {
+    "steps": [
+      {
+        "tab": "fitness",
+        "label": "navigation.fitness"
+      }
+    ],
+    "route": "fitness",
+    "crop": "wellness-trends-chart"
+  },
   "settings-thresholds": {
     "steps": [
       {

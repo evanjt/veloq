@@ -134,6 +134,7 @@ pub(crate) fn restate_lines(
                 .and_then(|original| restated_original(original, track)),
             row.id,
         ])?;
+        geometry::store_start(conn, &row.id, &line)?;
         restated.push(RestatedLine {
             section_id: row.id,
             line,

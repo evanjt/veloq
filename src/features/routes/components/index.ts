@@ -23,3 +23,4 @@ export { PreviewDiffStrip } from './preview/PreviewDiffStrip';
 export { PreviewSheet } from './preview/PreviewSheet';
 export { PreviewRunCost } from './preview/PreviewRunCost';
 export { PreviewSectionPopover } from './preview/PreviewSectionPopover';
+export { MergeConfirmView } from './MergeConfirmView';

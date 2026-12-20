@@ -87,6 +87,7 @@ import {
 import { colors, darkColors, iconSize, layout, typography } from '@/theme';
 import type { ButtonSize, ButtonVariant } from '@/shared/ui';
 import { FEATURE_GALLERY_ENTRIES } from './featureEntries';
+import { SECTION_GALLERY_ENTRIES } from './sectionEntries';
 import { STRENGTH_GALLERY_ENTRIES } from './strengthEntries';
 import type { GalleryEntry, GalleryVariant } from './types';
 
@@ -1683,6 +1684,7 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
     ],
   }),
   ...FEATURE_GALLERY_ENTRIES,
+  ...SECTION_GALLERY_ENTRIES,
   ...STRENGTH_GALLERY_ENTRIES,
 ];
 

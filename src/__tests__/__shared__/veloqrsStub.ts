@@ -1074,6 +1074,10 @@ export const settings = {
   setSportSettings: jest.fn(),
   hrZoneFor: jest.fn(),
   getBackupScreenData: jest.fn(),
+  getLastBackupAt: jest.fn(),
+  getBackupScopes: jest.fn(() => []),
+  getRunningBackupRun: jest.fn(),
+  getExportHomeSuggestion: jest.fn(),
   getCacheScreenData: jest.fn(),
   getJobsListData: jest.fn(),
   jobCommand: jest.fn(),
@@ -1338,6 +1342,7 @@ export const routes = {
   excludeActivityFromRoute: jest.fn(),
   includeActivityInRoute: jest.fn(),
   getRoutesScreenData: jest.fn(),
+  getRetiredCounts: jest.fn(),
   setRouteRepresentative: jest.fn(),
   resetRouteRepresentative: jest.fn(),
   getRouteDetailData: jest.fn(),
@@ -1402,6 +1407,7 @@ export const remote = {
 /** The activity delegates a screen test feeds its own answer through `withOverrides`. */
 export const activities = {
   getFeedFilterBounds: jest.fn(),
+  getFeedDateSpan: jest.fn(),
   addActivities: jest.fn(),
   saveProvisionalActivity: jest.fn(),
   provisionalActivityId: jest.fn(),

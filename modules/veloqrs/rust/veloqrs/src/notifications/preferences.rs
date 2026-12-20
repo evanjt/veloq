@@ -391,10 +391,10 @@ impl Preset {
 fn families_from_value(value: Option<&Value>) -> Vec<crate::FfiSportFamily> {
     let mut families = Vec::new();
     for entry in value.and_then(Value::as_array).into_iter().flatten() {
-        if let Ok(family) = serde_json::from_value::<crate::FfiSportFamily>(entry.clone()) {
-            if !families.contains(&family) {
-                families.push(family);
-            }
+        if let Ok(family) = serde_json::from_value::<crate::FfiSportFamily>(entry.clone())
+            && !families.contains(&family)
+        {
+            families.push(family);
         }
     }
     families
@@ -850,8 +850,10 @@ mod tests {
     /// switch, and the family the athlete turned off is the one written.
     #[test]
     fn switching_a_sport_family_off_reports_custom() {
-        let mut stored = NotificationPreferences::default();
-        stored.preset = Preset::Everything;
+        let stored = NotificationPreferences {
+            preset: Preset::Everything,
+            ..Default::default()
+        };
         let mut edited = stored.clone();
         edited.options.pr_sports = vec![crate::FfiSportFamily::Foot];
         let settled = settle_preset(Some(&stored), edited);
@@ -901,8 +903,10 @@ mod tests {
         let mut stored = NotificationPreferences::default();
         stored.types.set(NotificationType::SectionPr, false);
         stored.preset = Preset::Custom;
-        let mut reset = NotificationPreferences::default();
-        reset.preset = Preset::Everything;
+        let reset = NotificationPreferences {
+            preset: Preset::Everything,
+            ..Default::default()
+        };
         assert_eq!(
             settle_preset(Some(&stored), reset).preset,
             Preset::Everything

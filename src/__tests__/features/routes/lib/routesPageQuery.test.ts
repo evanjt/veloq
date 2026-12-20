@@ -76,6 +76,31 @@ describe('pageData', () => {
     const engine = { ...ENGINE, groupsDirty: undefined } as unknown as RoutesScreenData;
     expect(pageData(engine, ACCUMULATED).groupsDirty).toBe(false);
   });
+
+  vaultIt('takes the filter ranges from the head read on a later page', () => {
+    const head = {
+      ...ENGINE,
+      routeLengthMinM: 1000,
+      routeLengthMaxM: 9000,
+      routeUsualTimeMinS: 300,
+      routeUsualTimeMaxS: 900,
+      routeSportFamilies: ['Ride'],
+    } as unknown as RoutesScreenData;
+    const later = {
+      ...ENGINE,
+      routeLengthMinM: undefined,
+      routeLengthMaxM: undefined,
+      routeUsualTimeMinS: undefined,
+      routeUsualTimeMaxS: undefined,
+      routeSportFamilies: [],
+    } as unknown as RoutesScreenData;
+    const page = pageData(later, ACCUMULATED, head);
+    expect(page.routeLengthMinM).toBe(1000);
+    expect(page.routeLengthMaxM).toBe(9000);
+    expect(page.routeUsualTimeMinS).toBe(300);
+    expect(page.routeUsualTimeMaxS).toBe(900);
+    expect(page.routeSportFamilies).toEqual(['Ride']);
+  });
 });
 
 describe('mergeHasMore', () => {

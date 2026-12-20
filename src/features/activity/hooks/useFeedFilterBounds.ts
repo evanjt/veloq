@@ -7,6 +7,10 @@
  * widens the bars without a reload. With sport chips chosen, the distance and
  * duration bars span those sports only, so the answer is read again as the
  * chips change.
+ *
+ * The read passes over every stored body, so a caller that is not drawing the
+ * bars passes `enabled` false and the read waits until it is. The feed's first
+ * page needs only the two dates, which `useFeedDateSpan` reads on its own.
  */
 
 import { useMemo } from 'react';
@@ -17,7 +21,7 @@ import { useEngineChannel } from '@/shared/native/useEngineChannel';
 import { feedSportGroup, type FeedGroup } from '@/features/activity/lib/feedActivityGroups';
 import { queryKeys } from '@/shared/query/queryKeys';
 
-export function useFeedFilterBounds(groups?: ReadonlySet<FeedGroup>) {
+export function useFeedFilterBounds(groups?: ReadonlySet<FeedGroup>, enabled = true) {
   useEngineChannel('activities', queryKeys.activities.filterBounds);
   const families = useMemo(() => [...(groups ?? [])].map(feedSportGroup).sort(), [groups]);
 
@@ -28,5 +32,6 @@ export function useFeedFilterBounds(groups?: ReadonlySet<FeedGroup>) {
     // The bars keep the last span while the new sport's answer is read, so they do not blink.
     placeholderData: (previous) => previous,
     staleTime: Infinity,
+    enabled,
   });
 }

@@ -1,5 +1,6 @@
 import { formatLocalDate } from '@/shared/time/localDay';
-import { useQuery, useInfiniteQuery } from '@tanstack/react-query';
+import { useQuery, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import { useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { readActivityRecord, readFeedCards } from '@/features/activity/lib/engineActivityRecord';
 import {
@@ -15,10 +16,11 @@ import { activities, fitness, hasStarted, sync, type ActivityRecord } from 'velo
 import { freshLoginTimeline, type TrackWait } from '@/shared/debug/freshLoginTimeline';
 import { bodyNamed, useEngineBody } from '@/shared/native/engineBodies';
 import { useEngineChannel } from '@/shared/native/useEngineChannel';
+import { getEngine } from '@/shared/native/engine';
 import type { ActivityInterval, ActivityStreams, FeedCard } from '@/types';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
-import { useFeedFilterBounds } from './useFeedFilterBounds';
+import { useFeedDateSpan } from './useFeedDateSpan';
 import { useOldestActivityDate } from '@/shared/app/useOldestActivityDate';
 import { useDetailCoordinates } from './useDetailCoordinates';
 import { feedSportGroup, type FeedGroup } from '../lib/feedActivityGroups';
@@ -92,7 +94,7 @@ export function useInfiniteActivities() {
   const athleteId = useAuthStore((s) => s.athleteId);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
   const { data: oldestActivityDate } = useOldestActivityDate();
-  const { data: bounds, isPending: boundsPending } = useFeedFilterBounds();
+  const { data: bounds, isPending: boundsPending } = useFeedDateSpan();
   const newestDay = bounds?.newestTs !== undefined ? epochDayKeyUtc(bounds.newestTs) : null;
   const startPage = feedStartPage(newestDay, formatLocalDate(new Date()));
   // The census date reaches past what is stored. A library with no census
@@ -103,10 +105,15 @@ export function useInfiniteActivities() {
       ? epochDayKeyUtc(bounds.oldestTs)
       : null;
 
-  useEngineChannel('activities', queryKeys.activities.infinite.all);
+  useFeedPagesRead();
+  const queryClient = useQueryClient();
+  const queryKey = [
+    ...queryKeys.activities.infinite.byAthlete(athleteId ?? 'anon'),
+    startPage.newest,
+  ];
 
   const query = useInfiniteQuery<FeedCard[], Error>({
-    queryKey: [...queryKeys.activities.infinite.byAthlete(athleteId ?? 'anon'), startPage.newest],
+    queryKey,
     queryFn: ({ pageParam }) => {
       const { oldest, newest } = pageParam as {
         oldest: string;
@@ -114,7 +121,12 @@ export function useInfiniteActivities() {
       };
       // Scrolling past what the launch sync covers opens a window Rust has
       // not fetched. Ask for it, then read; the engine event brings it in.
-      requestActivityWindow(oldest, newest);
+      // A page this feed already holds is being read again, not opened, and
+      // the engine has the ask it made then.
+      const held = queryClient
+        .getQueryData<{ pageParams: { oldest: string; newest: string }[] }>(queryKey)
+        ?.pageParams.some((p) => p.oldest === oldest && p.newest === newest);
+      if (!held) requestActivityWindow(oldest, newest);
       return readFeedCards(oldest, newest);
     },
     initialPageParam: startPage,
@@ -156,6 +168,36 @@ export function useInfiniteActivities() {
     ...query,
     allActivities,
   };
+}
+
+/**
+ * Mark the Feed's loaded pages stale on each `activities` announcement, and read them
+ * once. While the Feed is hidden the read waits: three announcements behind another tab
+ * cost one read of the pages when it is shown again, not three reads of up to ten pages
+ * the athlete cannot see.
+ */
+function useFeedPagesRead(): void {
+  const queryClient = useQueryClient();
+  const focused = useIsFocused();
+  const stale = useRef(false);
+
+  useEffect(() => {
+    const engine = getEngine();
+    if (!engine) return undefined;
+    return engine.subscribe('activities', () => {
+      if (!focused) {
+        stale.current = true;
+        return;
+      }
+      queryClient.invalidateQueries({ queryKey: queryKeys.activities.infinite.all });
+    });
+  }, [queryClient, focused]);
+
+  useEffect(() => {
+    if (!focused || !stale.current) return;
+    stale.current = false;
+    queryClient.invalidateQueries({ queryKey: queryKeys.activities.infinite.all });
+  }, [queryClient, focused]);
 }
 
 const NO_SIZE = {

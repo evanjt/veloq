@@ -28,5 +28,35 @@
     "run": "2026-12-20T03-06-12-928Z",
     "light": "strength-start--history--light.png",
     "dark": "strength-start--history--dark.png"
+  },
+  "followed-route back-on-route": {
+    "run": "2026-12-20T11-42-23-190Z",
+    "light": "followed-route--back-on-route--light.png",
+    "dark": "followed-route--back-on-route--dark.png"
+  },
+  "followed-route off-route": {
+    "run": "2026-12-20T11-42-23-190Z",
+    "light": "followed-route--off-route--light.png",
+    "dark": "followed-route--off-route--dark.png"
+  },
+  "followed-route on-route": {
+    "run": "2026-12-20T11-42-23-190Z",
+    "light": "followed-route--on-route--light.png",
+    "dark": "followed-route--on-route--dark.png"
+  },
+  "merge-confirm candidates": {
+    "run": "2026-12-20T11-42-23-190Z",
+    "light": "merge-confirm--candidates--light.png",
+    "dark": "merge-confirm--candidates--dark.png"
+  },
+  "preview-diff-strip after-rescan": {
+    "run": "2026-12-20T11-42-23-190Z",
+    "light": "preview-diff-strip--after-rescan--light.png",
+    "dark": "preview-diff-strip--after-rescan--dark.png"
+  },
+  "section-lap-list estimated-lap": {
+    "run": "2026-12-20T11-42-23-190Z",
+    "light": "section-lap-list--estimated-lap--light.png",
+    "dark": "section-lap-list--estimated-lap--dark.png"
   }
 }

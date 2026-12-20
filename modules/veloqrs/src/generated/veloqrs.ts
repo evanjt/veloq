@@ -19622,6 +19622,63 @@ const FfiConverterTypeFfiFeedCardsPage = (() => {
 })();
 
 /**
+ * The first and last stored start, which the feed's first page needs and
+ * the filter ranges do not. Both are absent on an empty library.
+ */
+export type FfiFeedDateSpan = {
+  /**
+   * Epoch seconds of the earliest stored start.
+   * Unit: epoch_second.
+   */
+  oldestTs?: number;
+  /**
+   * Epoch seconds of the latest stored start.
+   * Unit: epoch_second.
+   */
+  newestTs?: number;
+};
+
+/**
+ * Generated factory for {@link FfiFeedDateSpan} record objects.
+ */
+export const FfiFeedDateSpan = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiFeedDateSpan, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiFeedDateSpan>,
+  });
+})();
+
+const FfiConverterTypeFfiFeedDateSpan = (() => {
+  type TypeName = FfiFeedDateSpan;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        oldestTs: FfiConverterOptionalFloat64.readFromCursor(c),
+        newestTs: FfiConverterOptionalFloat64.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterOptionalFloat64.writeIntoCursor(value.oldestTs, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.newestTs, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterOptionalFloat64.allocationSize(value.oldestTs) +
+        FfiConverterOptionalFloat64.allocationSize(value.newestTs)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * One value a picker offers, with how many activities hold it.
  */
 export type FfiFeedFacet = {
@@ -57272,6 +57329,62 @@ const FfiConverterTypeFfiRemoteActivitySearch = (() => {
 })();
 
 /**
+ * The two figures the entry points to the retired screen gate on, read
+ * without the routes screen read around them.
+ */
+export type FfiRetiredCounts = {
+  /**
+   * Sections the ledger lists as retired, a record restore's pending states
+   * included. Unit: count.
+   */
+  ledger: number;
+  /**
+   * Of those, the ones that hold an `archived` row. Unit: count.
+   */
+  archived: number;
+};
+
+/**
+ * Generated factory for {@link FfiRetiredCounts} record objects.
+ */
+export const FfiRetiredCounts = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiRetiredCounts, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiRetiredCounts>,
+  });
+})();
+
+const FfiConverterTypeFfiRetiredCounts = (() => {
+  type TypeName = FfiRetiredCounts;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        ledger: FfiConverterUInt32.readFromCursor(c),
+        archived: FfiConverterUInt32.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterUInt32.writeIntoCursor(value.ledger, c);
+      FfiConverterUInt32.writeIntoCursor(value.archived, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterUInt32.allocationSize(value.ledger) +
+        FfiConverterUInt32.allocationSize(value.archived)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * A section the ledger remembers and the catalogue no longer holds: its
  * last event says how it left, and its stored versions still draw it.
  */
@@ -72872,6 +72985,11 @@ export interface ActivityManagerLike {
    */
   getFeedCards(query: FfiActivityBodiesQuery) /*throws*/ : FfiFeedCardsPage;
   /**
+   * The first and last stored start, read from the metrics alone. The
+   * feed's first page needs these two dates and not the filter ranges.
+   */
+  getFeedDateSpan() /*throws*/ : FfiFeedDateSpan;
+  /**
    * The span of the library the feed's filter bars draw across. The bars
    * read it rather than a constant, so a library of ten years and one of
    * three draw their own range. Sport families narrow the distance and
@@ -73389,6 +73507,30 @@ export class ActivityManager
     );
     try {
       return FfiConverterTypeFfiFeedCardsPage.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
+   * The first and last stored start, read from the metrics alone. The
+   * feed's first page needs these two dates and not the filter ranges.
+   */
+  getFeedDateSpan(): FfiFeedDateSpan /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_activitymanager_get_feed_date_span(
+          uniffiTypeActivityManagerObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterTypeFfiFeedDateSpan.lift(__rb);
     } finally {
       nativeModule().rustbuffer_free(__rb);
     }
@@ -80563,6 +80705,11 @@ export interface RouteManagerLike {
     currentActivityId: string | undefined,
     sportType: string | undefined,
   ) /*throws*/ : FfiRoutePerformanceResult;
+  /**
+   * How many sections the ledger retired and how many of those it archived,
+   * counted in SQL for the entry points to the retired screen.
+   */
+  getRetiredCounts() /*throws*/ : FfiRetiredCounts;
   getScreenData(query: FfiRoutesScreenQuery) /*throws*/ : FfiRoutesScreenData;
   /**
    * Group summaries with the total count beside them.
@@ -80803,6 +80950,30 @@ export class RouteManager
     );
     try {
       return FfiConverterTypeFfiRoutePerformanceResult.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
+   * How many sections the ledger retired and how many of those it archived,
+   * counted in SQL for the entry points to the retired screen.
+   */
+  getRetiredCounts(): FfiRetiredCounts /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_routemanager_get_retired_counts(
+          uniffiTypeRouteManagerObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterTypeFfiRetiredCounts.lift(__rb);
     } finally {
       nativeModule().rustbuffer_free(__rb);
     }
@@ -82743,7 +82914,13 @@ export interface SettingsManagerLike {
    */
   applyNotificationPreset(preset: Preset) /*throws*/ : NotificationPreferences;
   /**
+   * The scopes a backup carries beside the metadata record.
+   */
+  backupScopes() /*throws*/ : Array<FfiBackupScope>;
+  /**
    * The fixed export privacy facts shown when backup settings opens.
+   * Its `suggestion` is left empty: `export_home_suggestion` answers it for
+   * the sheet that offers it.
    */
   backupScreenData() /*throws*/ : FfiBackupScreenData;
   /**
@@ -82837,6 +83014,12 @@ export interface SettingsManagerLike {
    */
   experimentalExamples() /*throws*/ : FfiExperimentalExamples;
   /**
+   * Where the athlete's rides start and finish most often, for the sheet
+   * that offers it as the export home. None when a home is set or there is
+   * too little to cluster.
+   */
+  exportHomeSuggestion() /*throws*/ : SuggestedHome | undefined;
+  /**
    * What a trim at this home and radius would do to the stored library.
    *
    * The radius row shows a count rather than a number of metres, because
@@ -82917,6 +83100,11 @@ export interface SettingsManagerLike {
    */
   jobsListData() /*throws*/ : FfiJobsListData;
   /**
+   * When the last backup ran, in milliseconds since the epoch, or nothing
+   * before the first.
+   */
+  lastBackupAt() /*throws*/ : number | undefined;
+  /**
    * The names of the screens whose blocks the athlete arranges, in the order
    * the engine keeps them. Each name is what the layout commands take.
    */
@@ -82992,6 +83180,11 @@ export interface SettingsManagerLike {
    * Return a screen to the layout of the purpose in force.
    */
   resetScreenLayout(screen: string) /*throws*/ : void;
+  /**
+   * The id of the running backup for `cancel_run`, or nothing running. Read
+   * from the job, not the database.
+   */
+  runningBackupRun(): number | undefined;
   /**
    * The blocks a screen draws now, in the order the athlete's layout draws
    * them: the layout the athlete stored, else the preset of the purpose in
@@ -83314,7 +83507,32 @@ export class SettingsManager
   }
 
   /**
+   * The scopes a backup carries beside the metadata record.
+   */
+  backupScopes(): Array<FfiBackupScope> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_settingsmanager_backup_scopes(
+          uniffiTypeSettingsManagerObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterSequenceTypeFfiBackupScope.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
    * The fixed export privacy facts shown when backup settings opens.
+   * Its `suggestion` is left empty: `export_home_suggestion` answers it for
+   * the sheet that offers it.
    */
   backupScreenData(): FfiBackupScreenData /*throws*/ {
     const __rb: Uint8Array = uniffiCaller.rustCallWithError(
@@ -83699,6 +83917,31 @@ export class SettingsManager
   }
 
   /**
+   * Where the athlete's rides start and finish most often, for the sheet
+   * that offers it as the export home. None when a home is set or there is
+   * too little to cluster.
+   */
+  exportHomeSuggestion(): SuggestedHome | undefined /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_settingsmanager_export_home_suggestion(
+          uniffiTypeSettingsManagerObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterOptionalTypeSuggestedHome.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
    * What a trim at this home and radius would do to the stored library.
    *
    * The radius row shows a count rather than a number of metres, because
@@ -84004,6 +84247,30 @@ export class SettingsManager
     );
     try {
       return FfiConverterTypeFfiJobsListData.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
+   * When the last backup ran, in milliseconds since the epoch, or nothing
+   * before the first.
+   */
+  lastBackupAt(): number | undefined /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_settingsmanager_last_backup_at(
+          uniffiTypeSettingsManagerObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterOptionalFloat64.lift(__rb);
     } finally {
       nativeModule().rustbuffer_free(__rb);
     }
@@ -84324,6 +84591,27 @@ export class SettingsManager
       },
       /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
     );
+  }
+
+  /**
+   * The id of the running backup for `cancel_run`, or nothing running. Read
+   * from the job, not the database.
+   */
+  runningBackupRun(): number | undefined {
+    const __rb: Uint8Array = uniffiCaller.rustCall(
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_settingsmanager_running_backup_run(
+          uniffiTypeSettingsManagerObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterOptionalFloat64.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
   }
 
   /**
@@ -92982,6 +93270,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_feed_date_span() !==
+    39933
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_activitymanager_get_feed_date_span",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_feed_filter_bounds() !==
     60163
   ) {
@@ -94334,6 +94630,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_routemanager_get_retired_counts() !==
+    35636
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_routemanager_get_retired_counts",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_routemanager_get_screen_data() !==
     48197
   ) {
@@ -94734,8 +95038,16 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_backup_scopes() !==
+    10714
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_settingsmanager_backup_scopes",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_backup_screen_data() !==
-    46166
+    58718
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_settingsmanager_backup_screen_data",
@@ -94854,6 +95166,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_export_home_suggestion() !==
+    56183
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_settingsmanager_export_home_suggestion",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_export_privacy_preview() !==
     60928
   ) {
@@ -94931,6 +95251,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_settingsmanager_jobs_list_data",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_last_backup_at() !==
+    36794
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_settingsmanager_last_backup_at",
     );
   }
   if (
@@ -95035,6 +95363,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_settingsmanager_reset_screen_layout",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_running_backup_run() !==
+    55059
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_settingsmanager_running_backup_run",
     );
   }
   if (
@@ -96383,6 +96719,7 @@ export default Object.freeze({
     FfiConverterTypeFfiFamilyHours,
     FfiConverterTypeFfiFeedCard,
     FfiConverterTypeFfiFeedCardsPage,
+    FfiConverterTypeFfiFeedDateSpan,
     FfiConverterTypeFfiFeedFacet,
     FfiConverterTypeFfiFeedFigure,
     FfiConverterTypeFfiFeedFigureBounds,
@@ -96902,6 +97239,7 @@ export default Object.freeze({
     FfiConverterTypeFfiRemoteWrite,
     FfiConverterTypeFfiRemovedProvider,
     FfiConverterTypeFfiRequestBudget,
+    FfiConverterTypeFfiRetiredCounts,
     FfiConverterTypeFfiRetiredMapData,
     FfiConverterTypeFfiRetiredMapPair,
     FfiConverterTypeFfiRetiredMapSection,

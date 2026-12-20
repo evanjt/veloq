@@ -74,11 +74,24 @@ interface RoutesPageLists {
  * The screen's data for one read. Every field of the engine result carries
  * through, so a field added to the result reaches the screen without a second
  * list to keep in step. The accumulated lists and their paging replace the
- * read's own.
+ * read's own. The engine works out the ranges the route filters are drawn over
+ * on the head read only, so a read of a later page takes them from `head`, the
+ * data the head read gave.
  */
-export function pageData(result: RoutesScreenData, lists: RoutesPageLists): RoutesScreenData {
+export function pageData(
+  result: RoutesScreenData,
+  lists: RoutesPageLists,
+  head?: RoutesScreenData
+): RoutesScreenData {
   return {
     ...result,
+    ...(head && {
+      routeLengthMinM: head.routeLengthMinM,
+      routeLengthMaxM: head.routeLengthMaxM,
+      routeUsualTimeMinS: head.routeUsualTimeMinS,
+      routeUsualTimeMaxS: head.routeUsualTimeMaxS,
+      routeSportFamilies: head.routeSportFamilies,
+    }),
     groups: lists.groups,
     sections: lists.sections,
     hasMoreGroups: lists.hasMoreGroups,

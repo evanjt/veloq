@@ -12,34 +12,53 @@ use super::*;
 /// already equals the fit is not written again, so a build with nothing new
 /// writes nothing. A day intervals.icu serves loses any figure fitted for it
 /// earlier.
-pub(super) fn rebuild_daily_eftp(conn: &Connection) -> SqlResult<()> {
+pub(super) fn rebuild_daily_eftp(conn: &Connection) -> SqlResult<usize> {
     let rides = load_rides(conn, "power", "Ride")?;
     let stored: std::collections::HashMap<String, f64> = conn
         .prepare("SELECT date, eftp FROM wellness_computed WHERE eftp IS NOT NULL")?
         .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
         .collect::<SqlResult<_>>()?;
     let served = served_eftp_days(conn)?;
+    let held = FitState::load(conn, EFTP_STATE_KEY, &eftp_digest(conn)?);
+    let mut dirty = held
+        .as_ref()
+        .map(|held| held.changed_days(&rides, |_| false, EFTP_WINDOW_DAYS));
+    if let (Some(held), Some(dirty)) = (&held, dirty.as_mut()) {
+        dirty.extend(
+            held.served
+                .symmetric_difference(&served.keys().cloned().collect())
+                .filter_map(|date| day_of_date(date)),
+        );
+    }
     let mut in_force: std::collections::BTreeMap<String, f64> = served.clone();
-    let mut days: Vec<i64> = rides.iter().map(|r| r.at.div_euclid(DAY_S)).collect();
-    days.dedup();
+    let mut by_day: std::collections::BTreeMap<i64, Vec<&RideCurve>> =
+        std::collections::BTreeMap::new();
+    for ride in &rides {
+        by_day
+            .entry(ride.at.div_euclid(DAY_S))
+            .or_default()
+            .push(ride);
+    }
+    let mut fitted = 0;
     let mut owed = Vec::new();
     let mut wanted: std::collections::HashMap<String, (i64, f64, f64, String)> =
         std::collections::HashMap::new();
-    for day in days {
+    for (&day, of_day) in &by_day {
         let date = chrono::DateTime::from_timestamp(day * DAY_S, 0)
             .map(|t| t.date_naive().to_string())
             .unwrap_or_default();
         if served.contains_key(&date) {
             continue;
         }
-        let end = (day + 1) * DAY_S;
-        let start = end - EFTP_WINDOW_DAYS * DAY_S;
-        let inside: Vec<&RideCurve> = rides
-            .iter()
-            .filter(|r| (start..end).contains(&r.at))
-            .collect();
-        let best = best_of(&inside, POWER_DURATIONS.len(), Sense::Highest);
-        let Some(eftp) = eftp_of(&best) else {
+        let eftp = if dirty.as_ref().is_none_or(|dirty| dirty.contains(&day)) {
+            fitted += 1;
+            let end = (day + 1) * DAY_S;
+            let inside = rides_between(&rides, end - EFTP_WINDOW_DAYS * DAY_S, end);
+            eftp_of(&best_of(&inside, POWER_DURATIONS.len(), Sense::Highest))
+        } else {
+            stored.get(&date).copied()
+        };
+        let Some(eftp) = eftp else {
             continue;
         };
         let shown = eftp.round();
@@ -49,7 +68,7 @@ pub(super) fn rebuild_daily_eftp(conn: &Connection) -> SqlResult<()> {
             .map(|(_, held)| *held);
         in_force.insert(date.clone(), shown);
         if let Some(before) = before.filter(|held| *held != shown)
-            && let Some((id, name, at)) = highest_ride_of_day(&rides, day)
+            && let Some((id, name, at)) = highest_ride_of_day(of_day)
         {
             wanted.insert(id, (at, shown, shown - before, name));
         }
@@ -68,7 +87,155 @@ pub(super) fn rebuild_daily_eftp(conn: &Connection) -> SqlResult<()> {
         .cloned()
         .collect();
     crate::persistence::wellness_store::clear_computed_eftp_on(conn, &now_served)?;
-    reconcile_phone_marks(conn, &wanted)
+    reconcile_phone_marks(conn, &wanted)?;
+    FitState::of(
+        &rides,
+        |_| false,
+        served.into_keys().collect(),
+        eftp_digest(conn)?,
+    )
+    .save(conn, EFTP_STATE_KEY)?;
+    Ok(fitted)
+}
+
+/// The rides starting in `[from, to)`, out of rides sorted by start.
+fn rides_between(rides: &[RideCurve], from: i64, to: i64) -> Vec<&RideCurve> {
+    let lo = rides.partition_point(|r| r.at < from);
+    let hi = rides.partition_point(|r| r.at < to);
+    rides[lo..hi].iter().collect()
+}
+
+const EFTP_STATE_KEY: &str = "curves_local.fit.eftp";
+
+/// What the last fit of a figure was made from: each ride's start and a hash of
+/// its curve, the days intervals.icu served, and a digest of the figures it
+/// left stored. A day whose window holds the same rides as then, with the
+/// figures still as left, is not worked out again.
+#[derive(Default, PartialEq, serde::Serialize, serde::Deserialize)]
+struct FitState {
+    rides: std::collections::BTreeMap<String, (i64, u64)>,
+    served: std::collections::BTreeSet<String>,
+    stored: String,
+}
+
+impl FitState {
+    fn of(
+        rides: &[RideCurve],
+        flag: impl Fn(&RideCurve) -> bool,
+        served: std::collections::BTreeSet<String>,
+        stored: String,
+    ) -> Self {
+        Self {
+            rides: rides
+                .iter()
+                .map(|r| (r.id.clone(), (r.at, curve_hash(r, flag(r)))))
+                .collect(),
+            served,
+            stored,
+        }
+    }
+
+    /// The state kept under `key`, when it was left beside `stored`.
+    fn load(conn: &Connection, key: &str, stored: &str) -> Option<Self> {
+        let raw = crate::persistence::settings::setting_from(conn, key).ok()??;
+        serde_json::from_str::<Self>(&raw)
+            .ok()
+            .filter(|held| held.stored == stored)
+    }
+
+    fn save(&self, conn: &Connection, key: &str) -> SqlResult<()> {
+        let raw = serde_json::to_string(self).unwrap_or_default();
+        if crate::persistence::settings::setting_from(conn, key)?.as_deref() == Some(&raw) {
+            return Ok(());
+        }
+        conn.execute(
+            "INSERT INTO settings (key, value, updated_at)
+             VALUES (?1, ?2, strftime('%s', 'now'))
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at",
+            params![key, raw],
+        )?;
+        Ok(())
+    }
+
+    /// The days whose trailing window of `window` days holds a ride added,
+    /// removed or changed since this state: each such ride's own day and the
+    /// days after it that still reach it.
+    fn changed_days(
+        &self,
+        rides: &[RideCurve],
+        flag: impl Fn(&RideCurve) -> bool,
+        window: i64,
+    ) -> std::collections::BTreeSet<i64> {
+        let mut starts: Vec<i64> = Vec::new();
+        let mut now_held = std::collections::HashSet::new();
+        for ride in rides {
+            now_held.insert(ride.id.as_str());
+            let sig = (ride.at, curve_hash(ride, flag(ride)));
+            match self.rides.get(&ride.id) {
+                Some(held) if *held == sig => {}
+                Some((was, _)) => starts.extend([*was, ride.at]),
+                None => starts.push(ride.at),
+            }
+        }
+        starts.extend(
+            self.rides
+                .iter()
+                .filter(|(id, _)| !now_held.contains(id.as_str()))
+                .map(|(_, (was, _))| *was),
+        );
+        starts
+            .into_iter()
+            .flat_map(|at| {
+                let day = at.div_euclid(DAY_S);
+                day..day + window
+            })
+            .collect()
+    }
+}
+
+/// A hash of a ride's curve and `flag`, the same across builds.
+fn curve_hash(ride: &RideCurve, flag: bool) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    let mut take = |byte: u8| {
+        hash ^= u64::from(byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    };
+    take(u8::from(flag));
+    for value in &ride.points {
+        value
+            .to_bits()
+            .to_le_bytes()
+            .into_iter()
+            .for_each(&mut take);
+    }
+    hash
+}
+
+/// The count and sum, in thousandths, of the eFTP figures stored.
+fn eftp_digest(conn: &Connection) -> SqlResult<String> {
+    conn.query_row(
+        "SELECT COUNT(eftp), COALESCE(SUM(CAST(ROUND(eftp * 1000) AS INTEGER)), 0)
+           FROM wellness_computed WHERE eftp IS NOT NULL",
+        [],
+        |row| {
+            Ok(format!(
+                "{}:{}",
+                row.get::<_, i64>(0)?,
+                row.get::<_, i64>(1)?
+            ))
+        },
+    )
+}
+
+/// The day number of a `YYYY-MM-DD` date.
+fn day_of_date(date: &str) -> Option<i64> {
+    let date = chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?;
+    Some(
+        date.and_hms_opt(0, 0, 0)?
+            .and_utc()
+            .timestamp()
+            .div_euclid(DAY_S),
+    )
 }
 
 /// The cycling eFTP intervals.icu served on each day, by date.
@@ -90,13 +257,12 @@ fn served_eftp_days(conn: &Connection) -> SqlResult<std::collections::BTreeMap<S
 
 /// The ride of the day whose own curve gives the highest eFTP: its id, name
 /// and start. A tie goes to the earlier ride.
-fn highest_ride_of_day(rides: &[RideCurve], day: i64) -> Option<(String, String, i64)> {
-    rides
+fn highest_ride_of_day(of_day: &[&RideCurve]) -> Option<(String, String, i64)> {
+    of_day
         .iter()
-        .filter(|r| r.at.div_euclid(DAY_S) == day)
         .filter_map(|r| {
             let own = best_of(&[r], POWER_DURATIONS.len(), Sense::Highest);
-            eftp_of(&own).map(|eftp| (eftp, r))
+            eftp_of(&own).map(|eftp| (eftp, *r))
         })
         .fold(
             None,
@@ -153,18 +319,26 @@ fn reconcile_phone_marks(
 /// serve, for runs and swims: the critical speed over the 42 days up to and
 /// including the day, served rides among them. A day that already holds a
 /// reading, from a server body or an earlier build, is left as it is.
-pub(super) fn rebuild_pace_history(conn: &Connection) -> SqlResult<()> {
+pub(super) fn rebuild_pace_history(conn: &Connection) -> SqlResult<usize> {
     let window = super::super::derivations::pooled::SYNC_PACE_WINDOW_DAYS;
+    let mut fitted = 0;
     for sport in ["Run", "Swim"] {
         let rides = load_rides(conn, "pace", sport)?;
         let unserved: std::collections::HashSet<String> = load_unserved_rides(conn, "pace", sport)?
             .into_iter()
             .map(|ride| ride.id)
             .collect();
+        let is_unserved = |ride: &RideCurve| unserved.contains(&ride.id);
+        let key = format!("curves_local.fit.pace.{sport}");
+        let held = FitState::load(conn, &key, &pace_digest(conn, sport, window)?);
+        let dirty = held
+            .as_ref()
+            .map(|held| held.changed_days(&rides, is_unserved, window));
         let mut days: Vec<i64> = rides
             .iter()
             .filter(|ride| unserved.contains(&ride.id))
             .map(|ride| ride.at.div_euclid(DAY_S))
+            .filter(|day| dirty.as_ref().is_none_or(|dirty| dirty.contains(day)))
             .collect();
         days.dedup();
         for day in days {
@@ -177,11 +351,9 @@ pub(super) fn rebuild_pace_history(conn: &Connection) -> SqlResult<()> {
             if held {
                 continue;
             }
+            fitted += 1;
             let end = (day + 1) * DAY_S;
-            let inside: Vec<&RideCurve> = rides
-                .iter()
-                .filter(|r| (end - window * DAY_S..end).contains(&r.at))
-                .collect();
+            let inside = rides_between(&rides, end - window * DAY_S, end);
             let best = best_of(&inside, PACE_DISTANCES.len(), Sense::Lowest);
             let Some(fit) =
                 pace_fit(&best).filter(|fit| fit.critical.is_finite() && fit.critical > 0.0)
@@ -209,8 +381,24 @@ pub(super) fn rebuild_pace_history(conn: &Connection) -> SqlResult<()> {
                 ],
             )?;
         }
+        FitState::of(
+            &rides,
+            is_unserved,
+            std::collections::BTreeSet::new(),
+            pace_digest(conn, sport, window)?,
+        )
+        .save(conn, &key)?;
     }
-    Ok(())
+    Ok(fitted)
+}
+
+/// The count of threshold pace readings stored for `sport` over `window` days.
+fn pace_digest(conn: &Connection, sport: &str, window: i64) -> SqlResult<String> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM pace_history WHERE sport_type = ?1 AND window_days = ?2",
+        params![sport, window],
+        |row| Ok(row.get::<_, i64>(0)?.to_string()),
+    )
 }
 
 /// Days the estimate of an FTP looks back over, the day itself included.

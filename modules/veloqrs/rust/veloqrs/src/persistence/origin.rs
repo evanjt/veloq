@@ -173,6 +173,7 @@ pub fn names_upstream_activity(activity_id: &str) -> bool {
 /// order. A sync gives none of them back, so a backup that carries no ride
 /// loses them, and the backup screen names them before such a backup is
 /// chosen.
+#[cfg(test)]
 pub fn rides_intervals_does_not_hold(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<String>> {
     conn.prepare_cached(&format!(
         "SELECT m.activity_id FROM activity_bodies m
@@ -182,6 +183,18 @@ pub fn rides_intervals_does_not_hold(conn: &rusqlite::Connection) -> rusqlite::R
     ))?
     .query_map([], |row| row.get(0))?
     .collect()
+}
+
+/// How many rides `rides_intervals_does_not_hold` lists, counted by the
+/// database without reading the ids.
+pub fn count_rides_intervals_does_not_hold(conn: &rusqlite::Connection) -> rusqlite::Result<u32> {
+    let count: i64 = conn
+        .prepare_cached(&format!(
+            "SELECT COUNT(*) FROM activity_bodies m WHERE NOT {}",
+            crate::persistence::ride_sources::NAMED_UPSTREAM_SQL
+        ))?
+        .query_row([], |row| row.get(0))?;
+    Ok(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
 #[cfg(test)]

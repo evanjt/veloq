@@ -20,11 +20,17 @@ Pick a saved route and ride it. The phone answers four questions for every posit
 
 You **join** the route at your first position within {{fact routes.joinMetres}} metres of it. Before that you are just riding to the start.
 
+{{gallery followed-route on-route}}
+
 ## Off the route
 
 You are **off** once {{fact routes.offRouteFixes}} positions in a row are more than {{fact routes.offRouteMetres}} metres from the line. One stray position does not count, since GPS wanders.
 
+{{gallery followed-route off-route}}
+
 You are **back on** when you are within {{fact routes.returnMetres}} metres again.
+
+{{gallery followed-route back-on-route}}
 
 ## Which way
 

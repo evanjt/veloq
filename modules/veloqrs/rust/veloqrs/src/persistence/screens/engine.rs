@@ -12,6 +12,135 @@ impl crate::persistence::PersistentEngine {
         &self.db
     }
 
+    /// This engine's connection, so the gate that measures a screen read can
+    /// count the virtual machine steps it takes. The app reads through the
+    /// reader pool.
+    #[doc(hidden)]
+    pub fn measurement_connection(&mut self) -> &mut rusqlite::Connection {
+        &mut self.db
+    }
+
+    /// The feed's filter bounds, on this engine's own connection, for the gate
+    /// that measures what each screen read hands across.
+    #[doc(hidden)]
+    pub fn feed_filter_bounds(
+        &self,
+        families: &[crate::FfiSportFamily],
+    ) -> rusqlite::Result<crate::FfiFeedFilterBounds> {
+        pooled::feed_filter_bounds(self.cold_connection(), families)
+    }
+
+    /// The calendar page's read, on this engine's own connection, for the gate
+    /// that measures what each screen read hands across.
+    #[doc(hidden)]
+    pub fn calendar_screen_data(
+        &self,
+        ask: &crate::FfiCalendarScreenAsk,
+    ) -> Result<crate::FfiCalendarScreen, String> {
+        pooled::calendar_screen_data(self.cold_connection(), ask).map_err(|e| e.to_string())
+    }
+
+    /// The backup screen's read, on this engine's own connection, for the gate
+    /// that measures what each screen read hands across.
+    #[doc(hidden)]
+    pub fn backup_screen_data(
+        &self,
+    ) -> Result<crate::FfiBackupScreenData, crate::error::VeloqError> {
+        super::backup_screen_data_with(self.cold_connection(), false)
+    }
+
+    /// The jobs list's read, on this engine's own connection, for the gate
+    /// that measures what each screen read hands across.
+    #[doc(hidden)]
+    pub fn jobs_list_data(&self) -> Result<crate::FfiJobsListData, crate::error::VeloqError> {
+        super::jobs_list_data(self.cold_connection())
+    }
+
+    /// The account page's read, on this engine's own connection, for the gate
+    /// that measures what each screen read hands across.
+    #[doc(hidden)]
+    pub fn account_screen_data(
+        &self,
+        offers: &[crate::persistence::library_sources::FfiSourceKind],
+    ) -> Result<crate::FfiAccountScreenData, crate::error::VeloqError> {
+        super::account_screen_data(self.cold_connection(), offers)
+    }
+
+    /// The cache settings' read, on this engine's own connection, for the gate
+    /// that measures what each screen read hands across.
+    #[doc(hidden)]
+    pub fn cache_screen_data(&self) -> Result<crate::FfiCacheScreenData, crate::error::VeloqError> {
+        super::cache_screen_data(self.cold_connection())
+    }
+
+    /// The record screen's read, on this engine's own connection, for the gate
+    /// that measures what each screen read hands across.
+    #[doc(hidden)]
+    pub fn record_screen_data(
+        &self,
+    ) -> Result<crate::FfiRecordScreenData, crate::error::VeloqError> {
+        super::record_screen_data(self.cold_connection())
+    }
+
+    /// The thresholds screen's read, on this engine's own connection, for the
+    /// gate that measures what each screen read hands across.
+    #[doc(hidden)]
+    pub fn thresholds_screen_data(&self) -> crate::FfiThresholdsScreenData {
+        super::thresholds_screen_data(self.cold_connection())
+    }
+
+    /// One job's page, on this engine's own connection, for the gate that
+    /// measures what each screen read hands across.
+    #[doc(hidden)]
+    pub fn job_detail_data(
+        &self,
+        job: crate::persistence::job_runs::BackgroundJob,
+    ) -> Result<crate::FfiJobDetail, crate::error::VeloqError> {
+        super::job_detail_data(self.cold_connection(), job)
+    }
+
+    /// The exercise detail read, on this engine's own connection, for the gate
+    /// that measures what each screen read hands across.
+    #[doc(hidden)]
+    pub fn exercise_detail_data(
+        &self,
+        exercise_category: u16,
+    ) -> Result<crate::FfiExerciseDetailData, crate::error::VeloqError> {
+        super::exercise_detail_data(self.cold_connection(), exercise_category)
+    }
+
+    /// The exercise index read, on this engine's own connection, for the gate
+    /// that measures what each screen read hands across.
+    #[doc(hidden)]
+    pub fn exercise_index_data(
+        &self,
+    ) -> Result<Vec<super::ExerciseIndexRow>, crate::error::VeloqError> {
+        super::exercise_index_data(self.cold_connection())
+    }
+
+    /// The exercise picker's read, on this engine's own connection, for the
+    /// gate that measures what each screen read hands across.
+    #[doc(hidden)]
+    pub fn exercise_picker_data(
+        &self,
+        equipment: &[String],
+        region: Option<&str>,
+        muscle: Option<&str>,
+        query: &str,
+        after: Option<(u16, u16)>,
+        now: i64,
+    ) -> Result<crate::FfiExercisePickerData, crate::error::VeloqError> {
+        super::exercise_picker_data(
+            self.cold_connection(),
+            equipment,
+            region,
+            muscle,
+            query,
+            after,
+            now,
+        )
+    }
+
     /// Everything the insights pipeline reads from the engine.
     ///
     /// Period stats and trends, plus the section and strength tail,
@@ -285,6 +414,8 @@ impl crate::persistence::PersistentEngine {
     /// Begin a visit to the Best Efforts page: what is new is highlighted for
     /// this visit and counts as seen afterwards.
     pub fn begin_best_efforts_visit(&self, now: i64) -> rusqlite::Result<()> {
+        // What a writer left unjudged is new or not before the visit shows it.
+        self.settle_best_efforts_judgement();
         crate::persistence::fitness::bests_seen::begin_visit(&self.db, now)
     }
 

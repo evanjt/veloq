@@ -480,6 +480,19 @@ impl FfiRemoteActivitySearch {
     }
 }
 
+/// The first and last stored start, which the feed's first page needs and
+/// the filter ranges do not. Both are absent on an empty library.
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiFeedDateSpan {
+    /// Epoch seconds of the earliest stored start.
+    /// Unit: epoch_second.
+    pub oldest_ts: Option<f64>,
+    /// Epoch seconds of the latest stored start.
+    /// Unit: epoch_second.
+    pub newest_ts: Option<f64>,
+}
+
 /// The span of the library the feed's filter bars draw across: the first and
 /// last start, and the shortest and longest distance and moving time. Every
 /// field is absent when nothing answers it, so an empty library draws no bar.

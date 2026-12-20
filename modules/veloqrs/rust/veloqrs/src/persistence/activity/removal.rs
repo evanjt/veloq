@@ -854,6 +854,7 @@ impl PersistentEngine {
              DELETE FROM sections;
              DELETE FROM section_numbers;
              DELETE FROM section_forced_matches;
+             DELETE FROM section_history_activity;
              DELETE FROM section_history;
              DELETE FROM section_geometry;
              DELETE FROM section_pins;
@@ -936,6 +937,7 @@ impl PersistentEngine {
              DELETE FROM push_announced;
              DELETE FROM sport_settings;
              DELETE FROM section_rank_inputs;
+             DELETE FROM section_rank_measures;
              DELETE FROM section_rank_dirty;
              DELETE FROM section_rank_dirty_activity;
              DELETE FROM section_list_counts;
@@ -1003,6 +1005,7 @@ impl PersistentEngine {
             super::super::settings_keys::HELD_BACK_IN_LAST_DOWNLOAD,
             super::super::settings_keys::FITNESS_MODEL_EVENTS,
             super::super::settings_keys::BEST_EFFORTS_SEEN,
+            super::super::climb_bests::JUDGEMENT_OWED_KEY,
             super::super::settings_keys::FITNESS_SOURCE_CHANGE,
             super::super::settings_keys::WIDGET_CONTEXT,
             crate::net::sync::OLDEST_ACTIVITY_DATE_KEY,

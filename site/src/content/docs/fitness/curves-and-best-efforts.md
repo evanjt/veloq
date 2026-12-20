@@ -45,7 +45,11 @@ For running, a **grade adjusted pace** switch swaps in intervals.icu's curve. Ve
 
 ## Best efforts
 
-Tap the trophy at the top of the Fitness tab to open **{{label bestEffortsScreen.title}}**. Pick a period (a week to all time) and you get a card for each sport:
+Tap the trophy at the top of the Fitness tab to open **{{label bestEffortsScreen.title}}**.
+
+{{walk fitness-best-efforts}}
+
+Pick a period (a week to all time) and you get a card for each sport:
 
 - **Cycling:** from 5 seconds to 2 hours. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 - **Running:** from 400 m to the marathon, including the mile and the half marathon. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->

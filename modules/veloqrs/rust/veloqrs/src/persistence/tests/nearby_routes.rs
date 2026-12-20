@@ -732,3 +732,60 @@ fn a_section_with_no_lap_in_the_asked_family_is_left_out() {
 
     assert!(read(&engine, "Swim").is_empty());
 }
+
+/// Scenario: the fix lies just east of the 180 degree line, with one route on each side of it.
+///
+/// Expected behaviour: the route on the fix's side is returned and the route across the line is
+/// not, as the distance rule measures longitude without wrapping.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_box_around_the_fix_that_crosses_the_antimeridian_keeps_the_distance_rule() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let fix_lng = 179.9995;
+    for (id, lng) in [("west_side", 179.999), ("east_side", -179.999)] {
+        let members: Vec<String> = (0..2).map(|i| format!("{id}-{i:03}")).collect();
+        for member in &members {
+            engine
+                .add_activity(member.clone(), track(FIX_LAT, lng), "Ride".to_string())
+                .expect("add activity");
+        }
+        engine
+            .set_activity_metrics(
+                members
+                    .iter()
+                    .map(|m| metrics(m, "Ride", 5_000.0, 1_800))
+                    .collect(),
+            )
+            .expect("metrics");
+        engine
+            .db
+            .execute(
+                "INSERT INTO route_groups (id, representative_id, activity_ids, sport_type,
+                                           activity_count, bounds_min_lat, bounds_max_lat,
+                                           bounds_min_lng, bounds_max_lng)
+                 VALUES (?1, ?2, ?3, 'Ride', 2, ?4, ?5, ?6, ?6)",
+                params![
+                    id,
+                    members[0],
+                    serde_json::to_string(&members).unwrap(),
+                    FIX_LAT,
+                    FIX_LAT + 0.0019,
+                    lng
+                ],
+            )
+            .expect("insert group");
+    }
+
+    let places = nearby_places(
+        &engine.db,
+        FIX_LAT,
+        fix_lng,
+        "Ride",
+        ALL_KINDS,
+        None,
+        LineAsk::default(),
+    );
+
+    let ids: Vec<&str> = places.iter().map(|p| p.id.as_str()).collect();
+    assert_eq!(ids, ["west_side"]);
+}

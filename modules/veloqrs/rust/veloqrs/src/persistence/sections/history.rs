@@ -1828,31 +1828,68 @@ pub(crate) mod pooled {
         }
     }
 
-    /// How many of the ledger's retired sections hold an `archived` row: the
-    /// cutover's, or a record restore's pending state. A plain dissolve writes
-    /// no archived row, so a library whose sections a detect dissolved, with no
-    /// cutover behind it, reads zero here. That is what the "your matching
-    /// changed" card gates on, and not the wider retired list.
-    pub(crate) fn archived_retired_count(conn: &Connection, retired: &[RetiredSection]) -> u32 {
-        if retired.is_empty() {
-            return 0;
+    /// The ledger's retired sections, as the rows `ledger_retired_sections`
+    /// lists: the last departure of a section no longer in the catalogue. A
+    /// superseded departure counts only when it names the section that
+    /// covered it, in `into` or else in `superseded_by`.
+    const LEDGER_RETIRED_IDS: &str = "
+        SELECT h.section_id AS section_id FROM section_history h
+        WHERE h.id IN (SELECT MAX(id) FROM section_history
+                       WHERE kind <> 'archived' GROUP BY section_id)
+          AND h.kind IN ('dissolved', 'merged', 'superseded')
+          AND h.section_id NOT IN (SELECT id FROM sections)
+          AND (h.kind <> 'superseded' OR CASE WHEN json_valid(h.details) THEN
+                 CASE WHEN json_type(h.details, '$.into') IS NOT NULL
+                      THEN json_type(h.details, '$.into') = 'text'
+                      ELSE COALESCE(json_type(h.details, '$.superseded_by') = 'text', 0)
+                 END ELSE 0 END)";
+
+    /// The two figures the retired screen's entry points show, counted in SQL
+    /// so that no retired section is built: how many sections the ledger
+    /// lists as retired, the record restore's pending ones included, and of
+    /// them how many hold an `archived` row. A plain dissolve writes no
+    /// archived row, so a library whose sections a detect dissolved, with no
+    /// cutover behind it, reads zero for the second. That is what the "your
+    /// matching changed" card gates on, and not the wider retired list.
+    pub(crate) fn retired_counts(conn: &Connection) -> (u32, u32) {
+        let (ledger, archived): (i64, i64) = conn
+            .query_row(
+                &format!(
+                    "WITH ledger AS ({LEDGER_RETIRED_IDS})
+                     SELECT COUNT(*),
+                            COALESCE(SUM(EXISTS(SELECT 1 FROM section_history a
+                                     WHERE a.section_id = ledger.section_id
+                                       AND a.kind = ?1)), 0)
+                     FROM ledger"
+                ),
+                [super::KIND_ARCHIVED],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap_or((0, 0));
+        let pending = crate::persistence::record_restore::pending_retired_ids(conn);
+        if pending.is_empty() {
+            return (ledger as u32, archived as u32);
         }
-        let ids: Vec<String> = retired.iter().map(|r| r.section_id.clone()).collect();
-        let placeholders = crate::persistence::sql::question_marks(ids.len());
-        let sql = format!(
-            "SELECT COUNT(DISTINCT section_id) FROM section_history
-             WHERE kind = ? AND section_id IN ({placeholders})"
-        );
+        let placeholders = crate::persistence::sql::question_marks(pending.len());
         let kind = super::KIND_ARCHIVED.to_string();
-        let mut params: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(ids.len() + 1);
+        let mut params: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(pending.len() + 1);
         params.push(&kind);
-        for id in &ids {
+        for id in &pending {
             params.push(id);
         }
-        conn.prepare(&sql)
-            .and_then(|mut stmt| stmt.query_row(params.as_slice(), |row| row.get::<_, i64>(0)))
-            .map(|n| n as u32)
-            .unwrap_or(0)
+        let pending_archived: i64 = conn
+            .prepare(&format!(
+                "WITH ledger AS ({LEDGER_RETIRED_IDS})
+                 SELECT COUNT(DISTINCT section_id) FROM section_history
+                 WHERE kind = ?1 AND section_id IN ({placeholders})
+                   AND section_id NOT IN (SELECT section_id FROM ledger)"
+            ))
+            .and_then(|mut stmt| stmt.query_row(params.as_slice(), |row| row.get(0)))
+            .unwrap_or(0);
+        (
+            (ledger as u32).saturating_add(pending.len() as u32),
+            (archived as u32).saturating_add(pending_archived as u32),
+        )
     }
 
     /// How `section_id` left the catalogue and the live section that took its
@@ -2316,7 +2353,7 @@ pub(crate) mod pooled {
     pub(crate) fn linked_section_history(
         conn: &Connection,
         section_id: &str,
-        names: &std::collections::BTreeMap<String, String>,
+        names: &impl crate::persistence::sections::named::pooled::SectionNames,
     ) -> Vec<crate::FfiSectionHistoryEvent> {
         let mut history = section_history(conn, section_id);
         // The cutover's snapshot row is bookkeeping for the diff and the
@@ -2344,9 +2381,9 @@ pub(crate) mod pooled {
                 Some((section_type, name, disabled, superseded_by)) => crate::FfiSectionLink {
                     id: id.to_string(),
                     name: if section_type == "auto" {
-                        names.get(id).cloned().or(name)
+                        names.name_of(id).or(name)
                     } else {
-                        name.or_else(|| names.get(id).cloned())
+                        name.or_else(|| names.name_of(id))
                     },
                     available: !disabled && superseded_by.is_none(),
                 },
@@ -2419,7 +2456,9 @@ pub(crate) mod pooled {
     /// of the row's version, so rows written before rides were attributed by
     /// track do not list rides elsewhere. The fork list is not read.
     ///
-    /// `instr` on the quoted id narrows the rows and takes no wildcard, so an
+    /// The rows are found through `section_history_activity`, which lists the
+    /// ids each row names, so the cost follows the activity and not the
+    /// ledger. `instr` on the quoted id then narrows them and takes no wildcard, so an
     /// id carrying `%` or `_` matches only itself; the details are then parsed
     /// and the id must sit in one of the keys a row attributes, so a longer id
     /// that contains it, or a key that merely mentions it, is not a match. A
@@ -2436,12 +2475,14 @@ pub(crate) mod pooled {
             "SELECT h.id, h.section_id, h.at, h.kind, h.details, s.section_type, s.name,
                     h.geometry_version
              FROM section_history h JOIN sections s ON s.id = h.section_id
-             WHERE h.details IS NOT NULL AND instr(h.details, ?) > 0
+             WHERE h.details IS NOT NULL
+               AND h.id IN (SELECT history_id FROM section_history_activity WHERE activity_id = ?1)
+               AND instr(h.details, ?2) > 0
              ORDER BY h.at DESC, h.id DESC",
         ) else {
             return Vec::new();
         };
-        let rows = stmt.query_map(params![needle], |row| {
+        let rows = stmt.query_map(params![activity_id, needle], |row| {
             Ok((
                 row.get::<_, i64>(0)?,
                 row.get::<_, String>(1)?,

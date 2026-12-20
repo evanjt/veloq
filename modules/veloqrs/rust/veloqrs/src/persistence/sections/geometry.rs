@@ -165,6 +165,8 @@ pub(crate) fn line(
     json: Option<&str>,
     reference: Option<(&str, u32, u32, bool)>,
 ) -> Result<Vec<GpsPoint>, String> {
+    #[cfg(test)]
+    LINES_RESOLVED.with(|n| n.set(n.get() + 1));
     match codec::decode_polyline_row(blob, json) {
         Ok(points) if !points.is_empty() => Ok(points),
         cached => match reference.and_then(|r| rebuild(conn, r)) {
@@ -172,6 +174,119 @@ pub(crate) fn line(
             None => cached,
         },
     }
+}
+
+/// Where a line begins: its first point the store can hold, which is the
+/// first point the stored line reads back as.
+pub(crate) fn start_of(line: &[GpsPoint]) -> Option<(f64, f64)> {
+    line.iter()
+        .find(|p| crate::net::types::is_storable(p.latitude, p.longitude))
+        .map(|p| (p.latitude, p.longitude))
+}
+
+/// Store where a section's line begins. A writer that moves a section's line
+/// calls this after the write, since the write itself empties the start.
+pub(crate) fn store_start(
+    conn: &Connection,
+    section_id: &str,
+    line: &[GpsPoint],
+) -> rusqlite::Result<()> {
+    let start = start_of(line);
+    conn.prepare_cached("UPDATE sections SET start_lat = ?1, start_lng = ?2 WHERE id = ?3")?
+        .execute(params![
+            start.map(|(lat, _)| lat),
+            start.map(|(_, lng)| lng),
+            section_id
+        ])?;
+    Ok(())
+}
+
+/// Empty a section's stored start whenever a write changes its line: the
+/// cached line, the legacy JSON, or the reference it is cut from. Made on every open,
+/// because a rebuild of `sections` drops it. The start is emptied rather than
+/// recomputed, since SQL cannot read a line, so a start stored by the same
+/// statement that moves the line is emptied too: a writer stores it after.
+pub(crate) fn ensure_start_follows_line(conn: &Connection) -> rusqlite::Result<()> {
+    conn.execute_batch(
+        "CREATE TRIGGER IF NOT EXISTS sections_start_follows_line
+         AFTER UPDATE OF polyline_blob, polyline_json, representative_activity_id,
+                         rep_start_index, rep_end_index, rep_reversed ON sections
+         WHEN (NEW.start_lat IS NOT NULL OR NEW.start_lng IS NOT NULL)
+          AND (NEW.polyline_blob IS NOT OLD.polyline_blob
+               OR NEW.polyline_json IS NOT OLD.polyline_json
+               OR NEW.representative_activity_id IS NOT OLD.representative_activity_id
+               OR NEW.rep_start_index IS NOT OLD.rep_start_index
+               OR NEW.rep_end_index IS NOT OLD.rep_end_index
+               OR NEW.rep_reversed IS NOT OLD.rep_reversed)
+         BEGIN
+             UPDATE sections SET start_lat = NULL, start_lng = NULL WHERE id = NEW.id;
+         END;",
+    )
+}
+
+/// Store the start of every section whose start is empty: one written before
+/// starts were stored, or by a writer that moved its line without storing
+/// the new start. A section whose line cannot be read stays empty and is
+/// measured to its box. A failure leaves starts empty, which costs the reads
+/// a line each and nothing else, so it is logged rather than failing the open.
+pub(crate) fn fill_starts(conn: &Connection) {
+    let fill = || -> rusqlite::Result<usize> {
+        let owed: Vec<String> = conn
+            .prepare("SELECT id FROM sections WHERE start_lat IS NULL")?
+            .query_map([], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        if owed.is_empty() {
+            return Ok(0);
+        }
+        let tx = crate::persistence::WriteTxn::begin(conn)?;
+        let mut filled = 0;
+        for id in &owed {
+            let Ok(line) = stored_line(&tx, id) else {
+                continue;
+            };
+            if start_of(&line).is_some() {
+                store_start(&tx, id, &line)?;
+                filled += 1;
+            }
+        }
+        tx.commit()?;
+        Ok(filled)
+    };
+    match fill() {
+        Ok(0) => {}
+        Ok(filled) => log::info!("veloqrs: [geometry] stored the start of {filled} sections"),
+        Err(e) => log::warn!("veloqrs: [geometry] section starts left empty: {e}"),
+    }
+}
+
+/// Where a section's line begins: the stored start, or the line's first point
+/// while none is stored. `None` when neither can be read.
+pub(crate) fn section_start(conn: &Connection, section_id: &str) -> Option<(f64, f64)> {
+    let stored = conn
+        .prepare_cached("SELECT start_lat, start_lng FROM sections WHERE id = ?1")
+        .and_then(|mut stmt| {
+            stmt.query_row([section_id], |row| {
+                Ok((row.get::<_, Option<f64>>(0)?, row.get::<_, Option<f64>>(1)?))
+            })
+        })
+        .ok()?;
+    match stored {
+        (Some(lat), Some(lng)) => Some((lat, lng)),
+        _ => stored_line(conn, section_id)
+            .ok()
+            .and_then(|line| start_of(&line)),
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static LINES_RESOLVED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Section lines resolved through [`line`] on this thread.
+#[cfg(test)]
+pub(crate) fn lines_resolved() -> usize {
+    LINES_RESOLVED.with(std::cell::Cell::get)
 }
 
 /// One section's stored line and the reference it was cut from, undecoded.

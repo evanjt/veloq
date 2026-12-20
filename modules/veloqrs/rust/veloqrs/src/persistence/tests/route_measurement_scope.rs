@@ -233,6 +233,7 @@ fn measuring_a_scope_loads_and_compares_only_its_routes() {
             tracks.get(id).cloned()
         },
         Some(&scope),
+        &HashMap::new(),
         None,
     );
 
@@ -268,6 +269,7 @@ fn an_empty_scope_loads_no_track() {
             tracks.get(id).cloned()
         },
         Some(&HashSet::new()),
+        &HashMap::new(),
         None,
     );
 
@@ -304,6 +306,7 @@ fn loads_counting(
                 Some(long_line(k * 0.00002))
             },
             scope,
+            &HashMap::new(),
             representative_override,
         )
     });
@@ -447,10 +450,10 @@ fn a_foreground_regroup_measures_only_the_route_that_took_a_ride() {
     engine.get_groups();
 
     assert_eq!(measured_again(&engine.db, "b"), Vec::<String>::new());
-    assert!(measured_again(&engine.db, "a").contains(&"a5".to_string()));
-    assert!(
-        measured_again(&engine.db, "a").len() >= 5,
-        "every non-representative member of the route that took a ride is measured again"
+    assert_eq!(
+        measured_again(&engine.db, "a"),
+        ["a0", "a5"],
+        "the representative's own row and the new member are written; the others keep the rows they held"
     );
 }
 
@@ -570,5 +573,79 @@ fn a_committed_regroup_settles_only_the_moves_its_snapshot_saw() {
         engine.moved_tracks.keys().collect::<Vec<_>>(),
         ["later"],
         "a move made after the snapshot is still owed"
+    );
+}
+
+fn only(route: &str, members: &[&str]) -> HashMap<String, HashSet<String>> {
+    HashMap::from([(route.to_string(), owed(members))])
+}
+
+fn measured_with(
+    groups: &[RouteGroup],
+    seed: &HashMap<String, Vec<ActivityMatchInfo>>,
+    only_members: &HashMap<String, HashSet<String>>,
+) -> (HashMap<String, Vec<ActivityMatchInfo>>, Vec<String>) {
+    let loaded = RefCell::new(Vec::new());
+    let measured = measure_match_percentages(
+        groups,
+        seed,
+        &tracematch::MatchConfig::default(),
+        |id| {
+            loaded.borrow_mut().push(id.to_string());
+            let k: f64 = id
+                .trim_start_matches(|c: char| !c.is_ascii_digit())
+                .parse()
+                .unwrap();
+            Some(long_line(k * 0.00002))
+        },
+        None,
+        only_members,
+        None,
+    );
+    (measured, loaded.into_inner())
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_route_that_gains_one_member_loads_the_representative_and_that_member() {
+    let groups = many_groups(1, 60);
+    let seed = held_for(&groups);
+    let (measured, mut loaded) = measured_with(&groups, &seed, &only("r_0", &["m59"]));
+    loaded.sort();
+    assert_eq!(loaded, ["m0", "m59"]);
+    let held: HashMap<_, _> = seed["r_0"]
+        .iter()
+        .map(|m| (m.activity_id.as_str(), m.match_percentage))
+        .collect();
+    for info in &measured["r_0"] {
+        if info.activity_id != "m59" && info.activity_id != "m0" {
+            assert_eq!(info.match_percentage, held[info.activity_id.as_str()]);
+        }
+    }
+    let m59 = measured["r_0"]
+        .iter()
+        .find(|m| m.activity_id == "m59")
+        .unwrap();
+    assert_ne!(m59.match_percentage, 88.0);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_filtered_pass_equals_the_full_pass_on_the_members_it_measures() {
+    let groups = many_groups(1, 12);
+    let (full, _) = measured_with(&groups, &HashMap::new(), &HashMap::new());
+    let seed = full.clone();
+    let (filtered, _) = measured_with(&groups, &seed, &only("r_0", &["m3", "m7"]));
+    assert_eq!(percentages(&filtered), percentages(&full));
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_full_pass_over_sixty_members_peaks_no_higher_than_over_twenty() {
+    let (_, _, peak_20) = loads_counting(&many_groups(1, 20), None, None);
+    let (_, _, peak_60) = loads_counting(&many_groups(1, 60), None, None);
+    assert!(
+        peak_60 * 10 <= peak_20 * 11,
+        "peak {peak_60} bytes over 60 members against {peak_20} over 20"
     );
 }

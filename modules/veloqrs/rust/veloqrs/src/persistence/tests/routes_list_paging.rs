@@ -916,6 +916,180 @@ fn a_long_section_starting_at_the_door_ranks_by_its_start() {
     assert!(page.sections[0].nearby_distance_meters.unwrap() < 1.0);
 }
 
+/// The Nearby sections, with their distances, and the section lines the read
+/// resolved.
+fn nearby_ids_and_lines(
+    engine: &PersistentEngine,
+    query: &FfiRoutesScreenQuery,
+) -> (Vec<(String, Option<f64>)>, usize) {
+    use crate::persistence::sections::geometry::lines_resolved;
+    let before = lines_resolved();
+    let page = super::pooled_route_section_page(&engine.db, query, 0);
+    let listed = page
+        .sections
+        .iter()
+        .map(|s| (s.id.clone(), s.nearby_distance_meters))
+        .collect();
+    (listed, lines_resolved() - before)
+}
+
+/// The lines the same page resolves in name order with no filter, which are
+/// only the lines it draws.
+fn lines_a_name_page_draws(engine: &PersistentEngine, query: &FfiRoutesScreenQuery) -> usize {
+    let query = FfiRoutesScreenQuery {
+        section_sort: FfiSectionSort::Name,
+        section_filters: FfiSectionFilters::default(),
+        ..query.clone()
+    };
+    nearby_ids_and_lines(engine, &query).1
+}
+
+/// A file at `path` holding `count` sections north of the athlete, written
+/// with no start of their own, as a library from before starts were stored
+/// holds them. Each box centre lies away from its start, and the ids do not
+/// follow the distance.
+fn spread_library(path: &str, count: usize) -> PersistentEngine {
+    let engine = PersistentEngine::new(path).expect("engine");
+    for i in 0..count {
+        let start_lat = 46.0 + ((i * 37) % count) as f64 * 0.0005;
+        let half_span = 0.001 + (i % 7) as f64 * 0.01;
+        add_located_section(
+            &engine,
+            &format!("n{i:03}"),
+            start_lat + half_span,
+            half_span,
+            start_lat,
+        );
+    }
+    engine
+}
+
+/// Scenario: the sections list opens on Nearby with a distance filter, a page
+/// of ten over 200 sections.
+///
+/// Expected behaviour: the order and the filter read each section's stored
+/// start, so the read resolves no more lines than a name-ordered page of ten
+/// draws, and the page and its distances equal those read from each line's
+/// first point before the starts were stored.
+#[test]
+fn a_nearby_page_reads_stored_starts_rather_than_every_line() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("routes.db");
+    let path = path.to_str().expect("path");
+    let query = FfiRoutesScreenQuery {
+        section_limit: 10,
+        section_filters: FfiSectionFilters {
+            max_away_m: Some(8_000.0),
+            ..Default::default()
+        },
+        ..nearby_query()
+    };
+    let from_lines = nearby_ids_and_lines(&spread_library(path, 200), &query).0;
+
+    let reopened = PersistentEngine::new(path).expect("reopen");
+    let (listed, resolved) = nearby_ids_and_lines(&reopened, &query);
+
+    assert_eq!(listed.len(), 10);
+    assert_eq!(listed, from_lines);
+    assert_eq!(resolved, lines_a_name_page_draws(&reopened, &query));
+}
+
+/// A section whose line runs south from 46.010 to the athlete's latitude in
+/// eleven points.
+fn add_southbound_section(engine: &PersistentEngine, id: &str) {
+    let line: Vec<crate::GpsPoint> = (0..=10)
+        .map(|i| crate::GpsPoint {
+            latitude: 46.010 - f64::from(i) * 0.001,
+            longitude: 7.0,
+            elevation: None,
+        })
+        .collect();
+    engine
+        .db
+        .execute(
+            "INSERT INTO sections (id, section_type, name, sport_type, polyline_blob,
+                                   distance_meters, visit_count, bounds_min_lat, bounds_max_lat,
+                                   bounds_min_lng, bounds_max_lng)
+             VALUES (?1, 'auto', ?1, 'Ride', ?2, 1100, 3, 46.0, 46.010, 7.0, 7.0)",
+            params![id, crate::persistence::codec::serialize_track_points(&line)],
+        )
+        .unwrap();
+}
+
+fn nearby_order(engine: &PersistentEngine) -> Vec<String> {
+    let page = super::pooled_route_section_page(&engine.db, &nearby_query(), 0);
+    page.sections.into_iter().map(|s| s.id).collect()
+}
+
+/// Scenario: a section starting 1.1 km north is trimmed to its last stretch,
+/// which starts 445 m north, nearer than a section starting 556 m north.
+///
+/// Expected behaviour: Nearby orders it by its new start, read from the row
+/// without resolving its line.
+#[test]
+fn a_trimmed_section_is_ordered_by_its_new_start() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("routes.db");
+    let path = path.to_str().expect("path");
+    {
+        let engine = PersistentEngine::new(path).expect("engine");
+        add_southbound_section(&engine, "southbound");
+        add_located_section(&engine, "middle", 46.0055, 0.0005, 46.005);
+    }
+    let mut engine = PersistentEngine::new(path).expect("reopen");
+    assert_eq!(nearby_order(&engine), ["middle", "southbound"]);
+
+    engine.trim_section("southbound", 6, 10).expect("trim");
+
+    let (listed, resolved) = nearby_ids_and_lines(&engine, &nearby_query());
+    let ids: Vec<&str> = listed.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(ids, ["southbound", "middle"]);
+    let away = listed[0].1.expect("a distance");
+    assert!((away - 444.8).abs() < 1.0, "{away}");
+    assert_eq!(resolved, lines_a_name_page_draws(&engine, &nearby_query()));
+}
+
+/// Scenario: a writer that stores no start replaces a section's line with one
+/// that starts nearer than another section.
+///
+/// Expected behaviour: the start stored for the old line is not used, and the
+/// section is measured by its new line.
+#[test]
+fn a_line_rewritten_without_its_start_is_measured_by_the_new_line() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("routes.db");
+    let path = path.to_str().expect("path");
+    {
+        let engine = PersistentEngine::new(path).expect("engine");
+        add_located_section(&engine, "moved", 46.0105, 0.0005, 46.010);
+        add_located_section(&engine, "fixed", 46.0055, 0.0005, 46.005);
+    }
+    let engine = PersistentEngine::new(path).expect("reopen");
+    assert_eq!(nearby_order(&engine), ["fixed", "moved"]);
+
+    let line = [
+        crate::GpsPoint {
+            latitude: 46.001,
+            longitude: 7.0,
+            elevation: None,
+        },
+        crate::GpsPoint {
+            latitude: 46.002,
+            longitude: 7.0,
+            elevation: None,
+        },
+    ];
+    engine
+        .db
+        .execute(
+            "UPDATE sections SET polyline_blob = ?1, polyline_json = NULL WHERE id = 'moved'",
+            params![crate::persistence::codec::serialize_track_points(&line)],
+        )
+        .unwrap();
+
+    assert_eq!(nearby_order(&engine), ["moved", "fixed"]);
+}
+
 /// A located section of `length` metres starting at `start_lat`, with a stored
 /// `trend` in `sport` and one outing `days_ago` days before `now_wall`.
 fn add_ranked_section(

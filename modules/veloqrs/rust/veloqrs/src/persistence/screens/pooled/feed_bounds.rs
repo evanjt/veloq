@@ -2,9 +2,26 @@
 
 use crate::persistence::feed_match::climb_sql;
 use rusqlite::Connection;
+use rusqlite::types::ValueRef;
+use std::collections::BTreeMap;
+
+/// The first and last stored start, read from the metrics alone so the feed's
+/// first page does not wait on the filter ranges.
+pub fn feed_date_span(conn: &Connection) -> rusqlite::Result<crate::FfiFeedDateSpan> {
+    conn.query_row(
+        "SELECT MIN(date), MAX(date) FROM activity_metrics",
+        [],
+        |row| {
+            Ok(crate::FfiFeedDateSpan {
+                oldest_ts: row.get(0)?,
+                newest_ts: row.get(1)?,
+            })
+        },
+    )
+}
 
 /// The span the feed's filter bars draw across, from one pass over the
-/// metrics. The dates take every stored activity. Each distance and time
+/// metrics and one over the bodies. The dates take every stored activity. Each distance and time
 /// bound takes only its positive values, so a session with no distance
 /// does not pull the shortest to zero. Every field is `None` on an empty
 /// library, and on a library with no positive distance or time.
@@ -71,69 +88,67 @@ pub fn feed_filter_bounds(
             }
         }
     };
-    let in_families = if families.is_empty() {
-        String::new()
-    } else {
-        let sports: Vec<String> = conn
-            .prepare("SELECT DISTINCT COALESCE(json_extract(raw, '$.type'), '') FROM activity_bodies WHERE json_valid(raw)")?
-            .query_map([], |row| row.get::<_, String>(0))?
-            .collect::<rusqlite::Result<Vec<_>>>()?
-            .into_iter()
-            .filter(|sport| families.contains(&crate::FfiSportFamily::of(sport)))
-            .map(|sport| format!("'{}'", sport.replace('\'', "''")))
-            .collect();
-        if sports.is_empty() {
-            " AND 0".to_owned()
-        } else {
-            format!(
-                " AND COALESCE(json_extract(raw, '$.type'), '') IN ({})",
-                sports.join(", ")
-            )
-        }
-    };
-    let extremes: Vec<String> = crate::FfiFeedFigure::ALL
+    let columns: Vec<String> = crate::FfiFeedFigure::ALL
         .iter()
-        .map(|figure| format!("MIN({v}), MAX({v})", v = value(*figure)))
+        .map(|figure| value(*figure))
         .collect();
-    let held = conn.query_row(
-        &format!(
-            "SELECT {} FROM activity_bodies WHERE json_valid(raw){in_families}",
-            extremes.join(", ")
-        ),
-        [],
-        |row| {
-            let mut held = Vec::new();
-            for (at, figure) in crate::FfiFeedFigure::ALL.iter().enumerate() {
-                let min: Option<f64> = row.get(at * 2)?;
-                let max: Option<f64> = row.get(at * 2 + 1)?;
-                if let (Some(min), Some(max)) = (min, max) {
-                    held.push(crate::FfiFeedFigureBounds {
-                        figure: *figure,
-                        min,
-                        max,
-                    });
-                }
-            }
-            Ok(held)
-        },
-    )?;
-    bounds.figures = held;
-    let facets = |key: &str| -> rusqlite::Result<Vec<crate::FfiFeedFacet>> {
-        conn.prepare(&format!(
-            "SELECT json_extract(raw, '$.{key}') AS v, COUNT(*) FROM activity_bodies
-             WHERE json_valid(raw) AND typeof(v) = 'text' AND v <> ''
-             GROUP BY v ORDER BY COUNT(*) DESC, v"
-        ))?
-        .query_map([], |row| {
-            Ok(crate::FfiFeedFacet {
-                value: row.get(0)?,
-                count: row.get(1)?,
+    let mut bodies = conn.prepare(&format!(
+        "SELECT json_extract(raw, '$.type'), json_extract(raw, '$.device_name'), {}
+         FROM activity_bodies WHERE json_valid(raw)",
+        columns.join(", ")
+    ))?;
+    let mut rows = bodies.query([])?;
+    let mut sports: BTreeMap<String, u32> = BTreeMap::new();
+    let mut devices: BTreeMap<String, u32> = BTreeMap::new();
+    let mut extremes: Vec<Option<(f64, f64)>> = vec![None; crate::FfiFeedFigure::ALL.len()];
+    while let Some(row) = rows.next()? {
+        let text = |at: usize| -> rusqlite::Result<Option<String>> {
+            Ok(match row.get_ref(at)? {
+                ValueRef::Text(bytes) => Some(String::from_utf8_lossy(bytes).into_owned()),
+                _ => None,
             })
-        })?
-        .collect()
+        };
+        let sport = text(0)?;
+        if let Some(sport) = sport.as_deref().filter(|sport| !sport.is_empty()) {
+            *sports.entry(sport.to_owned()).or_default() += 1;
+        }
+        if let Some(device) = text(1)?.filter(|device| !device.is_empty()) {
+            *devices.entry(device).or_default() += 1;
+        }
+        let family = crate::FfiSportFamily::of(sport.as_deref().unwrap_or(""));
+        if !families.is_empty() && !families.contains(&family) {
+            continue;
+        }
+        for (at, held) in extremes.iter_mut().enumerate() {
+            if let Some(next) = row.get::<_, Option<f64>>(at + 2)? {
+                *held = Some(match *held {
+                    Some((min, max)) => (min.min(next), max.max(next)),
+                    None => (next, next),
+                });
+            }
+        }
+    }
+    bounds.figures = crate::FfiFeedFigure::ALL
+        .iter()
+        .zip(extremes)
+        .filter_map(|(figure, held)| {
+            held.map(|(min, max)| crate::FfiFeedFigureBounds {
+                figure: *figure,
+                min,
+                max,
+            })
+        })
+        .collect();
+    let by_count = |held: BTreeMap<String, u32>| -> Vec<crate::FfiFeedFacet> {
+        let mut facets: Vec<crate::FfiFeedFacet> = held
+            .into_iter()
+            .map(|(value, count)| crate::FfiFeedFacet { value, count })
+            .collect();
+        facets.sort_by_key(|facet| std::cmp::Reverse(facet.count));
+        facets
     };
-    bounds.sports = facets("type")?;
-    bounds.devices = facets("device_name")?;
+    bounds.sports = by_count(sports);
+    bounds.devices = by_count(devices);
     bounds.labels = crate::persistence::activity_labels::library_labels(conn)?
         .into_iter()
         .map(|held| crate::FfiFeedFacet {

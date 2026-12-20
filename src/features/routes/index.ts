@@ -21,6 +21,7 @@ export {
   RetiredRowList,
   type RetiredLayerProps,
   DetailMapHost,
+  MergeConfirmView,
   DetectionPreviewScreen,
   RouteGroupingPreviewScreen,
   SectionMapView,

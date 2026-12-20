@@ -23,6 +23,7 @@ import { attemptBasis } from '../lib/attemptBasis';
 import { openRenameSheet } from '../lib/renameSheet';
 import { useRouteDetailData } from '../hooks/useRouteDetailData';
 import { useRouteDetailPerformance } from '../hooks/useSectionDetailData';
+import { bumpDetailRefresh, useDetailRefreshKey } from '../lib/sharedDetailRead';
 import {
   useRouteReference,
   useExcludedActivities,
@@ -119,10 +120,11 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
   const openDetail = useOpenDetail();
 
   // One engine call covering the route and its shown name, the representative
-  // polyline, exclusions and signatures. Attempt times are a read of their own.
-  const [detailRefreshKey, setDetailRefreshKey] = useState(0);
-  const refreshDetail = useCallback(() => setDetailRefreshKey((k) => k + 1), []);
-  const { data: detail, status: detailStatus } = useRouteDetailData(id, detailRefreshKey);
+  // polyline, exclusions and signatures, shared with the route's map and
+  // calendar. Attempt times are a read of their own.
+  const detailRefreshKey = useDetailRefreshKey(id);
+  const refreshDetail = useCallback(() => bumpDetailRefresh(id), [id]);
+  const { data: detail, status: detailStatus } = useRouteDetailData(id);
 
   const debugEnabled = useDebugStore((s) => s.enabled);
   const { getPageMetrics } = useFFITimer();

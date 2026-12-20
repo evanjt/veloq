@@ -255,6 +255,128 @@ fn a_changed_byte_of_a_ride_restages_its_month() {
     );
 }
 
+fn gathered_by(work: impl FnOnce()) -> usize {
+    let before = GATHERED.with(std::cell::Cell::get);
+    work();
+    GATHERED.with(std::cell::Cell::get) - before
+}
+
+/// Seals the seeded library, then applies `change` and runs again, answering
+/// the months the second run gathered.
+fn months_gathered_after(change: impl FnOnce(&Connection)) -> usize {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run(&engine, dir.path(), &sealing);
+    change(&engine.db);
+    gathered_by(|| {
+        run(&engine, dir.path(), &sealing);
+    })
+}
+
+#[test]
+fn a_run_on_an_unchanged_library_gathers_no_month() {
+    assert_eq!(months_gathered_after(|_| {}), 0);
+}
+
+#[test]
+fn a_new_ride_gathers_its_month_alone() {
+    assert_eq!(
+        months_gathered_after(|db| seed_ride(db, "d", NOVEMBER_LATE + 60)),
+        1
+    );
+}
+
+#[test]
+fn a_changed_stream_gathers_its_month_even_at_the_same_length() {
+    let gathered = months_gathered_after(|db| {
+        db.execute(
+            "UPDATE time_streams SET times = x'090909ff' WHERE activity_id = 'c'",
+            [],
+        )
+        .unwrap();
+    });
+    assert_eq!(gathered, 1);
+}
+
+#[test]
+fn a_changed_part_stamp_gathers_its_month() {
+    let gathered = months_gathered_after(|db| {
+        db.execute(
+            "INSERT INTO ride_parts (activity_id, part, origin, stamped_at)
+             VALUES ('a', 'server_figures', 'intervals', 5)",
+            [],
+        )
+        .unwrap();
+    });
+    assert_eq!(gathered, 1);
+}
+
+#[test]
+fn a_new_kept_original_gathers_its_month() {
+    let gathered = months_gathered_after(|db| {
+        let fit = crate::fit::recorded_ride_fit();
+        keep_original(
+            db,
+            "c",
+            crate::persistence::SourceKind::Files,
+            "fit",
+            &fit,
+            10,
+        )
+        .unwrap();
+    });
+    assert_eq!(gathered, 1);
+}
+
+#[test]
+fn a_removed_ride_gathers_its_month() {
+    let gathered = months_gathered_after(|db| {
+        db.execute("DELETE FROM activity_bodies WHERE activity_id = 'b'", [])
+            .unwrap();
+    });
+    assert_eq!(gathered, 1);
+}
+
+#[test]
+fn a_new_key_gathers_every_month() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    run(&engine, dir.path(), &cheap_sealing(b"1234"));
+    let mut other = cheap_sealing(b"1234");
+    other.key_id = [9; KEY_ID_LEN];
+    let gathered = gathered_by(|| {
+        run(&engine, dir.path(), &other);
+    });
+    assert_eq!(gathered, 2);
+}
+
+#[test]
+fn a_stamp_made_under_another_pack_format_differs() {
+    let engine = seeded();
+    let listed = list_months(&engine.db, None, None, &RideNarrowing::default()).unwrap();
+    let rides = &listed[&month("2023-11")];
+    let now = month_stamp(&engine.db, rides, PACK_FORMAT_VERSION, ROWS_FORMAT_VERSION).unwrap();
+    let again = month_stamp(&engine.db, rides, PACK_FORMAT_VERSION, ROWS_FORMAT_VERSION).unwrap();
+    let packed = month_stamp(
+        &engine.db,
+        rides,
+        PACK_FORMAT_VERSION + 1,
+        ROWS_FORMAT_VERSION,
+    )
+    .unwrap();
+    let rows = month_stamp(
+        &engine.db,
+        rides,
+        PACK_FORMAT_VERSION,
+        ROWS_FORMAT_VERSION + 1,
+    )
+    .unwrap();
+    assert_eq!(now, again);
+    assert_ne!(now, packed);
+    assert_ne!(now, rows);
+}
+
 #[test]
 fn a_month_holding_a_part_owed_a_repair_is_left_as_its_pack_holds_it() {
     let engine = seeded();

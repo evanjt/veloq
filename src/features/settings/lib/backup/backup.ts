@@ -175,8 +175,8 @@ export async function exportRecordBackup(
  */
 export function cancelRecordBackup(): boolean {
   const engine = getEngine();
-  // The backup screen's read names the running backup, since one runs at a time.
-  const run = settings.getBackupScreenData()?.recordBackupRun;
+  // One backup runs at a time, so the engine names it without a screen read.
+  const run = settings.getRunningBackupRun();
   if (!engine || run === undefined) return false;
   return engine.cancelRun(run);
 }

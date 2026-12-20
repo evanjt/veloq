@@ -10,7 +10,7 @@ import {
 } from '@/features/settings/lib/autobackup';
 
 /**
- * When the last backup ran, from the engine's backup screen read, once each time the screen appears. Undefined
+ * When the last backup ran, from a read of that one stamp, once each time the screen appears. Undefined
  * until the first read, so a row cannot show `Never` for a backup it has not
  * yet looked for.
  *
@@ -25,7 +25,7 @@ export function useLastBackupTimestamp(): number | null | undefined {
 
   useFocusEffect(
     useCallback(() => {
-      setAt(settings.getBackupScreenData()?.lastBackupAt ?? null);
+      setAt(settings.getLastBackupAt() ?? null);
     }, [])
   );
 

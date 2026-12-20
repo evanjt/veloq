@@ -299,6 +299,18 @@ export function judgeStep(
   return { node };
 }
 
+/**
+ * How far to drag the page up so a cropped element sits whole above what covers the screen's
+ * foot, in pixels. A card below the fold is mounted once any of it shows, so reaching it is not
+ * enough: the picture is cut to its bounds on screen, and the tab bar would be in it. The drag
+ * stops short of taking the element's top above the view, for an element taller than the view.
+ */
+export function scrollToFit(bounds: Bounds, view: { top: number; bottom: number }): number {
+  const hidden = bounds.bottom - view.bottom;
+  if (hidden <= 0) return 0;
+  return Math.min(hidden, Math.max(0, bounds.top - view.top));
+}
+
 /** The box a picture is cut to: the bounds, inside the screen, refused when nothing is left. */
 export function cropBox(bounds: Bounds, width: number, height: number): Bounds {
   const box = {

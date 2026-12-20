@@ -2037,6 +2037,7 @@ fn splice_batch(
         }
         let mut stored = store_wide_answers(engine, wide, sports);
         stored.mutated.extend(spliced_ids);
+        engine.settle_best_efforts_judgement();
         (spliced, moved, stored)
     })
     .unwrap_or_default();
@@ -2105,6 +2106,7 @@ fn store_batch(
         if let Err(e) = engine.record_elevation_state(&all_states) {
             log::warn!("[Elevation] provenance not recorded: {}", e);
         }
+        engine.settle_best_efforts_judgement();
         (stored, mutated, clocked)
     })
     .unwrap_or_default();
