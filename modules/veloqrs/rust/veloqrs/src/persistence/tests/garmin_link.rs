@@ -199,8 +199,8 @@ fn a_stub_links_the_same_way_and_leaves_the_original_as_it_was() {
         assert_eq!(body["distance"], 174.0, "{at}");
         assert!(body.get("_note").is_none(), "{at}: the stub's body");
         assert!(
-            activity_held_back::of(&engine.db, &key).unwrap().is_none(),
-            "{at}"
+            activity_held_back::of(&engine.db, &key).unwrap().is_some(),
+            "{at}: the row keeps the stub's mark"
         );
         assert!(
             activity_held_back::of(&engine.db, "i500")

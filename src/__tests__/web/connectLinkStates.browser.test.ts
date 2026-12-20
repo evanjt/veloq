@@ -75,7 +75,7 @@ describeWithChromium('the connect page when the link is not up, in a headless Ch
     'lays the pairing page out as the code beside three steps and the data note, centred',
     async () => {
       const connect = await visit('unpaired');
-      await connect.until(`document.querySelector('#pair #code') !== null`, TIMEOUT_MS);
+      await connect.until(`document.querySelector('#pair #code') !== null`);
       expect(await connect.evaluate(`document.querySelectorAll('#pair ol li').length`)).toBe(3);
       expect(await connect.evaluate(text('#pair .pair-data'))).toBe(enGB.connectPage.footer);
 
@@ -145,7 +145,7 @@ describeWithChromium('the connect page when the link is not up, in a headless Ch
     async (hash, title) => {
       const connect = await visit(await phoneScript('demo'), hash);
       await connect.until(CONNECTED, TIMEOUT_MS);
-      await connect.until(`${text('#topbar h1')} === ${JSON.stringify(title)}`, TIMEOUT_MS);
+      await connect.until(`${text('#topbar h1')} === ${JSON.stringify(title)}`);
 
       await connect.evaluate('window.__fake.channel.close()');
       await connect.until(
@@ -176,10 +176,10 @@ describeWithChromium('the connect page when the link is not up, in a headless Ch
     async () => {
       const connect = await visit(await phoneScript('demo'), '#/routes');
       await connect.until(CONNECTED, TIMEOUT_MS);
-      await connect.until(ROUTE_ROWS, TIMEOUT_MS);
+      await connect.until(ROUTE_ROWS);
 
       await connect.evaluate('window.__fake.channel.close()');
-      await connect.until(WAITING, TIMEOUT_MS);
+      await connect.until(WAITING);
       expect(await connect.evaluate(ROUTE_ROWS)).toBe(true);
       expect(await connect.evaluate(`document.querySelector('#link-banner') !== null`)).toBe(true);
       expect(
@@ -189,7 +189,7 @@ describeWithChromium('the connect page when the link is not up, in a headless Ch
       ).toBe(true);
 
       await connect.until(CONNECTED, TIMEOUT_MS);
-      await connect.until(ROUTE_ROWS, TIMEOUT_MS);
+      await connect.until(ROUTE_ROWS);
       expect(
         await connect.evaluate(
           `document.querySelector('.page-body')?.hasAttribute('inert') === true`
@@ -204,7 +204,7 @@ describeWithChromium('the connect page when the link is not up, in a headless Ch
     async () => {
       const connect = await visit(await phoneScript('demo'), '#/routes');
       await connect.until(CONNECTED, TIMEOUT_MS);
-      await connect.until(ROUTE_ROWS, TIMEOUT_MS);
+      await connect.until(ROUTE_ROWS);
 
       await connect.evaluate(`(() => {
         const body = new TextEncoder().encode(JSON.stringify({ event: 'farewell', reason: 'disconnected' }));
@@ -214,7 +214,7 @@ describeWithChromium('the connect page when the link is not up, in a headless Ch
         frame.set(body, 10);
         window.__fake.channel.onmessage({ data: frame.buffer });
       })()`);
-      await connect.until(`document.querySelector('#link-banner') !== null`, TIMEOUT_MS);
+      await connect.until(`document.querySelector('#link-banner') !== null`);
       expect(await connect.evaluate(text('#link-banner span'))).toBe(
         enGB.connectPage.waiting.disconnected
       );
@@ -230,7 +230,7 @@ describeWithChromium('the connect page when the link is not up, in a headless Ch
       const connect = await visit(await phoneScript('demo'));
       await connect.until(CONNECTED, TIMEOUT_MS);
       await connect.evaluate('window.__fake.channel.close()');
-      await connect.until(`document.querySelector('#link-retry') !== null`, TIMEOUT_MS);
+      await connect.until(`document.querySelector('#link-retry') !== null`);
 
       await connect.evaluate(`document.getElementById('link-retry').click()`);
       await connect.until(CONNECTED, LINK_MS);
@@ -247,7 +247,7 @@ describeWithChromium('the connect page when the link is not up, in a headless Ch
         methods: script.methods.filter((method) => method !== 'feed.page'),
       };
       const connect = await visit(outdated);
-      await connect.until(`document.querySelector('#update h2') !== null`, TIMEOUT_MS);
+      await connect.until(`document.querySelector('#update h2') !== null`);
       expect(await connect.evaluate(text('#update h2'))).toBe('Update Veloq on your phone');
       expect(
         await connect.evaluate(`document.querySelector('#update #update-retry') !== null`)

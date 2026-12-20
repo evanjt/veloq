@@ -187,6 +187,7 @@ fn a_run_killed_after_its_first_checkpoint_resumes_where_it_stopped() {
         cache: checkpoint,
         folded_ids: tracks.iter().map(|(id, _)| id.clone()).collect(),
         pool: std::collections::HashSet::new(),
+        held_out: std::collections::HashSet::new(),
         checkpoint: true,
         boundaries: Vec::new(),
     });

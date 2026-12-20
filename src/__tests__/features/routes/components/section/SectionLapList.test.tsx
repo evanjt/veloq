@@ -4,6 +4,7 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import { layout, opacity } from '@/theme';
 import { SectionLapList } from '@/features/routes/components/section/SectionLapList';
 import type { SectionPerformanceRecord } from '@/features/routes/hooks/useSectionPerformances';
+import { useDebugStore } from '@/features/settings/light';
 import { stubHardwareBack } from '@/__tests__/__shared__/hardwareBack';
 
 const mockNavigateTo = jest.fn();
@@ -11,6 +12,8 @@ jest.mock('@/shared/app/navigation', () => ({
   ...jest.requireActual('@/shared/app/navigation'),
   navigateTo: (...args: unknown[]) => mockNavigateTo(...args),
 }));
+
+jest.mock('@/shared/app/useMetricSystem', () => ({ useMetricSystem: () => true }));
 
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
@@ -29,7 +32,8 @@ function record(
   starts: number[],
   excluded: number[] = [],
   powers: (number | null)[] = [],
-  estimated: number[] = []
+  estimated: number[] = [],
+  climb: (number | null)[] = []
 ): SectionPerformanceRecord {
   return {
     activityId,
@@ -49,6 +53,8 @@ function record(
       excluded: excluded.includes(s),
       isRecord: false,
       estimated: estimated.includes(s),
+      vamMPerH: climb[i] ?? null,
+      verticalWPerKg: climb[i] != null ? (climb[i] / 3600) * 9.81 : null,
     })),
     lapCount: starts.length,
     bestTime: 120,
@@ -395,5 +401,29 @@ describe('SectionLapList provenance', () => {
       'sections.estimatedValue:2:10'
     );
     expect(getByTestId('section-lap-time-a-40').props.accessibilityLabel).toBeUndefined();
+  });
+
+  describe('climb rate', () => {
+    const climbing = [record('c', [40, 10], [], [], [], [900, null])];
+
+    afterEach(() => useDebugStore.setState({ experimentalFeatures: {} }));
+
+    it('draws the rate and its vertical power under the climbing switch', async () => {
+      useDebugStore.setState({ experimentalFeatures: { climbingBests: true } });
+      const { getByTestId, queryByTestId } = await render(
+        <SectionLapList isDark={false} records={climbing} {...noop} />
+      );
+      expect(getByTestId('section-lap-climb-c-40').props.children).toBe(
+        '900 units.metresPerHour · 2.45 units.wattsPerKg'
+      );
+      expect(queryByTestId('section-lap-climb-c-10')).toBeNull();
+    });
+
+    it('draws no rate with the switch off', async () => {
+      const { queryByTestId } = await render(
+        <SectionLapList isDark={false} records={climbing} {...noop} />
+      );
+      expect(queryByTestId('section-lap-climb-c-40')).toBeNull();
+    });
   });
 });

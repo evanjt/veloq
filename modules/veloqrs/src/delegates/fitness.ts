@@ -14,6 +14,7 @@ import type {
   FfiFitnessScreenData,
   FfiFitnessScreenWindows,
   FfiFtpTrend,
+  FfiGarminFigures,
   FfiHealthPlatformDay,
   FfiInsightsData,
   FfiInsightsParams,
@@ -235,6 +236,13 @@ export interface WellnessDay {
   hrvMethod?: string;
   /** Whether the day's load is Veloq's own. */
   loadComputed?: boolean;
+  steps?: number;
+  stepsSource?: FfiSourceKind;
+  vo2max?: number;
+  vo2maxSource?: FfiSourceKind;
+  bodyFat?: number;
+  /** What Garmin measured of the day, apart from the how-you-felt `stress`. */
+  garmin?: FfiGarminFigures;
   /**
    * `veloq` for a day Veloq folded from its own loads, `intervals+veloq` for a
    * served day that also holds Veloq's share of unserved rides, absent for a

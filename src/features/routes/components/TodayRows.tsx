@@ -31,6 +31,8 @@ interface TodayRowsProps {
    * them. Absent draws no count row.
    */
   recentPrCounts?: Readonly<Record<string, number>> | undefined;
+  /** The days those records are counted over, named on the count row. */
+  recentRecordDays?: number | undefined;
 }
 
 /**
@@ -43,6 +45,7 @@ export const TodayRows = React.memo(function TodayRows({
   followed = false,
   surface = false,
   recentPrCounts,
+  recentRecordDays,
 }: TodayRowsProps) {
   const { isDark } = useTheme();
   const { todayWorkout, tomorrowWorkout, isLoading } = useTodayWorkout();
@@ -67,7 +70,14 @@ export const TodayRows = React.memo(function TodayRows({
       {workout ? (
         <View style={styles.row} testID="insights-workout-row">
           <WorkoutCard workout={workout} isTomorrow={isTomorrow} isDark={isDark} />
-          {!isTomorrow && prCount > 0 && <SectionPrRow count={prCount} isDark={isDark} />}
+          {!isTomorrow && prCount > 0 && (
+            <SectionPrRow
+              count={prCount}
+              sport={sportType}
+              days={recentRecordDays}
+              isDark={isDark}
+            />
+          )}
         </View>
       ) : null}
     </>
@@ -162,19 +172,29 @@ const WorkoutCard = React.memo(function WorkoutCard({
   );
 });
 
-/** One row counting the sport's sections with a record this week, opening the Sections list */
+/**
+ * One row counting the sport's sections with a recent record, opening the
+ * Sections list narrowed to that sport and those records.
+ */
 const SectionPrRow = React.memo(function SectionPrRow({
   count,
+  sport,
+  days,
   isDark,
 }: {
   count: number;
+  sport: string | undefined;
+  days: number | undefined;
   isDark: boolean;
 }) {
   const { t } = useTranslation();
-  const label = t('todayBanner.prCountThisWeek', {
+  const label = t('todayBanner.prCountInDays', {
     count,
-    defaultValue: '{{count}} section PRs this week',
+    days: days ?? 0,
+    defaultValue: '{{count}} section PRs in the last {{days}} days',
   });
+  const link = new URLSearchParams({ tab: 'sections', recentRecords: '1' });
+  if (sport) link.set('sectionSport', sport);
 
   return (
     <View style={[styles.sectionsContainer, isDark && styles.sectionsContainerDark]}>
@@ -183,7 +203,7 @@ const SectionPrRow = React.memo(function SectionPrRow({
         inset="none"
         icon="trophy-outline"
         testID="insights-section-pr-row"
-        onPress={() => navigateTo('/insights?tab=sections')}
+        onPress={() => navigateTo(`/insights?${link.toString()}`)}
         accessibilityLabel={label}
       >
         <Text style={[styles.prSummaryText, isDark && styles.prGoldDark]}>{label}</Text>

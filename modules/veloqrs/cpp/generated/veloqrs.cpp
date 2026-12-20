@@ -301,7 +301,6 @@ void uniffi_veloqrs_fn_free_activitymanager(
     /*handle*/ uint64_t handle, RustCallStatus *uniffi_out_err);
 RustBuffer uniffi_veloqrs_fn_method_activitymanager_activity_notification(
     /*handle*/ uint64_t ptr, RustBuffer activity_id, RustBuffer activity_name,
-    int8_t announce_prs, int8_t announce_milestones,
     RustCallStatus *uniffi_out_err);
 void uniffi_veloqrs_fn_method_activitymanager_add(
     /*handle*/ uint64_t ptr, RustBuffer activity_ids, RustBuffer all_coords,
@@ -376,6 +375,9 @@ RustBuffer uniffi_veloqrs_fn_method_activitymanager_rename_label(
 void uniffi_veloqrs_fn_method_activitymanager_replace_calendar_events(
     /*handle*/ uint64_t ptr, double oldest_ts, double newest_ts,
     RustBuffer rows, RustCallStatus *uniffi_out_err);
+/*handle*/ uint64_t
+uniffi_veloqrs_fn_method_activitymanager_resolve_terrain_pose(
+    /*handle*/ uint64_t ptr, RustBuffer activity_id);
 /*handle*/ uint64_t uniffi_veloqrs_fn_method_activitymanager_save_provisional(
     /*handle*/ uint64_t ptr, RustBuffer activity_id, RustBuffer fit_path,
     RustBuffer body);
@@ -648,10 +650,8 @@ RustBuffer uniffi_veloqrs_fn_method_mapmanager_get_context_layers(
     /*handle*/ uint64_t ptr, RustBuffer held_sections, RustBuffer held_routes,
     RustCallStatus *uniffi_out_err);
 RustBuffer uniffi_veloqrs_fn_method_mapmanager_get_screen_data(
-    /*handle*/ uint64_t ptr, double start_date, double end_date,
-    RustBuffer sport_types, RustBuffer distance_band, int8_t is_metric,
-    int8_t route_lines, int8_t sections, RustBuffer name_needle,
-    RustBuffer held_route_lines, RustBuffer held_sections,
+    /*handle*/ uint64_t ptr, RustBuffer filter, int8_t route_lines,
+    int8_t sections, RustBuffer held_route_lines, RustBuffer held_sections,
     RustCallStatus *uniffi_out_err);
 /*handle*/ uint64_t uniffi_veloqrs_fn_clone_routegroupingpreview(
     /*handle*/ uint64_t handle, RustCallStatus *uniffi_out_err);
@@ -972,11 +972,13 @@ void uniffi_veloqrs_fn_method_settingsmanager_accept_health_backup_notice(
     /*handle*/ uint64_t ptr, RustBuffer kind, RustCallStatus *uniffi_out_err);
 RustBuffer uniffi_veloqrs_fn_method_settingsmanager_account_screen_data(
     /*handle*/ uint64_t ptr, RustBuffer offers, RustCallStatus *uniffi_out_err);
+void uniffi_veloqrs_fn_method_settingsmanager_acknowledge_fitness_source_change(
+    /*handle*/ uint64_t ptr, RustCallStatus *uniffi_out_err);
 RustBuffer uniffi_veloqrs_fn_method_settingsmanager_add_library_source(
     /*handle*/ uint64_t ptr, RustBuffer kind, RustBuffer scheme,
     RustBuffer account_ref, RustCallStatus *uniffi_out_err);
-RustBuffer uniffi_veloqrs_fn_method_settingsmanager_background_jobs_data(
-    /*handle*/ uint64_t ptr, RustCallStatus *uniffi_out_err);
+RustBuffer uniffi_veloqrs_fn_method_settingsmanager_apply_notification_preset(
+    /*handle*/ uint64_t ptr, RustBuffer preset, RustCallStatus *uniffi_out_err);
 RustBuffer uniffi_veloqrs_fn_method_settingsmanager_backup_screen_data(
     /*handle*/ uint64_t ptr, RustCallStatus *uniffi_out_err);
 void uniffi_veloqrs_fn_method_settingsmanager_begin_source_read(
@@ -1045,6 +1047,10 @@ RustBuffer uniffi_veloqrs_fn_method_settingsmanager_library_sources(
     /*handle*/ uint64_t ptr, RustCallStatus *uniffi_out_err);
 RustBuffer uniffi_veloqrs_fn_method_settingsmanager_library_state(
     /*handle*/ uint64_t ptr, RustCallStatus *uniffi_out_err);
+RustBuffer uniffi_veloqrs_fn_method_settingsmanager_notification_preferences(
+    /*handle*/ uint64_t ptr, RustCallStatus *uniffi_out_err);
+RustBuffer uniffi_veloqrs_fn_method_settingsmanager_notification_types(
+    /*handle*/ uint64_t ptr, RustCallStatus *uniffi_out_err);
 RustBuffer uniffi_veloqrs_fn_method_settingsmanager_parse_equipment_setup_json(
     /*handle*/ uint64_t ptr, RustBuffer json, RustCallStatus *uniffi_out_err);
 RustBuffer uniffi_veloqrs_fn_method_settingsmanager_profile_fields(
@@ -1065,6 +1071,10 @@ void uniffi_veloqrs_fn_method_settingsmanager_set_athlete_profile(
     /*handle*/ uint64_t ptr, RustBuffer json, RustCallStatus *uniffi_out_err);
 void uniffi_veloqrs_fn_method_settingsmanager_set_backup_scope(
     /*handle*/ uint64_t ptr, RustBuffer scope, int8_t on,
+    RustCallStatus *uniffi_out_err);
+RustBuffer
+uniffi_veloqrs_fn_method_settingsmanager_set_notification_preferences(
+    /*handle*/ uint64_t ptr, RustBuffer preferences,
     RustCallStatus *uniffi_out_err);
 int8_t uniffi_veloqrs_fn_method_settingsmanager_set_notification_templates(
     /*handle*/ uint64_t ptr, RustBuffer locale, RustBuffer templates,
@@ -1368,6 +1378,9 @@ uniffi_veloqrs_fn_func_wrap_backup_key(RustBuffer seal, RustBuffer platform_key,
                                        RustCallStatus *uniffi_out_err);
 RustBuffer
 uniffi_veloqrs_fn_func_take_quarantine_report(RustCallStatus *uniffi_out_err);
+RustBuffer
+uniffi_veloqrs_fn_func_compare_starts(RustBuffer platform_store,
+                                      RustCallStatus *uniffi_out_err);
 RustBuffer ffi_veloqrs_rustbuffer_alloc(uint64_t size,
                                         RustCallStatus *uniffi_out_err);
 RustBuffer ffi_veloqrs_rustbuffer_from_bytes(ForeignBytes bytes,
@@ -1517,6 +1530,7 @@ uint16_t uniffi_veloqrs_checksum_func_rewrap_backup_key();
 uint16_t uniffi_veloqrs_checksum_func_wellness_object_name();
 uint16_t uniffi_veloqrs_checksum_func_wrap_backup_key();
 uint16_t uniffi_veloqrs_checksum_func_take_quarantine_report();
+uint16_t uniffi_veloqrs_checksum_func_compare_starts();
 uint16_t uniffi_veloqrs_checksum_method_syncmanager_bodies_stored();
 uint16_t uniffi_veloqrs_checksum_method_syncmanager_cancel();
 uint16_t uniffi_veloqrs_checksum_method_syncmanager_cancel_import();
@@ -1595,6 +1609,7 @@ uint16_t uniffi_veloqrs_checksum_method_activitymanager_remove_label();
 uint16_t uniffi_veloqrs_checksum_method_activitymanager_rename_label();
 uint16_t
 uniffi_veloqrs_checksum_method_activitymanager_replace_calendar_events();
+uint16_t uniffi_veloqrs_checksum_method_activitymanager_resolve_terrain_pose();
 uint16_t uniffi_veloqrs_checksum_method_activitymanager_save_provisional();
 uint16_t uniffi_veloqrs_checksum_method_activitymanager_set_activity_edit();
 uint16_t uniffi_veloqrs_checksum_method_activitymanager_set_activity_labels();
@@ -1830,8 +1845,11 @@ uint16_t uniffi_veloqrs_checksum_method_sectionmanager_unpin();
 uint16_t
 uniffi_veloqrs_checksum_method_settingsmanager_accept_health_backup_notice();
 uint16_t uniffi_veloqrs_checksum_method_settingsmanager_account_screen_data();
+uint16_t
+uniffi_veloqrs_checksum_method_settingsmanager_acknowledge_fitness_source_change();
 uint16_t uniffi_veloqrs_checksum_method_settingsmanager_add_library_source();
-uint16_t uniffi_veloqrs_checksum_method_settingsmanager_background_jobs_data();
+uint16_t
+uniffi_veloqrs_checksum_method_settingsmanager_apply_notification_preset();
 uint16_t uniffi_veloqrs_checksum_method_settingsmanager_backup_screen_data();
 uint16_t uniffi_veloqrs_checksum_method_settingsmanager_begin_source_read();
 uint16_t
@@ -1870,6 +1888,9 @@ uint16_t uniffi_veloqrs_checksum_method_settingsmanager_layout_screens();
 uint16_t uniffi_veloqrs_checksum_method_settingsmanager_library_sources();
 uint16_t uniffi_veloqrs_checksum_method_settingsmanager_library_state();
 uint16_t
+uniffi_veloqrs_checksum_method_settingsmanager_notification_preferences();
+uint16_t uniffi_veloqrs_checksum_method_settingsmanager_notification_types();
+uint16_t
 uniffi_veloqrs_checksum_method_settingsmanager_parse_equipment_setup_json();
 uint16_t uniffi_veloqrs_checksum_method_settingsmanager_profile_fields();
 uint16_t uniffi_veloqrs_checksum_method_settingsmanager_purpose_state();
@@ -1881,6 +1902,8 @@ uint16_t uniffi_veloqrs_checksum_method_settingsmanager_reset_screen_layout();
 uint16_t uniffi_veloqrs_checksum_method_settingsmanager_screen_layout();
 uint16_t uniffi_veloqrs_checksum_method_settingsmanager_set_athlete_profile();
 uint16_t uniffi_veloqrs_checksum_method_settingsmanager_set_backup_scope();
+uint16_t
+uniffi_veloqrs_checksum_method_settingsmanager_set_notification_preferences();
 uint16_t
 uniffi_veloqrs_checksum_method_settingsmanager_set_notification_templates();
 uint16_t uniffi_veloqrs_checksum_method_settingsmanager_set_profile_field();
@@ -7130,7 +7153,7 @@ NativeVeloqrs::NativeVeloqrs(
           jsi::PropNameID::forAscii(rt,
                                     "ubrn_uniffi_veloqrs_fn_method_"
                                     "activitymanager_activity_notification"),
-          5,
+          3,
           [this](jsi::Runtime &rt, const jsi::Value &thisVal,
                  const jsi::Value *args, size_t count) -> jsi::Value {
             return this
@@ -7452,6 +7475,18 @@ NativeVeloqrs::NativeVeloqrs(
             ->cpp_uniffi_veloqrs_fn_method_activitymanager_replace_calendar_events(
                 rt, thisVal, args, count);
       });
+  props["ubrn_uniffi_veloqrs_fn_method_activitymanager_resolve_terrain_pose"] =
+      jsi::Function::createFromHostFunction(
+          rt,
+          jsi::PropNameID::forAscii(rt, "ubrn_uniffi_veloqrs_fn_method_"
+                                        "activitymanager_resolve_terrain_pose"),
+          2,
+          [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+                 const jsi::Value *args, size_t count) -> jsi::Value {
+            return this
+                ->cpp_uniffi_veloqrs_fn_method_activitymanager_resolve_terrain_pose(
+                    rt, thisVal, args, count);
+          });
   props["ubrn_uniffi_veloqrs_fn_method_activitymanager_save_provisional"] =
       jsi::Function::createFromHostFunction(
           rt,
@@ -8844,7 +8879,7 @@ NativeVeloqrs::NativeVeloqrs(
           rt,
           jsi::PropNameID::forAscii(
               rt, "ubrn_uniffi_veloqrs_fn_method_mapmanager_get_screen_data"),
-          11,
+          6,
           [this](jsi::Runtime &rt, const jsi::Value &thisVal,
                  const jsi::Value *args, size_t count) -> jsi::Value {
             return this
@@ -10335,6 +10370,19 @@ NativeVeloqrs::NativeVeloqrs(
                 ->cpp_uniffi_veloqrs_fn_method_settingsmanager_account_screen_data(
                     rt, thisVal, args, count);
           });
+  props["ubrn_uniffi_veloqrs_fn_method_settingsmanager_acknowledge_fitness_"
+        "source_change"] = jsi::Function::createFromHostFunction(
+      rt,
+      jsi::PropNameID::forAscii(rt,
+                                "ubrn_uniffi_veloqrs_fn_method_settingsmanager_"
+                                "acknowledge_fitness_source_change"),
+      1,
+      [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+             const jsi::Value *args, size_t count) -> jsi::Value {
+        return this
+            ->cpp_uniffi_veloqrs_fn_method_settingsmanager_acknowledge_fitness_source_change(
+                rt, thisVal, args, count);
+      });
   props["ubrn_uniffi_veloqrs_fn_method_settingsmanager_add_library_source"] =
       jsi::Function::createFromHostFunction(
           rt,
@@ -10347,18 +10395,19 @@ NativeVeloqrs::NativeVeloqrs(
                 ->cpp_uniffi_veloqrs_fn_method_settingsmanager_add_library_source(
                     rt, thisVal, args, count);
           });
-  props["ubrn_uniffi_veloqrs_fn_method_settingsmanager_background_jobs_data"] =
-      jsi::Function::createFromHostFunction(
-          rt,
-          jsi::PropNameID::forAscii(rt, "ubrn_uniffi_veloqrs_fn_method_"
-                                        "settingsmanager_background_jobs_data"),
-          1,
-          [this](jsi::Runtime &rt, const jsi::Value &thisVal,
-                 const jsi::Value *args, size_t count) -> jsi::Value {
-            return this
-                ->cpp_uniffi_veloqrs_fn_method_settingsmanager_background_jobs_data(
-                    rt, thisVal, args, count);
-          });
+  props["ubrn_uniffi_veloqrs_fn_method_settingsmanager_apply_notification_"
+        "preset"] = jsi::Function::createFromHostFunction(
+      rt,
+      jsi::PropNameID::forAscii(rt,
+                                "ubrn_uniffi_veloqrs_fn_method_settingsmanager_"
+                                "apply_notification_preset"),
+      2,
+      [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+             const jsi::Value *args, size_t count) -> jsi::Value {
+        return this
+            ->cpp_uniffi_veloqrs_fn_method_settingsmanager_apply_notification_preset(
+                rt, thisVal, args, count);
+      });
   props["ubrn_uniffi_veloqrs_fn_method_settingsmanager_backup_screen_data"] =
       jsi::Function::createFromHostFunction(
           rt,
@@ -10706,6 +10755,30 @@ NativeVeloqrs::NativeVeloqrs(
                 ->cpp_uniffi_veloqrs_fn_method_settingsmanager_library_state(
                     rt, thisVal, args, count);
           });
+  props["ubrn_uniffi_veloqrs_fn_method_settingsmanager_notification_"
+        "preferences"] = jsi::Function::createFromHostFunction(
+      rt,
+      jsi::PropNameID::forAscii(rt, "ubrn_uniffi_veloqrs_fn_method_"
+                                    "settingsmanager_notification_preferences"),
+      1,
+      [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+             const jsi::Value *args, size_t count) -> jsi::Value {
+        return this
+            ->cpp_uniffi_veloqrs_fn_method_settingsmanager_notification_preferences(
+                rt, thisVal, args, count);
+      });
+  props["ubrn_uniffi_veloqrs_fn_method_settingsmanager_notification_types"] =
+      jsi::Function::createFromHostFunction(
+          rt,
+          jsi::PropNameID::forAscii(rt, "ubrn_uniffi_veloqrs_fn_method_"
+                                        "settingsmanager_notification_types"),
+          1,
+          [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+                 const jsi::Value *args, size_t count) -> jsi::Value {
+            return this
+                ->cpp_uniffi_veloqrs_fn_method_settingsmanager_notification_types(
+                    rt, thisVal, args, count);
+          });
   props["ubrn_uniffi_veloqrs_fn_method_settingsmanager_parse_equipment_setup_"
         "json"] = jsi::Function::createFromHostFunction(
       rt,
@@ -10832,6 +10905,19 @@ NativeVeloqrs::NativeVeloqrs(
                 ->cpp_uniffi_veloqrs_fn_method_settingsmanager_set_backup_scope(
                     rt, thisVal, args, count);
           });
+  props["ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_notification_"
+        "preferences"] = jsi::Function::createFromHostFunction(
+      rt,
+      jsi::PropNameID::forAscii(rt,
+                                "ubrn_uniffi_veloqrs_fn_method_settingsmanager_"
+                                "set_notification_preferences"),
+      2,
+      [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+             const jsi::Value *args, size_t count) -> jsi::Value {
+        return this
+            ->cpp_uniffi_veloqrs_fn_method_settingsmanager_set_notification_preferences(
+                rt, thisVal, args, count);
+      });
   props["ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_notification_"
         "templates"] = jsi::Function::createFromHostFunction(
       rt,
@@ -12291,6 +12377,17 @@ NativeVeloqrs::NativeVeloqrs(
             return this->cpp_uniffi_veloqrs_fn_func_take_quarantine_report(
                 rt, thisVal, args, count);
           });
+  props["ubrn_uniffi_veloqrs_fn_func_compare_starts"] =
+      jsi::Function::createFromHostFunction(
+          rt,
+          jsi::PropNameID::forAscii(
+              rt, "ubrn_uniffi_veloqrs_fn_func_compare_starts"),
+          1,
+          [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+                 const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_veloqrs_fn_func_compare_starts(rt, thisVal,
+                                                                   args, count);
+          });
   props["ubrn_ffi_veloqrs_rust_future_poll_u8"] =
       jsi::Function::createFromHostFunction(
           rt,
@@ -13180,6 +13277,17 @@ NativeVeloqrs::NativeVeloqrs(
                 ->cpp_uniffi_veloqrs_checksum_func_take_quarantine_report(
                     rt, thisVal, args, count);
           });
+  props["ubrn_uniffi_veloqrs_checksum_func_compare_starts"] =
+      jsi::Function::createFromHostFunction(
+          rt,
+          jsi::PropNameID::forAscii(
+              rt, "ubrn_uniffi_veloqrs_checksum_func_compare_starts"),
+          0,
+          [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+                 const jsi::Value *args, size_t count) -> jsi::Value {
+            return this->cpp_uniffi_veloqrs_checksum_func_compare_starts(
+                rt, thisVal, args, count);
+          });
   props["ubrn_uniffi_veloqrs_checksum_method_syncmanager_bodies_stored"] =
       jsi::Function::createFromHostFunction(
           rt,
@@ -14066,6 +14174,18 @@ NativeVeloqrs::NativeVeloqrs(
              const jsi::Value *args, size_t count) -> jsi::Value {
         return this
             ->cpp_uniffi_veloqrs_checksum_method_activitymanager_replace_calendar_events(
+                rt, thisVal, args, count);
+      });
+  props["ubrn_uniffi_veloqrs_checksum_method_activitymanager_resolve_terrain_"
+        "pose"] = jsi::Function::createFromHostFunction(
+      rt,
+      jsi::PropNameID::forAscii(rt, "ubrn_uniffi_veloqrs_checksum_method_"
+                                    "activitymanager_resolve_terrain_pose"),
+      0,
+      [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+             const jsi::Value *args, size_t count) -> jsi::Value {
+        return this
+            ->cpp_uniffi_veloqrs_checksum_method_activitymanager_resolve_terrain_pose(
                 rt, thisVal, args, count);
       });
   props["ubrn_uniffi_veloqrs_checksum_method_activitymanager_save_"
@@ -16629,6 +16749,19 @@ NativeVeloqrs::NativeVeloqrs(
             ->cpp_uniffi_veloqrs_checksum_method_settingsmanager_account_screen_data(
                 rt, thisVal, args, count);
       });
+  props["ubrn_uniffi_veloqrs_checksum_method_settingsmanager_acknowledge_"
+        "fitness_source_change"] = jsi::Function::createFromHostFunction(
+      rt,
+      jsi::PropNameID::forAscii(
+          rt, "ubrn_uniffi_veloqrs_checksum_method_settingsmanager_acknowledge_"
+              "fitness_source_change"),
+      0,
+      [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+             const jsi::Value *args, size_t count) -> jsi::Value {
+        return this
+            ->cpp_uniffi_veloqrs_checksum_method_settingsmanager_acknowledge_fitness_source_change(
+                rt, thisVal, args, count);
+      });
   props["ubrn_uniffi_veloqrs_checksum_method_settingsmanager_add_library_"
         "source"] = jsi::Function::createFromHostFunction(
       rt,
@@ -16641,16 +16774,17 @@ NativeVeloqrs::NativeVeloqrs(
             ->cpp_uniffi_veloqrs_checksum_method_settingsmanager_add_library_source(
                 rt, thisVal, args, count);
       });
-  props["ubrn_uniffi_veloqrs_checksum_method_settingsmanager_background_jobs_"
-        "data"] = jsi::Function::createFromHostFunction(
+  props["ubrn_uniffi_veloqrs_checksum_method_settingsmanager_apply_"
+        "notification_preset"] = jsi::Function::createFromHostFunction(
       rt,
-      jsi::PropNameID::forAscii(rt, "ubrn_uniffi_veloqrs_checksum_method_"
-                                    "settingsmanager_background_jobs_data"),
+      jsi::PropNameID::forAscii(rt,
+                                "ubrn_uniffi_veloqrs_checksum_method_"
+                                "settingsmanager_apply_notification_preset"),
       0,
       [this](jsi::Runtime &rt, const jsi::Value &thisVal,
              const jsi::Value *args, size_t count) -> jsi::Value {
         return this
-            ->cpp_uniffi_veloqrs_checksum_method_settingsmanager_background_jobs_data(
+            ->cpp_uniffi_veloqrs_checksum_method_settingsmanager_apply_notification_preset(
                 rt, thisVal, args, count);
       });
   props["ubrn_uniffi_veloqrs_checksum_method_settingsmanager_backup_screen_"
@@ -16990,6 +17124,30 @@ NativeVeloqrs::NativeVeloqrs(
                 ->cpp_uniffi_veloqrs_checksum_method_settingsmanager_library_state(
                     rt, thisVal, args, count);
           });
+  props["ubrn_uniffi_veloqrs_checksum_method_settingsmanager_notification_"
+        "preferences"] = jsi::Function::createFromHostFunction(
+      rt,
+      jsi::PropNameID::forAscii(rt, "ubrn_uniffi_veloqrs_checksum_method_"
+                                    "settingsmanager_notification_preferences"),
+      0,
+      [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+             const jsi::Value *args, size_t count) -> jsi::Value {
+        return this
+            ->cpp_uniffi_veloqrs_checksum_method_settingsmanager_notification_preferences(
+                rt, thisVal, args, count);
+      });
+  props["ubrn_uniffi_veloqrs_checksum_method_settingsmanager_notification_"
+        "types"] = jsi::Function::createFromHostFunction(
+      rt,
+      jsi::PropNameID::forAscii(rt, "ubrn_uniffi_veloqrs_checksum_method_"
+                                    "settingsmanager_notification_types"),
+      0,
+      [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+             const jsi::Value *args, size_t count) -> jsi::Value {
+        return this
+            ->cpp_uniffi_veloqrs_checksum_method_settingsmanager_notification_types(
+                rt, thisVal, args, count);
+      });
   props["ubrn_uniffi_veloqrs_checksum_method_settingsmanager_parse_equipment_"
         "setup_json"] = jsi::Function::createFromHostFunction(
       rt,
@@ -17109,6 +17267,19 @@ NativeVeloqrs::NativeVeloqrs(
              const jsi::Value *args, size_t count) -> jsi::Value {
         return this
             ->cpp_uniffi_veloqrs_checksum_method_settingsmanager_set_backup_scope(
+                rt, thisVal, args, count);
+      });
+  props["ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_notification_"
+        "preferences"] = jsi::Function::createFromHostFunction(
+      rt,
+      jsi::PropNameID::forAscii(rt,
+                                "ubrn_uniffi_veloqrs_checksum_method_"
+                                "settingsmanager_set_notification_preferences"),
+      0,
+      [this](jsi::Runtime &rt, const jsi::Value &thisVal,
+             const jsi::Value *args, size_t count) -> jsi::Value {
+        return this
+            ->cpp_uniffi_veloqrs_checksum_method_settingsmanager_set_notification_preferences(
                 rt, thisVal, args, count);
       });
   props["ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_notification_"
@@ -19689,8 +19860,7 @@ jsi::Value NativeVeloqrs::
                                                         args[0]),
       uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]),
       uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[2]),
-      uniffi_jsi::Bridging<int8_t>::fromJs(rt, callInvoker, args[3]),
-      uniffi_jsi::Bridging<int8_t>::fromJs(rt, callInvoker, args[4]), &status);
+      &status);
   uniffi::veloqrs::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status,
                                                         args[count - 1]);
 
@@ -20122,6 +20292,18 @@ jsi::Value NativeVeloqrs::
                                                         args[count - 1]);
 
   return jsi::Value::undefined();
+}
+jsi::Value NativeVeloqrs::
+    cpp_uniffi_veloqrs_fn_method_activitymanager_resolve_terrain_pose(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  auto value = uniffi_veloqrs_fn_method_activitymanager_resolve_terrain_pose(
+      uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
+                                                        args[0]),
+      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]));
+
+  return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker,
+                                                         value);
 }
 jsi::Value
 NativeVeloqrs::cpp_uniffi_veloqrs_fn_method_activitymanager_save_provisional(
@@ -21855,16 +22037,11 @@ NativeVeloqrs::cpp_uniffi_veloqrs_fn_method_mapmanager_get_screen_data(
   auto value = uniffi_veloqrs_fn_method_mapmanager_get_screen_data(
       uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
                                                         args[0]),
-      uniffi_jsi::Bridging<double>::fromJs(rt, callInvoker, args[1]),
-      uniffi_jsi::Bridging<double>::fromJs(rt, callInvoker, args[2]),
-      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[3]),
+      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]),
+      uniffi_jsi::Bridging<int8_t>::fromJs(rt, callInvoker, args[2]),
+      uniffi_jsi::Bridging<int8_t>::fromJs(rt, callInvoker, args[3]),
       uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[4]),
-      uniffi_jsi::Bridging<int8_t>::fromJs(rt, callInvoker, args[5]),
-      uniffi_jsi::Bridging<int8_t>::fromJs(rt, callInvoker, args[6]),
-      uniffi_jsi::Bridging<int8_t>::fromJs(rt, callInvoker, args[7]),
-      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[8]),
-      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[9]),
-      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[10]),
+      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[5]),
       &status);
   uniffi::veloqrs::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status,
                                                         args[count - 1]);
@@ -23838,6 +24015,21 @@ NativeVeloqrs::cpp_uniffi_veloqrs_fn_method_settingsmanager_account_screen_data(
 
   return uniffi::veloqrs::Bridging<RustBuffer>::toJs(rt, callInvoker, value);
 }
+jsi::Value NativeVeloqrs::
+    cpp_uniffi_veloqrs_fn_method_settingsmanager_acknowledge_fitness_source_change(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  RustCallStatus status =
+      uniffi::veloqrs::Bridging<RustCallStatus>::rustSuccess(rt);
+  uniffi_veloqrs_fn_method_settingsmanager_acknowledge_fitness_source_change(
+      uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
+                                                        args[0]),
+      &status);
+  uniffi::veloqrs::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status,
+                                                        args[count - 1]);
+
+  return jsi::Value::undefined();
+}
 jsi::Value
 NativeVeloqrs::cpp_uniffi_veloqrs_fn_method_settingsmanager_add_library_source(
     jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
@@ -23857,15 +24049,18 @@ NativeVeloqrs::cpp_uniffi_veloqrs_fn_method_settingsmanager_add_library_source(
   return uniffi::veloqrs::Bridging<RustBuffer>::toJs(rt, callInvoker, value);
 }
 jsi::Value NativeVeloqrs::
-    cpp_uniffi_veloqrs_fn_method_settingsmanager_background_jobs_data(
+    cpp_uniffi_veloqrs_fn_method_settingsmanager_apply_notification_preset(
         jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
         size_t count) {
   RustCallStatus status =
       uniffi::veloqrs::Bridging<RustCallStatus>::rustSuccess(rt);
-  auto value = uniffi_veloqrs_fn_method_settingsmanager_background_jobs_data(
-      uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
-                                                        args[0]),
-      &status);
+  auto value =
+      uniffi_veloqrs_fn_method_settingsmanager_apply_notification_preset(
+          uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
+                                                            args[0]),
+          uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker,
+                                                        args[1]),
+          &status);
   uniffi::veloqrs::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status,
                                                         args[count - 1]);
 
@@ -24324,6 +24519,37 @@ NativeVeloqrs::cpp_uniffi_veloqrs_fn_method_settingsmanager_library_state(
   return uniffi::veloqrs::Bridging<RustBuffer>::toJs(rt, callInvoker, value);
 }
 jsi::Value NativeVeloqrs::
+    cpp_uniffi_veloqrs_fn_method_settingsmanager_notification_preferences(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  RustCallStatus status =
+      uniffi::veloqrs::Bridging<RustCallStatus>::rustSuccess(rt);
+  auto value =
+      uniffi_veloqrs_fn_method_settingsmanager_notification_preferences(
+          uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
+                                                            args[0]),
+          &status);
+  uniffi::veloqrs::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status,
+                                                        args[count - 1]);
+
+  return uniffi::veloqrs::Bridging<RustBuffer>::toJs(rt, callInvoker, value);
+}
+jsi::Value
+NativeVeloqrs::cpp_uniffi_veloqrs_fn_method_settingsmanager_notification_types(
+    jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+    size_t count) {
+  RustCallStatus status =
+      uniffi::veloqrs::Bridging<RustCallStatus>::rustSuccess(rt);
+  auto value = uniffi_veloqrs_fn_method_settingsmanager_notification_types(
+      uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
+                                                        args[0]),
+      &status);
+  uniffi::veloqrs::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status,
+                                                        args[count - 1]);
+
+  return uniffi::veloqrs::Bridging<RustBuffer>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeVeloqrs::
     cpp_uniffi_veloqrs_fn_method_settingsmanager_parse_equipment_setup_json(
         jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
         size_t count) {
@@ -24481,6 +24707,24 @@ NativeVeloqrs::cpp_uniffi_veloqrs_fn_method_settingsmanager_set_backup_scope(
                                                         args[count - 1]);
 
   return jsi::Value::undefined();
+}
+jsi::Value NativeVeloqrs::
+    cpp_uniffi_veloqrs_fn_method_settingsmanager_set_notification_preferences(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  RustCallStatus status =
+      uniffi::veloqrs::Bridging<RustCallStatus>::rustSuccess(rt);
+  auto value =
+      uniffi_veloqrs_fn_method_settingsmanager_set_notification_preferences(
+          uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
+                                                            args[0]),
+          uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker,
+                                                        args[1]),
+          &status);
+  uniffi::veloqrs::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status,
+                                                        args[count - 1]);
+
+  return uniffi::veloqrs::Bridging<RustBuffer>::toJs(rt, callInvoker, value);
 }
 jsi::Value NativeVeloqrs::
     cpp_uniffi_veloqrs_fn_method_settingsmanager_set_notification_templates(
@@ -26318,6 +26562,19 @@ jsi::Value NativeVeloqrs::cpp_uniffi_veloqrs_fn_func_take_quarantine_report(
 
   return uniffi::veloqrs::Bridging<RustBuffer>::toJs(rt, callInvoker, value);
 }
+jsi::Value NativeVeloqrs::cpp_uniffi_veloqrs_fn_func_compare_starts(
+    jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+    size_t count) {
+  RustCallStatus status =
+      uniffi::veloqrs::Bridging<RustCallStatus>::rustSuccess(rt);
+  auto value = uniffi_veloqrs_fn_func_compare_starts(
+      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[0]),
+      &status);
+  uniffi::veloqrs::Bridging<RustCallStatus>::copyIntoJs(rt, callInvoker, status,
+                                                        args[count - 1]);
+
+  return uniffi::veloqrs::Bridging<RustBuffer>::toJs(rt, callInvoker, value);
+}
 jsi::Value NativeVeloqrs::cpp_ffi_veloqrs_rust_future_poll_u8(
     jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
     size_t count) {
@@ -27095,6 +27352,13 @@ NativeVeloqrs::cpp_uniffi_veloqrs_checksum_func_take_quarantine_report(
 
   return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
 }
+jsi::Value NativeVeloqrs::cpp_uniffi_veloqrs_checksum_func_compare_starts(
+    jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+    size_t count) {
+  auto value = uniffi_veloqrs_checksum_func_compare_starts();
+
+  return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
 jsi::Value
 NativeVeloqrs::cpp_uniffi_veloqrs_checksum_method_syncmanager_bodies_stored(
     jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
@@ -27699,6 +27963,15 @@ jsi::Value NativeVeloqrs::
         size_t count) {
   auto value =
       uniffi_veloqrs_checksum_method_activitymanager_replace_calendar_events();
+
+  return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeVeloqrs::
+    cpp_uniffi_veloqrs_checksum_method_activitymanager_resolve_terrain_pose(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  auto value =
+      uniffi_veloqrs_checksum_method_activitymanager_resolve_terrain_pose();
 
   return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
 }
@@ -29459,6 +29732,15 @@ jsi::Value NativeVeloqrs::
   return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
 }
 jsi::Value NativeVeloqrs::
+    cpp_uniffi_veloqrs_checksum_method_settingsmanager_acknowledge_fitness_source_change(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  auto value =
+      uniffi_veloqrs_checksum_method_settingsmanager_acknowledge_fitness_source_change();
+
+  return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeVeloqrs::
     cpp_uniffi_veloqrs_checksum_method_settingsmanager_add_library_source(
         jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
         size_t count) {
@@ -29468,11 +29750,11 @@ jsi::Value NativeVeloqrs::
   return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
 }
 jsi::Value NativeVeloqrs::
-    cpp_uniffi_veloqrs_checksum_method_settingsmanager_background_jobs_data(
+    cpp_uniffi_veloqrs_checksum_method_settingsmanager_apply_notification_preset(
         jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
         size_t count) {
   auto value =
-      uniffi_veloqrs_checksum_method_settingsmanager_background_jobs_data();
+      uniffi_veloqrs_checksum_method_settingsmanager_apply_notification_preset();
 
   return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
 }
@@ -29718,6 +30000,24 @@ NativeVeloqrs::cpp_uniffi_veloqrs_checksum_method_settingsmanager_library_state(
   return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
 }
 jsi::Value NativeVeloqrs::
+    cpp_uniffi_veloqrs_checksum_method_settingsmanager_notification_preferences(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  auto value =
+      uniffi_veloqrs_checksum_method_settingsmanager_notification_preferences();
+
+  return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeVeloqrs::
+    cpp_uniffi_veloqrs_checksum_method_settingsmanager_notification_types(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  auto value =
+      uniffi_veloqrs_checksum_method_settingsmanager_notification_types();
+
+  return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeVeloqrs::
     cpp_uniffi_veloqrs_checksum_method_settingsmanager_parse_equipment_setup_json(
         jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
         size_t count) {
@@ -29801,6 +30101,15 @@ jsi::Value NativeVeloqrs::
         size_t count) {
   auto value =
       uniffi_veloqrs_checksum_method_settingsmanager_set_backup_scope();
+
+  return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
+}
+jsi::Value NativeVeloqrs::
+    cpp_uniffi_veloqrs_checksum_method_settingsmanager_set_notification_preferences(
+        jsi::Runtime &rt, const jsi::Value &thisVal, const jsi::Value *args,
+        size_t count) {
+  auto value =
+      uniffi_veloqrs_checksum_method_settingsmanager_set_notification_preferences();
 
   return uniffi_jsi::Bridging<uint16_t>::toJs(rt, callInvoker, value);
 }

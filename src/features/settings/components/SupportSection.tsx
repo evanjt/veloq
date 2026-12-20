@@ -83,8 +83,8 @@ export function SupportSection() {
           {offersTip && !isAvailable && !purchaseSuccess ? (
             <ActionLinkRow
               testID="support-sponsor-button"
-              icon="wrench-outline"
-              label={t('support.tipTitle')}
+              icon="github"
+              label={t('support.sponsorGitHub')}
               onPress={() => {
                 if (sponsorUrl) void openExternal(sponsorUrl);
               }}

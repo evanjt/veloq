@@ -285,7 +285,7 @@ describeWithChromium('the connect page shell in a headless Chromium', () => {
       await connect.evaluate(`document.querySelector('#account-menu #forget').click()`);
       await connect.until(`document.querySelector('.mantine-Modal-content') !== null`);
       await clickButton('Unlink');
-      await connect.until(`document.querySelector('#pair #code') !== null`, TIMEOUT_MS);
+      await connect.until(`document.querySelector('#pair #code') !== null`);
     },
     TIMEOUT_MS
   );
@@ -399,7 +399,7 @@ describeWithChromium('data table cells on a desktop window of 1280 by 800', () =
         await connect.evaluate<number>(
           `document.querySelector('#map-list tbody tr').getBoundingClientRect().height`
         )
-      ).toBe(32);
+      ).toBe(28);
     },
     TIMEOUT_MS
   );

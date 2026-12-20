@@ -93,6 +93,11 @@ jest.mock('@/shared/storage', () =>
         const AsyncStorage = require('@react-native-async-storage/async-storage');
         await AsyncStorage.setItem(key, value);
       }),
+      setSettingThroughEngine: jest.fn().mockImplementation(async (key: string, value: string) => {
+        const AsyncStorage = require('@react-native-async-storage/async-storage');
+        await AsyncStorage.setItem(key, value);
+        return true;
+      }),
       removeSetting: jest.fn().mockImplementation(async (key: string) => {
         const AsyncStorage = require('@react-native-async-storage/async-storage');
         await AsyncStorage.removeItem(key);
@@ -107,6 +112,11 @@ jest.mock('@/shared/storage', () =>
       setSetting: jest.fn().mockImplementation(async (key: string, value: string) => {
         const AsyncStorage = require('@react-native-async-storage/async-storage');
         await AsyncStorage.setItem(key, value);
+      }),
+      setSettingThroughEngine: jest.fn().mockImplementation(async (key: string, value: string) => {
+        const AsyncStorage = require('@react-native-async-storage/async-storage');
+        await AsyncStorage.setItem(key, value);
+        return true;
       }),
       removeSetting: jest.fn().mockResolvedValue(undefined),
       rememberStoredActivityCount: jest.fn().mockResolvedValue(undefined),
@@ -384,6 +394,10 @@ jest.mock('@/shared/storage/settingsStorage', () =>
         getSetting: jest.fn(async (key: string) => mockSettings.get(key) ?? null),
         setSetting: jest.fn(async (key: string, value: string) => {
           mockSettings.set(key, value);
+        }),
+        setSettingThroughEngine: jest.fn(async (key: string, value: string) => {
+          mockSettings.set(key, value);
+          return true;
         }),
         removeSetting: jest.fn(async (key: string) => {
           mockSettings.delete(key);
@@ -1009,7 +1023,8 @@ const DEVICE_WRITES: DeviceWrite[] = [
   // Maps.
   {
     confirm: [],
-    where: 'Documents/terrain_previews/ and the terrain-preview-order key',
+    where:
+      'Documents/terrain_previews/ and the terrain-preview-order and terrain-preview-poses keys',
     writers: [
       'src/features/maps/lib/storage/terrainPreviewCache.ts',
       'src/shared/storage/terrainPreviewRoot.ts',
@@ -1017,7 +1032,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
     holds: "pictures of the athlete's activities, keyed by activity id",
     wiped: {
       files: ['file:///docs/terrain_previews/i1.jpg'],
-      storage: ['terrain-preview-order'],
+      storage: ['terrain-preview-order', 'terrain-preview-poses'],
     },
   },
   {
@@ -1328,6 +1343,25 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: [],
+    where:
+      'the background Garmin check on Android: its WorkManager schedule and the veloq-garmin-check preferences',
+    writers: [
+      'modules/veloqrs/android/src/main/java/com/veloq/GarminCheckWorker.kt',
+      'modules/veloqrs/android/src/main/java/com/veloq/GarminTokenStore.kt',
+    ],
+    holds:
+      'a Garmin token good for a day, encrypted under a keystore key, with a digest of the key it was exchanged for',
+    wiped: { pushJobs: true },
+  },
+  {
+    confirm: [],
+    where: 'the Garmin token the background check keeps in the keychain on iOS',
+    writers: ['modules/veloq-widget/ios/VeloqGarminCheck.swift'],
+    holds: 'a Garmin token good for a day, with a digest of the key it was exchanged for',
+    kept: 'it is handed back only for the key it came from, which the wipe deletes, and the next background task deletes it when it finds no key',
+  },
+  {
+    confirm: [],
     where: 'veloq-insights-fingerprint',
     writers: [
       'src/features/insights/lib/insightFingerprint.ts',
@@ -1379,6 +1413,21 @@ const DEVICE_WRITES: DeviceWrite[] = [
     writers: ['src/features/auth/lib/oauth.ts'],
     holds: 'the state and PKCE verifier of a sign-in waiting on the browser',
     kept: 'it holds no athlete data, the callback spends it before the sign-in wipes anything, and it is refused ten minutes after the start',
+  },
+  {
+    confirm: [],
+    where: 'veloq_push_release_key in SecureStore',
+    writers: ['src/features/settings/lib/notifications/pushReleaseKey.ts'],
+    holds:
+      "a random 32-byte key and no athlete data, which proves this device's own push registration to the worker",
+    kept: 'it can only remove this device token from the server, a pending unregister for the athlete before the wipe needs it, and the next registration stores it for whoever signs in',
+  },
+  {
+    confirm: [],
+    where: 'pending_garmin_setup in AsyncStorage',
+    writers: ['src/shared/app/pendingGarminSetup.ts'],
+    holds: 'one flag: the athlete chose to set up intervals.icu and a Garmin key together',
+    kept: 'it holds no athlete data, the key sheet clears it when it is connected or skipped, and it opens only for an intervals.icu sign-in',
   },
   {
     confirm: [],

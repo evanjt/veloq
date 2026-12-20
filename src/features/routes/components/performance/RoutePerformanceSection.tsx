@@ -20,7 +20,7 @@ import { useRoutePerformances } from '@/features/routes/hooks/useRoutePerformanc
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import { useRouteDetailPerformance } from '@/features/routes/hooks/useSectionDetailData';
 import { useSectionChartData } from '@/features/routes/hooks/useSectionChartData';
-import { formatDuration } from '@/shared/format/format';
+import { formatDuration, formatDurationDelta } from '@/shared/format/format';
 import {
   colors,
   darkColors,
@@ -48,6 +48,8 @@ interface RoutePerformanceSectionProps {
   improvementSeconds?: number | null;
   /** Seconds this activity was off the route best, from the same highlight the feed card reads. */
   gapToBestSeconds?: number | null;
+  /** Seconds this activity beat its usual time by, from the same highlight the push states. */
+  usualGapSeconds?: number | null;
   /** The groups the activity detail read holds for this activity. */
   routeGroups: readonly EngineRouteGroup[];
 }
@@ -57,6 +59,7 @@ export function RoutePerformanceSection({
   activityType,
   improvementSeconds = null,
   gapToBestSeconds = null,
+  usualGapSeconds = null,
   routeGroups,
 }: RoutePerformanceSectionProps) {
   const { t } = useTranslation();
@@ -146,12 +149,24 @@ export function RoutePerformanceSection({
       : null;
   const isCurrentBest = !!currentDirectionBest && isRecord;
   const standingText = formatRouteStanding(standing, t);
+  const usualText =
+    usualGapSeconds !== null && Math.round(usualGapSeconds) > 0
+      ? (t('routes.fasterThanUsual', { delta: formatDurationDelta(usualGapSeconds) }) as string)
+      : null;
 
   return (
     <View style={styles.frame}>
       {standingText ? (
         <Text testID="route-standing" style={[styles.standing, isDark && styles.textLight]}>
           {standingText}
+        </Text>
+      ) : null}
+      {usualText ? (
+        <Text
+          testID="route-faster-than-usual"
+          style={[styles.standing, isDark && styles.textLight]}
+        >
+          {usualText}
         </Text>
       ) : null}
       <Card variant="flat" padding="none">

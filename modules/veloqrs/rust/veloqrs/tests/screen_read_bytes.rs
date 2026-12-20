@@ -24,8 +24,7 @@ use veloqrs::{
     ActivityMetrics, FfiActivityBodiesQuery, FfiActivityDetailData, FfiBestEffortsData,
     FfiFeedCardsPage, FfiFitnessScreenData, FfiFitnessScreenWindows, FfiMapScreenData,
     FfiRouteDetailData, FfiRoutesScreenData, FfiRoutesScreenQuery, FfiSectionDetailData,
-    FfiSectionPerformanceData, FfiStartupData, FfiTimestampRange, MapDistanceBand,
-    PersistentEngine, UniFfiTag,
+    FfiSectionPerformanceData, FfiStartupData, FfiTimestampRange, PersistentEngine, UniFfiTag,
 };
 
 // ------------------------------------------------------------ allocator
@@ -245,6 +244,8 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         exercise_groups => |v: &FfiActivityDetailData| v.exercise_groups.len(),
         strength_record,
         fitness_impact,
+        fitness_step,
+        notification_claim,
         activity_count,
         has_gps_track,
         has_samples,
@@ -283,6 +284,7 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         edits,
         labels => |v: &FfiActivityDetailData| v.labels.len(),
         imagery_sharp,
+        terrain_pose,
         figures_origin,
         figures_computed_here,
         zones_origin,
@@ -381,6 +383,7 @@ fn map_screen(v: FfiMapScreenData) -> Lowered {
         },
         empty_reason,
         unmapped,
+        heatmap_token,
     )
 }
 
@@ -399,6 +402,13 @@ fn routes_screen(v: FfiRoutesScreenData) -> Lowered {
         groups_hold,
         filtered_group_count,
         filtered_section_count,
+        section_length_min_m,
+        section_length_max_m,
+        route_length_min_m,
+        route_length_max_m,
+        route_usual_time_min_s,
+        route_usual_time_max_s,
+        route_sport_families,
         unaccepted_auto_count,
         accepted_auto_count,
         custom_count,
@@ -448,6 +458,7 @@ fn fitness(v: FfiFitnessScreenData) -> Lowered {
         counted_imports,
         uncounted_imports,
         figures_withheld,
+        fitness_source_change,
         veloq_scored_rides,
         served_rides,
     )
@@ -498,14 +509,12 @@ type Read = fn(&PersistentEngine, &Ids) -> Lowered;
 
 fn map(engine: &PersistentEngine, route_lines: bool, sections: bool) -> FfiMapScreenData {
     engine.map_screen_data(
-        NOW - 365 * DAY,
-        NOW,
-        vec![],
-        MapDistanceBand::All,
-        true,
+        &veloqrs::FfiMapFilter {
+            is_metric: true,
+            ..veloqrs::FfiMapFilter::window(NOW - 365 * DAY, NOW)
+        },
         route_lines,
         sections,
-        String::new(),
     )
 }
 

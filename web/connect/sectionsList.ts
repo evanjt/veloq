@@ -125,6 +125,16 @@ export function queryOf(view: SectionsView, at = 0): Query {
       recentRecordMinOutings: view.recent > 0 ? insightsParamsFor(true).recentPrMinOutings : 0,
       onlyWellnessLinks: false,
       markWellnessLinks: false,
+      trendFilter: 0,
+      minAwayM: null,
+      maxAwayM: null,
+      minLengthM: null,
+      maxLengthM: null,
+      maxDaysSinceLast: null,
+      minClimbM: null,
+      maxClimbM: null,
+      minGradePercent: null,
+      maxGradePercent: null,
     },
   };
 }

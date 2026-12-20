@@ -599,6 +599,11 @@ export const FACTS: FactSpec[] = [
     tsExport('SMART_3D_MIN_RELIEF_M')
   ),
   moduleFact(
+    'maps.smartReliefParts',
+    'src/features/maps/lib/cameraAngle.ts',
+    tsExport('SMART_3D_RELIEF_PARTS')
+  ),
+  moduleFact(
     'maps.tileBudgetDefaultMb',
     'src/features/maps/lib/tileCacheBudget.ts',
     tsExport('DEFAULT_TILE_CACHE_BUDGET_MB')
@@ -1109,6 +1114,18 @@ export const FACTS: FactSpec[] = [
     'recording.notificationPlaceMax',
     `${ENGINE}/notifications.rs`,
     rustConst('MAX_PLACE_NAME')
+  ),
+  textFact(
+    'recording.newSectionMinutes',
+    `${ENGINE}/notifications.rs`,
+    rustConst('NEW_SECTION_WINDOW_SECS'),
+    { times: 1 / 60 }
+  ),
+  textFact(
+    'recording.notificationUsualDeadbandPercent',
+    `${ENGINE}/persistence/sections/ranking.rs`,
+    rustConst('TREND_DEADBAND'),
+    { times: 100 }
   ),
   textFact(
     'recording.notificationFtpWatts',

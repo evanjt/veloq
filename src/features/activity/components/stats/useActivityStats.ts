@@ -26,11 +26,12 @@ import { ABSENT } from '@/shared/format/absent';
 import { METRIC_PRESENTATION } from '@/shared/format/metricPresentation';
 import { figuresWorkedOutHere } from './figureOrigin';
 import { cadenceUnitLabel } from '@/features/activity/lib/cadenceUnit';
-import { loadStatGroups } from '@/features/activity/lib/loadStatDetails';
+import { loadStatGroups, needsIntervalsRow } from '@/features/activity/lib/loadStatDetails';
 import { toActivityType, type WellnessData } from '@/types';
 import {
   FfiMaxHrSource,
   type ActivityFitnessImpact,
+  type ActivityFitnessStep,
   type FfiActivityHeldBack,
   type ActivityRecord,
   type ActivitySummary,
@@ -73,6 +74,12 @@ interface UseActivityStatsOptions {
    */
   maxHrSource?: FfiMaxHrSource | undefined;
   fitnessImpact?: ActivityFitnessImpact | null | undefined;
+  /**
+   * The eFTP step the ride caused, from the detail screen read: the figures the
+   * push states. The power card's context line states it; without one it names
+   * the maximum power.
+   */
+  fitnessStep?: ActivityFitnessStep | null | undefined;
   /** Tile coverage against earlier activities; the card is left out without it. */
   newGround?: ActivityNewGround | undefined;
   /**
@@ -103,6 +110,11 @@ interface UseActivityStatsResult {
   stats: StatDetail[];
 }
 
+/** A power change with its sign, in the unit system the card uses. */
+function signedPower(change: number): string {
+  return `${change < 0 ? '-' : '+'}${formatPower(Math.abs(change))}`;
+}
+
 export function useActivityStats({
   activity,
   wellness,
@@ -110,6 +122,7 @@ export function useActivityStats({
   maxHR,
   maxHrSource,
   fitnessImpact,
+  fitnessStep,
   newGround,
   summary,
   heldBack,
@@ -129,7 +142,6 @@ export function useActivityStats({
     const result: StatDetail[] = [];
     const held = heldBack != null;
     const loadServed = !held && activity.trainingLoad != null && activity.trainingLoad > 0;
-    const needsIntervals = t('activity.stats.needsIntervals');
 
     // Training Load with context. A held ride has no load to show, so it draws no
     // tile; the notice on the ride says it is not shared.
@@ -312,7 +324,7 @@ export function useActivityStats({
                 }),
               }
             : unserved
-              ? { label: t('activity.stats.hrRecovery'), value: needsIntervals }
+              ? needsIntervalsRow(t('activity.stats.hrRecovery'), t)
               : null,
           wellness?.restingHR
             ? {
@@ -438,7 +450,7 @@ export function useActivityStats({
                 value: formatSpeed(activity.windSpeed, isMetric),
               }
             : unserved && !activity.hasWeather
-              ? { label: t('activity.stats.conditions'), value: needsIntervals }
+              ? needsIntervalsRow(t('activity.stats.conditions'), t)
               : null,
         ].filter(Boolean) as { label: string; value: string }[],
       });
@@ -452,7 +464,7 @@ export function useActivityStats({
         value: ABSENT,
         icon: 'weather-partly-cloudy',
         explanation: t(METRIC_EXPLANATION_KEYS['Conditions'] as never),
-        details: [{ label: t('activity.stats.conditions'), value: needsIntervals }],
+        details: [needsIntervalsRow(t('activity.stats.conditions'), t)],
       });
     }
 
@@ -468,8 +480,11 @@ export function useActivityStats({
         unit: t('units.watts'),
         icon: METRIC_PRESENTATION.power.icon,
         stream: 'power',
-        context: eftp
-          ? t('activity.stats.eftpContext', { value: formatPower(eftp) })
+        context: fitnessStep
+          ? t('activity.stats.eftpStepContext', {
+              after: formatPower(fitnessStep.after),
+              change: signedPower(fitnessStep.after - fitnessStep.before),
+            })
           : activity.maxPower
             ? t('activity.stats.max', { value: formatPower(activity.maxPower) })
             : undefined,
@@ -523,6 +538,7 @@ export function useActivityStats({
     activity,
     wellness,
     fitnessImpact,
+    fitnessStep,
     newGround,
     summary,
     heldBack,

@@ -77,8 +77,7 @@
       "versionMismatch": "No se pudieron abrir estos datos. Siguen en tu dispositivo: pedí ayuda en el foro desde Configuración."
     }
   },
-  "feed": {
-  },
+  "feed": {},
   "fitness": {
     "fitnessCTL": "Condición física (CTL)",
     "noData": "Sin datos de condición física"

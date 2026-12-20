@@ -119,6 +119,10 @@ export { PLOT_LABEL_KEYS } from './lib/performancePanel';
 export {
   DEFAULT_SECTION_HIDE_FLAGS,
   groupSortFor,
+  narrowingSortAfterWithin,
+  NO_NARROWING,
+  type Narrowing,
+  routeFiltersFor,
   sectionCountsOf,
   sectionFiltersFor,
   type SectionHideFlags,

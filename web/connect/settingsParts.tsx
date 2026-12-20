@@ -7,9 +7,13 @@ import { useTranslation } from 'react-i18next';
 import { groupedNumber, localDateTime, megabytes as megabytesOf } from './format';
 import { EXPORT_HREF } from './library';
 import {
+  detectionOwed,
+  downloadsHold,
   holdKey,
   jobKey,
+  lastRuns,
   libraryCell,
+  type JobRun,
   outcomeKey,
   reasonKey,
   stepKey,
@@ -131,11 +135,7 @@ function YearTable({ library }: { library: FfiLibraryStatus }) {
 }
 
 /** One row a background job: its last run and what it did. */
-function JobsTable({
-  runs,
-}: {
-  runs: NonNullable<SettingsReads['status.backgroundJobs']>['runs'];
-}) {
+function JobsTable({ runs }: { runs: JobRun[] }) {
   const { t } = useTranslation();
   if (runs.length === 0) return null;
   const columns = [
@@ -190,10 +190,13 @@ export function LibraryStatus({ reads }: { reads: Readonly<SettingsReads> }) {
   const library = useRead('status.library', { unused: null });
   const coverage = reads['status.coverage'];
   const cache = reads['status.cache'];
-  const jobs = reads['status.backgroundJobs'];
+  const jobs = reads['status.jobsList'];
+  const runs = jobs ? lastRuns(jobs.rows) : [];
+  const awaiting = jobs ? detectionOwed(jobs.rows) : null;
+  const holdOf = jobs ? downloadsHold(jobs.rows) : null;
   const sync = reads['status.sync'];
-  const held = jobs?.downloadsHeldUntilMs ?? null;
-  const cause = jobs?.downloadsHeldCause ? holdKey(jobs.downloadsHeldCause) : null;
+  const held = holdOf?.untilMs ?? null;
+  const cause = holdOf ? holdKey(holdOf.cause) : null;
   return (
     <>
       {sync ? <SyncLines sync={sync} /> : null}
@@ -215,11 +218,7 @@ export function LibraryStatus({ reads }: { reads: Readonly<SettingsReads> }) {
           [t('connectPage.settings.streamCache'), cache ? megabytes(cache.streamStoreBytes) : null],
           [
             t('connectPage.libraryStatus.detectionAwaiting'),
-            jobs?.detectionAwaiting == null ? null : String(jobs.detectionAwaiting),
-          ],
-          [
-            t('connectPage.libraryStatus.streamDays'),
-            jobs?.streamDaysToFinish == null ? null : String(jobs.streamDaysToFinish),
+            awaiting === null ? null : String(awaiting),
           ],
           [
             t('connectPage.libraryStatus.downloadsHeld'),
@@ -253,10 +252,10 @@ export function LibraryStatus({ reads }: { reads: Readonly<SettingsReads> }) {
           onRetry={library.retry}
         />
       ) : null}
-      {jobs && jobs.runs.length > 0 ? (
+      {runs.length > 0 ? (
         <>
           <h3 className="panel-title">{t('connectPage.libraryStatus.jobs')}</h3>
-          <JobsTable runs={jobs.runs} />
+          <JobsTable runs={runs} />
         </>
       ) : null}
     </>

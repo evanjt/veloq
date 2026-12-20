@@ -1044,9 +1044,35 @@ describe('useActivityStats', () => {
             ...figureRows(s).map((d) => d.value),
           ]);
           expect(texts.filter((text) => /\dW\b/.test(text))).toEqual([]);
-          expect(card('Power').context).toBe("This activity's eFTP 262 W");
+          expect(card('Power').context).toBe('Max 812 W');
           expect(row('Power', 'Average')).toBe('245 W');
           expect(row('Power', 'Max')).toBe('812 W');
+        });
+
+        it('states the eFTP step the push states in the context line, not the activity estimate', () => {
+          const { result } = renderHook(() =>
+            useActivityStats({
+              activity: activityRecord({ ...ride, eftp: 231 }),
+              isMetric: true,
+              maxHR: 190,
+              fitnessStep: { before: 256, after: 262, unit: 'W' },
+            })
+          );
+          const power = result.current.stats.find((s) => s.title === 'Power');
+          expect(power?.context).toBe('eFTP 262 W (+6 W)');
+        });
+
+        it('states a fall in the eFTP step with its sign', () => {
+          const { result } = renderHook(() =>
+            useActivityStats({
+              activity: activityRecord(ride),
+              isMetric: true,
+              maxHR: 190,
+              fitnessStep: { before: 268, after: 262, unit: 'W' },
+            })
+          );
+          const power = result.current.stats.find((s) => s.title === 'Power');
+          expect(power?.context).toBe('eFTP 262 W (-6 W)');
         });
 
         it('reads the maximum power in the context line when there is no estimate', () => {
@@ -2158,14 +2184,17 @@ describe('useActivityStats', () => {
             expect(figureRows(load)).toContainEqual({
               label: i18n.t('activity.stats.strain'),
               value: needs(),
+              needsIntervals: true,
             });
             expect(heart?.details).toContainEqual({
               label: i18n.t('activity.stats.hrRecovery'),
               value: needs(),
+              needsIntervals: true,
             });
             expect(conditions?.details).toContainEqual({
               label: i18n.t('activity.stats.conditions'),
               value: needs(),
+              needsIntervals: true,
             });
           }
         );
@@ -2180,6 +2209,7 @@ describe('useActivityStats', () => {
           expect(conditions?.details).toContainEqual({
             label: i18n.t('activity.stats.conditions'),
             value: needs(),
+            needsIntervals: true,
           });
         });
 

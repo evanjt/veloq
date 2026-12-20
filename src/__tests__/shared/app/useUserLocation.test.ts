@@ -14,6 +14,7 @@ import { act, renderHook, waitFor } from '@testing-library/react-native';
 import { Alert, AppState, Linking, type AlertButton } from 'react-native';
 import * as Location from 'expo-location';
 
+import { i18n } from '@/i18n';
 import {
   LOCATION_TTL_MS,
   fixIsStale,
@@ -216,5 +217,100 @@ describe('foreground fix ceiling', () => {
 
     expect(result.current.isLoading).toBe(false);
     expect(result.current.location).toBeNull();
+  });
+});
+
+describe('a held position after it expires or its permission goes', () => {
+  beforeEach(() => {
+    (Location.getLastKnownPositionAsync as jest.Mock).mockResolvedValue(null);
+  });
+
+  it('clears a held position when location permission is withdrawn', async () => {
+    (Location.getLastKnownPositionAsync as jest.Mock).mockResolvedValueOnce(fixAt(46.5, 6.6));
+    const { result } = await renderHook(() => useUserLocation());
+    await waitFor(() => expect(result.current.location).toEqual({ lat: 46.5, lng: 6.6 }));
+
+    (Location.getForegroundPermissionsAsync as jest.Mock).mockResolvedValue({
+      status: 'denied',
+      canAskAgain: true,
+    });
+    const listener = (AppState.addEventListener as jest.Mock).mock.calls.at(-1)?.[1];
+    await act(async () => {
+      listener('active');
+    });
+
+    await waitFor(() => expect(result.current.location).toBeNull());
+  });
+
+  it('keeps a held position with the time it was taken when a refresh finds no fix', async () => {
+    const takenAt = Date.now() - LOCATION_TTL_MS / 2;
+    (Location.getLastKnownPositionAsync as jest.Mock).mockResolvedValueOnce(
+      fixAt(46.5, 6.6, takenAt)
+    );
+    const { result } = await renderHook(() => useUserLocation());
+    await waitFor(() => expect(result.current.location).toEqual({ lat: 46.5, lng: 6.6 }));
+
+    const listener = (AppState.addEventListener as jest.Mock).mock.calls.at(-1)?.[1];
+    jest.spyOn(Date, 'now').mockReturnValue(takenAt + LOCATION_TTL_MS + 1);
+    (Location.getLastKnownPositionAsync as jest.Mock).mockResolvedValueOnce(null);
+    (Location.getCurrentPositionAsync as jest.Mock).mockRejectedValueOnce(new Error('no fix'));
+    await act(async () => {
+      listener('active');
+    });
+
+    expect(result.current.location).toEqual({ lat: 46.5, lng: 6.6 });
+    expect(result.current.locationAt).toBe(takenAt);
+    jest.spyOn(Date, 'now').mockRestore();
+  });
+
+  it('asks for a new fix when Nearby is chosen with a held one that has expired', async () => {
+    const takenAt = Date.now() - LOCATION_TTL_MS / 2;
+    (Location.getLastKnownPositionAsync as jest.Mock).mockResolvedValueOnce(
+      fixAt(46.5, 6.6, takenAt)
+    );
+    const { result } = await renderHook(() => useUserLocation());
+    await waitFor(() => expect(result.current.location).toEqual({ lat: 46.5, lng: 6.6 }));
+
+    jest.spyOn(Date, 'now').mockReturnValue(takenAt + LOCATION_TTL_MS + 1);
+    (Location.getCurrentPositionAsync as jest.Mock).mockResolvedValueOnce(fixAt(47.4, 8.5));
+    let got: unknown;
+    await act(async () => {
+      got = await result.current.requestPermission();
+    });
+
+    expect(got).toEqual({ lat: 47.4, lng: 8.5 });
+    expect(Location.getCurrentPositionAsync).toHaveBeenCalledTimes(1);
+    jest.spyOn(Date, 'now').mockRestore();
+  });
+
+  it('returns a fresh held position without asking for a fix', async () => {
+    (Location.getLastKnownPositionAsync as jest.Mock).mockResolvedValueOnce(fixAt(46.5, 6.6));
+    const { result } = await renderHook(() => useUserLocation());
+    await waitFor(() => expect(result.current.location).toEqual({ lat: 46.5, lng: 6.6 }));
+
+    let got: unknown;
+    await act(async () => {
+      got = await result.current.requestPermission();
+    });
+
+    expect(got).toEqual({ lat: 46.5, lng: 6.6 });
+    expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
+  });
+
+  it('says no position was found when permission is given and no fix comes', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+    (Location.getCurrentPositionAsync as jest.Mock).mockRejectedValueOnce(new Error('no fix'));
+    const { result } = await renderHook(() => useUserLocation());
+    let got: unknown;
+    await act(async () => {
+      got = await result.current.requestPermission();
+    });
+
+    expect(got).toBeNull();
+    expect(alert).toHaveBeenCalledWith(
+      i18n.t('permissionNotice.noPositionTitle'),
+      i18n.t('permissionNotice.noPosition')
+    );
+    alert.mockRestore();
   });
 });

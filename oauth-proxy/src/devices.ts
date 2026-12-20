@@ -8,6 +8,7 @@ import type { Env } from './env';
 import { jsonResponse, RATE_LIMIT_WINDOW_SECONDS } from './http';
 import { athleteKey, tokenOwnerKey } from './keys';
 import { limited } from './link/room';
+import { matchesStoredHash, secretHash } from './secrets';
 import { capTokenRows } from './tokenCap';
 
 export interface DeviceToken {
@@ -16,7 +17,35 @@ export interface DeviceToken {
   registeredAt: string;
   /** Registered with no credential, by a build from before device verification. */
   legacy?: boolean;
+  /**
+   * The SHA-256 of the release key the verified registration carried. The
+   * install keeps the key apart from its intervals.icu credential, so an
+   * unregister can still prove this row once a sign-out has deleted that.
+   */
+  releaseHash?: string;
 }
+
+/**
+ * The hash to store for a registration's release key, or undefined when it
+ * carried none worth storing. Only a verified registration stores one: a
+ * legacy row is removable with no credential already.
+ */
+async function releaseHashFor(releaseKey: unknown, legacy: boolean): Promise<string | undefined> {
+  if (legacy || typeof releaseKey !== 'string') return undefined;
+  const key = releaseKey.trim();
+  if (key.length < MIN_RELEASE_KEY_LENGTH || key.length > MAX_RELEASE_KEY_LENGTH) return undefined;
+  return secretHash(key);
+}
+
+/** Whether an unregister's release key is the one this row was registered with. */
+async function releasedBy(row: DeviceToken | null, releaseKey: unknown): Promise<boolean> {
+  if (!row?.releaseHash || typeof releaseKey !== 'string') return false;
+  return matchesStoredHash(releaseKey.trim(), row.releaseHash);
+}
+
+/** The app sends 32 random bytes in hex; anything far off that is not a key. */
+const MIN_RELEASE_KEY_LENGTH = 32;
+const MAX_RELEASE_KEY_LENGTH = 256;
 
 /**
  * Whether a stored row is legacy. A row stored before the flag existed came
@@ -130,6 +159,7 @@ export async function handleDeviceRegister(request: Request, env: Env): Promise<
       athleteId?: string;
       token?: string;
       platform?: string;
+      releaseKey?: unknown;
     };
 
     if (!body.athleteId || !body.token || !body.platform) {
@@ -151,6 +181,8 @@ export async function handleDeviceRegister(request: Request, env: Env): Promise<
         return deviceAuthRefusal(auth);
       }
     }
+
+    const releaseHash = await releaseHashFor(body.releaseKey, legacy);
 
     const ownerKey = tokenOwnerKey(body.token);
     const previousAthlete = await env.DEVICE_TOKENS.get(ownerKey);
@@ -180,6 +212,7 @@ export async function handleDeviceRegister(request: Request, env: Env): Promise<
       previousAthlete === body.athleteId &&
       stored.platform === body.platform &&
       isLegacy(stored) === legacy &&
+      stored.releaseHash === releaseHash &&
       Date.now() - Date.parse(stored.registeredAt) < DEVICE_TOKEN_RENEW_AFTER_MS
     ) {
       return jsonResponse({ success: true });
@@ -193,6 +226,7 @@ export async function handleDeviceRegister(request: Request, env: Env): Promise<
       registeredAt: new Date().toISOString(),
       legacy,
     };
+    if (releaseHash) entry.releaseHash = releaseHash;
 
     if (idx >= 0) {
       tokens[idx] = entry;
@@ -229,10 +263,13 @@ export async function handleDeviceRegister(request: Request, env: Env): Promise<
  * Unregister a device push token.
  * Called on logout or when user disables notifications, so it runs before the
  * credential is cleared.
- * Body: { athleteId: string, token: string }
- * Authorization: the caller's own intervals.icu credential, which has to
- * resolve to the athlete the body names. A request with none may remove a
- * legacy row only.
+ * Body: { athleteId: string, token: string, releaseKey?: string }
+ * A release key that hashes to the one the row was registered with proves the
+ * request on its own, with no intervals.icu lookup: it is how an unregister
+ * lands after a sign-out has deleted the credential. Otherwise the
+ * Authorization header has to carry the caller's own intervals.icu credential,
+ * which has to resolve to the athlete the body names, and a request with none
+ * may remove a legacy row only.
  */
 export async function handleDeviceUnregister(request: Request, env: Env): Promise<Response> {
   // Its own budget, so registrations that spent theirs still let the
@@ -244,23 +281,26 @@ export async function handleDeviceUnregister(request: Request, env: Env): Promis
     const body = (await request.json()) as {
       athleteId?: string;
       token?: string;
+      releaseKey?: unknown;
     };
 
     if (!body.athleteId || !body.token) {
       return jsonResponse({ error: 'Missing required fields' }, 400);
     }
 
-    if (carriesNoCredential(request)) {
-      const row = await findTokenRow(env, body.athleteId, body.token);
-      if (row && !isLegacy(row)) return missingCredential();
-    } else {
-      const auth = await authoriseDevice(
-        request.headers.get('Authorization'),
-        body.athleteId,
-        intervalsAthleteResolver()
-      );
-      if (!auth.ok) {
-        return deviceAuthRefusal(auth);
+    const row = await findTokenRow(env, body.athleteId, body.token);
+    if (!(await releasedBy(row, body.releaseKey))) {
+      if (carriesNoCredential(request)) {
+        if (row && !isLegacy(row)) return missingCredential();
+      } else {
+        const auth = await authoriseDevice(
+          request.headers.get('Authorization'),
+          body.athleteId,
+          intervalsAthleteResolver()
+        );
+        if (!auth.ok) {
+          return deviceAuthRefusal(auth);
+        }
       }
     }
 

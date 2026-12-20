@@ -1,14 +1,12 @@
 /**
  * The feed's filter panel, pinned above the list.
  *
- * Open, it holds the date presets as quick taps, a two-handle bar each for the
- * date, the distance and the duration over the library's own span, the sport
- * chips, and under a filter a footer stating how many activities it leaves. Collapsed,
- * it is one row naming what is set, each chip clearing its own filter and
- * reopening its bar on a tap, with the count on the right. Every filter is
- * additive, and the panel is nothing while none is set and it is shut. The
- * panel has no close control of its own: the feed's filter button shows and
- * hides it.
+ * Open, it is the sport glyph row over buttons for the date, the distance, the duration and the
+ * climb, one slider under them at a time, then the library's labels when it has any, and under a filter a footer stating how many activities it leaves. Collapsed, it is one row
+ * naming what is set, each chip clearing its own filter and reopening its slider on a tap, with
+ * the count on the right. Every filter is additive, and the panel is nothing while none is set
+ * and it is shut. The panel has no close control of its own: the search field in the header
+ * opens and closes it.
  */
 
 import React, { useCallback, useMemo, useState } from 'react';
@@ -18,52 +16,33 @@ import { useTranslation } from 'react-i18next';
 
 import { useMetricSystem, useTheme } from '@/shared/app';
 import {
+  climbRateValue,
+  formatClimbRate,
   formatDateSpan,
   formatDistance,
   formatDuration,
-  epochDayKeyUtc,
+  formatElevation,
 } from '@/shared/format/format';
-import { formatLocalDate } from '@/shared/time/localDay';
 import { Icon } from '@/shared/ui/Icon';
 import { IconButton, ToggleButton } from '@/shared/ui';
 import { Stack } from '@/shared/ui/Stack';
-import { RangeBar } from '@/shared/ui/RangeBar';
-import { addDaysToDay } from '@/shared/time/startDate';
 import { colors, controlHeight, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { useImportRunDay } from '../hooks/useImportRunDay';
 import { FEED_GROUP_LABELS, type FeedGroup } from '../lib/feedActivityGroups';
 import {
   feedFilterChips,
-  measureBounds,
-  numericRangeFor,
   type FeedFilter,
   type FeedFilterChip,
-  type MeasureBounds,
   type NumericRange,
 } from '../lib/feedFilter';
-import {
-  FEED_RANGE_PRESETS,
-  feedRangeForPreset,
-  sameFeedRange,
-  type FeedRange,
-  type FeedRangePreset,
-} from '../lib/feedRange';
-import { FeedFilterChips, FeedLabelChips, FeedRangePresets } from './FeedFilterChips';
+import type { FeedRange } from '../lib/feedRange';
+import { FeedFilterChips, FeedLabelChips } from './FeedFilterChips';
+import { FilterSliders, type FilterSliderKind, type FilterSliderSpan } from './FilterSliders';
 import type { FfiLibraryLabel } from 'veloqrs';
-
-/** What the engine reports of the library, any part of which an empty library lacks. */
-interface FeedFilterSpan {
-  oldestTs?: number | undefined;
-  newestTs?: number | undefined;
-  minDistance?: number | undefined;
-  maxDistance?: number | undefined;
-  minMovingTime?: number | undefined;
-  maxMovingTime?: number | undefined;
-}
 
 interface FeedFilterPanelProps {
   filter: FeedFilter;
-  span: FeedFilterSpan | null | undefined;
+  span: FilterSliderSpan | null | undefined;
   expanded: boolean;
   /** The count of activities the filters leave. */
   matchedCount: number;
@@ -71,76 +50,14 @@ interface FeedFilterPanelProps {
   onRange: (range: FeedRange | null) => void;
   onDistance: (range: NumericRange | null) => void;
   onDuration: (range: NumericRange | null) => void;
+  onClimb: (range: NumericRange | null) => void;
+  onClimbPerKm: (range: NumericRange | null) => void;
   onToggleGroup: (group: FeedGroup) => void;
   /** The library's labels with how many activities carry each, the most used first. */
   libraryLabels?: readonly FfiLibraryLabel[] | undefined;
   onToggleLabel: (label: string) => void;
   onClearName: () => void;
   onClearImport: () => void;
-}
-
-const dayOf = epochDayKeyUtc;
-
-const daysBetween = (from: string, to: string) =>
-  Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
-
-interface MeasureRowProps {
-  testID: string;
-  title: string;
-  bounds: MeasureBounds;
-  value: NumericRange | null;
-  format: (value: number) => string;
-  lowLabel: string;
-  highLabel: string;
-  onCommit: (range: NumericRange | null) => void;
-}
-
-/** One bar with its title and the two values it holds, which follow a handle as it moves. */
-function MeasureRow({
-  testID,
-  title,
-  bounds,
-  value,
-  format,
-  lowLabel,
-  highLabel,
-  onCommit,
-}: MeasureRowProps) {
-  const { isDark } = useTheme();
-  const [live, setLive] = useState<NumericRange | null>(null);
-  const shown = live ?? value ?? { low: bounds.min, high: bounds.max };
-  const commit = useCallback(
-    (low: number, high: number) => {
-      setLive(null);
-      onCommit(numericRangeFor(low, high, bounds));
-    },
-    [bounds, onCommit]
-  );
-  const onChange = useCallback((low: number, high: number) => setLive({ low, high }), []);
-  const ink = isDark ? darkColors.textPrimary : colors.textPrimary;
-  const quiet = isDark ? darkColors.textSecondary : colors.textSecondary;
-  return (
-    <View testID={testID} style={styles.measure}>
-      <Stack row align="baseline" justify="between">
-        <Text style={[styles.measureTitle, { color: quiet }]}>{title}</Text>
-        <Text testID={`${testID}-value`} style={[styles.measureValue, { color: ink }]}>
-          {format(shown.low)} – {format(shown.high)}
-        </Text>
-      </Stack>
-      <RangeBar
-        testID={`${testID}-bar`}
-        min={bounds.min}
-        max={bounds.max}
-        low={shown.low}
-        high={shown.high}
-        onChange={onChange}
-        onCommit={commit}
-        formatValue={format}
-        lowLabel={lowLabel}
-        highLabel={highLabel}
-      />
-    </View>
-  );
 }
 
 /** The chips naming what is set, worded for the app language and the athlete's units. */
@@ -159,6 +76,12 @@ export function useFeedFilterChips(filter: FeedFilter): FeedFilterChip[] {
         distance: (range) =>
           `${formatDistance(range.low, isMetric)} – ${formatDistance(range.high, isMetric)}`,
         duration: (range) => `${formatDuration(range.low)} – ${formatDuration(range.high)}`,
+        climb: (range) =>
+          t('feed.filter.climbChip', {
+            range: `${formatElevation(range.low, isMetric)} – ${formatElevation(range.high, isMetric)}`,
+          }),
+        climbPerKm: (range) =>
+          `${climbRateValue(range.low, isMetric)} – ${formatClimbRate(range.high, isMetric)}`,
         sport: (group) => t(FEED_GROUP_LABELS[group]),
       }),
     [filter, isMetric, runDay, t]
@@ -174,6 +97,8 @@ export function FeedFilterPanel({
   onRange,
   onDistance,
   onDuration,
+  onClimb,
+  onClimbPerKm,
   onToggleGroup,
   libraryLabels,
   onToggleLabel,
@@ -182,76 +107,48 @@ export function FeedFilterPanel({
 }: FeedFilterPanelProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const isMetric = useMetricSystem();
 
-  const formatDistanceValue = useCallback((m: number) => formatDistance(m, isMetric), [isMetric]);
   const chips = useFeedFilterChips(filter);
-
-  const today = formatLocalDate(new Date());
-  const selectedPreset = useMemo<FeedRangePreset | null>(
-    () =>
-      FEED_RANGE_PRESETS.find((preset) =>
-        sameFeedRange(filter.range, feedRangeForPreset(preset, today))
-      ) ?? null,
-    [filter.range, today]
-  );
-  const selectPreset = useCallback(
-    (preset: FeedRangePreset) =>
-      onRange(preset === selectedPreset ? null : feedRangeForPreset(preset, today)),
-    [onRange, selectedPreset, today]
-  );
-
-  const oldestDay = span?.oldestTs !== undefined ? dayOf(span.oldestTs) : null;
-  const newestDay = span?.newestTs !== undefined ? dayOf(span.newestTs) : null;
-  const dateBounds = useMemo(
-    () => (oldestDay && newestDay ? measureBounds(0, daysBetween(oldestDay, newestDay)) : null),
-    [oldestDay, newestDay]
-  );
-  const dateValue = useMemo<NumericRange | null>(
-    () =>
-      filter.range && oldestDay
-        ? {
-            low: Math.max(0, daysBetween(oldestDay, filter.range.oldest)),
-            high: Math.max(0, daysBetween(oldestDay, filter.range.newest)),
-          }
-        : null,
-    [filter.range, oldestDay]
-  );
-  const dayLabel = useCallback(
-    (index: number) =>
-      oldestDay ? formatDateSpan(addDaysToDay(oldestDay, Math.round(index)), null) : '',
-    [oldestDay]
-  );
-  const commitDate = useCallback(
-    (range: NumericRange | null) => {
-      if (!range || !oldestDay || !newestDay) {
-        onRange(null);
-        return;
+  const [openSlider, setOpenSlider] = useState<FilterSliderKind | null>(null);
+  const openChip = useCallback(
+    (chip: FeedFilterChip) => {
+      if (
+        chip.kind === 'date' ||
+        chip.kind === 'distance' ||
+        chip.kind === 'duration' ||
+        chip.kind === 'climb' ||
+        chip.kind === 'climbPerKm'
+      ) {
+        setOpenSlider(chip.kind);
       }
-      // The open end follows the calendar, so an activity synced after this read is inside it.
-      const newest = range.high >= (dateBounds?.max ?? 0) && newestDay < today ? today : null;
-      onRange({
-        oldest: addDaysToDay(oldestDay, Math.round(range.low)),
-        newest: newest ?? addDaysToDay(oldestDay, Math.round(range.high)),
-      });
+      onExpand();
     },
-    [oldestDay, newestDay, dateBounds, today, onRange]
+    [onExpand]
   );
-
-  const distanceBounds = measureBounds(span?.minDistance, span?.maxDistance);
-  const durationBounds = measureBounds(span?.minMovingTime, span?.maxMovingTime);
 
   const clearChip = useCallback(
     (chip: FeedFilterChip) => {
       if (chip.kind === 'date') onRange(null);
       else if (chip.kind === 'distance') onDistance(null);
       else if (chip.kind === 'duration') onDuration(null);
+      else if (chip.kind === 'climb') onClimb(null);
+      else if (chip.kind === 'climbPerKm') onClimbPerKm(null);
       else if (chip.kind === 'sport' && chip.group) onToggleGroup(chip.group);
       else if (chip.kind === 'label' && chip.value !== undefined) onToggleLabel(chip.value);
       else if (chip.kind === 'import') onClearImport();
       else onClearName();
     },
-    [onRange, onDistance, onDuration, onToggleGroup, onToggleLabel, onClearName, onClearImport]
+    [
+      onRange,
+      onDistance,
+      onDuration,
+      onClimb,
+      onClimbPerKm,
+      onToggleGroup,
+      onToggleLabel,
+      onClearName,
+      onClearImport,
+    ]
   );
 
   const surface = isDark ? darkColors.surface : colors.surface;
@@ -276,7 +173,7 @@ export function FeedFilterPanel({
             <RemovableChip
               key={`${chip.kind}-${chip.group ?? chip.value ?? ''}`}
               chip={chip}
-              onOpen={onExpand}
+              onOpen={() => openChip(chip)}
               onClear={clearChip}
               clearLabel={t('feed.filter.clear', { filter: chip.label })}
             />
@@ -291,44 +188,23 @@ export function FeedFilterPanel({
 
   return (
     <View testID="home-filter-panel" style={[styles.panel, { backgroundColor: surface }]}>
-      <FeedRangePresets selectedRange={selectedPreset} onSelectRange={selectPreset} />
-      {dateBounds ? (
-        <MeasureRow
-          testID="home-filter-date"
-          title={t('feed.filter.date')}
-          bounds={dateBounds}
-          value={dateValue}
-          format={dayLabel}
-          lowLabel={t('feed.filter.dateFrom')}
-          highLabel={t('feed.filter.dateTo')}
-          onCommit={commitDate}
-        />
-      ) : null}
-      {distanceBounds ? (
-        <MeasureRow
-          testID="home-filter-distance"
-          title={t('feed.filter.distance')}
-          bounds={distanceBounds}
-          value={filter.distance}
-          format={formatDistanceValue}
-          lowLabel={t('feed.filter.distanceFrom')}
-          highLabel={t('feed.filter.distanceTo')}
-          onCommit={onDistance}
-        />
-      ) : null}
-      {durationBounds ? (
-        <MeasureRow
-          testID="home-filter-duration"
-          title={t('feed.filter.duration')}
-          bounds={durationBounds}
-          value={filter.duration}
-          format={formatDuration}
-          lowLabel={t('feed.filter.durationFrom')}
-          highLabel={t('feed.filter.durationTo')}
-          onCommit={onDuration}
-        />
-      ) : null}
       <FeedFilterChips selected={filter.groups} onSelect={onToggleGroup} />
+      <FilterSliders
+        testIDPrefix="home-filter"
+        span={span}
+        range={filter.range}
+        distance={filter.distance}
+        duration={filter.duration}
+        climb={filter.climb}
+        climbPerKm={filter.climbPerKm}
+        open={openSlider}
+        onOpenChange={setOpenSlider}
+        onRange={onRange}
+        onDistance={onDistance}
+        onDuration={onDuration}
+        onClimb={onClimb}
+        onClimbPerKm={onClimbPerKm}
+      />
       {libraryLabels && libraryLabels.length > 0 ? (
         <FeedLabelChips labels={libraryLabels} selected={filter.labels} onToggle={onToggleLabel} />
       ) : null}
@@ -397,7 +273,4 @@ const styles = StyleSheet.create({
     minHeight: controlHeight.chip,
   },
   count: { ...typography.caption, fontVariant: ['tabular-nums'] },
-  measure: { gap: spacing.xxs },
-  measureTitle: { ...typography.captionBold },
-  measureValue: { ...typography.caption, fontVariant: ['tabular-nums'] },
 });

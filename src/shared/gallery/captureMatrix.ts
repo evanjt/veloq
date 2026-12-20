@@ -50,6 +50,15 @@ export function isAnnotatedCell(c: Pick<CaptureCoordinates, 'theme' | 'scale'>):
   return c.theme === 'light' && c.scale === 1;
 }
 
+/** The entries a run is limited to, in registry order; every entry when none are named. */
+export function selectEntries(
+  registry: readonly GalleryEntry[],
+  ids: readonly string[] | undefined
+): readonly GalleryEntry[] {
+  if (!ids || ids.length === 0) return registry;
+  return registry.filter((entry) => ids.includes(entry.id));
+}
+
 /** Every cell of the capture run, in one order: entry, variant, theme, scale, locale. */
 export function captureMatrix(
   registry: readonly GalleryEntry[],

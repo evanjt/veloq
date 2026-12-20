@@ -560,6 +560,9 @@ export function visibleInsetScript(): string {
       }
     };
     window._veloqMoveTo = function(options, duration) {
+      // Over terrain an ease leaves the centre elevation at its last value unless it is told to
+      // settle it, which draws the route off its place.
+      options.freezeElevation = true;
       if (duration > 0) {
         options.duration = duration;
         window.map.easeTo(options);

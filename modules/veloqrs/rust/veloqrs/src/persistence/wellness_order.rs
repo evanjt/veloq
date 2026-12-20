@@ -10,7 +10,7 @@
 use rusqlite::{Connection, Result as SqlResult};
 
 use super::library::sources::{self, FfiSourceKind};
-use super::settings::setting_from;
+use super::settings::{intervals_profile, setting_from};
 use super::wellness_resolve::{DEFAULT_CONNECTORS, Order, Source};
 use super::wellness_store::{in_savepoint, resolve_all};
 
@@ -30,6 +30,9 @@ pub struct FfiWellnessConnectors {
     pub order: Vec<FfiSourceKind>,
     /// The connector wellness comes from alone, none when the order decides.
     pub exclusive: Option<FfiSourceKind>,
+    /// Whether intervals.icu pulls the athlete's Garmin wellness, while a
+    /// Garmin key is connected and the intervals.icu source is not removed.
+    pub intervals_pulls_garmin: bool,
 }
 
 /// The connector a source kind is, none for a kind that serves no wellness.
@@ -119,6 +122,17 @@ pub(crate) fn threshold_order(conn: &Connection) -> Vec<FfiSourceKind> {
     order
 }
 
+/// Whether intervals.icu pulls the athlete's Garmin wellness. The stored
+/// profile holds the switch, which reads as unknown once the intervals.icu
+/// source is removed, so the removal is checked here as the profile checks it.
+fn intervals_pulls_garmin(conn: &Connection) -> SqlResult<bool> {
+    let says =
+        intervals_profile(conn).and_then(|body| body.garmin_downloads_wellness) == Some(true);
+    Ok(says
+        && sources::is_enabled(conn, FfiSourceKind::Garmin)?
+        && !sources::is_removed(conn, FfiSourceKind::Intervals)?)
+}
+
 /// The connected connectors in the athlete's order, which later ones follow
 /// in the default order, and the exclusive choice.
 pub fn connectors(conn: &Connection) -> SqlResult<FfiWellnessConnectors> {
@@ -140,6 +154,7 @@ pub fn connectors(conn: &Connection) -> SqlResult<FfiWellnessConnectors> {
     Ok(FfiWellnessConnectors {
         order,
         exclusive: stored_exclusive(conn)?,
+        intervals_pulls_garmin: intervals_pulls_garmin(conn)?,
     })
 }
 

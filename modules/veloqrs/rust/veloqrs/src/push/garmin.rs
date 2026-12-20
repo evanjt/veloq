@@ -65,8 +65,10 @@ pub(super) enum Step {
     NotApplicable,
     /// The library is not the one the push started in, so nothing was written.
     Dropped,
-    /// The library holds the ride complete under this key.
-    Completed { key: String },
+    /// The library holds the ride complete under this key. `settled` is
+    /// whether its route membership settled before the ladder reads, `None`
+    /// when this step stored no track to wait on.
+    Completed { key: String, settled: Option<bool> },
     /// Garmin could not complete it, or the original would not store. The stub
     /// is stored and the push goes on with it.
     Failed(String),
@@ -94,6 +96,7 @@ pub(super) fn complete(
     if stored_as_garmin {
         return Step::Completed {
             key: key.to_string(),
+            settled: None,
         };
     }
     let Some(garmin_id) = garmin_id_named(record.source.as_deref(), record.external_id.as_deref())
@@ -118,7 +121,10 @@ pub(super) fn complete(
             engine.link_garmin_original(&original_key)
         });
         return match linked {
-            Some(Ok(_)) => Step::Completed { key: original_key },
+            Some(Ok(_)) => Step::Completed {
+                key: original_key,
+                settled: None,
+            },
             Some(Err(e)) => Step::Failed(format!("the link of {original_key}: {e}")),
             None => Step::Dropped,
         };
@@ -148,13 +154,18 @@ pub(super) fn complete(
         Ok(ingested) => ingested,
         Err(e) => return Step::Failed(e.to_string()),
     };
-    if matches!(
+    let settled = if matches!(
         ingested,
         crate::net::garmin::ingest::Ingested::Stored { tracked: true }
     ) {
-        ready_stored_ride(install, &original_key);
+        ready_stored_ride(install, &original_key)
+    } else {
+        None
+    };
+    Step::Completed {
+        key: original_key,
+        settled,
     }
-    Step::Completed { key: original_key }
 }
 
 /// The list entry the ingest reads its fallbacks from, made from what the stub
@@ -177,15 +188,24 @@ pub(crate) fn listed_from(garmin_id: i64, record: &ActivityRecord) -> ListedActi
 /// Match the stored original against the catalogue and wait for the regroup
 /// that puts it in a route, as the push does for a track it fetched itself.
 /// Best effort: the sentence is built from whatever has landed.
-pub(crate) fn ready_stored_ride(install: u64, key: &str) {
+///
+/// Whether the route settled before the limit, `None` when the index failed
+/// and there was nothing to wait on.
+pub(crate) fn ready_stored_ride(install: u64, key: &str) -> Option<bool> {
     match crate::net::tracks::run::index_stored_track(install, key) {
         Ok(_) => {
-            if !crate::persistence::regroup::settle_regroup(install, super::PUSH_REGROUP_LIMIT) {
+            let settled =
+                crate::persistence::regroup::settle_regroup(install, super::PUSH_REGROUP_LIMIT);
+            if !settled {
                 log::warn!("[push] {key} is announced before its route settled");
             }
+            Some(settled)
         }
-        Err(_) if crate::persistence::engine_install() != install => {}
-        Err(e) => log::warn!("[push] the index of {key} failed: {e}"),
+        Err(_) if crate::persistence::engine_install() != install => None,
+        Err(e) => {
+            log::warn!("[push] the index of {key} failed: {e}");
+            None
+        }
     }
 }
 

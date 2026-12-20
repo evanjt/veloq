@@ -18,7 +18,12 @@ import {
 import { CHART_CONFIGS } from '@/features/activity/lib/chartConfig';
 
 const KNOWN = new Set<string>(Object.keys(CHART_CONFIGS));
-const block = (id: string, shown = true, anchor = false): FfiLayoutBlock => ({ id, shown, anchor });
+const block = (id: string, shown = true, anchor = false): FfiLayoutBlock => ({
+  id,
+  shown,
+  anchor,
+  sportFamilies: [],
+});
 
 const BLOCKS = [
   block('chart', true, true),

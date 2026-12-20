@@ -64,4 +64,48 @@ final class TrayReplacementTests: XCTestCase {
   func testAnEmptyTrayRemovesNothing() {
     XCTAssertEqual(TrayReplacement.identifiers(naming: "a1", among: []), [])
   }
+
+  func testAMissingAthleteIsSignedOutAndAnUnreadableKeychainIsNot() {
+    func kind(_ reading: VeloqCredentials.Reading) -> String {
+      switch reading {
+      case .signedIn: return "signedIn"
+      case .signedOut: return "signedOut"
+      case .unreadable: return "unreadable"
+      }
+    }
+    let secret = VeloqKeychain.Lookup.found("secret")
+    XCTAssertEqual(
+      kind(VeloqCredentials.reading(athleteId: .notFound, accessToken: .notFound, apiKey: .notFound)),
+      "signedOut")
+    XCTAssertEqual(
+      kind(VeloqCredentials.reading(athleteId: .found("i42"), accessToken: .notFound, apiKey: .notFound)),
+      "signedOut")
+    XCTAssertEqual(
+      kind(VeloqCredentials.reading(athleteId: .unreadable, accessToken: .unreadable, apiKey: .unreadable)),
+      "unreadable")
+    XCTAssertEqual(
+      kind(VeloqCredentials.reading(athleteId: .found("i42"), accessToken: .unreadable, apiKey: .notFound)),
+      "unreadable")
+    XCTAssertEqual(
+      kind(VeloqCredentials.reading(athleteId: .found("i42"), accessToken: .notFound, apiKey: secret)),
+      "signedIn")
+  }
+
+  func testASignedOutPostCarriesNoActivityRoute() {
+    let pushed: [AnyHashable: Any] = [
+      "body": [
+        "event_type": "ACTIVITY_UPLOADED", "activity_id": "a1", "activityId": "a1",
+        "route": "/activity/a1", "athlete_id": "i42",
+      ],
+      "route": "/activity/a1",
+    ]
+    let stripped = VeloqPushPayload.userInfo(withoutActivityRoute: pushed)
+    let body = stripped["body"] as? [String: Any]
+    XCTAssertNil(body?["activity_id"])
+    XCTAssertNil(body?["activityId"])
+    XCTAssertNil(body?["route"])
+    XCTAssertNil(stripped["route"])
+    XCTAssertEqual(body?["event_type"] as? String, "ACTIVITY_UPLOADED")
+    XCTAssertNil(VeloqPushPayload.activityId(userInfo: stripped))
+  }
 }

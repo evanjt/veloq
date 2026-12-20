@@ -61,7 +61,18 @@ impl PersistentEngine {
         &mut self,
         rows: &[(String, i64, String)],
     ) -> SqlResult<()> {
-        self.store_bodies_with_metrics(rows, true)
+        self.store_bodies_with_metrics(rows, true)?;
+        // The push reads the step an activity caused straight after, before any
+        // list window has turned it into a row, so every detail body that
+        // records one leaves its marker here, whichever fetch brought it.
+        for (activity_id, date, raw) in rows {
+            if let Some((eftp, delta, name)) =
+                crate::persistence::fitness::derivations::eftp_change_from_detail_body(raw)
+            {
+                self.set_eftp_change(activity_id, *date, eftp, delta, &name)?;
+            }
+        }
+        Ok(())
     }
 
     /// Store bodies and their derived metrics in one transaction.
@@ -172,6 +183,48 @@ impl PersistentEngine {
             reopen_changed_answers(db)?;
             Ok(moved)
         })
+    }
+
+    /// Place one pushed intervals.icu activity through the ride door, as the
+    /// sync's page store places each activity no row claims, and answer the key
+    /// the library holds it under.
+    ///
+    /// A row that already holds the ride, a health session, a phone recording
+    /// or a Garmin original, is given the id, so the body lands on that row
+    /// rather than on a twin keyed by the id. A body with no start cannot be
+    /// compared to anything and keeps the id.
+    pub fn place_pushed_activity(&mut self, upstream_id: &str, raw: &str) -> SqlResult<String> {
+        if let Some(key) = super::super::ride_sources::intervals_holder(&self.db, upstream_id)? {
+            return Ok(key);
+        }
+        let start = serde_json::from_str::<serde_json::Value>(raw)
+            .ok()
+            .and_then(|body| {
+                crate::net::sync::start_date_to_timestamp(
+                    body.get("start_date_local").and_then(|v| v.as_str()),
+                )
+            });
+        let Some(date) = start else {
+            return Ok(upstream_id.to_string());
+        };
+        let incoming = [super::super::garmin_link::IncomingActivity {
+            upstream_id,
+            date,
+            raw,
+        }];
+        crate::persistence::begin_write_txn(&self.db)?;
+        let placed = super::super::garmin_link::place_incoming(&self.db, &incoming)
+            .and_then(|_| super::super::ride_sources::library_key(&self.db, upstream_id));
+        match placed {
+            Ok(key) => {
+                crate::persistence::commit_write_txn(&self.db)?;
+                Ok(key)
+            }
+            Err(error) => {
+                crate::persistence::rollback_write_txn(&self.db);
+                Err(error)
+            }
+        }
     }
 
     /// Store bodies intervals.icu sent and their metrics, then run `inside` before the commit, so
@@ -352,6 +405,9 @@ impl PersistentEngine {
                     if super::super::activity_held_back::sync_from_body(&self.db, local_id, raw)? {
                         newly_held_back += 1;
                     }
+                }
+                if *keeps {
+                    super::super::activity_held_back::sync_from_body(&self.db, local_id, raw)?;
                 }
                 if invalidate.execute(params![athlete_id, upstream_id, local_id])? > 0 {
                     super::super::ride_parts::clear(&self.db, local_id, Part::Laps)?;

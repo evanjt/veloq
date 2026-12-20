@@ -33,6 +33,7 @@ pub(crate) mod grade_adjusted;
 pub(crate) mod history;
 mod identity;
 mod interest;
+pub(crate) mod lap_climb;
 pub(crate) mod lap_curves;
 pub(crate) mod lap_timing;
 pub(crate) mod ledger_details;
@@ -42,13 +43,16 @@ pub(crate) mod merging;
 mod mutations;
 pub(crate) mod named;
 pub(crate) mod naming;
+#[cfg(all(test, feature = "real-corpus"))]
+#[path = "tests/notification_agreement_measure.rs"]
+mod notification_agreement_measure;
 pub(crate) mod numbers;
 pub(crate) mod pace_gap;
 pub(crate) mod pace_text;
 pub(crate) mod pass_rule;
 #[cfg(all(test, feature = "real-corpus"))]
 #[path = "tests/pass_timing_measure.rs"]
-mod pass_timing_measure;
+pub(crate) mod pass_timing_measure;
 pub(crate) mod preview;
 pub(crate) mod progress;
 pub(crate) mod queries;
@@ -1521,11 +1525,12 @@ impl PersistentEngine {
     /// starting now would pool, against the derived sections just written. The
     /// run's batch carries portions only for its own pool, so a ride stored
     /// while it ran, and attached at once, would otherwise lose the rows the
-    /// wipe cascaded. A ride the pool holds back, such as one still owed its
-    /// elevation, stays off the catalogue as it would for the run itself. An
+    /// wipe cascaded. A ride the run's pool held back, such as one owed its
+    /// elevation when the run started, stays off the catalogue whatever the
+    /// owed set reads at the apply, and joins at the run that reads it. An
     /// apply with no pool to compare keeps its rows as they stand.
     fn cut_rides_outside_the_pool(&self, tx: &rusqlite::Connection) -> SqlResult<()> {
-        let Some(pool) = &self.apply_pool else {
+        let (Some(pool), Some(held_out)) = (&self.apply_pool, &self.apply_held_out) else {
             return Ok(());
         };
         let written: HashSet<String> = {
@@ -1538,7 +1543,7 @@ impl PersistentEngine {
         let outside: Vec<String> = self
             .detect_pool_ids()
             .into_iter()
-            .filter(|id| !pool.contains(id))
+            .filter(|id| !pool.contains(id) && !held_out.contains(id))
             .collect();
         for activity_id in outside.iter().map(String::as_str) {
             let matched = self.matched_section_portions(activity_id, false);
@@ -2212,6 +2217,20 @@ pub(crate) mod pooled {
              WHERE id NOT IN (SELECT activity_id FROM processed_activities)",
             [],
             |row| row.get::<_, i64>(0).map(|n| n.max(0) as u64),
+        )
+    }
+
+    /// Whether one activity stores a track, and whether that track has been
+    /// through a detect, in that order.
+    pub(crate) fn activity_detection_state(
+        conn: &Connection,
+        activity_id: &str,
+    ) -> rusqlite::Result<(bool, bool)> {
+        conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM activities WHERE id = ?1),
+                    EXISTS(SELECT 1 FROM processed_activities WHERE activity_id = ?1)",
+            [activity_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
     }
 

@@ -9,17 +9,14 @@
  */
 
 import React from 'react';
-import { fireEvent, render, renderHook, screen } from '@testing-library/react-native';
+import { render, renderHook, screen } from '@testing-library/react-native';
 
-import { ActivityDotsChart } from '@/features/fitness/components/ActivityDotsChart';
 import { FitnessChart } from '@/features/fitness/components/FitnessChart';
 import { FormZoneChart } from '@/features/fitness/components/FormZoneChart';
 import { WellnessTrendsChart } from '@/features/wellness/components/WellnessTrendsChart';
 import { CurveChart } from '@/shared/charts';
 import { useChartGestures } from '@/shared/charts/useChartGestures';
 import { initialiseI18n } from '@/i18n';
-import type { FeedCard } from '@/types';
-import { dayActivityRow } from '@/__tests__/__shared__/dayActivityRow';
 import { statedForm } from '@/__tests__/__shared__/statedForm';
 
 const DAYS = statedForm([
@@ -27,10 +24,6 @@ const DAYS = statedForm([
   { id: '2026-04-02', ctl: 41, atl: 49, restingHR: 51 },
   { id: '2026-04-03', ctl: 43, atl: 55, restingHR: 49, hrv: 70 },
 ]);
-
-const ACTIVITIES = [
-  { id: 'k1', name: 'Kiln walk', sportType: 'Ride', startDateLocal: '2026-04-02T07:00:00' },
-] as FeedCard[];
 
 const CURVE = [
   { x: 5, y: 900 },
@@ -51,19 +44,6 @@ describe('an adjustable chart surface carries its chart title as its name', () =
     await render(<FitnessChart data={DAYS} />);
     const plot = surface('Fitness & fatigue');
     expect(plot.props.testID).toBe('fitness-chart-surface');
-  });
-
-  it('names the activity strip by its label and keeps the stepped day as the value', async () => {
-    await render(<ActivityDotsChart data={DAYS} activities={ACTIVITIES.map(dayActivityRow)} />);
-    const strip = surface('Days trained');
-    expect(strip.props.testID).toBe('activity-dots-surface');
-    expect(strip.props.accessibilityValue).toBeUndefined();
-
-    await fireEvent(strip, 'accessibilityAction', { nativeEvent: { actionName: 'increment' } });
-
-    const stepped = surface('Days trained');
-    expect(stepped.props.accessibilityValue?.text).toBeTruthy();
-    expect(stepped.props.accessibilityValue.text).not.toBe('Days trained');
   });
 
   it('names the form plot by its header', async () => {

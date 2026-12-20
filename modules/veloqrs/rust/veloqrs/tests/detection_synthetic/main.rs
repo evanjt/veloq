@@ -14,6 +14,7 @@ static SERIAL: Mutex<()> = Mutex::new(());
 fn serial_state() -> MutexGuard<'static, ()> {
     let guard = SERIAL.lock().unwrap_or_else(|error| error.into_inner());
     veloqrs::net::sync::clear_credentials_from_native();
+    veloqrs::net::sync::route_session_to(None);
     veloqrs::net::connectivity::forget_link_proof();
     guard
 }

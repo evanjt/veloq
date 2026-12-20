@@ -43,6 +43,47 @@ pub fn watts_per_kg_of_vam(vam: f64) -> f64 {
     vam / 3600.0 * GRAVITY
 }
 
+/// The climb rate of one lap, in metres per hour: the net gain from sample
+/// `start` to sample `end` (inclusive) over `lap_time_s`, the lap's own time.
+///
+/// It gives `None` when the range does not lie in the series, when either end
+/// has no elevation, when any sample in the range is missing or non-finite,
+/// when a step in it is longer than [`MAX_STEP_S`], not forward in time or
+/// steeper than [`MAX_STEP_RISE_M_PER_S`], when `lap_time_s` is not a positive
+/// finite number, or when the lap gains nothing: a pass down a climb has no
+/// climb rate.
+pub fn lap_climb_rate(
+    time: &[u32],
+    elevation: &[Option<f64>],
+    start: usize,
+    end: usize,
+    lap_time_s: f64,
+) -> Option<f64> {
+    if time.len() != elevation.len() || start >= end || end >= time.len() {
+        return None;
+    }
+    if !lap_time_s.is_finite() || lap_time_s <= 0.0 {
+        return None;
+    }
+    for i in start..=end {
+        if !elevation[i].is_some_and(f64::is_finite) {
+            return None;
+        }
+        if i < end {
+            if time[i + 1] <= time[i] || time[i + 1] - time[i] > MAX_STEP_S {
+                return None;
+            }
+            let seconds = f64::from(time[i + 1] - time[i]);
+            let rise = (elevation[i + 1]? - elevation[i]?).abs();
+            if rise / seconds > MAX_STEP_RISE_M_PER_S {
+                return None;
+            }
+        }
+    }
+    let gain = elevation[end]? - elevation[start]?;
+    (gain > 0.0).then(|| gain / lap_time_s * 3600.0)
+}
+
 /// The best window of each requested length, in the order requested.
 ///
 /// A window is the shortest run of samples spanning at least its length. It
@@ -140,6 +181,44 @@ mod tests {
 
     fn track(f: impl Fn(u32) -> f64, n: u32) -> Vec<Option<f64>> {
         (0..n).map(|t| Some(f(t))).collect()
+    }
+
+    #[test]
+    fn a_climb_lap_gives_its_net_gain_per_hour_of_its_time() {
+        // 300 m over 1200 s, a sample a second.
+        let time = secs(1201);
+        let elev = track(|t| 100.0 + 0.25 * f64::from(t), 1201);
+        let vam = lap_climb_rate(&time, &elev, 0, 1200, 1200.0).unwrap();
+        assert!((vam - 900.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_lap_with_a_gap_a_spike_or_no_gain_gives_none() {
+        let mut time = secs(61);
+        let elev = track(|t| 0.5 * f64::from(t), 61);
+        assert!(lap_climb_rate(&time, &elev, 0, 60, 60.0).is_some());
+        // A 30 s gap in the clock.
+        for t in time.iter_mut().skip(30) {
+            *t += 29;
+        }
+        assert_eq!(lap_climb_rate(&time, &elev, 0, 60, 60.0), None);
+        // A step steeper than the cap.
+        let mut spiked = track(|t| 0.5 * f64::from(t), 61);
+        spiked[20] = Some(80.0);
+        assert_eq!(lap_climb_rate(&secs(61), &spiked, 0, 60, 60.0), None);
+        // A missing sample inside the range.
+        let mut holed = track(|t| 0.5 * f64::from(t), 61);
+        holed[10] = None;
+        assert_eq!(lap_climb_rate(&secs(61), &holed, 0, 60, 60.0), None);
+        // A descent and a flat lap.
+        let down = track(|t| 100.0 - 0.5 * f64::from(t), 61);
+        assert_eq!(lap_climb_rate(&secs(61), &down, 0, 60, 60.0), None);
+        let flat = track(|_| 100.0, 61);
+        assert_eq!(lap_climb_rate(&secs(61), &flat, 0, 60, 60.0), None);
+        // A range outside the series, an empty range and a bad lap time.
+        assert_eq!(lap_climb_rate(&secs(61), &elev, 0, 61, 60.0), None);
+        assert_eq!(lap_climb_rate(&secs(61), &elev, 5, 5, 60.0), None);
+        assert_eq!(lap_climb_rate(&secs(61), &elev, 0, 60, 0.0), None);
     }
 
     #[test]

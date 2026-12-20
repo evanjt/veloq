@@ -372,6 +372,14 @@ describe('connectHeldCopy', () => {
     });
 
     vaultIt(
+      'draws the needs-phone line, empty, from the first connected frame, before any pass has settled',
+      async () => {
+        await mount(connected, true, sync({}));
+        expect(document.getElementById('needs-phone')?.textContent).toBe('');
+      }
+    );
+
+    vaultIt(
       'keeps the needs-phone line in place, empty, while the phone is connected',
       async () => {
         await mount(connected, true, sync({ asOf: Date.now() }));

@@ -31,7 +31,7 @@ Veloq has four Home Screen widgets and a few ways to open the app ready to recor
 
 On Android every widget resizes, and Summary and Insights have a setup screen where you pick up to four supporting figures. On an iPhone widgets sit on the Home Screen only, not the Lock Screen. Choosing the figures, or the kinds of insight, needs iOS 17, and an older iPhone shows a fixed set.
 
-Widgets refresh after every sync. Android also refreshes them every six hours when it has network and battery to spare. An iPhone reloads about every four hours, but iOS decides when. Past a day without a refresh, the age line turns amber on both. Signed out or in the demo, a widget shows sample figures marked as the demo.
+Widgets refresh after every sync. Android also refreshes them every six hours when it has network and battery to spare, and where you have turned on the background Garmin check, that runs first in the same pass. An iPhone reloads about every four hours, but iOS decides when. Past a day without a refresh, the age line turns amber on both. Signed out or in the demo, a widget shows sample figures marked as the demo.
 
 ## Starting to record from outside
 

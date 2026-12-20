@@ -13,6 +13,7 @@ import { summaryCardBundle } from '@/__tests__/__shared__/summaryCardBundle';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { Card } from '@/shared/ui/Card';
 import StatDetailSheet from '@/app/sheets/stat-detail';
+import IntervalsAddsRoute from '@/app/sheets/intervals-adds';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -164,6 +165,18 @@ const mockPush = jest.fn();
 const mockBack = jest.fn();
 
 let mockParams: { request?: string } = {};
+
+let mockLibraryOrigin = {
+  intervals: false,
+  garmin: false,
+  healthConnect: false,
+  appleHealth: false,
+};
+
+jest.mock('@/shared/app/source/useLibraryOrigin', () => ({
+  ...jest.requireActual('@/shared/app/source/useLibraryOrigin'),
+  useLibraryOrigin: () => mockLibraryOrigin,
+}));
 
 const activity = activityRecord({
   id: 'a1',
@@ -546,6 +559,57 @@ vaultDescribe('InsightfulStats', () => {
         await render(<StatDetailSheet />);
         expect(screen.queryByTestId('stat-detail-sheet')).toBeNull();
         expect(mockBack).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe('the intervals.icu row', () => {
+      const unservedRide = { figuresComputedHere: true, serverFigures: false };
+
+      async function openLoadSheet(origins: typeof unservedRide) {
+        const card = await render(
+          <InsightfulStats activity={activity} fitnessImpact={impact} origins={origins} />
+        );
+        await fireEvent.press(card.getByText('metrics.trainingLoad'));
+        mockParams = { request: mockPush.mock.calls.at(-1)[0].params.request };
+        await render(<StatDetailSheet />);
+        mockPush.mockClear();
+      }
+
+      afterEach(() => {
+        mockLibraryOrigin = {
+          intervals: false,
+          garmin: false,
+          healthConnect: false,
+          appleHealth: false,
+        };
+      });
+
+      vaultIt(
+        'opens what intervals.icu adds when the strain row is pressed without it',
+        async () => {
+          await openLoadSheet(unservedRide);
+          await fireEvent.press(screen.getByText('activity.stats.strain'));
+          expect(mockPush).toHaveBeenCalledTimes(1);
+          expect(mockPush.mock.calls[0][0]).toMatchObject({ pathname: 'sheets/intervals-adds' });
+        }
+      );
+
+      vaultIt('lists the kinds intervals.icu supplies in the start comparison', async () => {
+        await render(<IntervalsAddsRoute />);
+        expect(screen.getAllByTestId('intervals-adds-kind')).toHaveLength(6);
+        expect(screen.getByText('login.compareKindActivityExtras')).toBeTruthy();
+      });
+
+      vaultIt('is not pressable once intervals.icu is connected', async () => {
+        mockLibraryOrigin = {
+          intervals: true,
+          garmin: false,
+          healthConnect: false,
+          appleHealth: false,
+        };
+        await openLoadSheet(unservedRide);
+        await fireEvent.press(screen.getByText('activity.stats.strain'));
+        expect(mockPush).not.toHaveBeenCalled();
       });
     });
   });

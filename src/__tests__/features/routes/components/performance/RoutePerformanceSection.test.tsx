@@ -242,7 +242,9 @@ jest.mock('react-i18next', () =>
       ...jest.requireActual('react-i18next'),
       useTranslation: () => ({
         t: (key: string, vars?: Record<string, unknown>) =>
-          vars && ('improvement' in vars || 'gap' in vars) ? `${key}|${JSON.stringify(vars)}` : key,
+          vars && ('improvement' in vars || 'gap' in vars || 'delta' in vars)
+            ? `${key}|${JSON.stringify(vars)}`
+            : key,
       }),
     }),
     () => ({
@@ -476,6 +478,38 @@ describe('RoutePerformanceSection', () => {
       expect(view.getByTestId('route-standing').props.children).toBe(
         'routes.standingRank|{"rank":3,"total":4,"gap":"1:35"}'
       );
+    });
+
+    it('states the gain over usual from the route highlight, and nothing when there is none', async () => {
+      mockStanding = {
+        currentRank: 2,
+        attemptCount: 4,
+        performances: [{ activityId: 'a_1', movingTime: 1000, direction: 'same', speed: 5 }],
+        currentDirectionBest: { bestTime: 980 },
+      };
+      const faster = await render(
+        <RoutePerformanceSection
+          routeGroups={[]}
+          activityId="a_1"
+          activityType="Ride"
+          gapToBestSeconds={95}
+          usualGapSeconds={30}
+        />
+      );
+      expect(faster.getByTestId('route-faster-than-usual').props.children).toBe(
+        'routes.fasterThanUsual|{"delta":"30 s"}'
+      );
+
+      const none = await render(
+        <RoutePerformanceSection
+          routeGroups={[]}
+          activityId="a_1"
+          activityType="Ride"
+          gapToBestSeconds={95}
+          usualGapSeconds={null}
+        />
+      );
+      expect(none.queryByTestId('route-faster-than-usual')).toBeNull();
     });
 
     vaultIt('puts the standing line above the route header', async () => {

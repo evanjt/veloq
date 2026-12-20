@@ -222,6 +222,10 @@ pub(super) const ACTIVITY_KEYED_TABLES: &[&str] = &[
     "eftp_changes",
     "section_forced_matches",
     "section_rank_dirty_activity",
+    // What a notification claimed about the activity describes its data, so
+    // it goes with it.
+    "push_claims",
+    "push_announced",
     // A digest row naming a removed ride would make the file be skipped as
     // read, so the ride never comes back from it. With the row gone the file
     // is read again.
@@ -360,6 +364,10 @@ pub(super) fn delete_activity_keyed_rows(
         db.prepare_cached(&sql)?.execute(params![id])?;
     }
     super::super::exercise_usage::attach(db, id, &exercises)?;
+    // A critical speed snapshot is the library's reading, so a removed activity
+    // leaves it and only stops being named as the one that moved it.
+    db.prepare_cached("UPDATE pace_history SET activity_id = NULL WHERE activity_id = ?1")?
+        .execute(params![id])?;
     // The overlap cache holds a pair, so the activity is either side of it.
     db.prepare_cached("DELETE FROM overlap_cache WHERE activity_a = ?1 OR activity_b = ?1")?
         .execute(params![id])?;
@@ -869,6 +877,7 @@ impl PersistentEngine {
              DELETE FROM activity_labels;
              DELETE FROM manual_entries;
              DELETE FROM gps_tracks;
+             DELETE FROM activity_terrain_pose;
              DELETE FROM signatures;
              DELETE FROM activities;
              DELETE FROM activity_census;
@@ -922,6 +931,9 @@ impl PersistentEngine {
              DELETE FROM activity_held_back;
              DELETE FROM garmin_link_unresolved;
              DELETE FROM push_runs;
+             DELETE FROM push_claims;
+             DELETE FROM garmin_checks;
+             DELETE FROM push_announced;
              DELETE FROM sport_settings;
              DELETE FROM section_rank_inputs;
              DELETE FROM section_rank_dirty;
@@ -991,6 +1003,7 @@ impl PersistentEngine {
             super::super::settings_keys::HELD_BACK_IN_LAST_DOWNLOAD,
             super::super::settings_keys::FITNESS_MODEL_EVENTS,
             super::super::settings_keys::BEST_EFFORTS_SEEN,
+            super::super::settings_keys::FITNESS_SOURCE_CHANGE,
             super::super::settings_keys::WIDGET_CONTEXT,
             crate::net::sync::OLDEST_ACTIVITY_DATE_KEY,
             crate::net::sync::ACTIVITY_YEAR_COUNTS_KEY,

@@ -54,6 +54,7 @@ use tracematch::{
 };
 
 mod intents;
+mod recut;
 pub use intents::*;
 
 #[cfg(all(test, feature = "synthetic"))]
@@ -3000,6 +3001,61 @@ mod tests {
 
         assert_eq!(carried.len(), 1, "the cut is carried");
         assert_eq!(carried[0].sport_type, "Run");
+    }
+
+    /// Scenario: a section holds line L and the cut's line L2 covers the same
+    /// road, starting elsewhere and running the other way, with a pass counted
+    /// for the arriving ride over L2.
+    /// Expected behaviour: the arrival's row is the pass over the held line,
+    /// indices and direction, not the cut's pass.
+    #[test]
+    fn an_arrival_the_cut_counted_is_cut_over_the_held_line() {
+        let config = SectionConfig::default();
+        let road: Vec<GpsPoint> = (0..60)
+            .map(|i| GpsPoint {
+                latitude: 46.0 + f64::from(i) * 0.000_1,
+                longitude: 7.0,
+                elevation: None,
+            })
+            .collect();
+        let held = road[10..50].to_vec();
+        let other: Vec<GpsPoint> = road[0..40].iter().rev().cloned().collect();
+        let ride = road.clone();
+        let own = tracematch::track_portions("r9", &ride, &held, &config);
+        assert!(!own.is_empty(), "the held line gives the ride a pass");
+        let other_pass = tracematch::track_portions("r9", &ride, &other, &config);
+        assert!(
+            !other_pass.is_empty(),
+            "the cut's line gives the ride a pass"
+        );
+        let rows = |v: &[tracematch::SectionPortion]| {
+            v.iter()
+                .map(|p| (p.start_index, p.end_index, format!("{:?}", p.direction)))
+                .collect::<Vec<_>>()
+        };
+        assert_ne!(
+            rows(&own),
+            rows(&other_pass),
+            "the two lines cut differently"
+        );
+
+        let cut = FrequentSection {
+            polyline: other,
+            activity_ids: vec!["r9".to_string()],
+            activity_portions: other_pass,
+            ..sample_registry_section()
+        };
+        let mut section = Arc::new(FrequentSection {
+            polyline: held,
+            activity_ids: vec!["a1".to_string()],
+            activity_portions: vec![],
+            visit_count: 1,
+            ..sample_registry_section()
+        });
+        let tracks = BTreeMap::from([("r9".to_string(), ride)]);
+        fold_new_activities(&mut section, Some(&cut), &|_, _| true, &tracks, &config);
+
+        assert_eq!(rows(&section.activity_portions), rows(&own));
     }
 
     /// A row none of whose members has a known sport keeps its label, and a

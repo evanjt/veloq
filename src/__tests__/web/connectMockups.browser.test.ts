@@ -7,7 +7,7 @@
  * tiles hold their figures with the charts and Week and season beside them, and the Sections map
  * draws its section lines.
  *
- * Runs with `npm run test:map-pages`, which needs a Chromium.
+ * Runs with `npm run test:map-pages-captures`, which needs a Chromium.
  */
 
 import { mkdtempSync, rmSync } from 'node:fs';

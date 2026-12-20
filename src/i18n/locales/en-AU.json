@@ -171,8 +171,7 @@
     }
   },
   "fitness": {
-    "noData": "No fitness data yet",
-    "restDay": "Rest day, legend"
+    "noData": "No fitness data yet"
   },
   "login": {
     "connectionFailed": "Couldn't connect. Check your API key and have another go.",
@@ -200,8 +199,10 @@
       "settingsHint": "You can switch notifications on any time in Settings"
     },
     "activityBody": {
-      "fasterOnRoute": "Quicker than usual on {{name}}",
-      "fasterOnRouteDelta": "Quicker than usual on {{name}} ({{delta}} quicker)"
+      "fasterOnRoute": "Quicker than usual on route {{name}}",
+      "fasterOnRouteDelta": "Quicker than usual on route {{name}} ({{delta}} quicker)",
+      "sectionSummary": "{{faster}} of {{total}} sections quicker",
+      "sectionSummarySlower": "{{faster}} of {{total}} sections quicker, {{slower}} slower"
     },
     "stillRegisteredMessage": "Veloq couldn't reach the notification server while signing out. This device might still get notifications for your activities for up to 30 days."
   },

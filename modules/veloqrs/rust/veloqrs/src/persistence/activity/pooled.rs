@@ -536,6 +536,26 @@ pub(crate) fn activity_window_oldest_on(
     }
 }
 
+/// Whether the account holds activities this device has not stored, so a
+/// record judged over the stored ones may not be the athlete's record.
+///
+/// Read off the census with no window, unlike [`library_coverage`], which
+/// counts only the window the athlete asked for.
+pub(crate) fn history_not_stored(conn: &Connection) -> bool {
+    conn.query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM activity_census c WHERE {owed})",
+            owed = CENSUS_ROW_OWED.as_str()
+        ),
+        [],
+        |row| row.get(0),
+    )
+    .unwrap_or_else(|e| {
+        log::warn!("veloqrs: [census] history probe failed: {}", e);
+        false
+    })
+}
+
 pub(crate) fn library_coverage(conn: &Connection, athlete_id: &str) -> LibraryCoverage {
     let athlete_id = match library_kind(conn, athlete_id) {
         LibraryKind::Census(athlete_id) => athlete_id,
@@ -862,6 +882,7 @@ pub(crate) fn feed_card_page_with_key(
                 card.labels =
                     crate::persistence::activity_labels::of(conn, &key).unwrap_or_default();
                 card.imagery_sharp = imagery_sharp(conn, &key);
+                card.terrain_pose = crate::persistence::terrain_pose::stored(conn, &key);
                 cards.push(card);
             }
             None => log::warn!("veloqrs: [feed] stored body for {} skipped", key),
@@ -983,7 +1004,7 @@ fn scan_totals(
             distance: row.get::<_, Option<f64>>(OWN_COLUMNS_AT)?,
             moving_time: row.get::<_, Option<f64>>(OWN_COLUMNS_AT + 1)?,
             elapsed_time: facts.figure(Figure::ElapsedTime),
-            climb: facts.figure(Figure::Climb),
+            climb: facts.stored_climb(),
             load: facts.figure(Figure::Load),
             calories: facts.figure(Figure::Calories),
         };
@@ -1095,7 +1116,7 @@ pub(crate) fn family_counts(
 /// folds accents, which SQL cannot, so [`page_bodies`] orders it after the
 /// match. The sorted value is the metrics
 /// column, with the stored body read where the metrics row is missing, so
-/// a row keeps its place; a row with no value comes last in either
+/// a row keeps its place (the climb is the matcher's rule over the body); a row with no value comes last in either
 /// direction. Ties fall back to newest first.
 fn order_clause(sort: Option<crate::FfiFeedSort>) -> String {
     use crate::FfiFeedSortKey as Key;
@@ -1110,12 +1131,7 @@ fn order_clause(sort: Option<crate::FfiFeedSort>) -> String {
         Key::Date => return format!("b.date {direction}, b.activity_id {direction}"),
         Key::Distance => format!("COALESCE(m.distance, {})", body("distance")),
         Key::MovingTime => format!("COALESCE(m.moving_time, {})", body("moving_time")),
-        Key::ElevationGain => {
-            format!(
-                "COALESCE(m.elevation_gain, {})",
-                body("total_elevation_gain")
-            )
-        }
+        Key::ElevationGain => crate::persistence::feed_match::climb_sql("b.raw"),
         Key::TrainingLoad => {
             format!("COALESCE(m.training_load, {})", body("icu_training_load"))
         }
@@ -1123,7 +1139,11 @@ fn order_clause(sort: Option<crate::FfiFeedSort>) -> String {
         Key::AverageHeartRate => body("average_heartrate"),
         Key::MaxHeartRate => body("max_heartrate"),
         Key::AveragePower => body("icu_average_watts"),
-        Key::MaxPower => body("icu_pm_p_max"),
+        Key::MaxPower => format!(
+            "COALESCE({}, {})",
+            body("icu_pm_p_max"),
+            body("device_max_power")
+        ),
         Key::NormalisedPower => body("icu_weighted_avg_watts"),
         Key::Intensity => body("icu_intensity"),
         Key::AverageSpeed => body("average_speed"),

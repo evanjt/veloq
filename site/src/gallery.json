@@ -1,0 +1,32 @@
+{
+  "library-actions signed-in": {
+    "run": "2026-12-20T03-06-12-928Z",
+    "light": "library-actions--signed-in--light.png",
+    "dark": "library-actions--signed-in--dark.png"
+  },
+  "strength-focus rest": {
+    "run": "2026-12-20T03-06-12-928Z",
+    "light": "strength-focus--rest--light.png",
+    "dark": "strength-focus--rest--dark.png"
+  },
+  "strength-focus set": {
+    "run": "2026-12-20T03-06-12-928Z",
+    "light": "strength-focus--set--light.png",
+    "dark": "strength-focus--set--dark.png"
+  },
+  "strength-live-workout mid-set": {
+    "run": "2026-12-20T03-06-12-928Z",
+    "light": "strength-live-workout--mid-set--light.png",
+    "dark": "strength-live-workout--mid-set--dark.png"
+  },
+  "strength-live-workout resting": {
+    "run": "2026-12-20T03-06-12-928Z",
+    "light": "strength-live-workout--resting--light.png",
+    "dark": "strength-live-workout--resting--dark.png"
+  },
+  "strength-start history": {
+    "run": "2026-12-20T03-06-12-928Z",
+    "light": "strength-start--history--light.png",
+    "dark": "strength-start--history--dark.png"
+  }
+}

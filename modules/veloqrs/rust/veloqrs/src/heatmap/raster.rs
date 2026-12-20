@@ -338,6 +338,10 @@ impl ProjectedTrack {
                 }
             })
             .collect::<Vec<_>>();
+        Self::placed(points)
+    }
+
+    fn placed(points: Vec<(f64, f64)>) -> Self {
         let extent = points
             .iter()
             .filter(|(x, _)| !x.is_nan())
@@ -350,6 +354,43 @@ impl ProjectedTrack {
 
     pub fn is_empty(&self) -> bool {
         self.points.is_empty()
+    }
+
+    /// The points a stroke at `zoom` is drawn through, and no others: the rule
+    /// [`stroke_tracks`] applies as it draws, applied once. The gap an invalid
+    /// point leaves stays, and so does the last point of each run.
+    ///
+    /// Measured in whole-map pixels, where the stroke measures in its tile's
+    /// own frame, so the two can only part over a point within rounding of
+    /// [`MIN_STROKE_PIXELS`], by less than a pixel along the line.
+    fn thinned(&self, zoom: u8) -> Self {
+        let pixels = zoom_scale(zoom) * f64::from(TILE_SIZE);
+        let nearest = f64::from(MIN_STROKE_PIXELS) / pixels;
+        let mut points = Vec::new();
+        let mut kept: Option<(f64, f64)> = None;
+        let mut dropped: Option<(f64, f64)> = None;
+        for &(x, y) in &self.points {
+            if x.is_nan() {
+                points.extend(dropped.take());
+                if kept.take().is_some() {
+                    points.push((f64::NAN, f64::NAN));
+                }
+                continue;
+            }
+            if let Some((kx, ky)) = kept {
+                let (dx, dy) = (x - kx, y - ky);
+                if dx * dx + dy * dy < nearest * nearest {
+                    dropped = Some((x, y));
+                    continue;
+                }
+            }
+            dropped = None;
+            kept = Some((x, y));
+            points.push((x, y));
+        }
+        points.extend(dropped);
+        points.shrink_to_fit();
+        Self::placed(points)
     }
 
     /// The valid points' tile coordinates at a zoom, `None` for each invalid one.
@@ -432,6 +473,45 @@ impl ProjectedTrack {
             }
         }
         Some(tiles)
+    }
+}
+
+/// A track held for one zoom: the points its stroke is drawn through there and
+/// the tiles it is drawn into.
+///
+/// A view asks for many tiles of one zoom over the same tracks, so what is the
+/// same for each of them is worked out once. The tiles are the whole track's,
+/// so a tile takes the same tracks from here as it takes from a pass.
+pub struct ThinnedTrack {
+    track: ProjectedTrack,
+    /// In order, to be searched.
+    tiles: Box<[(u32, u32)]>,
+}
+
+impl ThinnedTrack {
+    pub fn new(track: &[GpsPoint], zoom: u8) -> Self {
+        let whole = ProjectedTrack::new(track);
+        let mut tiles: Vec<(u32, u32)> = whole.tiles_along(zoom).into_iter().collect();
+        tiles.sort_unstable();
+        Self {
+            track: whole.thinned(zoom),
+            tiles: tiles.into_boxed_slice(),
+        }
+    }
+
+    /// The track, when a tile at its zoom is drawn with it.
+    pub fn drawn_into(&self, x: u32, y: u32) -> Option<&ProjectedTrack> {
+        self.tiles
+            .binary_search(&(x, y))
+            .is_ok()
+            .then_some(&self.track)
+    }
+
+    /// The bytes it holds in memory.
+    pub fn bytes(&self) -> usize {
+        std::mem::size_of::<Self>()
+            + std::mem::size_of_val(self.track.points.as_slice())
+            + std::mem::size_of_val(&*self.tiles)
     }
 }
 
@@ -1259,6 +1339,50 @@ impl TileCanvas {
             blurred: None,
         }
     }
+
+    /// Add these tracks' ink to the tile being drawn. Ink only adds up, so a
+    /// tile drawn a few tracks at a time is the tile drawn with all of them.
+    pub fn stroke(&mut self, z: u8, x: u32, y: u32, tracks: &[&ProjectedTrack]) {
+        stroke_tracks(&mut self.ink, z, x, y, tracks);
+    }
+
+    /// The drawn tile's PNG bytes, or `None` when no ink fell in it.
+    pub fn finish(&mut self, z: u8) -> Option<Vec<u8>> {
+        // Skip empty tiles entirely
+        if self.ink.is_empty() {
+            return None;
+        }
+
+        // Apply Gaussian blur only at lower zoom levels where density matters more than street detail.
+        let buf = if z <= 9 {
+            let blurred = self
+                .blurred
+                .get_or_insert_with(|| IntensityBuffer::new(TILE_SIZE, TILE_SIZE));
+            gaussian_blur_3x3(&self.ink, blurred);
+            &*blurred
+        } else {
+            &self.ink
+        };
+
+        // Each pixel becomes its heat step, through the zoom's u16 intensity ->
+        // step table. Step 0 is no heat, which is where an unpainted pixel's zero
+        // intensity lands, and the halo is marked round the steps after.
+        let step_lut = step_lut_for_zoom(z);
+        let mut classes: Vec<u8> = buf.data.iter().map(|&v| step_lut[v as usize]).collect();
+        mark_halo(&mut classes, TILE_SIZE as usize);
+
+        Some(encode_indexed_png(&classes))
+    }
+}
+
+/// A tile with no heat in it, transparent all over.
+///
+/// The map is told a missing tile is missing and stretches another zoom's tile
+/// over it. This is what it is given where the ground is known to be bare.
+pub fn blank_tile() -> &'static [u8] {
+    static BLANK: std::sync::LazyLock<Vec<u8>> =
+        std::sync::LazyLock::new(|| encode_indexed_png(&[0; (TILE_SIZE * TILE_SIZE) as usize]));
+    &BLANK
 }
 
 impl Default for TileCanvas {
@@ -1305,32 +1429,8 @@ pub fn draw_heatmap_tile_on(
     tracks: &[&ProjectedTrack],
 ) -> Option<Vec<u8>> {
     canvas.ink.clear();
-    stroke_tracks(&mut canvas.ink, z, x, y, tracks);
-
-    // Skip empty tiles entirely
-    if canvas.ink.is_empty() {
-        return None;
-    }
-
-    // Apply Gaussian blur only at lower zoom levels where density matters more than street detail.
-    let buf = if z <= 9 {
-        let blurred = canvas
-            .blurred
-            .get_or_insert_with(|| IntensityBuffer::new(TILE_SIZE, TILE_SIZE));
-        gaussian_blur_3x3(&canvas.ink, blurred);
-        &*blurred
-    } else {
-        &canvas.ink
-    };
-
-    // Each pixel becomes its heat step, through the zoom's u16 intensity ->
-    // step table. Step 0 is no heat, which is where an unpainted pixel's zero
-    // intensity lands, and the halo is marked round the steps after.
-    let step_lut = step_lut_for_zoom(z);
-    let mut classes: Vec<u8> = buf.data.iter().map(|&v| step_lut[v as usize]).collect();
-    mark_halo(&mut classes, TILE_SIZE as usize);
-
-    Some(encode_indexed_png(&classes))
+    canvas.stroke(z, x, y, tracks);
+    canvas.finish(z)
 }
 
 /// Encode a tile of pixel classes as an 8-bit indexed PNG in the
@@ -1931,6 +2031,46 @@ mod tests {
                 "case {case}: ({x0}, {y0}) to ({x1}, {y1}) at z{zoom}"
             );
         }
+    }
+
+    /// Scenario: a wandering track recorded every two metres, with fixes lost
+    /// in the middle, at its start and at its end.
+    ///
+    /// Expected behaviour: thinned to a zoom it is drawn into the same tiles,
+    /// each the same picture, from fewer points where a pixel is wider than
+    /// the gap between them.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_thinned_track_draws_the_tiles_the_whole_track_draws() {
+        let mut track: Vec<GpsPoint> = (0..4_000)
+            .map(|k| {
+                let t = f64::from(k);
+                GpsPoint::new(
+                    47.37 + t * 0.000_012 + (t * 0.01).sin() * 0.002,
+                    8.55 + (t * 0.004).sin() * 0.02,
+                )
+            })
+            .collect();
+        for lost in [0..3, 1_500..1_520, 1_521..1_530, 3_998..4_000] {
+            track[lost].fill(GpsPoint::new(f64::NAN, f64::NAN));
+        }
+        let whole = ProjectedTrack::new(&track);
+
+        for z in [1, 8, 11, 14, 17] {
+            let thinned = ThinnedTrack::new(&track, z);
+            let tiles = whole.tiles_along(z);
+            assert_eq!(thinned.tiles.len(), tiles.len(), "z{z}");
+            for &(x, y) in &tiles {
+                let drawn = thinned.drawn_into(x, y).expect("the tile is the track's");
+                assert!(
+                    draw_heatmap_tile(z, x, y, &[drawn]) == draw_heatmap_tile(z, x, y, &[&whole]),
+                    "z{z}/{x}/{y}"
+                );
+            }
+            assert!(thinned.track.points.len() <= whole.points.len());
+        }
+        assert!(ThinnedTrack::new(&track, 11).bytes() * 5 < track.len() * 16);
+        assert!(ThinnedTrack::new(&[], 11).drawn_into(0, 0).is_none());
     }
 
     /// Scenario: one worker draws a hundred tiles in a row, dense and blurred

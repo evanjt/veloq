@@ -79,7 +79,7 @@ describeWithChromium('the connect page keyboard model in a headless Chromium', (
 
   async function go(hash: string, ready: string) {
     await connect.evaluate(`location.hash = ${JSON.stringify(hash)}`);
-    await connect.until(ready, TIMEOUT_MS);
+    await connect.until(ready);
   }
 
   async function paletteCount() {

@@ -1,5 +1,13 @@
 import { create } from 'zustand';
-import { getSetting, setSetting } from '@/shared/storage';
+import {
+  settings,
+  PrSource,
+  Preset,
+  type NotificationPreferences as StoredNotificationPreferences,
+  type NotificationOptions,
+  type NotificationTypes,
+} from 'veloqrs';
+import { getSetting, setSettingThroughEngine } from '@/shared/storage';
 import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 
 /** The settings row the preferences are stored under. */
@@ -19,11 +27,18 @@ export interface NotificationPreferences {
    * registered for ever and the athlete still receiving pushes.
    */
   pendingUnregisterAthleteId: string | null;
-  /** Per-category toggles */
-  categories: {
-    sectionPr: boolean;
-    fitnessMilestone: boolean;
-  };
+  /**
+   * One switch per kind of entry, keyed by the kind's id. The engine owns the
+   * kinds, their order and their defaults (`settings.notificationTypes()`).
+   */
+  categories: NotificationTypes;
+  /** What each kind covers: which PRs, which fitness families, how large a change counts. */
+  options: NotificationOptions;
+  /**
+   * The preset the switches were last set from, or `Preset.Custom` once one
+   * of them has moved off it. The engine settles it on every write.
+   */
+  preset: Preset;
 }
 
 const DEFAULT_PREFERENCES: NotificationPreferences = {
@@ -34,8 +49,46 @@ const DEFAULT_PREFERENCES: NotificationPreferences = {
   categories: {
     sectionPr: true,
     fitnessMilestone: true,
+    slowerThanUsual: true,
+    fasterThanUsual: true,
+    strengthSession: true,
   },
+  options: {
+    prSource: PrSource.Both,
+    milestoneFamilies: { ftp: true, runPace: true, swimPace: true },
+    significance: { fasterPercent: 2, ftpStepWatts: 5, strengthRecordWeeks: 8 },
+    prSports: [],
+    fasterSports: [],
+  },
+  preset: Preset.Everything,
 };
+
+/** The key each preset is stored under, as the engine writes it in the row. */
+const PRESET_KEYS: Record<Preset, string> = {
+  [Preset.Everything]: 'everything',
+  [Preset.BigNewsOnly]: 'bigNewsOnly',
+  [Preset.Custom]: 'custom',
+};
+
+/**
+ * The row as JSON, with the preset under its stored key. The mirror holds the
+ * same shape the engine writes, so a start with no engine reads it back.
+ */
+function mirrorOf(state: NotificationPreferences | StoredNotificationPreferences): string {
+  return JSON.stringify({ ...state, preset: PRESET_KEYS[state.preset] });
+}
+
+/** The preset a row names, or the one the switches imply when it names none. */
+function presetOf(stored: unknown, categories: NotificationTypes): Preset {
+  for (const preset of [Preset.Everything, Preset.BigNewsOnly, Preset.Custom]) {
+    if (stored === PRESET_KEYS[preset]) return preset;
+  }
+  const allOn = Object.values(DEFAULT_PREFERENCES.categories).every(Boolean);
+  const categoriesAreDefault = (Object.keys(categories) as (keyof NotificationTypes)[]).every(
+    (kind) => categories[kind] === DEFAULT_PREFERENCES.categories[kind]
+  );
+  return allOn && categoriesAreDefault ? Preset.Everything : Preset.Custom;
+}
 
 function storedObject(raw: string | null): Partial<NotificationPreferences> | null {
   if (!raw) return null;
@@ -56,7 +109,49 @@ function consentWasCarried(raw: string | null): boolean {
 }
 
 /**
- * Reads the stored preferences row, filling every field a row from an earlier
+ * The choices as the engine read them. The engine names the per-kind switches
+ * `types`, which the row stores as `categories`.
+ */
+function copyOptions(options: NotificationOptions): NotificationOptions {
+  return {
+    prSource: options.prSource,
+    milestoneFamilies: { ...options.milestoneFamilies },
+    significance: { ...options.significance },
+    prSports: [...options.prSports],
+    fasterSports: [...options.fasterSports],
+  };
+}
+
+function fromEngine(stored: StoredNotificationPreferences): NotificationPreferences {
+  return {
+    enabled: stored.enabled,
+    privacyAccepted: stored.privacyAccepted,
+    pendingUnregister: stored.pendingUnregister,
+    pendingUnregisterAthleteId: stored.pendingUnregisterAthleteId ?? null,
+    categories: { ...stored.types },
+    options: copyOptions(stored.options),
+    preset: stored.preset,
+  };
+}
+
+function toEngine(state: NotificationPreferences): StoredNotificationPreferences {
+  const choices: StoredNotificationPreferences = {
+    enabled: state.enabled,
+    privacyAccepted: state.privacyAccepted,
+    pendingUnregister: state.pendingUnregister,
+    types: { ...state.categories },
+    options: copyOptions(state.options),
+    preset: state.preset,
+  };
+  if (state.pendingUnregisterAthleteId !== null) {
+    choices.pendingUnregisterAthleteId = state.pendingUnregisterAthleteId;
+  }
+  return choices;
+}
+
+/**
+ * Reads a preferences row the engine did not, which is the AsyncStorage copy a
+ * start with no engine open reads, filling every field a row from an earlier
  * release or a backup lacks. An earlier release stored `enabled` beside
  * `privacyAccepted` false; the athlete turned notifications on and granted the
  * OS permission, so that answer is the consent. Null when there is no row or it
@@ -73,7 +168,38 @@ export function parseNotificationPreferences(raw: string | null): NotificationPr
     pendingUnregister: parsed.pendingUnregister ?? false,
     pendingUnregisterAthleteId: parsed.pendingUnregisterAthleteId ?? null,
     categories: { ...DEFAULT_PREFERENCES.categories, ...parsed.categories },
+    options: {
+      prSource: parsed.options?.prSource ?? DEFAULT_PREFERENCES.options.prSource,
+      milestoneFamilies: {
+        ...DEFAULT_PREFERENCES.options.milestoneFamilies,
+        ...parsed.options?.milestoneFamilies,
+      },
+      significance: {
+        ...DEFAULT_PREFERENCES.options.significance,
+        ...parsed.options?.significance,
+      },
+      prSports: [...(parsed.options?.prSports ?? [])],
+      fasterSports: [...(parsed.options?.fasterSports ?? [])],
+    },
+    preset: presetOf(parsed.preset, { ...DEFAULT_PREFERENCES.categories, ...parsed.categories }),
   };
+}
+
+/**
+ * Set the switches a preset names through the engine, and mirror the row it
+ * answers. Null when the engine is not open or refused the write.
+ */
+function applyPresetThroughEngine(preset: Preset): NotificationPreferences | null {
+  let stored: StoredNotificationPreferences | null;
+  try {
+    stored = settings.applyNotificationPreset(preset);
+  } catch {
+    return null;
+  }
+  if (!stored) return null;
+  const next = fromEngine(stored);
+  void setSettingThroughEngine(STORAGE_KEY, mirrorOf(next), () => mirrorOf(next));
+  return next;
 }
 
 interface NotificationPreferencesState extends NotificationPreferences {
@@ -85,6 +211,8 @@ interface NotificationPreferencesState extends NotificationPreferences {
     category: keyof NotificationPreferences['categories'],
     enabled: boolean
   ) => void;
+  setOptions: (options: NotificationOptions) => void;
+  applyPreset: (preset: Preset) => void;
   clearPendingUnregister: () => void;
   markPendingUnregister: (athleteId: string) => void;
   disableForApiKey: () => void;
@@ -104,8 +232,30 @@ function sessionRegistersToken(): boolean {
   }
 }
 
-function persist(state: NotificationPreferences): Promise<boolean | void> {
-  return setSetting(STORAGE_KEY, JSON.stringify(state)).catch(() => false);
+/**
+ * Store the choices through the engine, which settles the row, and mirror the
+ * row for a start with no engine. False when the engine refused it.
+ */
+function persist(state: NotificationPreferences): Promise<boolean> {
+  return setSettingThroughEngine(STORAGE_KEY, mirrorOf(state), () => {
+    const stored = settings.setNotificationPreferences(toEngine(state));
+    return stored ? mirrorOf(fromEngine(stored)) : null;
+  }).catch(() => false);
+}
+
+/**
+ * The stored choices: the engine's read when it is open and holds the row,
+ * otherwise the copy the settings reader finds, and null when neither holds
+ * one. `raw` is the row as found, when it was not the engine that read it.
+ */
+async function readStored(): Promise<{
+  loaded: NotificationPreferences | null;
+  raw: string | null;
+}> {
+  const read = settings.getNotificationPreferences();
+  if (read) return { loaded: fromEngine(read), raw: null };
+  const raw = await getSetting(STORAGE_KEY);
+  return { loaded: parseNotificationPreferences(raw), raw };
 }
 
 export const useNotificationPreferences = create<NotificationPreferencesState>((set, get) => ({
@@ -114,15 +264,14 @@ export const useNotificationPreferences = create<NotificationPreferencesState>((
 
   initialise: async () => {
     try {
-      const stored = await getSetting(STORAGE_KEY);
-      const loaded = parseNotificationPreferences(stored);
+      const { loaded, raw } = await readStored();
       if (loaded) {
         set({ ...loaded, isLoaded: true });
         // An earlier release stored `enabled` beside `privacyAccepted` false.
         // The athlete turned notifications on and granted the OS permission, so
         // that answer is the consent and is written back rather than asked for
-        // again.
-        if (consentWasCarried(stored)) void persist(loaded);
+        // again. The engine's read carries it on every read.
+        if (consentWasCarried(raw)) void persist(loaded);
         return;
       }
     } catch {
@@ -162,6 +311,8 @@ export const useNotificationPreferences = create<NotificationPreferencesState>((
       pendingUnregister: !enabled && registers,
       pendingUnregisterAthleteId: enabled || !registers ? null : athleteId,
       categories: state.categories,
+      options: state.options,
+      preset: state.preset,
     };
     /** Register or unregister the push token with the server. */
     const sync = (on: boolean) => {
@@ -211,6 +362,8 @@ export const useNotificationPreferences = create<NotificationPreferencesState>((
       pendingUnregister: state.pendingUnregister,
       pendingUnregisterAthleteId: state.pendingUnregisterAthleteId,
       categories: state.categories,
+      options: state.options,
+      preset: state.preset,
     };
     void showWhileStoring(
       () => set({ privacyAccepted: true }),
@@ -222,18 +375,40 @@ export const useNotificationPreferences = create<NotificationPreferencesState>((
   setCategoryEnabled: (category, enabled) => {
     const state = get();
     const categories = { ...state.categories, [category]: enabled };
+    // A switch that moves is off the preset it was set from. The engine settles
+    // the same on the write, and a refused write restores the earlier preset.
+    const preset = Preset.Custom;
     const updated: NotificationPreferences = {
       enabled: state.enabled,
       privacyAccepted: state.privacyAccepted,
       pendingUnregister: state.pendingUnregister,
       pendingUnregisterAthleteId: state.pendingUnregisterAthleteId,
       categories,
+      options: state.options,
+      preset,
     };
     void showWhileStoring(
-      () => set({ categories }),
+      () => set({ categories, preset }),
       () => persist(updated),
-      () => set({ categories: state.categories })
+      () => set({ categories: state.categories, preset: state.preset })
     );
+  },
+
+  setOptions: (options) => {
+    const state = get();
+    const updated: NotificationPreferences = { ...getNotificationPreferences(), options };
+    void showWhileStoring(
+      () => set({ options }),
+      () => persist(updated),
+      () => set({ options: state.options })
+    );
+  },
+
+  applyPreset: (preset) => {
+    // The engine sets the switches the preset names and answers the row it
+    // stored, so the switches shown are the ones it holds.
+    const next = applyPresetThroughEngine(preset);
+    if (next) set(next);
   },
 
   clearPendingUnregister: () => {
@@ -275,6 +450,8 @@ export function getNotificationPreferences(): NotificationPreferences {
     pendingUnregister: state.pendingUnregister,
     pendingUnregisterAthleteId: state.pendingUnregisterAthleteId,
     categories: state.categories,
+    options: state.options,
+    preset: state.preset,
   };
 }
 
@@ -282,18 +459,24 @@ export function getNotificationPreferences(): NotificationPreferences {
  * The athlete a pending unregister should be retried for, or null when there
  * is nothing to retry. Prefers the id recorded with the request, since a
  * sign-out between the request and the retry deletes the signed-in one; falls
- * back to it for a request recorded before the id was persisted.
+ * back to it for a request recorded before the id was persisted. A session
+ * that registers the token for that same athlete with notifications on wants
+ * it registered, so a request left from before it is not retried.
  */
 export function resolvePendingUnregisterAthleteId(): string | null {
   const prefs = getNotificationPreferences();
-  if (prefs.enabled || !prefs.pendingUnregister) return null;
-  if (prefs.pendingUnregisterAthleteId) return prefs.pendingUnregisterAthleteId;
+  if (!prefs.pendingUnregister) return null;
+  let session: string | null = null;
   try {
     const { useAuthStore } = require('@/shared/app/AuthStore');
-    return useAuthStore.getState().athleteId ?? null;
+    session = useAuthStore.getState().athleteId ?? null;
   } catch {
-    return null;
+    session = null;
   }
+  const pendingFor = prefs.pendingUnregisterAthleteId ?? session;
+  if (!pendingFor) return null;
+  if (prefs.enabled && session === pendingFor && sessionRegistersToken()) return null;
+  return pendingFor;
 }
 
 /** Retry a failed unregister request (called on app open) */

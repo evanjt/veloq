@@ -76,6 +76,25 @@ describe('the eFTP trend', () => {
     expect(tree.getByTestId('ftp-trend-surface').props.accessibilityValue.text).toContain('240 W');
   });
 
+  it('reads the day a sibling chart pinned, and the latest value for a day it does not hold', async () => {
+    const tree = await render(<FTPTrendChart data={series} selectedDate="2026-08-01" />);
+    await layOut(tree);
+    expect(tree.getByTestId('ftp-trend-value')).toHaveTextContent('252 W');
+
+    await tree.rerender(<FTPTrendChart data={series} selectedDate="2026-08-02" />);
+    expect(tree.getByTestId('ftp-trend-value')).toHaveTextContent('266 W');
+  });
+
+  it('reports the day a step selects', async () => {
+    const onDateSelect = jest.fn();
+    const tree = await render(<FTPTrendChart data={series} onDateSelect={onDateSelect} />);
+    await layOut(tree);
+
+    await step(tree.getByTestId('ftp-trend-surface'), 'increment');
+
+    expect(onDateSelect).toHaveBeenLastCalledWith('2026-07-01');
+  });
+
   vaultIt('draws the line in the power stream colour', async () => {
     const tree = await render(<FTPTrendChart data={series} />);
     await layOut(tree);

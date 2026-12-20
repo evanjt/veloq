@@ -117,7 +117,9 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
   // A held copy is drawn as it is, with the chip saying how old it is; the banner is for a page
   // with nothing to show yet.
   const banner = linking && copy.asOf === null;
-  const copyShown = snapshot.held && copy.asOf !== null;
+  // The line that says changes need the phone is in place from the first connected frame, empty,
+  // so it does not push the page down when the first pass settles the copy's age.
+  const copyShown = snapshot.held && (connected || copy.asOf !== null);
   // A page is on view once the link has connected: live while connected, and held
   // drawn as it is while the link tries again. The session says whether it is held.
   const holding = snapshot.held && linking;

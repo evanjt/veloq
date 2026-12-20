@@ -93,8 +93,9 @@ impl PersistentEngine {
 
         // Every section's passes up front: get_sections() borrows the
         // in-memory Vec, and the insert loop needs &mut self. The
-        // matcher is detection's own, so the rows attach writes are the
-        // rows a re-detect over the same pool would write.
+        // matcher is detection's own and the line is the section's stored
+        // line, so the rows attach writes are the rows a fold or a rematch
+        // writes over the line the section is stored under.
         self.get_sections()
             .iter()
             .filter(|section| !user_made_only || section.is_user_defined)

@@ -1664,18 +1664,6 @@
     },
     {
       "clock": [],
-      "doc": "The background jobs the phone is running and their progress.",
-      "hold": "live",
-      "item": null,
-      "name": "status.backgroundJobs",
-      "params": "FfiLinkNoAsk",
-      "reads": [],
-      "result": "FfiBackgroundJobsData",
-      "scope": "read",
-      "write": false
-    },
-    {
-      "clock": [],
       "doc": "Every background job the phone runs as one row: its state, counts, what it owes, what it waits on, its last run and the controls it offers, with the day's request share and the newest past runs.",
       "hold": "live",
       "item": null,
@@ -2156,7 +2144,7 @@
     },
     {
       "clock": [],
-      "doc": "Starts one background job on the phone that fetches each named activity again, in turn. It answers at once; `status.backgroundJobs` reports how many are done, failed and left. A second start while one runs is refused.",
+      "doc": "Starts one background job on the phone that fetches each named activity again, in turn. It answers at once; `status.jobsList` reports how many are done, failed and left. A second start while one runs is refused.",
       "hold": null,
       "item": null,
       "name": "activity.readyMany",

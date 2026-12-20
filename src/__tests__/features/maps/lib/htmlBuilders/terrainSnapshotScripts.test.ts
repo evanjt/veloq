@@ -326,6 +326,10 @@ describe('terrainSnapshotScripts', () => {
         expect(page.map.getPitch()).toBe(60);
         expect(shown(page, cameraOf(page))).toBe(1);
         expect(page.posted.some((m) => m.type === 'snapshot')).toBe(true);
+        const drawn = cameraOf(page);
+        const posted = page.posted.find((m) => m.type === 'snapshot');
+        expect(posted?.bearing).toBe(drawn.bearing);
+        expect(posted?.pitch).toBe(drawn.pitch);
       });
 
       it('turns when a valley side right beside the road hides it', () => {

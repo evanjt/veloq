@@ -52,6 +52,8 @@ import {
   type FfiActivityStreams,
   type FfiActivityDetailData,
   type FfiActivityFitnessImpact,
+  type FfiActivityFitnessStep,
+  type FfiNotificationClaim,
   type FfiActivitySummary,
   type FfiActivityRecord,
   type FfiActivityInterval,
@@ -63,6 +65,7 @@ import {
   type FfiSectionPerformanceData,
   type FfiRoutesScreenData,
   type FfiRoutesScreenQuery,
+  type FfiRouteFilters,
   type FfiSectionFilters,
   type FfiFeedCard,
   type FfiGroupWithPolyline,
@@ -242,6 +245,9 @@ export type ActivityStreamBuffers = FfiActivityStreams;
 // Activity detail batch types
 export type ActivityDetailData = FfiActivityDetailData;
 export type ActivityFitnessImpact = FfiActivityFitnessImpact;
+export type ActivityFitnessStep = FfiActivityFitnessStep;
+/** What a delivered notification claimed and the figures it was judged on. */
+export type NotificationClaim = FfiNotificationClaim;
 export type ActivitySummary = FfiActivitySummary;
 /** One stored activity typed as the detail screen reads it. */
 export type ActivityRecord = FfiActivityRecord;
@@ -258,6 +264,7 @@ export type SectionPerformanceData = FfiSectionPerformanceData;
 export type RoutesScreenData = FfiRoutesScreenData;
 export type RoutesScreenQuery = FfiRoutesScreenQuery;
 export type SectionHiddenFilters = FfiSectionFilters;
+export type RouteListFilters = FfiRouteFilters;
 // One feed card, typed by the engine from the stored body
 export type FeedCard = FfiFeedCard;
 export type GroupWithPolyline = FfiGroupWithPolyline;

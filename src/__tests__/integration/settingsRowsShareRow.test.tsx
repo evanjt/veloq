@@ -168,7 +168,7 @@ describe('chevrons on the settings screens', () => {
     }
   );
 
-  it('draws the Support Veloq row as the sponsor link, with its trailing icon and no row above it', async () => {
+  it('draws the GitHub Sponsors row as the sponsor link, with its trailing icon and no row above it', async () => {
     useAuthStore.setState({ authMethod: 'oauth' });
     const platform = Platform.OS;
     Platform.OS = 'android';
@@ -178,9 +178,9 @@ describe('chevrons on the settings screens', () => {
     expect(sponsor.findAll((node) => node.props.testID === 'row-external').length).toBeGreaterThan(
       0
     );
-    expect(tree.getAllByText('support.tipTitle')).toHaveLength(1);
+    expect(tree.getAllByText('support.sponsorGitHub')).toHaveLength(1);
     expect(
-      sponsor.findAll((node) => node.props.children === 'support.tipTitle').length
+      sponsor.findAll((node) => node.props.children === 'support.sponsorGitHub').length
     ).toBeGreaterThan(0);
   });
 

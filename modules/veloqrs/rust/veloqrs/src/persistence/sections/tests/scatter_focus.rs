@@ -50,6 +50,8 @@ fn outings(attempts: &[Attempt], excluded: bool) -> Vec<crate::SectionPerformanc
                 match_percentage: None,
                 is_record: false,
                 estimated: false,
+                vam_m_per_h: None,
+                vertical_w_per_kg: None,
             };
             crate::SectionPerformanceRecord {
                 avg_pace_text: None,

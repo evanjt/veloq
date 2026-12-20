@@ -130,6 +130,42 @@ fn a_token_inside_the_renewal_margin_is_exchanged_again() {
     exchange.assert_calls(2);
 }
 
+/// Scenario: a background check starts in a new process, handed the token an
+/// earlier process exchanged and the keychain kept, and later a token close to
+/// its expiry.
+///
+/// Expected behaviour: the kept token is used with no exchange and is the one
+/// the client holds; a token inside the renewal margin, or one that is not a
+/// token at all, is not taken, and the next request exchanges the key.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_token_kept_from_an_earlier_process_is_used_without_an_exchange() {
+    let server = MockServer::start();
+    let kept = token_expiring_in(day().num_seconds());
+    let exchange = server.mock(|when, then| {
+        when.method(POST).path(TOKEN_PATH);
+        then.status(200)
+            .body(token_expiring_in(day().num_seconds()));
+    });
+    let list = server.mock(|when, then| {
+        when.method(GET)
+            .path(LIST_PATH)
+            .header("authorization", format!("Bearer {kept}"));
+        then.status(200).json_body(json!([]));
+    });
+    let c = client(&server);
+    assert!(c.adopt_token(&kept));
+    crate::runtime::block_on(c.list_activities("2026-10-24", "2026-10-25", dispatch())).unwrap();
+    exchange.assert_calls(0);
+    list.assert_calls(1);
+    assert_eq!(c.held_token().as_deref(), Some(kept.as_str()));
+
+    let stale = client(&server);
+    assert!(!stale.adopt_token(&token_expiring_in(60)));
+    assert!(!stale.adopt_token("not-a-token"));
+    assert_eq!(stale.held_token(), None);
+}
+
 #[test]
 fn a_full_page_asks_for_the_next_and_a_short_one_stops() {
     let server = MockServer::start();

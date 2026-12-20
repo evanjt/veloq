@@ -50,6 +50,8 @@ export interface ActivityRouteHighlight {
   timeDeltaSeconds: number | null;
   /** Seconds a PR beat the previous route best by. Null when not a PR or no earlier attempt. */
   prImprovementSeconds: number | null;
+  /** Seconds quicker than the median of the three attempts before it. Null unless it was quicker. */
+  usualGapSeconds: number | null;
 }
 
 /** How much of an activity's ground no earlier activity had covered. */
@@ -82,8 +84,16 @@ function sectionsKey(highlights: ActivitySectionHighlight[]): string {
 }
 
 function routeKey(highlight: ActivityRouteHighlight): string {
-  const { routeId, routeName, isPr, trend, timeDeltaSeconds, prImprovementSeconds } = highlight;
-  return `${routeId}|${routeName}|${isPr}|${trend}|${timeDeltaSeconds}|${prImprovementSeconds}`;
+  const {
+    routeId,
+    routeName,
+    isPr,
+    trend,
+    timeDeltaSeconds,
+    prImprovementSeconds,
+    usualGapSeconds,
+  } = highlight;
+  return `${routeId}|${routeName}|${isPr}|${trend}|${timeDeltaSeconds}|${prImprovementSeconds}|${usualGapSeconds}`;
 }
 
 /** The stored object when the content matches, otherwise `value`, now stored. */
@@ -208,6 +218,7 @@ export function useActivitySectionHighlights(
           trend: r.trend,
           timeDeltaSeconds: r.timeDeltaSeconds ?? null,
           prImprovementSeconds: r.prImprovementSeconds ?? null,
+          usualGapSeconds: r.usualGapSeconds ?? null,
         });
       }
 

@@ -6,7 +6,7 @@
   "modules/veloqrs/rust/veloqrs/src/net/garmin_auto_swap.rs": 1,
   "modules/veloqrs/rust/veloqrs/src/net/garmin_swap.rs": 3,
   "modules/veloqrs/rust/veloqrs/src/net/garmin/ingest.rs": 3,
-  "modules/veloqrs/rust/veloqrs/src/net/garmin/pull.rs": 3,
+  "modules/veloqrs/rust/veloqrs/src/net/garmin/pull.rs": 4,
   "modules/veloqrs/rust/veloqrs/src/net/import/mod.rs": 1,
   "modules/veloqrs/rust/veloqrs/src/net/import/rebuild.rs": 1,
   "modules/veloqrs/rust/veloqrs/src/net/import/rebuild/rederive.rs": 2,
@@ -62,5 +62,6 @@
   "modules/veloqrs/rust/veloqrs/src/push/garmin.rs": 2,
   "modules/veloqrs/rust/veloqrs/src/push/mod.rs": 1,
   "modules/veloqrs/rust/veloqrs/src/push/runs.rs": 1,
-  "modules/veloqrs/rust/veloqrs/src/remote/service.rs": 1
+  "modules/veloqrs/rust/veloqrs/src/remote/service.rs": 1,
+  "modules/veloqrs/rust/veloqrs/src/terrain_pose/mod.rs": 2
 }

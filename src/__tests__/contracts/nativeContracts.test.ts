@@ -38,7 +38,7 @@ import { sectionPalette } from '@/theme/colors';
 import { underPointKey } from '@/features/maps/lib/underPoint';
 import { FfiUnderPointKind } from '../__shared__/veloqrsStub';
 import { VELOQ_WEBVIEW_COMPONENT_NAME } from '@/features/maps/lib/veloqWebView';
-import { SATELLITE_SOURCES } from '@/features/maps/components/mapStyles';
+import { SATELLITE_SOURCES, TERRAIN_3D_CONFIG } from '@/features/maps/components/mapStyles';
 import { mapPalette } from '@/theme';
 import {
   EFFICIENCY_DIRECTION,
@@ -138,6 +138,15 @@ it('uses the Rust launch activity window as the TypeScript default', () => {
   const days = source.match(/const ACTIVITY_DAYS: i64 = (\d+);/);
   expect(days).not.toBeNull();
   expect(DEFAULT_ACTIVITY_DAYS).toBe(Number(days?.[1]));
+});
+
+// The engine chooses each activity's 3D pose on the ground as the map draws it,
+// so it judges heights at the exaggeration the map applies.
+it('chooses the 3D pose on terrain at the exaggeration the map draws', () => {
+  const source = read(`${RUST}/terrain_pose/mod.rs`);
+  const exaggeration = source.match(/pub const TERRAIN_EXAGGERATION: f64 = ([\d.]+);/);
+  expect(exaggeration).not.toBeNull();
+  expect(TERRAIN_3D_CONFIG.defaultExaggeration).toBe(Number(exaggeration?.[1]));
 });
 
 // The Garmin update's gate in the engine reads the experimental row this file's
@@ -343,13 +352,34 @@ const CONTRACTS: Contract[] = [
   })),
   {
     agree: 'iOS and Android push through the one composed entry',
-    a: { file: `${PUSH_RS}/c.rs`, has: 'super::activity_push_json(activity_id, athlete_id)' },
-    b: { file: `${PUSH_RS}/jni.rs`, has: 'super::activity_push_json(&activity_id, &athlete_id)' },
+    a: {
+      file: `${PUSH_RS}/c.rs`,
+      has: 'super::activity_push_json(activity_id, athlete_id, event_type)',
+    },
+    b: {
+      file: `${PUSH_RS}/jni.rs`,
+      has: 'super::activity_push_json(&activity_id, &athlete_id, event_type.as_deref())',
+    },
+  },
+  {
+    agree: 'Android reads the library key the engine names in its push answer',
+    a: { file: `${PUSH_RS}/mod.rs`, has: '",\\"key\\":{}"' },
+    b: { file: `${TILE_ANDROID}/ActivityPushResponse.kt`, has: 'notification?.optString("key")' },
+  },
+  {
+    agree: 'iOS reads the library key the engine names in its push answer',
+    a: { file: `${PUSH_RS}/mod.rs`, has: '",\\"key\\":{}"' },
+    b: { file: `${PUSH}/VeloqPushEngine.swift`, has: 'fields["key"] as? String' },
+  },
+  {
+    agree: 'the iOS extension writes the library key where the tap handler reads it',
+    a: { file: `${PUSH}/VeloqPushPayload.swift`, has: 'body["activityKey"] = key' },
+    b: { file: 'src/features/insights/lib/pushPayload.ts', has: 'text(obj.activityKey)' },
   },
   {
     agree: 'the iOS push payload passes its athlete to the native sentence call',
     a: { file: `${PUSH}/VeloqPushPayload.swift`, has: 'data["athlete_id"]' },
-    b: { file: `${PUSH}/VeloqPushEngine.swift`, has: 'veloq_push_activity(id, athlete)' },
+    b: { file: `${PUSH}/VeloqPushEngine.swift`, has: 'veloq_push_activity(id, athlete, event)' },
   },
   {
     agree: 'the iOS extension and the JavaScript task read a link wake by the same event type',
@@ -1448,7 +1478,14 @@ const CONTRACTS: Contract[] = [
       has: /pub load_text: Option<String>,[\s\S]*pub section_prs_text: Option<String>/,
     },
   },
-  ...['veloq_widget_refresh(', 'veloq_push_string_free('].map((name) => ({
+  ...[
+    'veloq_widget_refresh(',
+    'veloq_push_string_free(',
+    'veloq_garmin_check(',
+    'veloq_garmin_confirm_posted(',
+    'veloq_engine_open(',
+    'veloq_push_hold_garmin_key(',
+  ].map((name) => ({
     agree: `the background refresh's ${name.slice(0, -1)} is a symbol Rust exports`,
     a: { file: 'modules/veloq-widget/ios/VeloqWidgetRefreshEngine.h', has: name },
     b: {
@@ -3006,6 +3043,11 @@ describe('the connect page schema follows the engine', () => {
       distanceBand: 'all',
       isMetric: true,
       nameNeedle: '',
+      sportFamilies: [],
+      minDistance: null,
+      maxDistance: null,
+      minMovingTime: null,
+      maxMovingTime: null,
       limit: 1,
     };
     const requiredKeys = (type: string) => {
@@ -3027,7 +3069,7 @@ describe('the connect page schema follows the engine', () => {
         kind === 'section-version'
           ? '3:probe'
           : kind === 'tracks'
-            ? JSON.stringify(TRACKS_ASK)
+            ? JSON.stringify(TRACKS_ASK, (_name, value: unknown) => value ?? undefined)
             : 'probe';
       const asked = Object.keys(entry.params(key));
       expect({ kind, asked: asked.sort() }).toEqual({
@@ -3108,7 +3150,6 @@ describe('the connect page schema follows the engine', () => {
       'FfiNearbyPlace',
       'FfiRetiredSection',
       'FfiRoutePerformance',
-      'FfiRunningJob',
       'FfiSectionPerformanceRecord',
     ]);
   });

@@ -4,12 +4,7 @@ import { act, fireEvent, render, within, type RenderResult } from '@testing-libr
 import { createGestureController } from 'react-native-gesture-handler/jest-utils';
 import { SafeAreaInsetsContext, SafeAreaProvider } from 'react-native-safe-area-context';
 import { PaperProvider } from 'react-native-paper';
-import {
-  type FfiMapEmptyReason,
-  FfiMapEmptyReason_Tags,
-  FfiSourceKind,
-  MapDistanceBand,
-} from 'veloqrs';
+import { type FfiMapEmptyReason, FfiMapEmptyReason_Tags, FfiSourceKind } from 'veloqrs';
 
 import MapScreen from '@/app/(tabs)/map';
 import { RecordingReturnPill } from '@/features/recording/components/RecordingReturnPill';
@@ -18,7 +13,7 @@ import { mapControlColumnBottom } from '@/features/maps/lib/filterSheet';
 import { getPeriodStart } from '@/features/maps/lib/mapPeriod';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useMapSheetCreditStore } from '@/shared/app/mapSheetCredit';
-import { formatDistance } from '@/shared/format/format';
+import { formatDistance, formatDuration } from '@/shared/format/format';
 import { BottomPillStack } from '@/shared/ui/BottomPillStack';
 import { useBottomPills } from '@/shared/ui/bottomPills';
 import { TAB_BAR_HEIGHT } from '@/shared/ui/tabBarClearance';
@@ -66,7 +61,42 @@ jest.mock('@/features/settings/stores/MapPreferencesContext', () =>
 jest.mock('@/features/routes', () =>
   require('../__shared__/mapScreenHarness').mapScreenModule('@/features/routes')
 );
+// The sliders' own drag and commit are covered with the feed's; the stand-in keeps the props the
+// screen hands them, so a test commits a range the way a released handle does.
+type MockSliderProps = {
+  testIDPrefix: string;
+  span: unknown;
+  range: unknown;
+  onRange: (range: unknown) => void;
+  onDistance: (range: unknown) => void;
+  onDuration: (range: unknown) => void;
+  onClimb: (range: unknown) => void;
+  onClimbPerKm: (range: unknown) => void;
+  climb: unknown;
+  climbPerKm: unknown;
+};
+const mockSliders = { props: {} as MockSliderProps };
+const mockSliderSpan = {
+  oldestTs: 1_600_000_000,
+  newestTs: 1_760_000_000,
+  minDistance: 1_000,
+  maxDistance: 101_000,
+  minMovingTime: 600,
+  maxMovingTime: 36_000,
+  figures: [
+    { figure: 0, min: 0, max: 3_000 },
+    { figure: 14, min: 0, max: 80 },
+  ],
+};
 jest.mock('@/features/activity', () => ({
+  ...jest.requireActual('@/features/activity/lib/feedFilter'),
+  useFeedFilterBounds: () => ({ data: mockSliderSpan }),
+  FilterSliders: (props: MockSliderProps) => {
+    mockSliders.props = props;
+    return require('react').createElement(require('react-native').View, {
+      testID: `${props.testIDPrefix}-date-button`,
+    });
+  },
   useActivities: () => ({ isError: false, refetch: jest.fn() }),
   useActivityBoundsCache: () => ({
     isReady: true,
@@ -549,9 +579,20 @@ describe('the map tab over its library read', () => {
   // queries skip.
   const HIDDEN = { includeHiddenElements: true };
 
-  // The distance bands as the shared formatter names their bounds.
-  const SHORT_BAND = `${formatDistance(5_000, true)}–${formatDistance(10_000, true)}`;
-  const MEDIUM_BAND = `${formatDistance(10_000, true)}–${formatDistance(50_000, true)}`;
+  const DISTANCE = { low: 20_000, high: 60_000 };
+  const DURATION = { low: 3_600, high: 10_800 };
+  const DISTANCE_NAME = `${formatDistance(DISTANCE.low, true)}–${formatDistance(DISTANCE.high, true)}`;
+  const DURATION_NAME = `${formatDuration(DURATION.low)}–${formatDuration(DURATION.high)}`;
+
+  /** Releases a handle on one of the sliders, as its commit hands the screen a range. */
+  const release = async (
+    kind: 'onRange' | 'onDistance' | 'onDuration' | 'onClimb' | 'onClimbPerKm',
+    range: { low: number; high: number } | { oldest: string; newest: string } | null
+  ) => {
+    await act(async () => {
+      mockSliders.props[kind](range);
+    });
+  };
 
   /** Opens the list behind a select button and chooses the row with this label. */
   async function chooseFrom(view: RenderResult, testID: string, label: string) {
@@ -567,10 +608,6 @@ describe('the map tab over its library read', () => {
   /** Opens the period list and chooses the row with this label. */
   const choosePeriod = (view: RenderResult, label: string) =>
     chooseFrom(view, 'map-period-select', label);
-
-  /** Opens the distance list on the raised sheet and chooses the band with this label. */
-  const chooseDistance = (view: RenderResult, label: string) =>
-    chooseFrom(view, 'map-distance-select', label);
 
   /** The sport chips in the order the row draws them. */
   const sportChipOrder = (view: RenderResult) =>
@@ -649,7 +686,7 @@ describe('the map tab over its library read', () => {
       expect(view.getByTestId('map-filter-handle').props.accessibilityState).toEqual({
         expanded: true,
       });
-      expect(view.getByTestId('map-distance-select')).toBeTruthy();
+      expect(view.getByTestId('map-filter-date-button')).toBeTruthy();
     });
 
     it('stops at the raised height on a drag past it and lowers on a flick back down', async () => {
@@ -681,7 +718,7 @@ describe('the map tab over its library read', () => {
       expect(view.getByTestId('map-filter-handle').props.accessibilityState).toEqual({
         expanded: false,
       });
-      expect(view.queryByTestId('map-distance-select')).toBeNull();
+      expect(view.queryByTestId('map-filter-date-button')).toBeNull();
     });
 
     it('returns to the lowered stop after a short slow drag', async () => {
@@ -762,15 +799,15 @@ describe('the map tab over its library read', () => {
       expect(within(controls).getByTestId('map-sport-Run-count')).toHaveTextContent('30');
       expect(view.queryByText('period.short.all')).toBeNull();
       expect(view.queryByText('period.short.1m')).toBeNull();
-      expect(view.queryByTestId('map-distance-select')).toBeNull();
+      expect(view.queryByTestId('map-filter-date-button')).toBeNull();
       expect(view.getByText('292:0')).toBeTruthy();
 
       await fireEvent.press(view.getByTestId('map-filter-handle'));
-      expect(view.getByTestId('map-distance-select')).toHaveTextContent('mapScreen.distanceAny');
+      expect(view.getByTestId('map-filter-date-button')).toBeTruthy();
       expect(view.getByText('292:0')).toBeTruthy();
 
       await fireEvent.press(view.getByTestId('map-filter-handle'));
-      expect(view.queryByTestId('map-distance-select')).toBeNull();
+      expect(view.queryByTestId('map-filter-date-button')).toBeNull();
       expect(view.getByTestId('map-period-select')).toBeTruthy();
     });
 
@@ -924,7 +961,7 @@ describe('the map tab over its library read', () => {
       );
     });
 
-    it('redraws the sport chips with a new read while lowered, a chosen one kept in front', async () => {
+    it('redraws the sport counts with a new read while lowered, the order fixed', async () => {
       mockUseMap.mockReturnValue({
         activities: [],
         availableTypes: ['Ride', 'Run'],
@@ -935,8 +972,9 @@ describe('the map tab over its library read', () => {
         totalCount: 292,
       });
       const view = await renderStaged(mapScreen());
-      expect(sportChipOrder(view)).toEqual(['Run', 'Ride']);
-      await fireEvent.press(view.getByTestId('map-sport-Ride'));
+      expect(sportChipOrder(view)).toEqual(['Ride', 'Run']);
+      expect(view.getByTestId('map-sport-Run-count')).toHaveTextContent('30');
+      await fireEvent.press(view.getByTestId('map-sport-Run'));
       expect(sportChipOrder(view)).toEqual(['Ride', 'Run']);
 
       mockUseMap.mockReturnValue({
@@ -973,48 +1011,111 @@ describe('the map tab over its library read', () => {
       );
     });
 
-    it('reads the band chosen from the distance list on the raised sheet', async () => {
+    it('reads a duration range once it is committed, and none while it is unset', async () => {
       const view = await renderStaged(mapScreen());
       await fireEvent.press(view.getByTestId('map-filter-handle'));
-      await chooseDistance(view, MEDIUM_BAND);
-      expect(mockUseMap).toHaveBeenLastCalledWith(
-        expect.objectContaining({ distanceBand: MapDistanceBand.Medium })
-      );
-      expect(view.getByTestId('map-distance-select')).toHaveTextContent(MEDIUM_BAND);
-    });
+      const unset = mockUseMap.mock.lastCall?.[0];
+      expect(unset.durationRange).toBeNull();
+      expect(unset.distanceRange).toBeNull();
 
-    it('keeps a distance filter applied while the sheet is lowered', async () => {
-      const view = await renderStaged(mapScreen());
-      await fireEvent.press(view.getByTestId('map-filter-handle'));
-      await chooseDistance(view, SHORT_BAND);
-      await fireEvent.press(view.getByTestId('map-filter-handle'));
+      await release('onDuration', DURATION);
       expect(mockUseMap).toHaveBeenLastCalledWith(
-        expect.objectContaining({ distanceBand: MapDistanceBand.Short })
+        expect.objectContaining({ durationRange: DURATION, distanceRange: null })
       );
     });
 
-    it('names the distance and name filters the lowered sheet hides and clears only those there', async () => {
-      const runMembers = new Set(['Run', 'VirtualRun', 'TrailRun', 'Treadmill']);
+    it('reads a distance range committed on the raised sheet and keeps it while lowered', async () => {
+      const view = await renderStaged(mapScreen());
+      await fireEvent.press(view.getByTestId('map-filter-handle'));
+      await release('onDistance', DISTANCE);
+      await fireEvent.press(view.getByTestId('map-filter-handle'));
+      expect(mockUseMap).toHaveBeenLastCalledWith(
+        expect.objectContaining({ distanceRange: DISTANCE })
+      );
+    });
+
+    it('reads a climb range and a climb per km range committed on the raised sheet', async () => {
+      const view = await renderStaged(mapScreen());
+      await fireEvent.press(view.getByTestId('map-filter-handle'));
+      await release('onClimb', { low: 100, high: 800 });
+      expect(mockUseMap).toHaveBeenLastCalledWith(
+        expect.objectContaining({ climbRange: { low: 100, high: 800 }, climbPerKmRange: null })
+      );
+      await release('onClimbPerKm', { low: 10, high: 30 });
+      expect(mockUseMap).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          climbRange: { low: 100, high: 800 },
+          climbPerKmRange: { low: 10, high: 30 },
+        })
+      );
+      expect(mockSliders.props.climb).toEqual({ low: 100, high: 800 });
+      expect(mockSliders.props.climbPerKm).toEqual({ low: 10, high: 30 });
+    });
+
+    it('names a set climb on the lowered sheet and clears it there', async () => {
+      const view = await renderStaged(mapScreen());
+      await fireEvent.press(view.getByTestId('map-filter-handle'));
+      await release('onClimb', { low: 100, high: 800 });
+      await release('onClimbPerKm', { low: 10, high: 30 });
+      await fireEvent.press(view.getByTestId('map-filter-handle'));
+      expect(view.getByTestId('map-filter-summary').props.children).toBe(
+        'filtered by feed.filter.climbChip, 10–30 m/km'
+      );
+      await fireEvent.press(view.getByText('mapScreen.emptyClearFilters'));
+      expect(mockUseMap).toHaveBeenLastCalledWith(
+        expect.objectContaining({ climbRange: null, climbPerKmRange: null })
+      );
+      expect(view.queryByTestId('map-filter-summary')).toBeNull();
+    });
+
+    it('reads a custom date range, names it on the period button and drops it for a period', async () => {
+      const view = await renderStaged(mapScreen());
+      await fireEvent.press(view.getByTestId('map-filter-handle'));
+      await release('onRange', { oldest: '2026-03-12', newest: '2026-06-04' });
+      expect(mockUseMap).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          startDate: new Date(Date.UTC(2026, 2, 12)),
+          endDate: new Date(Date.UTC(2026, 5, 4, 23, 59, 59)),
+        })
+      );
+      expect(view.getByTestId('map-period-select')).not.toHaveTextContent('period.long.1m');
+
+      await choosePeriod(view, 'period.long.1m');
+      expect(mockUseMap).toHaveBeenLastCalledWith(
+        expect.objectContaining({ startDate: getPeriodStart('1m', mockPinnedNow) })
+      );
+      expect(mockSliders.props.range).toBeNull();
+    });
+
+    it('follows the chosen sports for the sliders span', async () => {
+      const view = await renderStaged(mapScreen());
+      await fireEvent.press(view.getByTestId('map-filter-handle'));
+      expect(mockSliders.props.span).toBe(mockSliderSpan);
+    });
+
+    it('names the distance, duration and name filters the lowered sheet hides and clears only those there', async () => {
       const view = await renderStaged(mapScreen());
       await fireEvent.press(view.getByTestId('map-sport-Run'));
       expect(view.queryByTestId('map-filter-summary')).toBeNull();
       expect(view.queryByText('mapScreen.emptyClearFilters')).toBeNull();
 
       await fireEvent.press(view.getByTestId('map-filter-handle'));
-      await chooseDistance(view, SHORT_BAND);
+      await release('onDistance', DISTANCE);
+      await release('onDuration', DURATION);
       await fireEvent.changeText(view.getByTestId('map-search-input'), 'harbour loop');
       expect(view.queryByTestId('map-filter-summary')).toBeNull();
       await fireEvent.press(view.getByTestId('map-filter-handle'));
 
       expect(view.getByTestId('map-filter-summary').props.children).toBe(
-        `filtered by ${SHORT_BAND}, harbour loop`
+        `filtered by ${DISTANCE_NAME}, ${DURATION_NAME}, harbour loop`
       );
       await fireEvent.press(view.getByText('mapScreen.emptyClearFilters'));
       expect(mockUseMap).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          distanceBand: MapDistanceBand.All,
+          distanceRange: null,
+          durationRange: null,
           nameNeedle: '',
-          selectedTypes: runMembers,
+          selectedFamilies: new Set(['Run']),
         })
       );
       expect(view.queryByTestId('map-filter-summary')).toBeNull();
@@ -1046,11 +1147,11 @@ describe('the map tab over its library read', () => {
       await fireEvent.press(view.getByTestId('map-filter-handle'));
       expect(view.getByText('292:0')).toBeTruthy();
 
-      mockUseMap.mockImplementation(({ selectedTypes }: { selectedTypes: Set<string> }) => ({
+      mockUseMap.mockImplementation(({ selectedFamilies }: { selectedFamilies: Set<string> }) => ({
         activities: [
           { id: 'ride-1', type: 'Ride' },
           { id: 'run-1', type: 'Run' },
-        ].filter((activity) => selectedTypes.size === 0 || selectedTypes.has(activity.type)),
+        ].filter((activity) => selectedFamilies.size === 0 || selectedFamilies.has(activity.type)),
         availableTypes: ['Ride', 'Run'],
         categoryCounts: [
           { category: 'Ride', count: 1 },
@@ -1061,22 +1162,22 @@ describe('the map tab over its library read', () => {
       await view.rerender(mapScreen());
       expect(view.getByText('292:2')).toBeTruthy();
 
-      await fireEvent.press(view.getByText('Run', { exact: false }));
+      await fireEvent.press(view.getByTestId('map-sport-Run'));
       expect(view.getByText('292:1')).toBeTruthy();
       expect(mockUseMap).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          selectedTypes: new Set(['Run', 'VirtualRun', 'TrailRun', 'Treadmill']),
+          selectedFamilies: new Set(['Run']),
         })
       );
       expect(mockMapView).toHaveBeenCalledWith(
         expect.objectContaining({ activities: [{ id: 'run-1', type: 'Run' }] })
       );
 
-      await chooseDistance(view, SHORT_BAND);
+      await release('onDistance', DISTANCE);
       expect(mockUseMap).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          selectedTypes: new Set(['Run', 'VirtualRun', 'TrailRun', 'Treadmill']),
-          distanceBand: MapDistanceBand.Short,
+          selectedFamilies: new Set(['Run']),
+          distanceRange: DISTANCE,
         })
       );
     });
@@ -1160,7 +1261,7 @@ describe('the map tab over its library read', () => {
       expect(view.getByTestId('map-empty-state')).toBeTruthy();
       expect(view.getByText('mapScreen.emptyNoGps')).toBeTruthy();
       expect(view.getByText('12:0')).toBeTruthy();
-      expect(view.queryByTestId('map-distance-select')).toBeNull();
+      expect(view.queryByTestId('map-filter-date-button')).toBeNull();
     });
 
     it('names tracks still to download with how many', async () => {
@@ -1194,17 +1295,18 @@ describe('the map tab over its library read', () => {
       );
       const view = await renderStaged(mapScreen());
       await fireEvent.press(view.getByTestId('map-filter-handle'));
-      await chooseDistance(view, SHORT_BAND);
-      await fireEvent.press(view.getByText('Run', { exact: false }));
+      await release('onDistance', DISTANCE);
+      await fireEvent.press(view.getByTestId('map-sport-Run'));
       expect(mockUseMap).toHaveBeenLastCalledWith(
-        expect.objectContaining({ distanceBand: MapDistanceBand.Short })
+        expect.objectContaining({ distanceRange: DISTANCE })
       );
 
       await fireEvent.press(view.getByText('mapScreen.emptyClearFilters'));
       expect(mockUseMap).toHaveBeenLastCalledWith(
         expect.objectContaining({
-          distanceBand: MapDistanceBand.All,
-          selectedTypes: new Set(),
+          distanceRange: null,
+          durationRange: null,
+          selectedFamilies: new Set(),
           nameNeedle: '',
         })
       );

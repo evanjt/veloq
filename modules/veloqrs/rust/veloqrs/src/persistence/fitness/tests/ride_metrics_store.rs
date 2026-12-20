@@ -79,6 +79,28 @@ fn store(engine: &mut PersistentEngine, ride: &Activity) -> String {
     garmin_source_key(GARMIN_ID)
 }
 
+fn sync_stub(engine: &mut PersistentEngine) {
+    let raw = json!({
+        "id": "i500",
+        "start_date_local": "2026-03-14T09:00:00",
+        "type": "Ride",
+        "source": "GARMIN_CONNECT",
+        "external_id": GARMIN_ID.to_string(),
+        "_note": "not available via the API"
+    })
+    .to_string();
+    let date = crate::net::sync::start_date_to_timestamp(Some("2026-03-14T09:00:00")).unwrap();
+    let metrics = vec![crate::net::intervals::metrics_from_body(&raw, date, "i500").unwrap()];
+    engine
+        .store_synced_activity_bodies(
+            "athlete",
+            &[("i500".to_string(), date, raw)],
+            &["i500".to_string()],
+            metrics,
+        )
+        .expect("page stores");
+}
+
 fn row(
     engine: &PersistentEngine,
     key: &str,
@@ -222,6 +244,47 @@ fn a_ride_with_neither_power_nor_heart_rate_gets_no_figures_and_no_mark() {
     let (load, ftp, source, power_z4, _) = row(&engine, &key);
     assert_eq!((load, ftp, source, power_z4), (None, None, None, 0.0));
     assert!(body(&engine, &key).get("icu_training_load").is_none());
+}
+
+/// Scenario: a Garmin original and the empty stub intervals.icu holds for the
+/// same ride are linked, in either order. A stub carries no figures.
+///
+/// Expected behaviour: intervals.icu serves nothing of the ride, so the phone
+/// scores it and labels the figures as Veloq's.
+#[test]
+fn a_garmin_activity_linked_to_an_intervals_stub_is_scored_and_labelled_as_veloqs() {
+    for stub_first in [false, true] {
+        let (_dir, mut engine) = engine();
+        let mut ride = hour(true, Some(250), Some(150));
+        ride.thresholds = Some(thresholds());
+        crate::persistence::library_sources::add(
+            &engine.db,
+            crate::persistence::library_sources::FfiSourceKind::Intervals,
+            None,
+            None,
+            1,
+        )
+        .unwrap();
+        let key = if stub_first {
+            sync_stub(&mut engine);
+            store(&mut engine, &ride)
+        } else {
+            let key = store(&mut engine, &ride);
+            sync_stub(&mut engine);
+            key
+        };
+        assert_eq!(engine.intervals_id(&key).as_deref(), Some("i500"));
+
+        assert!(
+            !crate::persistence::ride_sources::served_figures(&engine.db, &key).unwrap(),
+            "stub_first={stub_first}: a stub serves no figures"
+        );
+        engine.settle_ride_metrics(&key).unwrap();
+
+        let (load, _, source, _, _) = row(&engine, &key);
+        near(load, 100.0);
+        assert_eq!(source.as_deref(), Some("veloq"), "stub_first={stub_first}");
+    }
 }
 
 #[test]

@@ -1,6 +1,6 @@
 import React from 'react';
 import { Platform, Linking, StyleSheet } from 'react-native';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import * as WebBrowser from 'expo-web-browser';
 import { SupportCard } from '@/features/home/components/SupportCard';
 import { SupportSection } from '@/features/settings/components/SupportSection';
@@ -14,15 +14,22 @@ import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariant
 jest.mock('react-native-iap', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('react-native-iap', [
     () => ({
-      useIAP: () => ({
-        connected: store.connected,
-        products: store.products,
-        fetchProducts: jest.fn(async () => undefined),
-        requestPurchase: jest.fn(),
-        finishTransaction: jest.fn(),
-      }),
+      useIAP: (options: { onPurchaseError?: (e: { code: string; message: string }) => void }) => {
+        store.onPurchaseError = options.onPurchaseError;
+        return {
+          connected: store.connected,
+          products: store.products,
+          fetchProducts: jest.fn(async () => undefined),
+          requestPurchase: jest.fn(),
+          finishTransaction: jest.fn(),
+        };
+      },
       getAvailablePurchases: jest.fn(async () => []),
-      ErrorCode: { UserCancelled: 'user-cancelled' },
+      ErrorCode: {
+        UserCancelled: 'user-cancelled',
+        ItemUnavailable: 'item-unavailable',
+        BillingUnavailable: 'billing-unavailable',
+      },
     }),
     () => ({
       useIAP: (...args: unknown[]) => {
@@ -119,10 +126,22 @@ jest.mock('@/shared/app/supportLinks', () =>
   ])
 );
 
-const store: { connected: boolean; products: { id: string; displayPrice: string }[] } = {
+type StoreProduct = { id: string; displayPrice: string; productStatusAndroid?: string };
+
+const store: {
+  connected: boolean;
+  products: StoreProduct[];
+  onPurchaseError?: ((e: { code: string; message: string }) => void) | undefined;
+} = {
   connected: false,
   products: [],
 };
+
+const NOT_FOUND_TIPS: StoreProduct[] = [
+  { id: 'tip_small', displayPrice: '', productStatusAndroid: 'not-found' },
+  { id: 'tip_medium', displayPrice: '', productStatusAndroid: 'not-found' },
+  { id: 'tip_large', displayPrice: '', productStatusAndroid: 'not-found' },
+];
 
 const openBrowserAsync = WebBrowser.openBrowserAsync as jest.Mock;
 
@@ -218,6 +237,18 @@ describe('SupportCard.tipOutsideStore', () => {
       expect(screen.queryByText('support.tipTitle')).toBeNull();
       expect(openBrowserAsync).not.toHaveBeenCalledWith(GITHUB_SPONSORS_URL);
     });
+
+    it('offers no tip buttons for products the store did not find', async () => {
+      store.connected = true;
+      store.products = NOT_FOUND_TIPS;
+
+      await render(<SupportCard holdsAsk />);
+      expect(screen.queryByTestId('support-card-tip-toggle')).toBeNull();
+
+      await render(<SupportSection />);
+      expect(screen.queryByTestId('support-tip-buttons')).toBeNull();
+      expect(screen.queryByTestId('support-sponsor-button')).toBeNull();
+    });
   });
 
   describe('on iOS with tips from the store', () => {
@@ -246,6 +277,59 @@ describe('SupportCard.tipOutsideStore', () => {
     });
   });
 
+  describe('on Android with tips from the store that refuses the purchase', () => {
+    beforeEach(() => {
+      Platform.OS = 'android';
+      store.connected = true;
+      store.products = TIPS;
+    });
+
+    /**
+     * Scenario: a build the store does not know lists tip prices, and the store then
+     * refuses the purchase as unavailable.
+     *
+     * Expected behaviour: the card and Settings swap the tip buttons for the sponsor
+     * control, which opens the sponsors page; a cancelled purchase changes nothing.
+     */
+
+    it('the support card offers the sponsor control after an unavailable refusal', async () => {
+      await render(<SupportCard holdsAsk />);
+      await fireEvent.press(screen.getByTestId('support-card-tip-toggle'));
+      expect(screen.getByTestId('support-card-tip-buttons')).toBeTruthy();
+
+      await act(async () => {
+        store.onPurchaseError?.({ code: 'item-unavailable', message: 'refused' });
+      });
+      await fireEvent.press(screen.getByTestId('support-card-sponsor-button'));
+
+      expect(screen.queryByTestId('support-card-tip-buttons')).toBeNull();
+      expect(openBrowserAsync).toHaveBeenCalledWith(GITHUB_SPONSORS_URL);
+    });
+
+    it('the Settings support section offers the sponsor control after an unavailable refusal', async () => {
+      await render(<SupportSection />);
+      expect(screen.getByTestId('support-tip-buttons')).toBeTruthy();
+
+      await act(async () => {
+        store.onPurchaseError?.({ code: 'item-unavailable', message: 'refused' });
+      });
+      await fireEvent.press(screen.getByTestId('support-sponsor-button'));
+
+      expect(screen.queryByTestId('support-tip-buttons')).toBeNull();
+      expect(openBrowserAsync).toHaveBeenCalledWith(GITHUB_SPONSORS_URL);
+    });
+
+    it('keeps the tip buttons after a cancelled purchase', async () => {
+      await render(<SupportSection />);
+
+      await act(async () => {
+        store.onPurchaseError?.({ code: 'user-cancelled', message: 'cancelled' });
+      });
+
+      expect(screen.getByTestId('support-tip-buttons')).toBeTruthy();
+    });
+  });
+
   describe('on Android with no tips from the store', () => {
     beforeEach(() => {
       Platform.OS = 'android';
@@ -264,6 +348,58 @@ describe('SupportCard.tipOutsideStore', () => {
       await fireEvent.press(screen.getByTestId('support-sponsor-button'));
 
       expect(openBrowserAsync).toHaveBeenCalledWith(GITHUB_SPONSORS_URL);
+    });
+  });
+
+  describe('on Android with tips the store did not find', () => {
+    /**
+     * Scenario: a dev build, or a build whose application id Play has no tips for, asks
+     * the billing library for the three tip ids. The library returns each one with status
+     * `not-found` and no price rather than leaving it out, so the three ids looked
+     * sellable and both surfaces drew three blank buttons.
+     *
+     * Expected behaviour: a tip with no price, or with a status other than `ok`, is not
+     * offered. When none is left, both surfaces show the GitHub Sponsors link in its place.
+     */
+
+    beforeEach(() => {
+      Platform.OS = 'android';
+      store.connected = true;
+      store.products = NOT_FOUND_TIPS;
+    });
+
+    it('the support card offers the outside link in place of blank tip buttons', async () => {
+      await render(<SupportCard holdsAsk />);
+      await fireEvent.press(screen.getByTestId('support-card-tip-toggle'));
+
+      expect(screen.queryByTestId('support-card-tip-buttons')).toBeNull();
+      await fireEvent.press(screen.getByTestId('support-card-sponsor-button'));
+
+      expect(openBrowserAsync).toHaveBeenCalledWith(GITHUB_SPONSORS_URL);
+    });
+
+    it('the Settings support section offers the outside link in place of blank tip buttons', async () => {
+      await render(<SupportSection />);
+
+      expect(screen.queryByTestId('support-tip-buttons')).toBeNull();
+      expect(screen.getByText('support.sponsorGitHub')).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('support-sponsor-button'));
+
+      expect(openBrowserAsync).toHaveBeenCalledWith(GITHUB_SPONSORS_URL);
+    });
+
+    it('offers only the tip the store can sell beside the ones it did not find', async () => {
+      store.products = [
+        { id: 'tip_small', displayPrice: '$1.99', productStatusAndroid: 'ok' },
+        { id: 'tip_medium', displayPrice: '', productStatusAndroid: 'not-found' },
+        { id: 'tip_large', displayPrice: '', productStatusAndroid: 'no-offers-available' },
+      ];
+      await render(<SupportCard holdsAsk />);
+      await fireEvent.press(screen.getByTestId('support-card-tip-toggle'));
+
+      expect(screen.getByText('$1.99')).toBeTruthy();
+      expect(screen.queryByTestId('support-card-sponsor-button')).toBeNull();
+      expect(screen.getAllByLabelText(/^support\.tip(Small|Medium|Large)/)).toHaveLength(1);
     });
   });
 });

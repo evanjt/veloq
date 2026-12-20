@@ -31,7 +31,9 @@ include = [{ path = "src/veloq/methods.json", format = ["sdist", "wheel"] }]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-# A link wait that never answers fails its own test rather than the job. The flow tests
-# run a child process for up to 240 s, so the bound sits above that.
-timeout = 300
-timeout_method = "thread"
+# A link wait that never answers fails its own test rather than the job: `Link.ask` carries
+# its own deadline, and the signal method fails only the test that overran, so the later
+# tests still report. The flow tests run a child process for up to 240 s and set a longer
+# bound of their own.
+timeout = 120
+timeout_method = "signal"

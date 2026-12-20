@@ -15,7 +15,6 @@ import {
   ComponentErrorBoundary,
   EmptyState,
   ErrorState,
-  IconButton,
   ScreenSafeAreaView,
   useScrollEndInset,
   Spinner,
@@ -71,13 +70,13 @@ import {
   TerrainSnapshotWebView,
   type TerrainSnapshotWebViewRef,
 } from '@/features/maps';
-import { colors, darkColors, iconSize, spacing, themePalette } from '@/theme';
-import { Icon } from '@/shared/ui/Icon';
+import { colors, darkColors, spacing, themePalette } from '@/theme';
 import { CARD_MARGIN } from '@/features/activity/light';
 import {
   FeedFilterPanel,
   FeedRemoteSearch,
   clampNumericRange,
+  climbBoundsOf,
   importRunFromParam,
   measureBounds,
   shouldOfferRemoteSearch,
@@ -144,6 +143,8 @@ function FeedScreenContent() {
   const [feedRange, setFeedRange] = useState<FeedRange | null>(null);
   const [pickedDistance, setDistanceRange] = useState<NumericRange | null>(null);
   const [pickedDuration, setDurationRange] = useState<NumericRange | null>(null);
+  const [pickedClimb, setClimbRange] = useState<NumericRange | null>(null);
+  const [pickedClimbPerKm, setClimbPerKmRange] = useState<NumericRange | null>(null);
   const [selectedLabels, setSelectedLabels] = useState<ReadonlySet<string>>(new Set());
   const [importRun, setImportRun] = useState<number | null>(null);
   // A link from an import result names its run in the route. The run narrows the feed once, when
@@ -305,6 +306,16 @@ function FeedScreenContent() {
     [pickedDuration, sportSpan]
   );
 
+  const climbSpan = useMemo(() => climbBoundsOf(sportSpan?.figures), [sportSpan]);
+  const climbRange = useMemo(
+    () => clampNumericRange(pickedClimb, climbSpan.climb),
+    [pickedClimb, climbSpan]
+  );
+  const climbPerKmRange = useMemo(
+    () => clampNumericRange(pickedClimbPerKm, climbSpan.climbPerKm),
+    [pickedClimbPerKm, climbSpan]
+  );
+
   // A search or a sport chip reads the engine over the whole library. The
   // windowed pages hold a few months at most, so filtering them answered "no
   // match" for any older activity. A range keeps its own windowed read, and it
@@ -316,6 +327,8 @@ function FeedScreenContent() {
       range: feedRange,
       distance: distanceRange,
       duration: durationRange,
+      climb: climbRange,
+      climbPerKm: climbPerKmRange,
       labels: selectedLabels,
       importRun,
     }),
@@ -325,6 +338,8 @@ function FeedScreenContent() {
       feedRange,
       distanceRange,
       durationRange,
+      climbRange,
+      climbPerKmRange,
       selectedLabels,
       importRun,
     ]
@@ -333,10 +348,12 @@ function FeedScreenContent() {
     () => ({
       distance: distanceRange,
       duration: durationRange,
+      climb: climbRange,
+      climbPerKm: climbPerKmRange,
       labels: selectedLabels,
       importRun,
     }),
-    [distanceRange, durationRange, selectedLabels, importRun]
+    [distanceRange, durationRange, climbRange, climbPerKmRange, selectedLabels, importRun]
   );
   const searching = isFeedSearch(filter);
   const filtered = isFeedFiltered(filter);
@@ -352,6 +369,8 @@ function FeedScreenContent() {
     setFeedRange(null);
     setDistanceRange(null);
     setDurationRange(null);
+    setClimbRange(null);
+    setClimbPerKmRange(null);
     setSelectedLabels(new Set());
     setImportRun(null);
   }, []);
@@ -363,6 +382,11 @@ function FeedScreenContent() {
   const filterChips = useFeedFilterChips(filter);
   const { data: libraryLabels } = useLibraryLabels();
   const openPanel = useCallback(() => setPanelOpen(true), []);
+  const closePanel = useCallback(() => setPanelOpen(false), []);
+  const closeSearch = useCallback(() => {
+    setSearchQuery('');
+    setPanelOpen(false);
+  }, []);
 
   // What the feed draws when it has no cards. A first launch is its own case:
   // the query resolves empty long before the first sync has stored anything,
@@ -570,28 +594,18 @@ function FeedScreenContent() {
         onFocus: openPanel,
         onChangeText: (event: { nativeEvent: { text: string } }) =>
           setSearchQuery(event.nativeEvent.text),
-        onCancelButtonPress: () => setSearchQuery(''),
-        onClose: () => setSearchQuery(''),
+        // Submitting keeps the query and shuts the panel; cancelling or closing clears the query.
+        onSearchButtonPress: closePanel,
+        onCancelButtonPress: closeSearch,
+        onClose: closeSearch,
         tintColor: themePalette(isDark).actionPrimary,
         textColor: textPrimary,
         hintTextColor: textSecondary,
         headerIconColor: textPrimary,
       },
-      headerRight: () => (
-        <TabHeaderActions>
-          <IconButton
-            testID="home-filter-button"
-            variant="ghost"
-            selected={panelOpen}
-            accessibilityLabel={t(panelOpen ? 'feed.filter.hide' : 'feed.filter.show')}
-            onPress={() => setPanelOpen((open) => !open)}
-          >
-            <Icon name="filter-variant" size={iconSize.md} color={textPrimary} />
-          </IconButton>
-        </TabHeaderActions>
-      ),
+      headerRight: () => <TabHeaderActions />,
     }),
-    [t, isDark, textPrimary, textSecondary, openPanel, panelOpen]
+    [t, isDark, textPrimary, textSecondary, openPanel, closePanel, closeSearch]
   );
 
   const renderFilteredEmpty = useCallback(
@@ -788,6 +802,8 @@ function FeedScreenContent() {
         onRange={setFeedRange}
         onDistance={setDistanceRange}
         onDuration={setDurationRange}
+        onClimb={setClimbRange}
+        onClimbPerKm={setClimbPerKmRange}
         onToggleGroup={selectTypeGroup}
         libraryLabels={libraryLabels}
         onToggleLabel={selectLabel}

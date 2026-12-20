@@ -49,6 +49,12 @@
       "healthConnect": "来自 Health Connect",
       "appleHealth": "来自 Apple Health"
     },
+    "notificationClaim": {
+      "title": "我为什么收到这条通知？",
+      "section": "{{lap}}，需超越 {{rival}}",
+      "ftp": "{{before}} W 升至 {{after}} W",
+      "unsettled": "发送时路线匹配尚未确定。"
+    },
     "syncFailed": {
       "title": "无法同步",
       "chip": "无法同步 · 重试",
@@ -133,14 +139,17 @@
       "fatigueThatDay": "当天疲劳 (ATL)",
       "fitnessThatDay": "当天体能 (CTL)",
       "yourForm": "您的状态",
-      "eftpContext": "本次活动的 eFTP {{value}}",
+      "eftpStepContext": "eFTP {{after}} ({{change}})",
       "intensityContext": "IF {{percent}}",
       "speed": "速度",
       "pace": "配速",
       "cadence": "踏频",
       "movingTime": "移动时间",
       "elapsedTime": "总用时",
-      "needsIntervals": "需要 intervals.icu"
+      "needsIntervals": "需要 intervals.icu",
+      "intervalsAddsTitle": "intervals.icu 会补充什么",
+      "intervalsAddsBody": "intervals.icu 会为其与应用共享的活动计算这些数据。对于 Garmin 活动，不作保证。",
+      "intervalsAddsAction": "添加 intervals.icu"
     },
     "hrZoneTotal": "有心率记录的时间：{{duration}}",
     "powerZoneTotal": "有功率记录的时间：{{duration}}",
@@ -982,6 +991,8 @@
     "activitiesCount_other": "{{count}} 个活动",
     "failedToLoad": "加载活动失败",
     "firstSyncBody": "仅首次加载。第一批活动到达后即可打开动态。",
+    "firstSyncFromIntervals": "正在从 intervals.icu 取回你的活动，最新的优先。",
+    "firstSyncFromGarmin": "正在从 Garmin 取回你的活动，最新的优先，然后回溯到第一次活动。",
     "firstSyncTitle": "正在同步你的活动",
     "range": {
       "last90Days": "过去 90 天",
@@ -1001,6 +1012,15 @@
       "duration": "时长",
       "durationFrom": "最短时长",
       "durationTo": "最长时长",
+      "climb": "爬升",
+      "climbTotal": "总计",
+      "climbPerKm": "每公里",
+      "climbPerMile": "每英里",
+      "climbFrom": "最小爬升",
+      "climbTo": "最大爬升",
+      "climbRateFrom": "每距离最小爬升",
+      "climbRateTo": "每距离最大爬升",
+      "climbChip": "爬升 {{range}}",
       "importRun": "{{date}} 导入",
       "importRunUnknown": "已导入的活动"
     },
@@ -1041,20 +1061,16 @@
     "swimming": "游泳"
   },
   "fitness": {
-    "activitiesCount_one": "{{count}} 个活动",
-    "activitiesCount_other": "{{count}} 个活动",
-    "daysTrained": "训练天数",
     "fatigueATL": "疲劳 (ATL)",
     "fitnessCTL": "体能 (CTL)",
-    "loadUnavailable": "不可用",
     "noData": "无可用体能数据",
     "noDataCause": "体能、疲劳和状态来自 intervals.icu，而 intervals.icu 在此时间段内没有保存任何数据。",
-    "restDay": "休息日",
     "selectActivity": "选择活动",
     "noDataCauseOwnLoad": "体能、疲劳和状态需要训练负荷，而 Veloq 没有这一时段的训练负荷。",
     "noDataCauseFiguresOff": "体能、疲劳和状态在此处是 Veloq 自己的数值，已在设置中关闭。"
   },
   "fitnessScreen": {
+    "clearDay": "清除所选日期",
     "atl": "ATL",
     "ctl": "CTL",
     "fatigueDescription": "是你约 {{days}} 天训练负荷的平均值，并更重视近期的日子。",
@@ -1152,7 +1168,9 @@
       },
       "sheetMeta": "所有有近期纪录或趋势的路线。打开路线可查看完整历史。"
     },
-    "ftpIncrease": "骑行 eFTP：{{current}} (+{{change}})",
+    "ftpIncrease": "骑行 eFTP：{{current}}W (+{{change}}W)",
+    "paceImproved": "临界速度：{{current}}(快 {{delta}})",
+    "swimPaceImproved": "游泳CSS：{{current}}(快 {{delta}})",
     "milestone": {
       "eftpUp": "骑行 eFTP 上升",
       "eftpDown": "骑行 eFTP 下降",
@@ -1163,7 +1181,6 @@
       "powerSource": "根据你的功率曲线的每日估算",
       "paceSource": "根据你的配速曲线估算"
     },
-    "paceImproved": "配速提升 {{delta}}",
     "weeklyVolumeChange": "{{percent}} 周训练量",
     "weeklyLoadChange": "{{percent}} 训练负荷",
     "loadBody": "训练负荷: 本周至今 {{currentTss}} vs 上周同期 {{previousTss}}。时长: {{currentDuration}} vs {{previousDuration}}。",
@@ -1517,15 +1534,32 @@
     "demoCaption": "示例骑行。不会保存任何内容，关闭应用后演示即结束。",
     "tryDemo": "试用演示",
     "useApiKey": "使用API密钥",
-    "useGarminOnly": "仅与 Garmin 搭配使用",
-    "garminOnlyDescription": "无需 intervals.icu 账号。Veloq 使用 Garmin 密钥从 Garmin 获取你的骑行记录。",
-    "garminOnlyConnect": "使用 Garmin 密钥连接",
     "garminNoAccount": "Garmin 接受了该密钥，但没有说明它属于谁，因此无法为它保存资料库。",
     "importFromComputer": "从电脑导入",
     "compareIntervalsTitle": "使用 intervals.icu",
-    "compareIntervalsBody": "新骑行会同步到手机，并带来健康数据、服务器的数值和自动同步，受其请求次数限制。",
     "compareLocalTitle": "仅在此手机上",
-    "compareLocalBody": "所有内容都留在手机上，无需账户，没有限制。手机会向网页和 API 提供你的数据。"
+    "startGarmin": "添加 Garmin 密钥",
+    "startBoth": "两者都设置",
+    "compareGarminTitle": "使用 Garmin 密钥",
+    "compareStoreTitle": "使用 {{store}}",
+    "compareBrings": "带入：{{kinds}}",
+    "compareNotifyPush": "变化发生时立即提醒",
+    "compareNotifyOnOpen": "打开应用时提醒",
+    "compareNotifyNone": "不提醒",
+    "garminSheetStep1": "1. 打开 Garmin 的密钥页面并登录。",
+    "garminSheetStep2": "2. 创建个人密钥并复制。",
+    "garminSheetStep3": "3. 回到这里粘贴。",
+    "garminSheetPaste": "从剪贴板粘贴",
+    "garminSheetSkip": "暂时跳过",
+    "compareKindActivities": "活动",
+    "compareKindWellness": "健康数据",
+    "compareKindCalendar": "日历",
+    "compareKindSelfReport": "身体感受",
+    "compareKindActivityExtras": "天气与恢复",
+    "compareKindWriteBack": "回写的修改",
+    "useGarminOnly": "仅与 Garmin 搭配使用",
+    "garminOnlyDescription": "无需 intervals.icu 账号。Veloq 使用 Garmin 密钥从 Garmin 获取你的骑行记录。",
+    "garminOnlyConnect": "使用 Garmin 密钥连接"
   },
   "mapScreen": {
     "loadingActivities": "加载活动中…",
@@ -1538,10 +1572,6 @@
     "unmappedDownloading_other": "{{count}} 项下载中",
     "expandRange": "扩展范围",
     "distanceAny": "不限",
-    "distanceFilter": "距离",
-    "distanceUnder": "少于{{distance}}",
-    "distanceBetween": "{{from}}–{{to}}",
-    "distanceOver": "{{distance}}及以上",
     "showFilters": "显示全部筛选",
     "hideFilters": "收起筛选",
     "searchFilteredBy": "筛选条件：{{filters}}",
@@ -1715,7 +1745,36 @@
       "requiresSignIn": "通知需要登录 intervals.icu。",
       "privacyHint": "在我们的服务器上存储推送令牌和运动员 ID（30天过期）。详见 veloq.fit/privacy",
       "sectionPr": "个人最佳",
-      "fitnessMilestone": "体能里程碑"
+      "sectionPrDescription": "路线或路段上的新最佳用时",
+      "fasterThanUsual": "比平时更快",
+      "fasterThanUsualDescription": "在路线上比你平时用时更快的一次骑行",
+      "fitnessMilestone": "体能里程碑",
+      "fitnessMilestoneDescription": "FTP、跑步配速或游泳配速的提升",
+      "recordsFrom": "记录来自",
+      "recordsBoth": "路线和路段",
+      "recordsSections": "仅路段",
+      "recordsRoutes": "仅路线",
+      "familyFtp": "FTP",
+      "familyRunPace": "跑步配速",
+      "familySwimPace": "游泳配速",
+      "alsoAnnounced": "活动结束后也会通知",
+      "strengthSession": "力量训练",
+      "strengthSessionDescription": "一次力量训练锻炼的肌肉群",
+      "offFootnote": "关闭的类型会退回为普通的活动通知。",
+      "presetEverything": "全部",
+      "presetBigNewsOnly": "仅重要动态",
+      "presetCustom": "自定义",
+      "slowerThanUsual": "比平时慢",
+      "slowerThanUsualDescription": "路线或路段比平时慢时，慢了多少",
+      "fasterPercent": "提速幅度",
+      "fasterPercentDescription": "骑行比平时快出这个百分比时，才算比平时更快。路线页面的趋势使用同一数值。",
+      "ftpStepWatts": "FTP 步长",
+      "ftpStepWattsDescription": "触发体能里程碑的最小 FTP 提升值。",
+      "strengthRecordWeeks": "纪录回溯周数",
+      "strengthRecordWeeksDescription": "力量纪录需要超过多少周内的成绩。",
+      "weeksReading": "{{count}} 周",
+      "significanceDecrease": "减少",
+      "significanceIncrease": "增加"
     },
     "prompt": {
       "settingsHint": "您可以随时在设置中启用通知",
@@ -1727,13 +1786,22 @@
       "routePrDelta": "路线「{{name}}」新PR(快 {{delta}})",
       "routePrUnnamed": "路线PR",
       "routePrUnnamedDelta": "路线PR(快 {{delta}})",
-      "sectionPr": "{{name}} 新PR",
-      "sectionPrDelta": "{{name}} 新PR(快 {{delta}})",
+      "sectionPr": "路段「{{name}}」新PR",
+      "sectionPrDelta": "路段「{{name}}」新PR(快 {{delta}})",
+      "sectionPrEstimated": "路段「{{name}}」新PR(约快 {{delta}})",
       "sectionPrCount": "{{count}} 个路段新PR",
-      "sectionPrMany": "{{name}} 及另外 {{count}} 个路段新PR",
-      "sectionPrManyOne": "{{name}} 及另外 1 个路段新PR",
-      "fasterOnRoute": "「{{name}}」比平时更快",
-      "fasterOnRouteDelta": "「{{name}}」比平时更快(快{{delta}})",
+      "sectionPrMany": "路段「{{name}}」及另外 {{count}} 个路段新PR",
+      "sectionPrManyOne": "路段「{{name}}」及另外 1 个路段新PR",
+      "fasterOnRoute": "路线「{{name}}」比平时更快",
+      "fasterOnRouteDelta": "路线「{{name}}」比平时更快(快{{delta}})",
+      "sectionSummary": "{{total}} 个路段中 {{faster}} 个更快",
+      "sectionSummarySlower": "{{total}} 个路段中 {{faster}} 个更快，{{slower}} 个更慢",
+      "slowerOnRoute": "路线「{{name}}」：比平时慢{{delta}}",
+      "slowerOnSection": "路段「{{name}}」：比平时慢{{delta}}",
+      "newSection": "发现新路段：{{name}}",
+      "newSectionUnnamed": "发现新路段",
+      "prAttempts": ",{{count}}次中最快",
+      "prAttemptsStored": ",已保存{{count}}次中最快",
       "strengthMuscles": "锻炼部位：{{muscles}}",
       "strengthVolumeEver": "单次训练最大训练量",
       "strengthVolumeSince": "自{{date}}以来最大训练量",
@@ -2086,10 +2154,12 @@
     "sortMostVisited": "最常访问",
     "sortNameAZ": "名称 A-Z",
     "sortNearby": "附近",
+    "sortNearbyAged": "{{label}} · {{age}}",
     "sortRecent": "最近骑行",
     "sortRelevance": "相关性",
     "standingBest": "{{total}} 次中最快的一次",
     "standingBestBy": "{{total}} 次中最快的一次，比之前的最佳快 {{improvement}}",
+    "fasterThanUsual": "比平时快 {{delta}}",
     "standingRank": "{{total}} 次中第 {{rank}} 名，比最佳成绩慢 {{gap}}",
     "standingRankPercentile": "{{total}} 次中第 {{rank}} 名，快过其中 {{percent}}，比最佳成绩慢 {{gap}}",
     "largeSectionPerformanceWarning": "较长的路段可能需要更长时间处理。",
@@ -2331,6 +2401,7 @@
     "unflagLiftConfirm": "检测功能将此处标记为缆车路段。移除后无法恢复。",
     "latestIsRecord": "你在这里的最好成绩就是最近一次",
     "wellnessLinks": "健康关联",
+    "recentRecords": "近期最佳成绩",
     "wellnessLinkFound": "发现健康关联",
     "trendingFaster": "用时呈缩短趋势",
     "trendingSlower": "用时呈增长趋势",
@@ -2511,7 +2582,7 @@
     "terrain3DOff": "关闭",
     "terrain3DSmart": "智能",
     "terrain3DAlways": "始终",
-    "terrain3DSmartHint": "当路线的最低点与最高点相差 {{height}} 或以上时，智能模式会在动态卡片和活动地图中显示 3D。",
+    "terrain3DSmartHint": "当路线的最高点与最低点相差 {{height}} 或以上，且该高差至少占路线范围的 {{parts}} 分之一时，智能模式会在动态卡片和活动地图中显示 3D。",
     "smartSatellite": "智能卫星",
     "smartFallback": "影像不足的地方",
     "smartFallbackTheme": "主题",
@@ -2867,8 +2938,8 @@
     "yesterday": "昨天"
   },
   "todayBanner": {
-    "prCountThisWeek_one": "本周 {{count}} 个区间最佳成绩",
-    "prCountThisWeek_other": "本周 {{count}} 个区间最佳成绩"
+    "prCountInDays_one": "近 {{days}} 天 {{count}} 个区间最佳成绩",
+    "prCountInDays_other": "近 {{days}} 天 {{count}} 个区间最佳成绩"
   },
   "trainingScreen": {
     "routes": "路线",
@@ -2965,7 +3036,16 @@
     "historyArrivingHint": "Garmin 的健康历史会在后台下载，并随到达逐步填入此图表。",
     "weight": "体重",
     "sleepDuration": "{{hours}}小时{{minutes}}分",
-    "hrvOvernightShort": "夜间 HRV"
+    "hrvOvernightShort": "夜间 HRV",
+    "steps": "步数",
+    "vo2max": "VO2max",
+    "bodyFat": "体脂率",
+    "bodyBattery": "Body Battery",
+    "garminStress": "Garmin 压力",
+    "respiration": "呼吸",
+    "pulseOx": "血氧",
+    "breathsPerMinute": "次/分钟",
+    "figureFrom": "{{figure}}来自{{source}}"
   },
   "wellnessScreen": {
     "trends": "健康趋势"
@@ -3944,7 +4024,9 @@
     "notificationsOff": "Veloq 的通知已关闭。请在设置中开启。",
     "cameraOff": "Veloq 的相机权限已关闭。请在设置中开启以扫描二维码。",
     "locationOffTitle": "定位已关闭",
-    "locationOff": "Veloq 的定位已关闭。请在设置中开启以显示你的位置。"
+    "locationOff": "Veloq 的定位已关闭。请在设置中开启以显示你的位置。",
+    "noPositionTitle": "未找到位置",
+    "noPosition": "Veloq 无法获取你的位置，因此无法按“附近”排序。请稍后再试。"
   },
   "a11y": {
     "personalRecord": "个人最佳",
@@ -3973,9 +4055,6 @@
       "noActivity": "{{name}}，{{start}}至{{end}}：无活动。",
       "daysActive_one": "{{name}}，{{start}}至{{end}}：{{count}}天中有{{active}}天有活动。",
       "daysActive_other": "{{name}}，{{start}}至{{end}}：{{count}}天中有{{active}}天有活动。",
-      "longestBreak": "最长间隔 {{gap}}。",
-      "dayCount_one": "{{count}}天",
-      "dayCount_other": "{{count}}天",
       "peakDay": "最高 {{value}}（{{day}}）。"
     },
     "column": {
@@ -4045,6 +4124,10 @@
     "garminUpdate": {
       "title": "从 Garmin 更新活动",
       "blurb": "当 Garmin 自己的文件包含更多内容时，用它替换 intervals.icu 的副本。需要 Garmin 密钥。尚未完成。"
+    },
+    "garminBackgroundCheck": {
+      "title": "在后台检查 Garmin",
+      "blurb": "在 Veloq 关闭期间，每两到三小时检查一次 Garmin 是否有新活动，并逐一通知。何时运行由手机决定。需要 Garmin 密钥并开启通知。正在测量中。"
     },
     "climbingBests": {
       "title": "爬坡最佳成绩",
@@ -4468,6 +4551,7 @@
       "clearAll": "全部清除",
       "figures": {
         "climb": "爬升",
+        "climbPerKm": "每公里爬升",
         "load": "训练负荷",
         "intensity": "强度",
         "averageHeartRate": "平均心率",
@@ -6189,7 +6273,6 @@
         "failed": "失败"
       },
       "detectionAwaiting": "等待检测",
-      "streamDays": "数据流完成所需天数",
       "downloadsHeld": "下载暂停至",
       "step": {
         "athlete": "运动员",
@@ -7981,6 +8064,7 @@
     "alwaysShown": "始终显示",
     "moveUp": "上移{{name}}",
     "moveDown": "下移{{name}}",
+    "openPage": "打开{{name}}页面",
     "reset": "恢复默认",
     "hiddenEdit_one": "已隐藏{{count}}个区块，编辑",
     "hiddenEdit_other": "已隐藏{{count}}个区块，编辑",
@@ -8070,7 +8154,8 @@
       "moveDown": "下移",
       "moveUpNamed": "上移{{name}}",
       "moveDownNamed": "下移{{name}}",
-      "only": "仅从此连接器获取健康数据"
+      "only": "仅从此连接器获取健康数据",
+      "intervalsPullsGarmin": "intervals.icu 也从 Garmin 获取这些数据。其副本优先显示，您的 Garmin 密钥会补上它缺失的日子。"
     }
   },
   "strengthImport": {
@@ -8116,5 +8201,29 @@
     "otherExercise": "其他动作",
     "leftOut_one": "有 {{count}} 组包含 Veloq 不保存的信息。",
     "leftOut_other": "有 {{count}} 组包含 Veloq 不保存的信息。"
+  },
+  "narrow": {
+    "climb": "爬升",
+    "climbTotal": "总计",
+    "climbGrade": "平均坡度",
+    "climbPerKm": "每公里",
+    "within": "{{km}} 公里内",
+    "needsPosition": "允许使用位置信息以按距离筛选",
+    "faster": "更快",
+    "slower": "更慢",
+    "trendNote": "最近 3 次与之前 3 次相比",
+    "length": "长度",
+    "usualTime": "常用时间",
+    "months": "月份",
+    "lastDone": "上次完成",
+    "lastDoneDays_one": "最近 {{count}} 天内完成",
+    "lastDoneDays_other": "最近 {{count}} 天内完成",
+    "rangeBoth": "{{min}} 至 {{max}}",
+    "rangeFrom": "{{min}} 或以上",
+    "rangeTo": "最多 {{max}}",
+    "usualTimeRow": "常用时间 {{time}}",
+    "relevanceNote": "同等权重考虑：路段在你骑行中的位置、最大坡度、你经过的月份、形状、进入方向、距上次经过的时间以及你在该路段的表现。",
+    "clearAll": "全部清除",
+    "removeFilter": "移除{{filter}}"
   }
 }

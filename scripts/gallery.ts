@@ -141,7 +141,7 @@ function main(): void {
     '-a',
     'android.intent.action.VIEW',
     '-d',
-    `"veloq://dev-gallery?capture=1${annotate ? '&annotate=1' : ''}"`,
+    `"veloq://dev-gallery?capture=1${annotate ? '&annotate=1' : ''}${entries ? `&entries=${entries.join(',')}` : ''}"`,
     id,
   ]);
 

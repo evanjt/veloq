@@ -417,6 +417,104 @@ fn group_members(conn: &Connection, group_ids: &[&str]) -> HashMap<String, Vec<S
     .unwrap_or_default()
 }
 
+/// One attempt of a route that counts: not taken out of the route, with a
+/// moving time.
+#[derive(Debug, Clone)]
+pub(crate) struct RouteAttempt {
+    pub(crate) sport_type: String,
+    /// The start on the athlete's wall clock, in epoch seconds.
+    pub(crate) date: i64,
+    /// Unit: second.
+    pub(crate) moving_time: i64,
+}
+
+/// The climb of each listed activity's stored body, by the feed's climb rule
+/// ([`climb_sql`](crate::persistence::feed_match::climb_sql)), with the body's
+/// distance in metres. An activity with no body, or no climb by that rule, has
+/// no entry.
+pub(crate) fn body_climbs(
+    conn: &Connection,
+    activity_ids: &[&str],
+) -> HashMap<String, (f64, Option<f64>)> {
+    let sql = format!(
+        "SELECT activity_id, {climb},
+                CASE WHEN json_valid(raw)
+                     THEN CAST(json_extract(raw, '$.distance') AS REAL) END
+         FROM activity_bodies
+         WHERE activity_id IN (SELECT value FROM json_each(?1))",
+        climb = crate::persistence::feed_match::climb_sql("raw")
+    );
+    conn.prepare(&sql)
+        .and_then(|mut stmt| {
+            stmt.query_map(params![json_array(activity_ids)], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, Option<f64>>(1)?,
+                    row.get::<_, Option<f64>>(2)?,
+                ))
+            })
+            .map(|rows| {
+                rows.flatten()
+                    .filter_map(|(id, climb, distance)| Some((id, (climb?, distance))))
+                    .collect()
+            })
+        })
+        .unwrap_or_default()
+}
+
+/// The counted attempts of each listed group, read from the stored membership,
+/// the exclusions and the metrics in three queries however many groups there
+/// are. A group with none has no entry.
+pub(crate) fn route_attempts(
+    conn: &Connection,
+    group_ids: &[&str],
+) -> HashMap<String, Vec<RouteAttempt>> {
+    let members = group_members(conn, group_ids);
+    let excluded: std::collections::HashSet<(String, String)> = conn
+        .prepare(
+            "SELECT route_id, activity_id FROM activity_matches
+             WHERE excluded = 1 AND route_id IN (SELECT value FROM json_each(?1))",
+        )
+        .and_then(|mut stmt| {
+            stmt.query_map(params![json_array(group_ids)], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    let wanted: Vec<&str> = members.values().flatten().map(String::as_str).collect();
+    let metrics: HashMap<String, RouteAttempt> = conn
+        .prepare(
+            "SELECT activity_id, sport_type, date, moving_time FROM activity_metrics
+             WHERE activity_id IN (SELECT value FROM json_each(?1)) AND moving_time > 0",
+        )
+        .and_then(|mut stmt| {
+            stmt.query_map(params![json_array(&wanted)], |row| {
+                Ok((
+                    row.get(0)?,
+                    RouteAttempt {
+                        sport_type: row.get(1)?,
+                        date: row.get(2)?,
+                        moving_time: row.get(3)?,
+                    },
+                ))
+            })
+            .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    members
+        .into_iter()
+        .filter_map(|(group_id, ids)| {
+            let attempts: Vec<RouteAttempt> = ids
+                .into_iter()
+                .filter(|id| !excluded.contains(&(group_id.clone(), id.clone())))
+                .filter_map(|id| metrics.get(&id).cloned())
+                .collect();
+            (!attempts.is_empty()).then_some((group_id, attempts))
+        })
+        .collect()
+}
+
 fn activity_distances(conn: &Connection, activity_ids: &[&str]) -> HashMap<String, f64> {
     let Ok(mut stmt) = conn.prepare(
         "SELECT activity_id, distance FROM activity_metrics

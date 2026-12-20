@@ -32,6 +32,8 @@ interface InsightsPanelProps {
   form?: TodayForm | null | undefined;
   /** Sections holding a record set this week, by sport, as the engine counts them */
   recentPrCounts?: Readonly<Record<string, number>> | undefined;
+  /** The days those records are counted over, named on the count row */
+  recentRecordDays?: number | undefined;
   /**
    * If set, opens the matching insight's detail sheet on mount. Set by a tapped
    * insight notification (`/(tabs)/insights?insightId=...`). Calls
@@ -59,6 +61,7 @@ export const InsightsPanel = React.memo(function InsightsPanel({
   hrvWithheldSince,
   form = null,
   recentPrCounts,
+  recentRecordDays,
   initialInsightId,
   onInsightOpened,
   onRefresh,
@@ -130,7 +133,14 @@ export const InsightsPanel = React.memo(function InsightsPanel({
         <View style={styles.list}>
           {insights.length > 0 || hrvWithheldSince ? (
             <Card variant="flat" padding="none" testID="insights-surface">
-              {todayRows(<TodayRows form={form} recentPrCounts={recentPrCounts} followed />)}
+              {todayRows(
+                <TodayRows
+                  form={form}
+                  recentPrCounts={recentPrCounts}
+                  recentRecordDays={recentRecordDays}
+                  followed
+                />
+              )}
               {hrvWithheldSince ? (
                 <>
                   <View style={styles.staleRow} testID="insights-stale-row">
@@ -159,7 +169,14 @@ export const InsightsPanel = React.memo(function InsightsPanel({
             </Card>
           ) : (
             <>
-              {todayRows(<TodayRows form={form} recentPrCounts={recentPrCounts} surface />)}
+              {todayRows(
+                <TodayRows
+                  form={form}
+                  recentPrCounts={recentPrCounts}
+                  recentRecordDays={recentRecordDays}
+                  surface
+                />
+              )}
               {failed && onRetry ? (
                 <View testID="insights-failed">
                   <ErrorState

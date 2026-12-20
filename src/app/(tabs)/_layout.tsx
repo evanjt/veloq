@@ -12,6 +12,7 @@ import { PERF_DEBUG } from '@/shared/debug/renderTimer';
 import { debug } from '@/shared/debug/debug';
 import { TAB_TITLE_KEYS } from '@/shared/app/screenHeaders';
 import { linkReturnsToItsTab } from '@/shared/app/tabHistory';
+import { GarminSetupHost } from '@/features/auth';
 
 const log = debug.create('TabsLayout');
 
@@ -25,25 +26,28 @@ export default function TabsLayout() {
   }
 
   return (
-    <Tabs
-      UNSTABLE_router={linkReturnsToItsTab}
-      screenOptions={{
-        // Each headered tab's own stack draws its header.
-        headerShown: false,
-        // Hide the native tab bar - BottomTabBar provides navigation UI
-        tabBarStyle: { display: 'none' },
-      }}
-      // The tab group's own entry in the root stack takes the focused tab's title.
-      screenListeners={({ navigation, route }) => ({
-        focus: () => {
-          const key = TAB_TITLE_KEYS[route.name];
-          if (key) navigation.getParent()?.setOptions({ title: t(key) });
-        },
-      })}
-    >
-      {Object.entries(TAB_TITLE_KEYS).map(([name, key]) => (
-        <Tabs.Screen key={name} name={name} options={{ title: t(key) }} />
-      ))}
-    </Tabs>
+    <>
+      <Tabs
+        UNSTABLE_router={linkReturnsToItsTab}
+        screenOptions={{
+          // Each headered tab's own stack draws its header.
+          headerShown: false,
+          // Hide the native tab bar - BottomTabBar provides navigation UI
+          tabBarStyle: { display: 'none' },
+        }}
+        // The tab group's own entry in the root stack takes the focused tab's title.
+        screenListeners={({ navigation, route }) => ({
+          focus: () => {
+            const key = TAB_TITLE_KEYS[route.name];
+            if (key) navigation.getParent()?.setOptions({ title: t(key) });
+          },
+        })}
+      >
+        {Object.entries(TAB_TITLE_KEYS).map(([name, key]) => (
+          <Tabs.Screen key={name} name={name} options={{ title: t(key) }} />
+        ))}
+      </Tabs>
+      <GarminSetupHost />
+    </>
   );
 }

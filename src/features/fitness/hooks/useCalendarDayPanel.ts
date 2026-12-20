@@ -57,6 +57,13 @@ export function useCalendarDayPanel(
     sleepSecs: t('wellness.sleep'),
     sleepScore: t('wellness.sleepScore'),
     weight: t('metrics.weight'),
+    steps: t('wellness.steps'),
+    vo2max: t('wellness.vo2max'),
+    bodyFat: t('wellness.bodyFat'),
+    bodyBattery: t('wellness.bodyBattery'),
+    garminStress: t('wellness.garminStress'),
+    respiration: t('wellness.respiration'),
+    pulseOx: t('wellness.pulseOx'),
   };
   const print = (metric: PanelMetric, value: string | number): string => {
     if (typeof value === 'string') return value;
@@ -70,6 +77,12 @@ export function useCalendarDayPanel(
           minutes: minutes % 60,
         });
       }
+      case 'vo2max':
+      case 'bodyFat':
+      case 'respiration':
+        return formatDecimal(value, 1);
+      case 'steps':
+        return String(Math.round(value));
       default:
         return formatDecimal(value, 0);
     }

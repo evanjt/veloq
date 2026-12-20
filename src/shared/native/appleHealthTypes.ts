@@ -34,4 +34,6 @@ export interface AppleWellnessRead {
   /** Kilograms. */
   bodyMass: AppleReading[];
   sleep: AppleSleepInterval[];
+  /** Step counts, one reading per local day. */
+  steps?: AppleReading[];
 }

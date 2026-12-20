@@ -241,3 +241,44 @@ fn the_record_carries_both_settings() {
         );
     }
 }
+
+/// Expected behaviour: the order read says intervals.icu pulls the athlete's
+/// Garmin wellness while its stored profile says so and a Garmin key is
+/// connected, and says nothing otherwise.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_order_read_says_intervals_pulls_garmin_wellness_when_the_profile_does() {
+    let engine = engine_with_both();
+    assert!(!connectors(&engine.db).unwrap().intervals_pulls_garmin);
+
+    engine
+        .set_athlete_profile(r#"{"icu_garmin_download_wellness":false}"#)
+        .unwrap();
+    assert!(!connectors(&engine.db).unwrap().intervals_pulls_garmin);
+
+    engine
+        .set_athlete_profile(r#"{"icu_garmin_download_wellness":true}"#)
+        .unwrap();
+    assert!(connectors(&engine.db).unwrap().intervals_pulls_garmin);
+}
+
+/// Expected behaviour: the fact reads as false once either side is gone. A
+/// removed Garmin key leaves nothing to fill the days, and a removed
+/// intervals.icu source leaves its stored switches unread, as the profile does.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_order_read_drops_the_intervals_pulls_garmin_fact_when_either_source_is_removed() {
+    let engine = engine_with_both();
+    engine
+        .set_athlete_profile(r#"{"icu_garmin_download_wellness":true}"#)
+        .unwrap();
+
+    library_sources::remove(&engine.db, FfiSourceKind::Garmin, 300).unwrap();
+    assert!(!connectors(&engine.db).unwrap().intervals_pulls_garmin);
+
+    connect(&engine, FfiSourceKind::Garmin);
+    assert!(connectors(&engine.db).unwrap().intervals_pulls_garmin);
+
+    library_sources::remove(&engine.db, FfiSourceKind::Intervals, 400).unwrap();
+    assert!(!connectors(&engine.db).unwrap().intervals_pulls_garmin);
+}

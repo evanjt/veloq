@@ -14,7 +14,7 @@ import org.json.JSONObject
 object ActivityPushEvent {
   private val ACTIVITY_EVENTS = setOf("ACTIVITY_UPLOADED", "ACTIVITY_ANALYZED")
 
-  data class Activity(val activityId: String, val athleteId: String)
+  data class Activity(val activityId: String, val athleteId: String, val eventType: String)
 
   /**
    * The activity and athlete ids for an activity event, or null when either
@@ -27,7 +27,7 @@ object ActivityPushEvent {
     if (event !in ACTIVITY_EVENTS) return null
     val activityId = fields["activity_id"]?.takeIf { it.isNotEmpty() } ?: return null
     val athleteId = fields["athlete_id"]?.takeIf { it.isNotEmpty() } ?: return null
-    return Activity(activityId, athleteId)
+    return Activity(activityId, athleteId, event)
   }
 
   private fun parse(body: String): Map<String, String>? {

@@ -22,7 +22,13 @@ import { Card, PermissionNotice, TextLink } from '@/shared/ui';
 import { ButtonRow } from '@/shared/ui/ButtonRow';
 import { Icon } from '@/shared/ui/Icon';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
+import {
+  NOTIFICATION_LINE_KEY,
+  notificationLine,
+  timingFor,
+} from '../../lib/notifications/notificationAvailability';
 import { requestNotificationPermission } from '../../lib/notifications/notificationService';
+import { useNotifyTiming } from '../../hooks/useNotifyTiming';
 import { useNotificationPreferences } from '../../stores/NotificationPreferencesStore';
 import { useWhatsNewStore } from '../../stores/WhatsNewStore';
 
@@ -82,7 +88,13 @@ export function NotificationsSlide() {
   const [blocked, setBlocked] = useState(false);
   const [expanded, setExpanded] = useState(false);
 
-  const canNotify = useCanNotify(sourceFor({ authMethod, isDemoMode }));
+  const source = sourceFor({ authMethod, isDemoMode });
+  const canNotify = useCanNotify(source);
+  const line = notificationLine({
+    source,
+    canNotify,
+    timing: timingFor(source, useNotifyTiming()),
+  });
   const palette = isDark ? darkColors : colors;
 
   // Turning on registers the athlete id and a push token on our server, so the
@@ -103,12 +115,14 @@ export function NotificationsSlide() {
 
   // In place of the buttons, the one line that says why there is nothing to answer.
   const status = !canNotify
-    ? t('whatsNew.tutorial.notificationsNeedSignIn')
+    ? t(NOTIFICATION_LINE_KEY[line])
     : enabled
       ? t('whatsNew.tutorial.notificationsOn')
       : answered === 'never'
         ? t('notifications.prompt.settingsHint')
         : null;
+  // Above the buttons, when they are offered: how the athlete will hear of a ride.
+  const timingLine = canNotify && !enabled && !status ? t(NOTIFICATION_LINE_KEY[line]) : null;
 
   return (
     <View style={styles.container}>
@@ -160,6 +174,9 @@ export function NotificationsSlide() {
                 }}
               />
             </>
+          ) : null}
+          {timingLine ? (
+            <Text style={[styles.status, { color: palette.textSecondary }]}>{timingLine}</Text>
           ) : null}
           <TextLink
             label={t('notifications.prompt.howItWorks')}

@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next';
 import { iconSize, spacing, typography, themePalette } from '@/theme';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import { SportIcons } from '@/shared/activity/SportIcons';
-import { formatDistance } from '@/shared/format/format';
+import { formatDistance, formatDuration } from '@/shared/format/format';
 import { formatPercent } from '@/shared/format/number';
 import { toActivityType } from '@/features/routes/types';
 import type { RouteGroup } from '@/types';
@@ -27,9 +27,16 @@ interface RouteRowProps {
   navigable?: boolean | undefined;
   /** Distance from user's current location in meters */
   distanceFromUser?: number | null | undefined;
+  /** Draws the route's usual time on its own line, for a list narrowed by it */
+  showUsualTime?: boolean | undefined;
 }
 
-function RouteRowComponent({ route, navigable = false, distanceFromUser }: RouteRowProps) {
+function RouteRowComponent({
+  route,
+  navigable = false,
+  distanceFromUser,
+  showUsualTime = false,
+}: RouteRowProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const palette = themePalette(isDark);
@@ -61,6 +68,10 @@ function RouteRowComponent({ route, navigable = false, distanceFromUser }: Route
     avgMatchPercentage !== undefined && avgMatchPercentage > 0
       ? t('routes.matchPercent', { percent: formatPercent(avgMatchPercentage) })
       : null;
+  const usualTimeText =
+    showUsualTime && route.usualTimeS !== undefined
+      ? t('narrow.usualTimeRow', { time: formatDuration(route.usualTimeS) })
+      : undefined;
   const countLabel = t('routes.activitiesCount', {
     count: route.activityCount,
   });
@@ -82,6 +93,7 @@ function RouteRowComponent({ route, navigable = false, distanceFromUser }: Route
         distanceText,
         proximityText,
         matchText,
+        usualTimeText,
         countLabel
       )}
       points={previewPoints}
@@ -101,6 +113,7 @@ function RouteRowComponent({ route, navigable = false, distanceFromUser }: Route
       }
       meta={distanceText ? <TrackMetaText>{distanceText}</TrackMetaText> : null}
       proximity={proximityText}
+      contextLine={usualTimeText}
       badges={
         matchText ? (
           <Text style={[styles.matchPercent, { color: palette.successText }]}>{matchText}</Text>
@@ -122,11 +135,11 @@ export const RouteRow = memo(RouteRowComponent, (prevProps, nextProps) =>
   rowIsUnchanged(
     {
       record: prevProps.route,
-      extras: [prevProps.navigable, prevProps.distanceFromUser],
+      extras: [prevProps.navigable, prevProps.distanceFromUser, prevProps.showUsualTime],
     },
     {
       record: nextProps.route,
-      extras: [nextProps.navigable, nextProps.distanceFromUser],
+      extras: [nextProps.navigable, nextProps.distanceFromUser, nextProps.showUsualTime],
     }
   )
 );

@@ -27,6 +27,18 @@ pub fn set_credentials_from_native(
     Ok(())
 }
 
+/// Point every transport the sync service builds, the background passes'
+/// included, at `base`, or back at intervals.icu with `None`.
+///
+/// For the integration tests, which share the process and cannot reach the
+/// crate-private override: a pass they start on its own threads builds its
+/// session from the service, and without this it asks the live host.
+#[doc(hidden)]
+pub fn route_session_to(base: Option<&str>) {
+    *SYNC_SERVICE.base_url.lock_recover() =
+        base.map_or_else(|| crate::net::LIVE_BASE_URL.to_string(), str::to_string);
+}
+
 /// The method that names a session with no intervals.icu account. It carries no
 /// secret and no athlete.
 const NO_ACCOUNT: &str = "none";

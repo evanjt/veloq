@@ -4,6 +4,7 @@ export { ZoneDistributionChart } from './ZoneDistributionChart';
 export { FTPTrendChart } from './FTPTrendChart';
 export { WeeklySummary } from './WeeklySummary';
 export { ActivityHeatmap } from './ActivityHeatmap';
+export { PeriodDayBar } from './PeriodDayBar';
 export { SeasonComparison } from './SeasonComparison';
 export { DecouplingChart } from './DecouplingChart';
 export { CurveFreshnessLine } from './CurveFreshnessLine';

@@ -47,3 +47,19 @@ export function getPeriodStart(period: MapPeriod, now: Date = new Date()): Date 
   if (period === 'all') return new Date(start.getTime());
   return new Date(localWallClockToEpochSeconds(start) * 1000); // true-instant: the bound is the wall clock stamped as UTC, the engine's date form
 }
+
+/**
+ * The two ends of a custom date range, as `Date`s in the engine's date form: the first day's
+ * start and the last day's final second, each a local wall clock stamped as UTC.
+ */
+export function mapRangeDates(range: { oldest: string; newest: string }): {
+  start: Date;
+  end: Date;
+} {
+  const [oy, om, od] = range.oldest.split('-').map(Number) as [number, number, number];
+  const [ny, nm, nd] = range.newest.split('-').map(Number) as [number, number, number];
+  return {
+    start: new Date(Date.UTC(oy, om - 1, od)),
+    end: new Date(Date.UTC(ny, nm - 1, nd, 23, 59, 59)),
+  };
+}

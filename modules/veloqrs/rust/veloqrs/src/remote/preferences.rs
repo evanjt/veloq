@@ -79,10 +79,6 @@ fn choice<'a>(value: Option<&'a Value>, allowed: &[&str]) -> Option<&'a str> {
         .filter(|text| allowed.contains(text))
 }
 
-fn flag(value: Option<&Value>, default: bool) -> bool {
-    value.and_then(Value::as_bool).unwrap_or(default)
-}
-
 fn default_maps() -> FfiLinkMapPreferences {
     FfiLinkMapPreferences {
         default_style: "light".into(),
@@ -171,16 +167,11 @@ impl From<crate::widget_snapshot::SummaryPrefs> for FfiLinkSummaryCardPreference
 /// The notification choices as the phone reads them. The consent flag and the
 /// pending unregister are read by the phone alone and never copied.
 pub fn decode_notifications(stored: Option<&str>) -> FfiLinkNotificationPreferences {
-    let map = object(stored).unwrap_or_default();
-    let categories = match map.get("categories") {
-        Some(Value::Object(categories)) => Some(categories),
-        _ => None,
-    };
-    let category = |name: &str| flag(categories.and_then(|c| c.get(name)), true);
+    let choices = crate::notifications::preferences::NotificationPreferences::from_row(stored);
     FfiLinkNotificationPreferences {
-        enabled: flag(map.get("enabled"), false),
-        section_pr: category("sectionPr"),
-        fitness_milestone: category("fitnessMilestone"),
+        enabled: choices.enabled,
+        section_pr: choices.types.section_pr,
+        fitness_milestone: choices.types.fitness_milestone,
     }
 }
 

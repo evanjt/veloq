@@ -33,6 +33,8 @@ pub enum FfiPullTrigger {
     Wipe = 4,
     /// The athlete connected a source.
     Connected = 5,
+    /// The system woke the app in the background to check for new rides.
+    Background = 6,
 }
 
 impl FfiPullTrigger {
@@ -49,14 +51,20 @@ impl FfiPullTrigger {
             Self::Launch => SyncCause::Launch,
             Self::Foreground => SyncCause::Foreground,
             Self::Refresh | Self::Connected => SyncCause::Pull,
-            Self::Wipe => SyncCause::Schedule,
+            Self::Wipe | Self::Background => SyncCause::Schedule,
         }
     }
 
     /// Whether what the pull brings in arrives without the athlete's action,
     /// which is what makes a new ride news.
     const fn unprompted(self) -> bool {
-        matches!(self, Self::Launch | Self::Foreground)
+        matches!(self, Self::Launch | Self::Foreground | Self::Background)
+    }
+
+    /// Whether a source that walks its history runs only the light check of
+    /// what is new, as a wake with seconds to spend must.
+    const fn light(self) -> bool {
+        matches!(self, Self::Background)
     }
 }
 
@@ -128,7 +136,7 @@ fn start_engine_pull(
             crate::net::sync::start_full_sync_for(force, trigger.sync_cause()),
             None,
         ),
-        FfiSourceKind::Garmin => garmin_start(install, force),
+        FfiSourceKind::Garmin => garmin_start(install, force, trigger.light()),
         // A platform or import kind has no engine pull to start.
         FfiSourceKind::Files
         | FfiSourceKind::Phone
@@ -145,9 +153,16 @@ fn start_engine_pull(
     })
 }
 
-/// A forced pull also wakes a pass that is waiting out a pause.
-fn garmin_start(install: u64, force: bool) -> (FfiStartResult, Option<FfiWriterHolder>) {
-    let started = if force {
+/// A forced pull also wakes a pass that is waiting out a pause, and a light
+/// one runs the check of what is new rather than a pass.
+fn garmin_start(
+    install: u64,
+    force: bool,
+    light: bool,
+) -> (FfiStartResult, Option<FfiWriterHolder>) {
+    let started = if light {
+        garmin_pull::start_light(install)
+    } else if force {
         garmin_pull::pull_now(install)
     } else {
         garmin_pull::start(install)

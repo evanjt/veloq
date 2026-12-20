@@ -136,6 +136,11 @@ pub fn fitness_screen_data(
         uncounted_imports:
             crate::persistence::fitness::curves_local::imports_outside_server_figures(conn)?,
         figures_withheld: crate::persistence::fitness::fitness_series::fold_withheld(conn)?,
+        fitness_source_change: crate::persistence::fitness::fitness_series::source_change(conn)?
+            .map(|change| crate::FfiFitnessSourceChange {
+                first: change.first,
+                last: change.last,
+            }),
         veloq_scored_rides,
         served_rides,
     })
@@ -476,7 +481,8 @@ pub const SPORT_MIX_ACTIVITIES: u32 = 50;
 /// cap and that day the device still owes.
 ///
 /// The calendar draws what the device holds, so it opens on the Monday of
-/// the latest of three days: the oldest day of the window the athlete holds,
+/// the latest of three days, and never after the Monday of the oldest
+/// activity row held on or after `cap`, whatever the window says: the oldest day of the window the athlete holds,
 /// the account's oldest activity when the census names any, and `cap`, the
 /// first day the screen will draw at most. A first sync holds 90 days, and a
 /// year drawn over it would read the rest of the year as no training. The
@@ -509,6 +515,22 @@ fn calendar_span(
             .and_then(parse)
     {
         first = first.max(monday(oldest));
+    }
+    // A row the device holds is drawn whatever the window says: a library
+    // with no account, or a window narrower than what was imported.
+    let cap_seconds = cap_day
+        .and_hms_opt(0, 0, 0)
+        .map_or(0, |t| t.and_utc().timestamp());
+    let oldest_row: Option<i64> = conn.query_row(
+        "SELECT MIN(date) FROM activity_metrics WHERE date >= ?1",
+        [cap_seconds],
+        |row| row.get(0),
+    )?;
+    if let Some(held) = oldest_row
+        .and_then(|ts| chrono::DateTime::from_timestamp(ts, 0))
+        .map(|t| t.date_naive())
+    {
+        first = first.min(monday(held).max(cap_day));
     }
     // An account whose oldest activity is in the future still draws this week.
     first = first.min(monday(today).max(cap_day));
@@ -654,30 +676,13 @@ pub fn best_efforts_data_ending(
 /// The chips come from the read cache, which holds them until something
 /// commits: they are a `DISTINCT` over every metrics row, asked on every
 /// read of this screen, and they change only when a sync lands.
-// The pooled read takes the same filters and layer switches as the engine read.
-#[allow(clippy::too_many_arguments)]
 pub fn map_screen_data(
     conn: &Connection,
-    start_date: i64,
-    end_date: i64,
-    sport_types: Vec<String>,
-    distance_band: crate::MapDistanceBand,
-    is_metric: bool,
+    filter: &crate::FfiMapFilter,
     layers: MapLayers,
-    name_needle: String,
 ) -> crate::FfiMapScreenData {
     let chips = crate::persistence::read_cache::sport_types(conn, || available_sport_types(conn));
-    screen_data(
-        conn,
-        start_date,
-        end_date,
-        sport_types,
-        distance_band,
-        is_metric,
-        layers,
-        name_needle,
-        chips,
-    )
+    screen_data(conn, filter, layers, chips)
 }
 
 /// The section detail screen's performance bundle, read from SQLite alone.
@@ -1282,6 +1287,14 @@ pub(crate) fn activity_detail_data_with_key(
                 });
             super::activity_load_impact(metrics.training_load, &metrics.sport_type, days)
         }),
+        // The power card states the eFTP step; a run's or swim's critical
+        // speed step is not a power figure.
+        fitness_step: derivations::activity_fitness_step(conn, activity_id)
+            .filter(|step| step.unit == "W"),
+        notification_claim: crate::push::claims::delivered_claim(conn, activity_id)
+            .ok()
+            .flatten()
+            .map(Into::into),
         activity_count: activity_count(conn),
         // The catalogue row and the track are written in one batch and the
         // track cascades from the row, so holding one is holding the other.
@@ -1368,6 +1381,7 @@ pub(crate) fn activity_detail_data_with_key(
         edits: crate::persistence::activity_edits::of(conn, activity_id).unwrap_or_default(),
         labels: crate::persistence::activity_labels::of(conn, activity_id).unwrap_or_default(),
         imagery_sharp: activities::imagery_sharp(conn, activity_id),
+        terrain_pose: crate::persistence::terrain_pose::stored(conn, activity_id),
         blocks: crate::persistence::screen_layout::read(
             conn,
             crate::persistence::screen_layout::Screen::Activity,
@@ -1425,8 +1439,11 @@ pub(super) fn insights_data_at(
     use crate::persistence::sections::ranking::pooled as ranking;
     use crate::persistence::strength::pooled as strength;
 
+    use crate::persistence::insights_sport_filter as sport_filter;
+
     let names = named::overlay_names(conn);
     let now_ts = p.current_end;
+    let filter = sport_filter::read(conn);
 
     // Period stats (4 queries, all in one engine lock)
     let current_week = derivations::period_stats(
@@ -1456,6 +1473,11 @@ pub(super) fn insights_data_at(
 
     // Recent PRs - loop stays in Rust, never crosses FFI
     let mut recent_prs = Vec::new();
+    // Every pair holding a record, whatever the record category hides: the
+    // stale-record exclusion and the trend overlap are about the data, so
+    // hiding a card does not raise another for the same section.
+    let mut record_pairs: std::collections::HashSet<(String, String)> =
+        std::collections::HashSet::new();
     let available_sports = available_sport_types(conn);
     for_each_recent_record(
         conn,
@@ -1465,6 +1487,10 @@ pub(super) fn insights_data_at(
         &names,
         &available_sports,
         |s, sport, perf, reverse, record, days_ago| {
+            record_pairs.insert((s.id.clone(), sport.clone()));
+            if filter.hides(sport_filter::SECTION_PR, sport) {
+                return;
+            }
             let standing = super::section_pr_standing(&perf.records, record, reverse);
             // One row per (section, sport): a section holds a record in
             // each sport that travels it, and neither replaces the other.
@@ -1570,7 +1596,7 @@ pub(super) fn insights_data_at(
     } else {
         Vec::new()
     };
-    let ranked_sections: Vec<crate::FfiRankedSectionsBySport> = full_ranked_sections
+    let limited_ranked: Vec<crate::FfiRankedSectionsBySport> = full_ranked_sections
         .iter()
         .map(|batch| crate::FfiRankedSectionsBySport {
             sport_type: batch.sport_type.clone(),
@@ -1582,6 +1608,11 @@ pub(super) fn insights_data_at(
                 .collect(),
         })
         .collect();
+    let ranked_sections: Vec<crate::FfiRankedSectionsBySport> = limited_ranked
+        .iter()
+        .filter(|batch| !filter.hides(sport_filter::SECTION_TREND, &batch.sport_type))
+        .cloned()
+        .collect();
 
     // Efficiency candidates: the most recently visited ranked sections.
     // A trend on a section untouched for months is a curiosity, not an
@@ -1589,7 +1620,10 @@ pub(super) fn insights_data_at(
     // A trend is one sport's efforts on a section, so a section ranked in
     // two sports is two candidates.
     let mut candidates: Vec<(String, String)> = Vec::new();
-    for batch in &ranked_sections {
+    for batch in limited_ranked
+        .iter()
+        .filter(|batch| !filter.hides(sport_filter::EFFICIENCY_TREND, &batch.sport_type))
+    {
         let recent = batch
             .sections
             .iter()
@@ -1693,6 +1727,14 @@ pub(super) fn insights_data_at(
     // thinned as the record rows' lines are.
     let recent_section_changes = {
         let mut changes = recent_section_changes;
+        if filter.filters(sport_filter::SECTION_CHANGED) {
+            let sports = section_sports(conn, changes.iter().map(|c| c.section_id.as_str()));
+            changes.retain(|c| {
+                sports
+                    .get(&c.section_id)
+                    .is_none_or(|sport| !filter.hides(sport_filter::SECTION_CHANGED, sport))
+            });
+        }
         let mut ids: Vec<&str> = changes.iter().map(|c| c.section_id.as_str()).collect();
         ids.sort_unstable();
         ids.dedup();
@@ -1706,10 +1748,7 @@ pub(super) fn insights_data_at(
         }
         changes
     };
-    let exclude: std::collections::HashSet<(String, String)> = recent_prs
-        .iter()
-        .map(|pr| (pr.section_id.clone(), pr.sport_type.clone()))
-        .collect();
+    let exclude = record_pairs.clone();
     let swim_pace_trend = derivations::pace_trend(conn, "Swim");
     let stale_pr_opportunities = crate::persistence::fitness::stale_pr::opportunities(
         &crate::persistence::fitness::stale_pr::StalePrTrends {
@@ -1744,9 +1783,9 @@ pub(super) fn insights_data_at(
         },
     );
 
-    let covered: std::collections::HashSet<(&str, &str)> = recent_prs
+    let covered: std::collections::HashSet<(&str, &str)> = record_pairs
         .iter()
-        .map(|pr| (pr.section_id.as_str(), pr.sport_type.as_str()))
+        .map(|(section, sport)| (section.as_str(), sport.as_str()))
         .chain(
             stale_pr_opportunities
                 .iter()
@@ -1755,6 +1794,8 @@ pub(super) fn insights_data_at(
         .collect();
     let mut trend_faster_count = 0;
     let mut trend_slower_count = 0;
+    full_ranked_sections
+        .retain(|batch| !filter.hides(sport_filter::SECTION_TREND, &batch.sport_type));
     for batch in &mut full_ranked_sections {
         batch.sections.retain(|section| {
             if covered.contains(&(section.section_id.as_str(), batch.sport_type.as_str()))
@@ -1777,7 +1818,12 @@ pub(super) fn insights_data_at(
         });
     }
 
-    let route_insights = derivations::route_insights(conn, p);
+    let stale_pr_opportunities: Vec<_> = stale_pr_opportunities
+        .into_iter()
+        .filter(|o| !filter.hides(sport_filter::STALE_PR, &o.sport_type))
+        .collect();
+    let mut route_insights = derivations::route_insights(conn, p);
+    route_insights.retain(|r| !filter.hides(sport_filter::ROUTE, &r.sport_type));
     let route_record_count = route_insights.iter().filter(|r| r.is_recent_record).count() as u32;
     let route_faster_count = route_insights.iter().filter(|r| r.trend > 0).count() as u32;
     let route_slower_count = route_insights.iter().filter(|r| r.trend < 0).count() as u32;
@@ -1805,7 +1851,9 @@ pub(super) fn insights_data_at(
         run_pace_trend,
         swim_pace_trend,
         recent_pr_counts: super::recent_pr_counts(
-            recent_prs.iter().map(|pr| pr.sport_type.as_str()),
+            recent_prs
+                .iter()
+                .map(|pr| (pr.section_id.as_str(), pr.sport_type.as_str())),
         ),
         recent_prs,
         section_count,
@@ -1831,6 +1879,26 @@ pub(super) fn insights_data_at(
         veloq_scored_rides,
         served_rides,
     }
+}
+
+/// The sport each named section is stored under.
+fn section_sports<'a>(
+    conn: &Connection,
+    ids: impl Iterator<Item = &'a str>,
+) -> std::collections::HashMap<String, String> {
+    let mut sports = std::collections::HashMap::new();
+    let Ok(mut stmt) = conn.prepare_cached("SELECT sport_type FROM sections WHERE id = ?") else {
+        return sports;
+    };
+    for id in ids {
+        if sports.contains_key(id) {
+            continue;
+        }
+        if let Ok(sport) = stmt.query_row([id], |row| row.get::<_, String>(0)) {
+            sports.insert(id.to_string(), sport);
+        }
+    }
+    sports
 }
 
 /// Calls `found` for each (section, sport) holding a record set inside the
@@ -1899,13 +1967,16 @@ pub(crate) fn for_each_recent_record(
 }
 
 /// The sections holding a record set inside the window, as the insights
-/// read judges one.
+/// read judges one. With a sport, only a record set in that sport's family
+/// counts, as the sections list narrows by family.
 pub(crate) fn recent_record_section_ids(
     conn: &Connection,
     now: i64,
     window_days: u32,
     min_outings: u32,
+    sport: Option<&str>,
 ) -> std::collections::HashSet<String> {
+    let family = sport.map(crate::sport::family_of);
     let names = crate::persistence::sections::named::pooled::overlay_names(conn);
     let mut ids = std::collections::HashSet::new();
     for_each_recent_record(
@@ -1915,8 +1986,13 @@ pub(crate) fn recent_record_section_ids(
         min_outings,
         &names,
         &available_sport_types(conn),
-        |s, _, _, _, _, _| {
-            ids.insert(s.id.clone());
+        |s, record_sport, _, _, _, _| {
+            if family
+                .as_ref()
+                .is_none_or(|f| f.contains(&record_sport.as_str()))
+            {
+                ids.insert(s.id.clone());
+            }
         },
     );
     ids
@@ -2186,53 +2262,124 @@ pub fn preview_track_refilling(
     (Some(track), rebuilt)
 }
 
-/// What the map's chips, distance band and search keep of an activity.
+/// What the map's time window, chips, distance and moving-time bounds and
+/// search keep of an activity.
 ///
 /// The one judge of which activities the map shows: the screen read, the
 /// start marks and every layer drawn for the filtered activities go through
-/// it, so no two of them can disagree about what is kept.
-pub(crate) struct MapFilter {
+/// it, so no two of them can disagree about what is kept. It reads the
+/// feed's rules: a sport's family is `FfiSportFamily::of`, a name is
+/// compared through `fold_name`, and a range keeps both its ends.
+pub(crate) struct MapKeeper {
     selected: std::collections::HashSet<String>,
+    families: Vec<crate::FfiSportFamily>,
     distance_band: crate::MapDistanceBand,
     is_metric: bool,
+    distance: (Option<f64>, Option<f64>),
+    moving_time: (Option<f64>, Option<f64>),
+    climb: (Option<f64>, Option<f64>),
+    climb_per_km: (Option<f64>, Option<f64>),
     needle: String,
 }
 
-impl MapFilter {
-    /// An empty `sport_types` keeps every sport; an empty search keeps every name.
-    pub(crate) fn new(
-        sport_types: Vec<String>,
-        distance_band: crate::MapDistanceBand,
-        is_metric: bool,
-        name_needle: &str,
-    ) -> Self {
+impl MapKeeper {
+    pub(crate) fn new(filter: &crate::FfiMapFilter) -> Self {
         Self {
-            selected: sport_types.into_iter().collect(),
-            distance_band,
-            is_metric,
-            needle: name_needle.trim().to_lowercase(),
+            selected: filter.sport_types.iter().cloned().collect(),
+            families: filter.sport_families.clone(),
+            distance_band: filter.distance_band,
+            is_metric: filter.is_metric,
+            distance: (filter.min_distance, filter.max_distance),
+            moving_time: (filter.min_moving_time, filter.max_moving_time),
+            climb: (filter.min_climb, filter.max_climb),
+            climb_per_km: (filter.min_climb_per_km, filter.max_climb_per_km),
+            needle: crate::persistence::name_fold::fold_name(filter.name_needle.trim()),
         }
     }
 
-    pub(crate) fn keeps(&self, sport_type: &str, distance: f64, name: &str) -> bool {
-        (self.selected.is_empty() || self.selected.contains(sport_type))
-            && map_distance_matches(distance, self.distance_band, self.is_metric)
-            && (self.needle.is_empty() || name.to_lowercase().contains(&self.needle))
+    /// Whether the filter names a climb, so the read has to take each
+    /// activity's climb from its body.
+    pub(crate) fn needs_climb(&self) -> bool {
+        let named = |(min, max): (Option<f64>, Option<f64>)| min.is_some() || max.is_some();
+        named(self.climb) || named(self.climb_per_km)
     }
+
+    /// `climb` is what [`feed_match::Facts::climb`] answers for the
+    /// activity, or None where it has none. A bound on a climb figure an
+    /// activity has none of keeps nothing, as in the feed.
+    pub(crate) fn keeps(
+        &self,
+        sport_type: &str,
+        distance: f64,
+        moving_time: u32,
+        name: &str,
+        climb: Option<f64>,
+    ) -> bool {
+        let within = |value: f64, (min, max): (Option<f64>, Option<f64>)| {
+            min.is_none_or(|m| value >= m) && max.is_none_or(|m| value <= m)
+        };
+        (self.selected.is_empty() || self.selected.contains(sport_type))
+            && (self.families.is_empty()
+                || self
+                    .families
+                    .contains(&crate::FfiSportFamily::of(sport_type)))
+            && map_distance_matches(distance, self.distance_band, self.is_metric)
+            && within(distance, self.distance)
+            && within(f64::from(moving_time), self.moving_time)
+            && self.keeps_climb(distance, climb)
+            && (self.needle.is_empty()
+                || crate::persistence::name_fold::fold_name(name).contains(&self.needle))
+    }
+}
+
+impl MapKeeper {
+    fn keeps_climb(&self, distance: f64, climb: Option<f64>) -> bool {
+        let within = |value: Option<f64>, (min, max): (Option<f64>, Option<f64>)| {
+            (min.is_none() && max.is_none())
+                || value.is_some_and(|v| min.is_none_or(|m| v >= m) && max.is_none_or(|m| v <= m))
+        };
+        within(climb, self.climb)
+            && within(
+                crate::persistence::feed_match::climb_per_km(climb, Some(distance)),
+                self.climb_per_km,
+            )
+    }
+}
+
+/// The wire window of a filter: its oldest and newest time, open ends
+/// reaching every date.
+pub(crate) fn map_window_bounds(filter: &crate::FfiMapFilter) -> (i64, i64) {
+    (
+        filter
+            .oldest_ts
+            .map_or(i64::MIN, crate::ffi_types::int_from_wire),
+        filter
+            .newest_ts
+            .map_or(i64::MAX, crate::ffi_types::int_from_wire),
+    )
 }
 
 /// The activities with a track the map keeps in the window, newest first,
 /// the order `map_screen_data` lists them in.
 pub(crate) fn map_kept_activities(
     conn: &Connection,
-    start_date: i64,
-    end_date: i64,
-    filter: &MapFilter,
+    filter: &crate::FfiMapFilter,
 ) -> rusqlite::Result<Vec<crate::persistence::MapActivityComplete>> {
-    Ok(map_window(conn, start_date, end_date)?
+    let (start_date, end_date) = map_window_bounds(filter);
+    let keep = MapKeeper::new(filter);
+    let window = map_window(conn, start_date, end_date, keep.needs_climb())?;
+    Ok(window
         .drawn
         .into_iter()
-        .filter(|activity| filter.keeps(&activity.sport_type, activity.distance, &activity.name))
+        .filter(|activity| {
+            keep.keeps(
+                &activity.sport_type,
+                activity.distance,
+                activity.duration,
+                &activity.name,
+                window.climbs.get(&activity.activity_id).copied().flatten(),
+            )
+        })
         .collect())
 }
 
@@ -2246,19 +2393,13 @@ pub struct MapLayers {
 }
 
 /// The screen itself, given the chips whoever asked for it is entitled to.
-// Both map entry points pass their filters and layer switches through here.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn screen_data(
     conn: &Connection,
-    start_date: i64,
-    end_date: i64,
-    sport_types: Vec<String>,
-    distance_band: crate::MapDistanceBand,
-    is_metric: bool,
+    filter: &crate::FfiMapFilter,
     layers: MapLayers,
-    name_needle: String,
     available_sport_types: Vec<String>,
 ) -> crate::FfiMapScreenData {
+    let (start_date, end_date) = map_window_bounds(filter);
     // Taken before either layer is read, so a commit while they are read
     // moves the next stamp rather than hiding under this one. The filters
     // narrow the activities alone, so a filter change re-reads under the
@@ -2266,13 +2407,16 @@ pub(crate) fn screen_data(
     let stamp = crate::persistence::read_cache::stamp(conn).map(|stamp| stamp as f64);
     let holds = |held: Option<f64>| stamp.is_some() && held == stamp;
     // A window that cannot be read names no cause rather than a wrong one.
-    let (window, trackless, readable) = match map_window(conn, start_date, end_date) {
-        Ok(window) => (window.drawn, window.trackless, true),
-        Err(e) => {
-            log::warn!("[map] window: {e:?}");
-            (Vec::new(), Vec::new(), false)
-        }
-    };
+    let keep = MapKeeper::new(filter);
+    let (window, trackless, climbs, readable) =
+        match map_window(conn, start_date, end_date, keep.needs_climb()) {
+            Ok(window) => (window.drawn, window.trackless, window.climbs, true),
+            Err(e) => {
+                log::warn!("[map] window: {e:?}");
+                (Vec::new(), Vec::new(), Default::default(), false)
+            }
+        };
+    let climb_of = |id: &str| climbs.get(id).copied().flatten();
     let mapped = window.len() as u32;
     let category_counts = crate::FfiSportFamily::ALL
         .into_iter()
@@ -2286,14 +2430,29 @@ pub(crate) fn screen_data(
         .collect();
     // The chip counts above are of the window alone, so a search does not
     // empty the chips that would widen it again.
-    let filter = MapFilter::new(sport_types, distance_band, is_metric, &name_needle);
     let activities = window
         .into_iter()
-        .filter(|activity| filter.keeps(&activity.sport_type, activity.distance, &activity.name))
+        .filter(|activity| {
+            keep.keeps(
+                &activity.sport_type,
+                activity.distance,
+                activity.duration,
+                &activity.name,
+                climb_of(&activity.activity_id),
+            )
+        })
         .collect::<Vec<_>>();
     let unmapped = trackless
         .iter()
-        .filter(|row| filter.keeps(&row.sport_type, row.distance, &row.name))
+        .filter(|row| {
+            keep.keeps(
+                &row.sport_type,
+                row.distance,
+                row.moving_time,
+                &row.name,
+                climb_of(&row.activity_id),
+            )
+        })
         .fold(crate::FfiMapUnmapped::default(), |mut counts, row| {
             if row.owed {
                 counts.downloading += 1;
@@ -2302,6 +2461,11 @@ pub(crate) fn screen_data(
             }
             counts
         });
+    let heatmap_token = crate::persistence::tiles::publish_kept(
+        activities
+            .iter()
+            .map(|activity| activity.activity_id.clone()),
+    );
     // The cause is read off the whole window, before the filters, since
     // a filter is the first cause it names.
     let empty_reason = if activities.is_empty() && readable {
@@ -2334,6 +2498,7 @@ pub(crate) fn screen_data(
             .map(|held| section_layer(conn, stamp, holds(held))),
         empty_reason,
         unmapped,
+        heatmap_token,
     }
 }
 
@@ -2508,8 +2673,10 @@ pub(crate) fn available_sport_types(conn: &Connection) -> Vec<String> {
 /// An activity in the map's date window with no stored track, carrying
 /// what the filters read and whether its download is still owed.
 pub(crate) struct TracklessActivity {
+    pub activity_id: String,
     pub sport_type: String,
     pub distance: f64,
+    pub moving_time: u32,
     pub name: String,
     pub owed: bool,
 }
@@ -2520,6 +2687,9 @@ pub(crate) struct TracklessActivity {
 pub(crate) struct MapWindow {
     pub drawn: Vec<crate::persistence::MapActivityComplete>,
     pub trackless: Vec<TracklessActivity>,
+    /// Each activity's climb as the feed's matcher reads it, None where it
+    /// has none. Filled only when the read is asked for climbs.
+    pub climbs: std::collections::HashMap<String, Option<f64>>,
 }
 
 /// Activities inside a date window, before map chip and distance filters.
@@ -2528,7 +2698,7 @@ pub fn map_activities_filtered(
     start_date: i64,
     end_date: i64,
 ) -> Vec<crate::persistence::MapActivityComplete> {
-    map_window(conn, start_date, end_date)
+    map_window(conn, start_date, end_date, false)
         .map(|window| window.drawn)
         .unwrap_or_else(|e| {
             log::warn!("[map] window: {e:?}");
@@ -2546,14 +2716,27 @@ pub(crate) fn map_window(
     conn: &Connection,
     start_date: i64,
     end_date: i64,
+    with_climb: bool,
 ) -> rusqlite::Result<MapWindow> {
+    // The body is joined only for a filter that names a climb, so an
+    // unfiltered read costs what it did.
+    let (climb, bodies) = if with_climb {
+        (
+            crate::persistence::feed_match::climb_sql("b.raw"),
+            "LEFT JOIN activity_bodies b ON b.activity_id = m.activity_id",
+        )
+    } else {
+        ("NULL".to_owned(), "")
+    };
     let mut stmt = conn.prepare(&format!(
         "SELECT m.activity_id, m.name, m.sport_type, m.date, m.distance, m.moving_time,
                 a.id IS NOT NULL,
                 a.min_lat, a.max_lat, a.min_lng, a.max_lng,
                 s.start_point_lat, s.start_point_lng,
-                CASE WHEN a.id IS NULL THEN {owed} ELSE 0 END
+                CASE WHEN a.id IS NULL THEN {owed} ELSE 0 END,
+                {climb}
          FROM activity_metrics m
+         {bodies}
          LEFT JOIN activities a ON a.id = m.activity_id
          LEFT JOIN signatures s ON a.id IS NOT NULL AND s.activity_id = m.activity_id
          WHERE m.date >= ?1 AND m.date <= ?2
@@ -2563,15 +2746,21 @@ pub(crate) fn map_window(
     let mut window = MapWindow {
         drawn: Vec::new(),
         trackless: Vec::new(),
+        climbs: std::collections::HashMap::new(),
     };
     let mut rows = stmt.query(rusqlite::params![start_date, end_date])?;
     while let Some(row) = rows.next()? {
         let sport_type: String = row.get(2)?;
+        if with_climb {
+            window.climbs.insert(row.get(0)?, row.get(14)?);
+        }
         if !row.get::<_, bool>(6)? {
             window.trackless.push(TracklessActivity {
+                activity_id: row.get(0)?,
                 name: row.get(1)?,
                 sport_type,
                 distance: row.get(4)?,
+                moving_time: row.get(5)?,
                 owed: row.get(13)?,
             });
             continue;

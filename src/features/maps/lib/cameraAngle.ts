@@ -31,6 +31,45 @@ interface TerrainCameraResult {
  */
 export const SMART_3D_MIN_RELIEF_M = 30;
 
+/**
+ * Smart mode draws a route in 3D from a relief of one part in this many of the ground
+ * diagonal of the route's bounding box. Height alone passes
+ * a long route whose climb the card shows as a few pixels.
+ */
+export const SMART_3D_RELIEF_PARTS = 20;
+const SMART_3D_MIN_RELIEF_RATIO = 1 / SMART_3D_RELIEF_PARTS;
+
+/**
+ * Gain per kilometre asked of an activity whose altitude stream has not loaded, at any
+ * distance. It stands in for the relief ratio and agrees with it on nearly every route.
+ */
+const SMART_3D_MIN_GAIN_PER_KM = 25;
+
+/** Percentiles of the altitude samples whose difference is the relief, so one spike is not relief. */
+const RELIEF_LOW_PERCENTILE = 0.02;
+const RELIEF_HIGH_PERCENTILE = 0.98;
+
+const METRES_PER_DEGREE = 111320;
+
+/** Linear-interpolated percentile (0..1) of an ascending-sorted array. */
+function percentileSorted(sorted: number[], q: number): number {
+  const pos = q * (sorted.length - 1);
+  const lo = Math.floor(pos);
+  const hi = Math.ceil(pos);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
+/** Ground length in metres of the diagonal of the box around the points. */
+function groundDiagonalMetres(coordinates: [number, number][], len: number): number {
+  const box = boundsOfLngLat(coordinates.slice(0, len));
+  if (!box) return 0;
+  const [minLng, minLat] = box.sw;
+  const [maxLng, maxLat] = box.ne;
+  const dLat = (maxLat - minLat) * METRES_PER_DEGREE;
+  const dLng = (maxLng - minLng) * METRES_PER_DEGREE * groundLngScale((minLat + maxLat) / 2);
+  return Math.hypot(dLat, dLng);
+}
+
 /** Elevation ranges for adaptive pitch */
 const MEDIUM_ELEVATION = 100;
 const MOUNTAINOUS_ELEVATION = 400;
@@ -199,25 +238,25 @@ function computeElevationCamera(
   const len = Math.min(coordinates.length, altitude.length);
   if (len < 2) return null;
 
-  // Find min/max altitude
-  let minAlt = Infinity;
-  let maxAlt = -Infinity;
+  const samples: number[] = [];
   let altSum = 0;
-  let validCount = 0;
-
   for (let i = 0; i < len; i++) {
     const alt = altitude[i];
     if (!isFinite(alt)) continue;
-    if (alt < minAlt) minAlt = alt;
-    if (alt > maxAlt) maxAlt = alt;
+    samples.push(alt);
     altSum += alt;
-    validCount++;
   }
+  const validCount = samples.length;
+  if (validCount < 2) return null;
 
-  if (validCount < 2 || !isFinite(minAlt) || !isFinite(maxAlt)) return null;
-
-  const elevationRange = maxAlt - minAlt;
+  samples.sort((a, b) => a - b);
+  const elevationRange =
+    percentileSorted(samples, RELIEF_HIGH_PERCENTILE) -
+    percentileSorted(samples, RELIEF_LOW_PERCENTILE);
   if (elevationRange < SMART_3D_MIN_RELIEF_M) return null;
+
+  const diagonal = groundDiagonalMetres(coordinates, len);
+  if (!(elevationRange / diagonal >= SMART_3D_MIN_RELIEF_RATIO)) return null;
 
   const meanAlt = altSum / validCount;
 
@@ -259,9 +298,9 @@ function computeElevationCamera(
 }
 
 /**
- * Quick check using Activity-level data (no altitude stream needed).
- * Uses conservative thresholds so it over-includes rather than excludes -
- * the full camera analysis (calculateTerrainCamera) is the final arbiter.
+ * Quick check using Activity-level data (no altitude stream needed). The gain floor
+ * and the gain per kilometre stand in for the relief and its ratio to the route's
+ * extent; the full camera analysis (calculateTerrainCamera) decides once altitude loads.
  */
 export function isLikelyInterestingTerrain(
   totalElevationGain: number,
@@ -269,9 +308,9 @@ export function isLikelyInterestingTerrain(
 ): boolean {
   if (!Number.isFinite(totalElevationGain) || totalElevationGain < SMART_3D_MIN_RELIEF_M)
     return false;
-  if (Number.isFinite(distanceMeters) && distanceMeters > 1000) {
+  if (Number.isFinite(distanceMeters) && distanceMeters > 0) {
     const gainPerKm = totalElevationGain / (distanceMeters / 1000);
-    if (gainPerKm < 3) return false;
+    if (gainPerKm < SMART_3D_MIN_GAIN_PER_KM) return false;
   }
   return true;
 }

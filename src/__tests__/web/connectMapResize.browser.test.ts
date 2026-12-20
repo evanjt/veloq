@@ -34,7 +34,7 @@ const HOOK = `(() => {
       window.__map = map;
       const fit = map.fitBounds.bind(map);
       map.fitBounds = (bounds, ...rest) => {
-        window.__box = window.__box ?? bounds;
+        window.__box = bounds;
         return fit(bounds, ...rest);
       };
       return map;
@@ -55,6 +55,13 @@ const HOOK = `(() => {
 })()`;
 
 const pause = (ms: number) => `new Promise((done) => setTimeout(done, ${ms}))`;
+
+/** Whether the visible area holds the whole box the first frame was asked to fit. */
+const HOLDS = `(() => {
+  const [[west, south], [east, north]] = window.__map.getBounds().toArray();
+  const [[bw, bs], [be, bn]] = window.__box;
+  return west <= bw && south <= bs && east >= be && north >= bn;
+})()`;
 
 const resizeTo = (width: number) => `(async () => {
   document.querySelector('#activity-map').style.width = '${width}px';
@@ -87,7 +94,7 @@ describeWithChromium('the activity map after its container is resized', () => {
       );
       await page.evaluate(HOOK);
       await page.evaluate(`location.hash = '#/activity/${SHOWN_ACTIVITY}'`);
-      await page.until(`window.__box !== undefined`, TIMEOUT_MS);
+      await page.until(`window.__box !== undefined`);
       await page.evaluate(pause(1_500));
 
       for (const width of [320, 1600, 320]) {
@@ -100,5 +107,82 @@ describeWithChromium('the activity map after its container is resized', () => {
       await browser.close();
       built.remove();
     }
+  }, 120_000);
+});
+
+describeWithChromium('the activity map on a slow or failing start', () => {
+  /** Opens the activity page on the scripted phone and runs `check` against it. */
+  async function withActivity(
+    change: (script: Awaited<ReturnType<typeof phoneScript>>) => void,
+    options: { unanswered?: RegExp },
+    check: (page: ConnectPage) => Promise<void>
+  ) {
+    const built = buildPage();
+    const browser = await launchConnectBrowser(chromium as string, built.dir);
+    let page: ConnectPage | null = null;
+    try {
+      const script = await phoneScript('demo');
+      change(script);
+      page = await browser.open(script, 'en', { width: 1920, height: 1080 }, options);
+      await page.until(
+        `document.querySelector('#status[data-state="connected"]') !== null`,
+        TIMEOUT_MS
+      );
+      await page.evaluate(HOOK);
+      await page.evaluate(`location.hash = '#/activity/${SHOWN_ACTIVITY}'`);
+      await check(page);
+    } finally {
+      await page?.close();
+      await browser.close();
+      built.remove();
+    }
+  }
+
+  it('frames the whole track while one basemap source never answers', async () => {
+    await withActivity(
+      () => undefined,
+      { unanswered: /^\/planet$/ },
+      async (page) => {
+        await page.until(`window.__box !== undefined`, TIMEOUT_MS);
+        await page.evaluate(pause(1_500));
+        expect(await page.evaluate(HOLDS)).toBe(true);
+        expect(Number(await page.evaluate(`window.__map.getZoom()`))).toBeGreaterThan(3);
+      }
+    );
+  }, 120_000);
+
+  it('says a refused track read over the map, and frames the track once a retry is answered', async () => {
+    await withActivity(
+      (script) => {
+        script.refuseFirst = ['geo.track'];
+      },
+      {},
+      async (page) => {
+        const notice = `#activity-map [data-read-error] button`;
+        await page.until(`document.querySelector('${notice}') !== null`, TIMEOUT_MS);
+        await page.evaluate(`document.querySelector('${notice}').click()`);
+        await page.until(`window.__box !== undefined`, TIMEOUT_MS);
+        await page.evaluate(pause(1_500));
+        expect(await page.evaluate(HOLDS)).toBe(true);
+        expect(await page.evaluate(`document.querySelector('${notice}')`)).toBeNull();
+      }
+    );
+  }, 120_000);
+
+  it('keeps the whole track in view when the library changes while the map eases', async () => {
+    await withActivity(
+      () => undefined,
+      {},
+      async (page) => {
+        await page.until(`window.__box !== undefined`, TIMEOUT_MS);
+        await page.evaluate(pause(1_000));
+        await page.evaluate(
+          `window.__fake.channel.onmessage({ data: JSON.stringify({ id: 0, event: 'changed', revision: 99 }) })`
+        );
+        await page.evaluate(pause(2_500));
+        expect(await page.evaluate(HOLDS)).toBe(true);
+        expect(Number(await page.evaluate(`window.__map.getZoom()`))).toBeGreaterThan(3);
+      }
+    );
   }, 120_000);
 });

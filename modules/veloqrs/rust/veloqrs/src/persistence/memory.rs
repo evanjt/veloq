@@ -29,8 +29,11 @@ pub fn release_memory(hard: bool) {
             engine.clear_memory_caches();
         }
     });
-    if hard && let Some(store) = crate::basemap::store() {
-        store.release_memory();
+    if hard {
+        super::tiles::release_kept_heat();
+        if let Some(store) = crate::basemap::store() {
+            store.release_memory();
+        }
     }
 }
 

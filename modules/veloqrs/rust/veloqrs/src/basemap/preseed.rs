@@ -38,7 +38,8 @@ pub const GROUND_ZOOMS: RangeInclusive<u8> = 2..=5;
 /// tiles one athlete's bounds touch are a handful of it.
 pub const GROUND_BUDGET_BYTES: u64 = 10 * 1024 * 1024;
 pub const TERRAIN_ZOOMS: RangeInclusive<u8> = 8..=12;
-const TERRAIN_SOURCE: &str = "terrain";
+/// The source the elevation tiles are stored under, as the style names it.
+pub const TERRAIN_SOURCE: &str = "terrain";
 
 /// The sources the 2D basemap draws its ground from, as the style names them.
 ///

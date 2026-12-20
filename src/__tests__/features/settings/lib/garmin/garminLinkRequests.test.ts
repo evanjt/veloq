@@ -4,9 +4,11 @@ import {
   type FfiGarminPull,
   type FfiLinkGarminAnswer,
   type FfiPhoneAsk,
+  settings,
 } from 'veloqrs';
 
 import { answerNextGarminRequest } from '@/features/settings/lib/garmin/garminLinkRequests';
+import { readGarminPull } from '@/shared/native/garminPull';
 
 const KEY = 'tkn-0123456789-abcdef';
 
@@ -137,5 +139,29 @@ describe("the phone answering a browser's Garmin requests", () => {
     await answerNextGarminRequest(deps);
     expect(engine.phoneAnswer).toHaveBeenCalledWith(11, { status: 'off' });
     expect(engine.phoneAnswer.mock.calls[0][1]).not.toHaveProperty('pull');
+  });
+});
+
+describe('readGarminPull', () => {
+  const detail = jest.spyOn(settings, 'getJobDetailData');
+  afterEach(() => detail.mockReset());
+
+  it('reads the pull off the Garmin pull job page', () => {
+    const pull = { phase: FfiGarminPullPhase.Running, backfillDone: false } as FfiGarminPull;
+    detail.mockReturnValue({ garminPull: pull } as never);
+    expect(readGarminPull()).toBe(pull);
+    expect(detail).toHaveBeenCalledWith('garminPull');
+  });
+
+  it('is undefined while no key is held', () => {
+    detail.mockReturnValue({ garminPull: undefined } as never);
+    expect(readGarminPull()).toBeUndefined();
+  });
+
+  it('is undefined when the engine cannot answer', () => {
+    detail.mockImplementation(() => {
+      throw new Error('engine down');
+    });
+    expect(readGarminPull()).toBeUndefined();
   });
 });

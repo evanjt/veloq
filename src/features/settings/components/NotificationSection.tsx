@@ -1,32 +1,151 @@
 import React, { useCallback, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { settings, Preset, type NotificationTypes } from 'veloqrs';
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { useCanNotify, useRegistersToken } from '@/shared/app/source/sessionNotify';
 import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
+import { useNotifyTiming } from '@/features/settings/hooks/useNotifyTiming';
+import {
+  NOTIFICATION_LINE_KEY,
+  notificationLine,
+  timingFor,
+} from '@/features/settings/lib/notifications/notificationAvailability';
 import { useNotificationPermission } from '@/shared/app/permissions/notifications';
 import { useLeaveDemo } from '@/shared/app/DemoBanner';
+import { kindHasPage } from '@/features/settings/lib/notifications/notificationPages';
 import { notificationAvailability } from '@/features/settings/lib/notifications/notificationAvailability';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
-import { Button, InlineNotice, PermissionNotice, SwitchRow, PressTarget, Txt } from '@/shared/ui';
+import {
+  Button,
+  IconButton,
+  InlineNotice,
+  PermissionNotice,
+  SwitchRow,
+  PressTarget,
+  Stepper,
+  ToggleButtonRow,
+  Txt,
+} from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { confirmAction } from '@/shared/ui/dialog';
 import { openExternal } from '@/shared/app/openExternal';
+import { navigateTo } from '@/shared/app/navigation';
 import { VELOQ_PRIVACY_URL } from '@/shared/app/supportLinks';
 import { SettingsCard } from './SettingsCard';
 
+/** The chip value a preset is drawn under. */
+function presetKey(preset: Preset): string {
+  if (preset === Preset.BigNewsOnly) return 'bigNewsOnly';
+  if (preset === Preset.Custom) return 'custom';
+  return 'everything';
+}
+
+/** Whether the engine's kind is one the stored choices hold a switch for. */
+function isCategory(id: string, categories: NotificationTypes): id is keyof NotificationTypes {
+  return Object.prototype.hasOwnProperty.call(categories, id);
+}
+
+type SignificanceKey = 'fasterPercent' | 'ftpStepWatts' | 'strengthRecordWeeks';
+
 /**
- * The kinds of push the athlete can turn off one at a time. Both flags shipped
- * in the store with no way to set them, so the ladder's rungs were gated by
- * preferences nobody could reach.
+ * The figure each kind moves, with the bounds the engine holds it inside. A kind
+ * not listed has no figure to set.
  */
-const CATEGORIES = [
-  { id: 'sectionPr', label: 'notifications.settings.sectionPr' },
-  { id: 'fitnessMilestone', label: 'notifications.settings.fitnessMilestone' },
-] as const;
+const SIGNIFICANCE: Partial<
+  Record<
+    string,
+    {
+      key: SignificanceKey;
+      min: number;
+      max: number;
+      unit: 'percent' | 'watts' | 'weeks';
+      labelKey: string;
+      descriptionKey: string;
+    }
+  >
+> = {
+  fasterThanUsual: {
+    key: 'fasterPercent',
+    min: 1,
+    max: 20,
+    unit: 'percent',
+    labelKey: 'notifications.settings.fasterPercent',
+    descriptionKey: 'notifications.settings.fasterPercentDescription',
+  },
+  fitnessMilestone: {
+    key: 'ftpStepWatts',
+    min: 1,
+    max: 50,
+    unit: 'watts',
+    labelKey: 'notifications.settings.ftpStepWatts',
+    descriptionKey: 'notifications.settings.ftpStepWattsDescription',
+  },
+  strengthSession: {
+    key: 'strengthRecordWeeks',
+    min: 1,
+    max: 52,
+    unit: 'weeks',
+    labelKey: 'notifications.settings.strengthRecordWeeks',
+    descriptionKey: 'notifications.settings.strengthRecordWeeksDescription',
+  },
+};
+
+const ONE_PER_PRESS = { perStored: 1, step: 1 };
+
+/**
+ * One kind's significance row: a stepper for the figure that decides how large a
+ * change is worth a notification, writing only that figure.
+ */
+function SignificanceRow({ id }: { id: string }) {
+  const { t } = useTranslation();
+  const options = useNotificationPreferences((s) => s.options);
+  const setOptions = useNotificationPreferences((s) => s.setOptions);
+  const figure = SIGNIFICANCE[id];
+  if (!figure) return null;
+  const value = options.significance[figure.key];
+  const format = (v: number) =>
+    figure.unit === 'percent'
+      ? `${v}%`
+      : figure.unit === 'watts'
+        ? `${v} W`
+        : t('notifications.settings.weeksReading', { count: v });
+  const label = t(figure.labelKey as never);
+  return (
+    <View style={styles.significance}>
+      <View style={styles.significanceText}>
+        <Txt>{label}</Txt>
+        <Txt tone="secondary" style={styles.privacyText}>
+          {t(figure.descriptionKey as never)}
+        </Txt>
+      </View>
+      <Stepper
+        compact
+        testID={`settings-notifications-${id}-significance`}
+        accessibilityLabel={label}
+        decrementLabel={t('notifications.settings.significanceDecrease')}
+        incrementLabel={t('notifications.settings.significanceIncrease')}
+        value={value}
+        min={figure.min}
+        max={figure.max}
+        scale={ONE_PER_PRESS}
+        format={format}
+        onChange={(next) =>
+          setOptions({ ...options, significance: { ...options.significance, [figure.key]: next } })
+        }
+      />
+    </View>
+  );
+}
+
+/** The pushed page behind a kind's row, for the kinds that have one. */
+const KIND_PAGES = {
+  sectionPr: '/notification-records',
+  fitnessMilestone: '/notification-milestones',
+} as const;
 
 /**
  * The Sign in action on a demo reason. Its own component, so the demo wipe's
@@ -56,12 +175,18 @@ export function NotificationSection() {
     enabled,
     privacyAccepted,
     categories,
+    preset,
     setEnabled,
     acceptPrivacy,
     setCategoryEnabled,
+    applyPreset,
     disableForApiKey,
   } = useNotificationPreferences();
   const [toggling, setToggling] = useState(false);
+  // The kinds the athlete can turn off one at a time, in the engine's order.
+  // The list is compiled into the engine and no stored data enters it, so one
+  // read per mount holds.
+  const [kinds] = useState(() => settings.notificationTypes());
   const permission = useNotificationPermission();
   const requestPermission = permission.request;
   // Set when a tap on the switch found the system will no longer show its
@@ -77,6 +202,12 @@ export function NotificationSection() {
     canEnable,
     enabled,
     intervalsOrigin: origin.intervals,
+  });
+  // Where push or an on-open alert is possible, how the athlete will hear of a ride.
+  const line = notificationLine({
+    source,
+    canNotify: canEnable,
+    timing: timingFor(source, useNotifyTiming()),
   });
 
   // The athlete's choice is kept when the system setting is turned off, so a
@@ -185,22 +316,91 @@ export function NotificationSection() {
           </View>
         ) : null}
 
+        {canEnable ? (
+          <View style={styles.notice}>
+            <Txt tone="secondary" style={styles.privacyText} testID="settings-notifications-timing">
+              {t(NOTIFICATION_LINE_KEY[line])}
+            </Txt>
+          </View>
+        ) : null}
+
         {/* Drawn only where push is possible and on: a switch that is shown
             while notifications cannot arrive promises a push that will not. The
             stored choices are left as they are, so they apply once it is on. */}
+        {availability.showCategories ? (
+          <View style={styles.notice}>
+            <ToggleButtonRow
+              testID="settings-notifications-presets"
+              options={[
+                {
+                  value: 'everything',
+                  label: t('notifications.settings.presetEverything'),
+                  testID: 'settings-notifications-preset-everything',
+                },
+                {
+                  value: 'bigNewsOnly',
+                  label: t('notifications.settings.presetBigNewsOnly'),
+                  testID: 'settings-notifications-preset-bigNewsOnly',
+                },
+                // Custom is named only once a switch has moved off the preset.
+                ...(preset === Preset.Custom
+                  ? [
+                      {
+                        value: 'custom',
+                        label: t('notifications.settings.presetCustom'),
+                        testID: 'settings-notifications-preset-custom',
+                      },
+                    ]
+                  : []),
+              ]}
+              value={presetKey(preset)}
+              onValueChange={(key) => {
+                // Custom names no switches, so choosing it changes nothing.
+                if (key === 'everything') applyPreset(Preset.Everything);
+                if (key === 'bigNewsOnly') applyPreset(Preset.BigNewsOnly);
+              }}
+            />
+          </View>
+        ) : null}
+
         {availability.showCategories
-          ? CATEGORIES.map((category) => (
-              <SwitchRow
-                key={category.id}
-                inset="nested"
-                title={t(category.label)}
-                value={categories[category.id]}
-                onValueChange={(next) => setCategoryEnabled(category.id, next)}
-                disabled={toggling}
-                testID={`settings-notifications-${category.id}`}
-              />
-            ))
+          ? kinds.map((kind) => {
+              const id = kind.id;
+              if (!isCategory(id, categories)) return null;
+              return (
+                <React.Fragment key={id}>
+                  <SwitchRow
+                    inset="nested"
+                    title={t(kind.labelKey as never)}
+                    description={t(kind.descriptionKey as never)}
+                    value={categories[id]}
+                    onValueChange={(next) => setCategoryEnabled(id, next)}
+                    accessory={
+                      kindHasPage(id) ? (
+                        <IconButton
+                          accessibilityLabel={t(kind.labelKey as never)}
+                          onPress={() => navigateTo(KIND_PAGES[id])}
+                          compact
+                          testID={`settings-notifications-${id}-page`}
+                        >
+                          <IconButton.Glyph name="chevron-right" size={iconSize.md} />
+                        </IconButton>
+                      ) : undefined
+                    }
+                    disabled={toggling}
+                    testID={`settings-notifications-${id}`}
+                  />
+                  {categories[id] && SIGNIFICANCE[id] ? <SignificanceRow id={id} /> : null}
+                </React.Fragment>
+              );
+            })
           : null}
+
+        {availability.showCategories ? (
+          <Txt tone="secondary" style={styles.footnote} testID="settings-notifications-footnote">
+            {t('notifications.settings.offFootnote')}
+          </Txt>
+        ) : null}
 
         {canEnable ? (
           // press-area: a link row
@@ -239,6 +439,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingBottom: spacing.sm,
     minHeight: layout.minTapTarget,
+  },
+  significance: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.sm,
+  },
+  significanceText: {
+    flex: 1,
+  },
+  footnote: {
+    ...typography.label,
+    textTransform: 'none',
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
   privacyText: {
     ...typography.label,

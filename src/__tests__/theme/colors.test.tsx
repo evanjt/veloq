@@ -31,6 +31,7 @@ import {
   darkTheme as darkThemeTextContrast,
   chartStreamColour,
   contributionRamp,
+  contributionTint,
   directionPair,
   divergingRamp,
   colorWithOpacity,
@@ -1835,6 +1836,19 @@ vaultDescribe('textContrast', () => {
 
         for (let level = 1; level < distance.length; level++) {
           expect(distance[level]).toBeGreaterThan(distance[level - 1]);
+        }
+      });
+
+      it('reads the period tint from its colour token', () => {
+        expect(contributionTint[theme]).toBe(token['data-period-tint']);
+      });
+
+      it('keeps every activity level, the empty one too, apart from the period tint', () => {
+        const tint = contributionTint[theme];
+
+        expect(deltaE2000(tint, paletteTextContrast(theme).surfacePage)).toBeGreaterThan(8);
+        for (const level of contributionRamp[theme]) {
+          expect(deltaE2000(tint, level)).toBeGreaterThan(8);
         }
       });
 

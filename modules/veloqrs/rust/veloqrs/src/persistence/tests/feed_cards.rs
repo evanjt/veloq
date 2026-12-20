@@ -108,6 +108,7 @@ fn test_feed_cards_carry_every_card_field_from_the_stored_body() {
             device_name: None,
             figures_origin: Some(crate::persistence::library_sources::FfiSourceKind::Intervals),
             computed_here: false,
+            terrain_pose: None,
         }
     );
 
@@ -784,6 +785,76 @@ fn test_feed_orders_by_average_heart_rate_with_missing_last() {
     }
 }
 
+/// Scenario: a ride read from a file carries only the device's peak power, and
+/// another ride carries both that and intervals.icu's pMax.
+///
+/// Expected behaviour: the first card shows the device's peak, and the second
+/// shows the served pMax.
+#[test]
+fn test_feed_card_shows_the_device_peak_where_no_served_pmax_exists() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(
+        &mut engine,
+        &[
+            (
+                "f",
+                NOW,
+                r#"{"id":"f","type":"Ride","device_max_power":912.0}"#,
+            ),
+            (
+                "s",
+                NOW - DAY,
+                r#"{"id":"s","type":"Ride","icu_pm_p_max":900.0,"device_max_power":912.0}"#,
+            ),
+        ],
+    );
+    let cards = pooled::feed_card_page(&engine.db, &query("", 0, None))
+        .expect("page")
+        .cards;
+    assert_eq!(cards[0].max_power, Some(912.0));
+    assert_eq!(cards[1].max_power, Some(900.0));
+}
+
+/// Scenario: a file ride with a device peak of 912 W sits among rides with a
+/// served pMax of 900 W and none, sorted by peak power.
+///
+/// Expected behaviour: the file ride takes its place by the device's peak in
+/// both directions, and a ride with no peak at all sorts last.
+#[test]
+fn test_feed_card_sorts_a_file_ride_by_its_device_peak() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(
+        &mut engine,
+        &[
+            (
+                "f",
+                NOW,
+                r#"{"id":"f","type":"Ride","device_max_power":912.0}"#,
+            ),
+            (
+                "s",
+                NOW - DAY,
+                r#"{"id":"s","type":"Ride","icu_pm_p_max":900.0}"#,
+            ),
+            ("n", NOW - 2 * DAY, r#"{"id":"n","type":"Ride"}"#),
+        ],
+    );
+    for (descending, expected) in [(false, ["s", "f", "n"]), (true, ["f", "s", "n"])] {
+        let mut q = query("", 0, None);
+        q.sort = Some(crate::FfiFeedSort {
+            key: crate::FfiFeedSortKey::MaxPower,
+            descending,
+        });
+        let ids: Vec<String> = pooled::feed_card_page(&engine.db, &q)
+            .expect("page")
+            .cards
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(ids, expected, "descending {descending}");
+    }
+}
+
 /// Scenario: a body carries the further figures a table column shows.
 ///
 /// Expected behaviour: the card carries each as the body holds it, and a
@@ -1063,4 +1134,172 @@ fn test_feed_cards_carry_the_source_of_each_ride() {
             FfiSourceKind::AppleHealth
         ]
     );
+}
+
+fn climb_library() -> PersistentEngine {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(
+        &mut engine,
+        &[
+            (
+                "flat-with-altitude",
+                NOW,
+                r#"{"id":"flat-with-altitude","type":"Ride","distance":20000.0,
+                    "total_elevation_gain":0.0,"stream_types":["altitude","time"]}"#,
+            ),
+            (
+                "strength-recorded",
+                NOW - DAY,
+                r#"{"id":"strength-recorded","type":"WeightTraining","distance":0,
+                    "total_elevation_gain":0,"stream_types":["time"]}"#,
+            ),
+            (
+                "run-hilly",
+                NOW - 2 * DAY,
+                r#"{"id":"run-hilly","type":"Run","distance":10000.0,
+                    "total_elevation_gain":400.0,"stream_types":["altitude"]}"#,
+            ),
+            (
+                "ride-big",
+                NOW - 3 * DAY,
+                r#"{"id":"ride-big","type":"Ride","distance":100000.0,
+                    "total_elevation_gain":1000.0,"stream_types":["altitude"]}"#,
+            ),
+        ],
+    );
+    engine
+}
+
+fn climb_query(figure: crate::FfiFeedFigure, max: Option<f64>) -> crate::FfiActivityBodiesQuery {
+    let mut q = query("", 0, None);
+    q.filters.figures = vec![crate::FfiFeedFigureRange {
+        figure,
+        min: None,
+        max,
+    }];
+    q
+}
+
+fn card_ids(engine: &PersistentEngine, q: &crate::FfiActivityBodiesQuery) -> Vec<String> {
+    pooled::feed_card_page(&engine.db, q)
+        .expect("page")
+        .cards
+        .into_iter()
+        .map(|c| c.id)
+        .collect()
+}
+
+/// Scenario: "up to 100 m" over a flat ride that recorded altitude and a
+/// strength session whose body holds a climb of 0 with no altitude stream.
+///
+/// Expected behaviour: the ride is a measured 0 and passes, the session has
+/// no climb and fails the bound.
+#[test]
+fn test_climb_bound_counts_zero_only_with_an_altitude_stream() {
+    let engine = climb_library();
+    let q = climb_query(crate::FfiFeedFigure::Climb, Some(100.0));
+    assert_eq!(card_ids(&engine, &q), ["flat-with-altitude"]);
+}
+
+/// Scenario: the Run family is chosen and the bars are drawn.
+///
+/// Expected behaviour: the climb bar spans the runs only, not the library.
+#[test]
+fn test_climb_bounds_follow_the_chosen_sport_families() {
+    let engine = climb_library();
+    let bounds = crate::persistence::screens::pooled::feed_filter_bounds(
+        &engine.db,
+        &[crate::FfiSportFamily::Run],
+    )
+    .expect("bounds");
+    let climb = bounds
+        .figures
+        .iter()
+        .find(|f| f.figure == crate::FfiFeedFigure::Climb)
+        .map(|f| (f.min, f.max));
+    assert_eq!(climb, Some((400.0, 400.0)));
+}
+
+/// Scenario: a 10 km ride with 300 m, a 40 km ride with 300 m and a 600 m
+/// walk with 30 m.
+///
+/// Expected behaviour: a climb per kilometre of 20 m or more keeps the first
+/// alone, the walk being under a kilometre has none, and the bar spans the
+/// two rides' 30 and 7.5 m per kilometre.
+#[test]
+fn test_climb_per_km_bound_keeps_steep_activities_and_skips_short_ones() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(
+        &mut engine,
+        &[
+            (
+                "short-steep",
+                NOW,
+                r#"{"id":"short-steep","type":"Ride","distance":10000.0,"total_elevation_gain":300.0}"#,
+            ),
+            (
+                "long-gentle",
+                NOW - DAY,
+                r#"{"id":"long-gentle","type":"Ride","distance":40000.0,"total_elevation_gain":300.0}"#,
+            ),
+            (
+                "short-walk",
+                NOW - 2 * DAY,
+                r#"{"id":"short-walk","type":"Walk","distance":600.0,"total_elevation_gain":30.0}"#,
+            ),
+        ],
+    );
+    let mut q = climb_query(crate::FfiFeedFigure::ClimbPerKm, None);
+    q.filters.figures[0].min = Some(20.0);
+    assert_eq!(card_ids(&engine, &q), ["short-steep"]);
+    assert_eq!(
+        pooled::feed_card_page(&engine.db, &q)
+            .expect("page")
+            .matched_count,
+        1
+    );
+
+    let bounds =
+        crate::persistence::screens::pooled::feed_filter_bounds(&engine.db, &[]).expect("bounds");
+    let span = bounds
+        .figures
+        .iter()
+        .find(|f| f.figure == crate::FfiFeedFigure::ClimbPerKm)
+        .map(|f| (f.min, f.max));
+    assert_eq!(span, Some((7.5, 30.0)));
+}
+
+/// Scenario: the feed is ordered by climb and one activity has none.
+///
+/// Expected behaviour: the activity with no climb is last in both directions.
+#[test]
+fn test_climb_order_puts_an_activity_with_none_last() {
+    let engine = climb_library();
+    for (descending, expected) in [
+        (
+            false,
+            [
+                "flat-with-altitude",
+                "run-hilly",
+                "ride-big",
+                "strength-recorded",
+            ],
+        ),
+        (
+            true,
+            [
+                "ride-big",
+                "run-hilly",
+                "flat-with-altitude",
+                "strength-recorded",
+            ],
+        ),
+    ] {
+        let mut q = query("", 0, None);
+        q.sort = Some(crate::FfiFeedSort {
+            key: crate::FfiFeedSortKey::ElevationGain,
+            descending,
+        });
+        assert_eq!(card_ids(&engine, &q), expected, "descending {descending}");
+    }
 }

@@ -223,6 +223,39 @@ fn a_day_intervals_served_keeps_its_figures_and_the_days_around_it_are_folded() 
     near(row(&engine, &day(2)).unwrap().ctl, 61.0 * kept(42.0, 1));
 }
 
+/// Scenario: a ride Veloq scored is named by an intervals.icu holder that holds
+/// it back as an empty stub, and intervals.icu serves the day it falls on.
+///
+/// Expected behaviour: the stub's load is not added to the served day, so the
+/// day keeps the server's figures and the ride is not counted twice.
+#[test]
+fn a_stubs_load_is_not_added_to_a_day_intervals_serves() {
+    use crate::persistence::{Origin, ride_parts};
+    let (_dir, engine) = engine();
+    ride(&engine, "src-a", "Ride", FIRST_DAY_AT, 100.0);
+    ride_parts::stamp(
+        &engine.db,
+        "src-a",
+        ride_parts::Part::Figures,
+        Origin::Veloq,
+        0,
+    )
+    .unwrap();
+    crate::persistence::ride_sources::hold_for_test(&engine.db, "src-a", "i500");
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_held_back (activity_id, source, external_id)
+             VALUES ('src-a', 'GARMIN_CONNECT', '1')",
+            [],
+        )
+        .unwrap();
+    served(&engine, &day(0), Some((61.0, 55.0, 2.0)), None);
+
+    assert_eq!(rides_in_share(&engine.db).unwrap(), 0);
+    assert!(UnservedShare::read(&engine.db, &day(1)).unwrap().is_none());
+}
+
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_day_another_source_gave_is_filled_in_and_keeps_its_figures() {

@@ -277,6 +277,9 @@ def test_the_package_imports_as_veloq_with_its_connect_and_phone():
 def test_the_compiled_half_is_loaded_as_veloq_native(monkeypatch):
     compiled = types.SimpleNamespace(LinkError=NativeError)
     monkeypatch.setitem(sys.modules, "veloq._native", compiled)
+    # A compiled module imported by an earlier test is also an attribute of the
+    # package, and `from . import _native` reads that before sys.modules.
+    monkeypatch.setattr(sys.modules["veloq"], "_native", compiled, raising=False)
     assert REAL_NATIVE() is compiled
 
 

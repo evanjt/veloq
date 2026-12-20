@@ -39,6 +39,10 @@ interface FitnessTrendSectionsProps {
   runLthr: number | undefined;
   // Decoupling (cycling), the stored value of the ride it names
   decouplingSource: DecouplingSource | null;
+  /** The day pinned on the screen, which the eFTP trend reads and sets as the fitness charts do. */
+  selectedDate?: string | null | undefined;
+  onDateSelect?: ((date: string | null) => void) | undefined;
+  onInteractionChange?: ((isActive: boolean) => void) | undefined;
 }
 
 /**
@@ -56,6 +60,9 @@ export const FitnessTrendSections = React.memo(function FitnessTrendSections({
   thresholdPace,
   runLthr,
   decouplingSource,
+  selectedDate,
+  onDateSelect,
+  onInteractionChange,
 }: FitnessTrendSectionsProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -110,6 +117,9 @@ export const FitnessTrendSections = React.memo(function FitnessTrendSections({
                 lookbackDays={eftpTrend?.lookbackDays}
                 height={chartHeight.detail}
                 coverage={eftpCoverage}
+                selectedDate={selectedDate}
+                onDateSelect={onDateSelect}
+                onInteractionChange={onInteractionChange}
               />
             </ChartCardSlotProvider>
           </Card>

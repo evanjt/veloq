@@ -10,6 +10,7 @@ import {
 import { TIME } from '@/shared/app/time';
 
 export type GateReason =
+  | 'hidden_category'
   | 'recency_too_old'
   | 'recency_too_recent'
   | 'repetition_below_min'
@@ -298,9 +299,18 @@ function repetitionMinFor(category: InsightCategory, cfg: InsightsConfig): numbe
 export type InsightsEmptyState =
   { kind: 'insights' } | { kind: 'hidden'; count: number } | { kind: 'training' };
 
+/**
+ * Whether the athlete has hidden a category: its own switch is off, or it holds sport families
+ * and every one is switched off, so none of its rows is kept.
+ */
+export function categoryHidden(block: FfiLayoutBlock): boolean {
+  if (!block.shown) return true;
+  return block.sportFamilies.length > 0 && block.sportFamilies.every((family) => !family.on);
+}
+
 /** How many insight categories the layout hides. */
 export function hiddenInsightBlocks(blocks: readonly FfiLayoutBlock[]): number {
-  return blocks.filter((block) => !block.shown).length;
+  return blocks.filter(categoryHidden).length;
 }
 
 /**

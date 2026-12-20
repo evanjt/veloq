@@ -1,7 +1,19 @@
 import type { WellnessData } from '@/types';
 
 /** The wellness values the readout lists, in the order it lists them. */
-type LoggedMetric = 'hrv' | 'restingHR' | 'sleepSecs' | 'sleepScore' | 'weight';
+type LoggedMetric =
+  | 'hrv'
+  | 'restingHR'
+  | 'sleepSecs'
+  | 'sleepScore'
+  | 'weight'
+  | 'steps'
+  | 'vo2max'
+  | 'bodyFat'
+  | 'bodyBattery'
+  | 'garminStress'
+  | 'respiration'
+  | 'pulseOx';
 
 const LOGGED_ORDER: readonly LoggedMetric[] = [
   'hrv',
@@ -9,7 +21,30 @@ const LOGGED_ORDER: readonly LoggedMetric[] = [
   'sleepSecs',
   'sleepScore',
   'weight',
+  'steps',
+  'vo2max',
+  'bodyFat',
+  'bodyBattery',
+  'garminStress',
+  'respiration',
+  'pulseOx',
 ];
+
+/** One logged value of a day. Garmin's figures sit under `garmin`, apart from the how-you-felt stress. */
+function loggedValue(day: WellnessData, metric: LoggedMetric): number | undefined {
+  switch (metric) {
+    case 'bodyBattery':
+      return day.garmin?.bodyBattery;
+    case 'garminStress':
+      return day.garmin?.stress;
+    case 'respiration':
+      return day.garmin?.respiration;
+    case 'pulseOx':
+      return day.garmin?.pulseOx;
+    default:
+      return day[metric];
+  }
+}
 
 /** What a day selected on the calendar grid states. */
 interface CalendarDayReadout {
@@ -27,7 +62,7 @@ export function calendarDayReadout(day: WellnessData | undefined): CalendarDayRe
   if (!day) return null;
   const logged: CalendarDayReadout['logged'] = [];
   for (const metric of LOGGED_ORDER) {
-    const value = day[metric];
+    const value = loggedValue(day, metric);
     if (value != null) logged.push({ metric, value });
   }
   return {
@@ -53,7 +88,7 @@ export function calendarPanelMetrics(window: Iterable<WellnessData>): PanelMetri
     if (day.fitnessText != null) seen.add('fitness');
     if (day.fatigueText != null) seen.add('fatigue');
     if (day.formText != null) seen.add('form');
-    for (const metric of LOGGED_ORDER) if (day[metric] != null) seen.add(metric);
+    for (const metric of LOGGED_ORDER) if (loggedValue(day, metric) != null) seen.add(metric);
   }
   return PANEL_ORDER.filter((metric) => seen.has(metric));
 }

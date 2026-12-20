@@ -176,6 +176,10 @@ pub struct FfiCalendarScreen {
     /// plan fetched, so the page asks `calendar.fetchWindow` for it before it
     /// trusts an empty plan there. Absent when no event is stored.
     pub planned_window: Option<FfiCalendarCoverage>,
+    /// Whether the library has a source that serves a planned workout, which
+    /// is intervals.icu alone. False when none does: the page owes no fetch of
+    /// plan and draws no plan state.
+    pub plan_source: bool,
     /// One per day of the window, in order.
     pub days: Vec<FfiCalendarDay>,
     /// One per week the window touches, in order.

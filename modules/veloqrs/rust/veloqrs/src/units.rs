@@ -63,6 +63,17 @@ pub(crate) fn pace_unit_metres(is_swim: bool, is_metric: bool) -> f64 {
     }
 }
 
+/// The suffix a pace is written with: `/100m` or `/100yd` in the water,
+/// `/km` or `/mi` on foot.
+pub(crate) fn pace_unit_label(is_swim: bool, is_metric: bool) -> &'static str {
+    match (is_swim, is_metric) {
+        (true, true) => "/100m",
+        (true, false) => "/100yd",
+        (false, true) => "/km",
+        (false, false) => "/mi",
+    }
+}
+
 /// Pace per kilometre or mile with no unit.
 pub fn format_pace_compact(meters_per_second: f64, is_metric: bool) -> String {
     pace_seconds(meters_per_second, is_metric).map_or_else(|| "--:--".to_string(), min_sec)

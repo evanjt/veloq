@@ -18,6 +18,7 @@ import { useHasWellnessSource } from '@/features/wellness';
 import type { WellnessData } from '@/types';
 import type {
   ActivityFitnessImpact,
+  ActivityFitnessStep,
   FfiActivityHeldBack,
   ActivityRecord,
   ActivitySummary,
@@ -37,6 +38,7 @@ interface InsightfulStatsProps {
   /** Where `maxHR` came from, from the same read. */
   maxHrSource?: FfiMaxHrSource | undefined;
   fitnessImpact?: ActivityFitnessImpact | null | undefined;
+  fitnessStep?: ActivityFitnessStep | null | undefined;
   newGround?: ActivityNewGround | undefined;
   /** The stored summary from the detail screen read. */
   summary?: ActivitySummary | undefined;
@@ -61,6 +63,7 @@ export function InsightfulStats({
   maxHR,
   maxHrSource,
   fitnessImpact,
+  fitnessStep,
   newGround,
   summary,
   heldBack,
@@ -81,6 +84,7 @@ export function InsightfulStats({
     maxHR,
     maxHrSource,
     fitnessImpact,
+    fitnessStep,
     newGround,
     summary,
     heldBack,

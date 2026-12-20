@@ -23,7 +23,6 @@ use crate::persistence::library_export::{
 };
 use crate::persistence::originals::{keep_fuller, keep_original};
 use crate::persistence::seal::Sealing;
-use crate::persistence::sql::has_column;
 use crate::persistence::tables::{TableClass, declared_tables};
 
 const SYNCED: &str = "i-1001";
@@ -629,7 +628,8 @@ fn the_tables_written_are_the_ones_the_declaration_calls_library_wide_mirror() {
         .iter()
         .filter(|t| t.class == TableClass::Mirror)
         .filter(|t| {
-            t.name != "activities" && !has_column(&engine.db, t.name, "activity_id").unwrap()
+            t.name != "activities"
+                && !crate::persistence::library_export::ride_owns_rows(&engine.db, t.name).unwrap()
         })
         .map(|t| t.name.to_string())
         .collect();
@@ -724,7 +724,7 @@ fn every_ride_keyed_mirror_table_is_packed_or_written() {
     let ride_keyed: BTreeSet<&str> = declared_tables()
         .iter()
         .filter(|t| t.class == TableClass::Mirror && t.name != "activities")
-        .filter(|t| has_column(&engine.db, t.name, "activity_id").unwrap())
+        .filter(|t| crate::persistence::library_export::ride_owns_rows(&engine.db, t.name).unwrap())
         .map(|t| t.name)
         .collect();
     let packed: BTreeSet<&str> = crate::persistence::seal::ride_bytes::PACKED_RIDE_TABLES

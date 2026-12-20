@@ -3,7 +3,11 @@ import type { ParseKeys } from 'i18next';
 import type { FfiExperimentalExamples } from 'veloqrs';
 
 export type ExperimentalFeatureKey =
-  'sectionCorrelations' | 'garminUpdate' | 'climbingBests' | 'gradeAdjusted';
+  | 'sectionCorrelations'
+  | 'garminUpdate'
+  | 'garminBackgroundCheck'
+  | 'climbingBests'
+  | 'gradeAdjusted';
 
 interface ExperimentalFeature {
   key: ExperimentalFeatureKey;
@@ -39,6 +43,12 @@ export const EXPERIMENTAL_FEATURES: readonly ExperimentalFeature[] = [
     key: 'garminUpdate',
     titleKey: 'experimental.garminUpdate.title',
     blurbKey: 'experimental.garminUpdate.blurb',
+    route: '/garmin-connector',
+  },
+  {
+    key: 'garminBackgroundCheck',
+    titleKey: 'experimental.garminBackgroundCheck.title',
+    blurbKey: 'experimental.garminBackgroundCheck.blurb',
     route: '/garmin-connector',
   },
   {

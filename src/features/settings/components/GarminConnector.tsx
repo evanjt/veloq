@@ -5,13 +5,15 @@ import { useTranslation } from 'react-i18next';
 import { FfiSourceKind, GarminKeyStatus, type GarminAccount } from 'veloqrs';
 
 import { garminAutoSwapStoppedNotice } from '@/features/activity/light';
+import { GarminKeySheet } from '@/features/auth';
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { openExternal } from '@/shared/app/openExternal';
 import { sourceFor } from '@/shared/app/source';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { useAthlete } from '@/shared/app/useAthlete';
 import { colors, darkColors, spacing, typography } from '@/theme';
-import { Badge, Button, InlineNotice, StatusLine, TextField } from '@/shared/ui';
+import { Badge, Button, InlineNotice, StatusLine } from '@/shared/ui';
 import { ExternalLinkRow } from '@/shared/ui/ExternalLinkRow';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { SwitchRow } from '@/shared/ui/SwitchRow';
@@ -83,7 +85,7 @@ export function GarminConnector() {
 
   const [connected, setConnected] = useState(false);
   const [keyNeeded, setKeyNeeded] = useState(false);
-  const [pasted, setPasted] = useState('');
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [checking, setChecking] = useState(false);
   const [status, setStatus] = useState<GarminKeyStatus | null>(null);
   const [saveFailed, setSaveFailed] = useState(false);
@@ -123,24 +125,30 @@ export function GarminConnector() {
     };
   }, [showHeld]);
 
-  const connect = useCallback(async () => {
+  const connect = useCallback(async (key: string) => {
     setChecking(true);
     setSaveFailed(false);
     try {
-      const result = await connectGarminKey(pasted);
+      const result = await connectGarminKey(key);
       setStatus(result);
       if (result === GarminKeyStatus.Connected) {
         setAccount(await readGarminAccount());
         setConnected(true);
         setKeyNeeded(false);
-        setPasted('');
+        setSheetOpen(false);
       }
     } catch {
       setSaveFailed(true);
     } finally {
       setChecking(false);
     }
-  }, [pasted]);
+  }, []);
+
+  const closeSheet = useCallback(() => {
+    setSheetOpen(false);
+    setStatus(null);
+    setSaveFailed(false);
+  }, []);
 
   const disconnect = useCallback(async () => {
     try {
@@ -259,34 +267,12 @@ export function GarminConnector() {
               <Text style={[styles.text, secondary]}>{t('garmin.keyNeededHint')}</Text>
             </StatusLine>
           ) : null}
-          <ExternalLinkRow
-            url={GARMIN_KEY_PAGE}
-            label={t('garmin.getKey')}
-            icon="open-in-new"
-            testID="garmin-get-key"
-          />
           <Text style={[styles.text, secondary]}>{t('garmin.getKeyHint')}</Text>
-          <TextField
-            label={t('garmin.keyLabel')}
-            value={pasted}
-            onChangeText={setPasted}
-            secureTextEntry
-            autoCapitalize="none"
-            autoCorrect={false}
-            testID="garmin-key-input"
-          />
           <Text style={[styles.text, secondary]}>{t('garmin.privacy')}</Text>
-          {failure !== null ? (
-            <StatusLine tone="error" message={t(failure)}>
-              <Text style={{ color: palette.textPrimary }}>{t(failure)}</Text>
-            </StatusLine>
-          ) : null}
           <Button
-            label={t('garmin.connect')}
-            onPress={() => void connect()}
-            loading={checking}
-            disabled={pasted.trim() === ''}
-            testID="garmin-connect"
+            label={t('login.startGarmin')}
+            onPress={() => setSheetOpen(true)}
+            testID="garmin-add-key"
           />
         </View>
       )}
@@ -402,6 +388,17 @@ export function GarminConnector() {
           ) : null}
         </>
       ) : null}
+      <GarminKeySheet
+        visible={sheetOpen}
+        title={t('login.startGarmin')}
+        busy={checking}
+        error={failure === null ? null : t(failure)}
+        onSubmit={(key) => void connect(key)}
+        onDismiss={closeSheet}
+        dismissLabel={t('common.cancel')}
+        submitLabel={t('garmin.connect')}
+        onOpenKeyPage={() => void openExternal(GARMIN_KEY_PAGE)}
+      />
     </SettingsCard>
   );
 }

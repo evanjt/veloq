@@ -55,9 +55,9 @@ pub(crate) use geo::{
 };
 pub(crate) use preseed::ground_pass_running;
 pub use preseed::{
-    GROUND_BUDGET_BYTES, GROUND_ZOOMS, PlannedTile, PreseedSource, SeedOutcome, TERRAIN_ZOOMS,
-    plan_area_preseed, plan_preseed, seed_preseed, seed_ranked_preseed, seed_terrain_background,
-    start_ground_preseed,
+    GROUND_BUDGET_BYTES, GROUND_ZOOMS, PlannedTile, PreseedSource, SeedOutcome, TERRAIN_SOURCE,
+    TERRAIN_ZOOMS, plan_area_preseed, plan_preseed, seed_preseed, seed_ranked_preseed,
+    seed_terrain_background, start_ground_preseed,
 };
 pub use store::{SourceTileCounts, TileCounts, TileStore, is_kept_offline};
 
@@ -676,10 +676,20 @@ const HEATMAP_SOURCE_PREFIX: &str = "heatmap-";
 
 /// The base map a heatmap source name asks for, or `None` when the name is
 /// not a heatmap source.
-fn heatmap_base(source: &str) -> Option<crate::heatmap::raster::HeatmapBase> {
-    source
-        .strip_prefix(HEATMAP_SOURCE_PREFIX)
-        .and_then(crate::heatmap::raster::HeatmapBase::from_name)
+/// A heatmap source name is the base, then optionally `-` and the hex token
+/// of the Map tab's filter (`heatmap-light-1a2b`).
+fn heatmap_request(source: &str) -> Option<(crate::heatmap::raster::HeatmapBase, bool)> {
+    let rest = source.strip_prefix(HEATMAP_SOURCE_PREFIX)?;
+    let (name, token) = match rest.split_once('-') {
+        Some((name, token)) => (name, Some(token)),
+        None => (rest, None),
+    };
+    let filtered = match token {
+        None => false,
+        Some(t) if !t.is_empty() && t.chars().all(|c| c.is_ascii_hexdigit()) => true,
+        Some(_) => return None,
+    };
+    crate::heatmap::raster::HeatmapBase::from_name(name).map(|base| (base, filtered))
 }
 
 /// What the page is told when there is no tile to be had: nothing lies there,
@@ -852,14 +862,32 @@ pub(crate) fn heatmap_tile(
         .and_then(|png| crate::heatmap::raster::tile_for_base(&png, base))
 }
 
+/// The heatmap tile drawn from the Map tab's present filter, the whole
+/// library's while no filter is held.
+pub(crate) fn filtered_heatmap_tile(
+    base: crate::heatmap::raster::HeatmapBase,
+    z: u8,
+    x: u32,
+    y: u32,
+) -> Option<Vec<u8>> {
+    let kept = crate::persistence::tiles::present_kept();
+    crate::persistence::tiles::kept_heatmap_tile_bytes(z, x, y, kept.as_ref())
+        .and_then(|png| crate::heatmap::raster::tile_for_base(&png, base))
+}
+
 /// [`lookup_tile`] for a source that holds its own tiles.
 fn lookup_provider(source: &str, z: u8, x: u32, y: u32) -> TileLookup {
     // The heatmap is drawn here rather than fetched from a host, so it is not a
     // basemap source and has no template: a deep tile is drawn on the miss,
     // and any other miss means the pass has not reached that tile, which is a
     // 404. The one tile set is served in the asking base's palette.
-    if let Some(base) = heatmap_base(source) {
-        return match heatmap_tile(base, z, x, y) {
+    if let Some((base, filtered)) = heatmap_request(source) {
+        let tile = if filtered {
+            filtered_heatmap_tile(base, z, x, y)
+        } else {
+            heatmap_tile(base, z, x, y)
+        };
+        return match tile {
             Some(bytes) => TileLookup::Ready(bytes),
             None => TileLookup::Refused(NO_TILE),
         };

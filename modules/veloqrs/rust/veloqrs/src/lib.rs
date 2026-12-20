@@ -85,6 +85,9 @@ pub(crate) mod poison;
 // The Rust-owned basemap tile store: one z/x/y tree per source on disk
 pub mod basemap;
 
+// One 3D pose per activity, chosen on a fixed elevation grid and stored
+pub mod terrain_pose;
+
 // What an Android push handler with no JavaScript calls, over hand-written JNI
 pub mod push;
 

@@ -35,8 +35,9 @@ const SECRET = new Uint8Array(32).fill(2);
 const CONNECTED = `document.querySelector('#status[data-state="connected"]') !== null`;
 
 /**
- * The share of the content area's cells, above the fold, that lie more than NEAR px from any drawn
- * element. An element is drawn when it holds its own text, or is a graphic, a control or a table row.
+ * The share of the content area's cells, above the fold and above the lowest drawn element, that lie
+ * more than NEAR px from any drawn element: a window taller than the page is not a blank page. An
+ * element is drawn when it holds its own text, or is a graphic, a control or a table row.
  */
 const BLANK_SHARE = `(() => {
   const area = document.querySelector('#content');
@@ -45,7 +46,6 @@ const BLANK_SHARE = `(() => {
   const left = box.left + parseFloat(style.paddingLeft);
   const right = box.right - parseFloat(style.paddingRight);
   const top = box.top + parseFloat(style.paddingTop);
-  const bottom = Math.min(box.bottom, window.innerHeight);
   const drawn = [];
   const inks = 'svg, canvas, img, input, select, textarea, button, tr, hr, [role="img"]';
   for (const element of area.querySelectorAll('*')) {
@@ -58,6 +58,11 @@ const BLANK_SHARE = `(() => {
     );
     if (own || element.matches(inks)) drawn.push(rect);
   }
+  const bottom = Math.min(
+    box.bottom,
+    window.innerHeight,
+    Math.max(...drawn.map((rect) => rect.bottom)) + ${NEAR}
+  );
   let blank = 0;
   let total = 0;
   for (let y = top + ${CELL} / 2; y < bottom; y += ${CELL}) {
@@ -107,7 +112,7 @@ describeWithChromium('the strength, exercise and live pages on a wide window', (
     );
     await connect.until(CONNECTED, TIMEOUT_MS);
     await connect.evaluate(`location.hash = '${hash}'`);
-    await connect.until(ready, TIMEOUT_MS);
+    await connect.until(ready);
   }
 
   const pages = [

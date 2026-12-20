@@ -505,6 +505,10 @@ fn activity_keyed_seeds() -> Vec<(&'static str, &'static str)> {
             "INSERT INTO activity_stream_backfill (activity_id) VALUES (?1)",
         ),
         (
+            "temperature_checked",
+            "INSERT INTO temperature_checked (activity_id) VALUES (?1)",
+        ),
+        (
             "stream_bodies",
             "INSERT INTO stream_bodies (activity_id, types, raw) VALUES (?1, 'watts', '{}')",
         ),
@@ -643,6 +647,22 @@ fn activity_keyed_seeds() -> Vec<(&'static str, &'static str)> {
             "import_seen",
             "INSERT INTO import_seen (sha256, outcome, activity_id, seen_at)
              VALUES ('sha-' || ?1, 'stored', ?1, 0)",
+        ),
+        (
+            "push_announced",
+            "INSERT INTO push_announced (activity_id, first_posted_at, title, body, outcome)
+             VALUES (?1, 0, 't', 'b', 'posted')",
+        ),
+        (
+            "activity_terrain_pose",
+            "INSERT INTO activity_terrain_pose (activity_id, bearing, pitch, rule_version)
+             VALUES (?1, 130.0, 35.0, 1)",
+        ),
+        (
+            "push_claims",
+            "INSERT INTO push_claims
+                 (ts, activity_id, path, outcome, placement, rung, title, body)
+             VALUES (0, ?1, 'webhook', 'posted', 'post', 'section_pr', 't', 'b')",
         ),
     ]
 }

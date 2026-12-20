@@ -157,6 +157,8 @@ fn lap(
         match_percentage: None,
         is_record: false,
         estimated: false,
+        vam_m_per_h: None,
+        vertical_w_per_kg: None,
     }
 }
 
@@ -973,7 +975,7 @@ fn totals_of(
 ) -> crate::remote::protocol::FfiLinkTotals {
     super::pooled::totals_series(
         &engine.db,
-        day_ts(start),
+        Some(day_ts(start)),
         day_ts(end) + 86_399,
         bucket,
         &[],
@@ -1071,7 +1073,7 @@ fn the_running_bucket_is_partial_and_the_families_narrow_the_read() {
 
     let totals = super::pooled::totals_series(
         &engine.db,
-        day_ts("2026-01-01"),
+        Some(day_ts("2026-01-01")),
         day_ts("2026-02-28"),
         Month,
         &[Run],
@@ -1091,13 +1093,89 @@ fn a_range_of_over_a_thousand_buckets_is_refused() {
     let engine = engine_with(Vec::new());
     let read = super::pooled::totals_series(
         &engine.db,
-        day_ts("2000-01-01"),
+        Some(day_ts("2000-01-01")),
         day_ts("2026-01-01"),
         Week,
         &[],
         chrono::NaiveDate::from_ymd_opt(2030, 1, 1).unwrap(),
     );
     assert!(read.is_err());
+}
+
+// Scenario: an all-time ask by week over a library whose first activity is in 2015.
+//
+// Expected behaviour: the answer starts in the week of that activity and holds
+// it, so no bucket of the decades before the library opens.
+#[test]
+fn all_time_by_week_starts_at_the_first_activity() {
+    use crate::remote::protocol::FfiTotalsBucket::Week;
+    let engine = engine_with(vec![
+        on_day_as("a", "Ride", "2015-03-11", Some(50.0)),
+        on_day_as("b", "Run", "2016-05-02", None),
+    ]);
+
+    let totals = super::pooled::totals_series(
+        &engine.db,
+        None,
+        day_ts("2030-01-01") + 86_399,
+        Week,
+        &[],
+        chrono::NaiveDate::from_ymd_opt(2030, 1, 1).unwrap(),
+    )
+    .unwrap();
+
+    assert_eq!(totals.buckets[0].start_day, "2015-03-09");
+    assert_eq!(totals.buckets[0].total.count, 1);
+    assert_eq!(totals.buckets[0].total.load, 50.0);
+    let last = totals.buckets.last().unwrap();
+    assert_eq!(last.start_day, "2029-12-31");
+}
+
+// Scenario: a library whose own history is over a thousand weeks, first
+// activity on 3 January 2000, asked for all time by week.
+//
+// Expected behaviour: the answer still comes, with its first bucket holding
+// that activity. The thousand-bucket guard is for windows the caller names.
+#[test]
+fn all_time_by_week_answers_a_history_longer_than_a_thousand_weeks() {
+    use crate::remote::protocol::FfiTotalsBucket::Week;
+    let engine = engine_with(vec![on_day_as("a", "Ride", "2000-01-03", Some(10.0))]);
+
+    let totals = super::pooled::totals_series(
+        &engine.db,
+        None,
+        day_ts("2026-12-31") + 86_399,
+        Week,
+        &[],
+        chrono::NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+    )
+    .unwrap();
+
+    assert!(totals.buckets.len() > 1_000);
+    assert_eq!(totals.buckets[0].start_day, "2000-01-03");
+    assert_eq!(totals.buckets[0].total.count, 1);
+}
+
+// Scenario: an all-time ask over a library with no activities.
+//
+// Expected behaviour: no buckets and no running totals, not an error.
+#[test]
+fn all_time_of_an_empty_library_answers_no_buckets() {
+    use crate::remote::protocol::FfiTotalsBucket::Week;
+    let engine = engine_with(Vec::new());
+
+    let totals = super::pooled::totals_series(
+        &engine.db,
+        None,
+        day_ts("2030-01-01"),
+        Week,
+        &[],
+        chrono::NaiveDate::from_ymd_opt(2030, 1, 1).unwrap(),
+    )
+    .unwrap();
+
+    assert!(totals.buckets.is_empty());
+    assert!(totals.cumulative.is_empty());
 }
 
 // Scenario: the zone chart asked for `Ride` and the aggregate matched the
@@ -2752,7 +2830,29 @@ fn test_route_highlights_give_an_outside_band_attempt_no_gap() {
 /// The highlights of the last attempt in a series of moving times, one a
 /// day over the same distance.
 fn last_highlight(times: &[u32]) -> crate::FfiActivityRouteHighlight {
+    last_highlight_with(
+        times,
+        crate::notifications::preferences::Significance::default(),
+    )
+}
+
+/// [`last_highlight`] with the athlete's significance choices stored.
+fn last_highlight_with(
+    times: &[u32],
+    significance: crate::notifications::preferences::Significance,
+) -> crate::FfiActivityRouteHighlight {
     let mut engine = PersistentEngine::in_memory().unwrap();
+    crate::notifications::preferences::write(
+        &engine.db,
+        &crate::notifications::preferences::NotificationPreferences {
+            options: crate::notifications::preferences::NotificationOptions {
+                significance,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let ids: Vec<String> = (0..times.len()).map(|n| format!("a{n}")).collect();
     engine
         .set_activity_metrics(
@@ -2796,6 +2896,37 @@ fn test_route_highlights_trend_size_is_the_median_change() {
     let highlight = last_highlight(&[1000, 1000, 1000, 1000, 960, 960]);
     assert_eq!(highlight.trend, 1);
     assert_eq!(highlight.trend_seconds, Some(-40.0));
+}
+
+/// Scenario: the recent window beats the previous one, but this attempt is
+/// the slowest of the recent ones (and, in the second series, slower than the
+/// three attempts before it).
+///
+/// Expected behaviour: no gain over usual is stated, so nothing can claim
+/// this attempt was faster than usual.
+#[test]
+fn test_route_highlights_usual_gap_is_withheld_for_a_slower_attempt() {
+    for times in [
+        [600, 600, 600, 560, 560, 610],
+        [1200, 1150, 1000, 990, 1010, 1005],
+    ] {
+        let highlight = last_highlight(&times);
+        assert_eq!(highlight.trend, 1, "{times:?}");
+        assert_eq!(highlight.usual_gap_seconds, None, "{times:?}");
+    }
+}
+
+/// Scenario: this attempt is 3 % quicker than the median of the three before
+/// it, and in another series only 1 % quicker.
+///
+/// Expected behaviour: the gap is that median minus this time when it clears
+/// the 2 % deadband, and absent when it does not.
+#[test]
+fn test_route_highlights_usual_gap_is_the_gain_over_the_previous_median() {
+    let faster = last_highlight(&[1000, 1000, 1000, 1000, 1000, 970]);
+    assert_eq!(faster.usual_gap_seconds, Some(30.0));
+    let within_deadband = last_highlight(&[1000, 1000, 1000, 1000, 1000, 990]);
+    assert_eq!(within_deadband.usual_gap_seconds, None);
 }
 
 #[test]
@@ -3049,4 +3180,31 @@ fn daily_activity_load_leaves_out_days_outside_the_window() {
         local("2026-03-14", "23:59:59"),
     );
     assert!(days.is_empty());
+}
+
+/// Scenario: the recent window is 3 % quicker than the one before, and the
+/// newest attempt is 3.5 % quicker than the median of the three before it.
+///
+/// Expected behaviour: at the default 2 % both are faster. With the athlete's
+/// threshold at 5 % the trend is steady and no gain over usual is stated, so
+/// no push can say faster than usual and the route screen's trend agrees.
+#[test]
+fn test_route_highlights_read_the_athletes_faster_threshold() {
+    use crate::notifications::preferences::Significance;
+    let times = [1000, 1000, 1000, 1000, 970, 965];
+
+    let default = last_highlight(&times);
+    assert_eq!(default.trend, 1);
+    assert_eq!(default.usual_gap_seconds, Some(35.0));
+
+    let strict = last_highlight_with(
+        &times,
+        Significance {
+            faster_percent: 5,
+            ..Default::default()
+        },
+    );
+    assert_eq!(strict.trend, 0);
+    assert_eq!(strict.trend_seconds, None);
+    assert_eq!(strict.usual_gap_seconds, None);
 }

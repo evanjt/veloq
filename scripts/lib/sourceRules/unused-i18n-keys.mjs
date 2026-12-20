@@ -28,6 +28,18 @@ const DYNAMIC_PREFIXES = [
 // Closed sets, built at runtime from a value the sweep cannot see but whose
 // members are enumerable from the source.
 const DYNAMIC_KEYS = [
+  // The title and description keys of each notification kind, which the engine
+  // names in `notificationTypes()` and NotificationSection.tsx passes to `t`.
+  'notifications.settings.sectionPr',
+  'notifications.settings.sectionPrDescription',
+  'notifications.settings.fitnessMilestone',
+  'notifications.settings.fitnessMilestoneDescription',
+  'notifications.settings.slowerThanUsual',
+  'notifications.settings.slowerThanUsualDescription',
+  'notifications.settings.fasterThanUsual',
+  'notifications.settings.fasterThanUsualDescription',
+  'notifications.settings.strengthSession',
+  'notifications.settings.strengthSessionDescription',
   // `strengthImport.${value}` and `strengthImport.refused.${reason}` in StrengthImportSheet.tsx,
   // over the two choices and the engine's refusals.
   'strengthImport.workout',

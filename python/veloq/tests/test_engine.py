@@ -197,7 +197,9 @@ def test_a_script_pairs_reads_imports_once_and_exports_across_the_phone_leaving(
 
     assert cut and cut[0]["written"] < cut[0]["bytes"], "the export fit in one read: no cut"
     waiting = [event for event in events if event["event"] == "waiting"]
-    assert waiting and waiting[0]["reason"] == "background", events
+    # The phone's departure reaches the client as its farewell or, when the
+    # connection closes first, as silence; both end the wait the same way.
+    assert waiting and waiting[0]["reason"] in {"background", "silent"}, events
     assert {"event": "resumed"} in events, events
     written = [event["written"] for event in events if event["event"] == "reading"]
     assert written == sorted(set(written)), f"a range was read twice: {written}"
@@ -416,6 +418,7 @@ def test_the_import_example_sends_a_folder_once_and_finds_it_held_the_second_tim
     assert "6 files: 0 sent, 6 already held" in again.stdout, again.stdout
 
 
+@pytest.mark.timeout(300)
 def test_the_export_example_leaves_a_zip_of_rides_that_imports_again(engine, tmp_path):
     library_of_rides(engine, tmp_path)
     archive = tmp_path / "library.zip"

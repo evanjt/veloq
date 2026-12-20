@@ -504,6 +504,13 @@ export const contributionRamp = {
   dark: [colourTokens.dark['fill-neutral'], ...sequentialRamp.dark.slice(0, 4)],
 } as const;
 
+// The ground of the chosen period behind the activity heatmap. Dark takes a
+// stronger step, where the empty level is close to a faint one.
+export const contributionTint = {
+  light: colourTokens.light['data-period-tint'],
+  dark: colourTokens.dark['data-period-tint'],
+} as const;
+
 // Muscle body diagram, per mode. Untrained muscles take the neutral fill with a
 // track outline, so none is told from a little by its edge rather than by being
 // darker than every step. Trained muscles take the five sequential steps, and the

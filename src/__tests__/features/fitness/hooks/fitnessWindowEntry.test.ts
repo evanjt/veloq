@@ -7,13 +7,15 @@
  *
  * Expected behaviour: an entry applies its range and day whenever it arrives,
  * mounted or cold, and clearing the params afterwards leaves them in place. A
- * range the athlete picks still drops the day pinned in the old one.
+ * range the athlete picks keeps the pinned day while it lies inside the new period.
  */
 
 import { act, renderHook } from '@testing-library/react-native';
 
 import { useFitnessWindow } from '@/features/fitness/hooks/useFitnessWindow';
 import type { FitnessEntry } from '@/shared/app/fitnessEntry';
+import { formatLocalDate } from '@/shared/time/localDay';
+import { TIME } from '@/shared/app/time';
 
 const NONE: FitnessEntry = { range: null, date: null };
 const HRV: FitnessEntry = { range: '1m', date: '2026-09-10' };
@@ -83,6 +85,17 @@ describe('the fitness window an insight opens', () => {
     expect(hook.result.current.selectedDate).toBe('2026-08-01');
   });
 
+  it('takes a day from outside the charts and leaves no chart crosshair on the last scrub', async () => {
+    const { hook } = await mountWith(NONE);
+    hook.result.current.sharedSelectedIdx.value = 4;
+
+    await act(() => hook.result.current.selectDay('2026-07-03'));
+
+    expect(hook.result.current.selectedDate).toBe('2026-07-03');
+    expect(hook.result.current.sharedSelectedIdx.value).toBe(-1);
+    expect(hook.result.current.timeRange).toBe('1m');
+  });
+
   it('drops a pinned day when the entry names only a range', async () => {
     const { hook, navigate } = await mountWith(HRV);
 
@@ -92,12 +105,37 @@ describe('the fitness window an insight opens', () => {
     expect(hook.result.current.selectedDate).toBeNull();
   });
 
-  it('drops the pinned day when the athlete picks another range', async () => {
-    const { hook } = await mountWith(HRV);
+  describe('a range the athlete picks', () => {
+    const daysBack = (n: number) => formatLocalDate(new Date(Date.now() - n * TIME.DAY));
 
-    await act(() => hook.result.current.changeTimeRange('1y'));
+    beforeEach(() => jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] }));
+    afterEach(() => jest.useRealTimers());
 
-    expect(hook.result.current.timeRange).toBe('1y');
-    expect(hook.result.current.selectedDate).toBeNull();
+    it('keeps a pinned day that lies inside the new period', async () => {
+      const { hook } = await mountWith({ range: '1y', date: daysBack(10) });
+
+      await act(() => hook.result.current.changeTimeRange('1m'));
+
+      expect(hook.result.current.timeRange).toBe('1m');
+      expect(hook.result.current.selectedDate).toBe(daysBack(10));
+    });
+
+    it('drops a pinned day that lies before the new period', async () => {
+      const { hook } = await mountWith({ range: '1y', date: daysBack(10) });
+
+      await act(() => hook.result.current.changeTimeRange('7d'));
+
+      expect(hook.result.current.timeRange).toBe('7d');
+      expect(hook.result.current.selectedDate).toBeNull();
+    });
+
+    it('resets the shared crosshair index either way', async () => {
+      const { hook } = await mountWith({ range: '1y', date: daysBack(10) });
+      hook.result.current.sharedSelectedIdx.set(4);
+
+      await act(() => hook.result.current.changeTimeRange('1m'));
+
+      expect(hook.result.current.sharedSelectedIdx.get()).toBe(-1);
+    });
   });
 });

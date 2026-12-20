@@ -18,7 +18,7 @@ use crate::poison::Recover;
 use serde::Serialize;
 use std::sync::{LazyLock, Mutex};
 
-/// What the job has done so far, for `status.backgroundJobs`.
+/// What the job has done so far, for `status.jobsList`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiReadyManyProgress {

@@ -8,7 +8,6 @@ import {
   Button,
   Card,
   ChartSkeleton,
-  PeriodPicker,
   screenListInsets,
   readableColumn,
   ScreenSafeAreaView,
@@ -41,6 +40,7 @@ import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
 import { timeRangeToDays, useHasWellnessSource } from '@/features/wellness';
 import {
   ActivityHeatmap,
+  PeriodDayBar,
   SeasonComparison,
   WeeklySummary,
   RangePartlyDownloadedNote,
@@ -144,6 +144,7 @@ function FitnessScreenContent() {
   const {
     timeRange,
     changeTimeRange,
+    selectDay,
     sharedSelectedIdx,
     chartInteracting,
     selectedDate,
@@ -237,7 +238,6 @@ function FitnessScreenContent() {
     servedRides,
     uncountedImports,
     figuresWithheld,
-    dailyLoads,
     powerZones,
     hrZones,
     periodCoverage,
@@ -395,13 +395,18 @@ function FitnessScreenContent() {
   );
 
   // The range is one choice for the screen, so a range picked on one page is
-  // the range on every page that reads one.
-  const rangeSelector = (
-    <PeriodPicker
-      testID="fitness-range"
+  // the range on every page that reads one. The day grid comes with it, so the
+  // day picked on one page is the day every page shows.
+  const dayBar = (
+    <PeriodDayBar
       value={timeRange}
       options={TIME_RANGES}
       onChange={changeTimeRange}
+      training={training}
+      activities={loadDots}
+      selectedDate={selectedDate}
+      onDaySelect={selectDay}
+      onInteractionChange={handleInteractionChange}
     />
   );
   const sportToggle = (
@@ -409,7 +414,7 @@ function FitnessScreenContent() {
   );
   const rangeAndSport = (
     <>
-      {rangeSelector}
+      {dayBar}
       {sportToggle}
     </>
   );
@@ -427,13 +432,11 @@ function FitnessScreenContent() {
             wellness={wellness ?? NO_WELLNESS}
             timeRange={timeRange}
             wellnessCoverage={wellnessCoverage}
-            loadDots={loadDots}
             countedImports={countedImports}
             uncountedImports={uncountedImports}
             veloqScoredRides={veloqScoredRides}
             servedRides={servedRides}
             figuresWithheld={figuresWithheld}
-            dailyLoads={dailyLoads}
             eftpChanges={eftpChanges}
             selectedDate={selectedDate}
             sharedSelectedIdx={sharedSelectedIdx}
@@ -472,6 +475,9 @@ function FitnessScreenContent() {
             held={wellnessHeld}
             readError={isError ? error : undefined}
             onRetry={retryWellness}
+            selectedDate={selectedDate}
+            onDateSelect={handleDateSelect}
+            onInteractionChange={handleInteractionChange}
           />
         </View>
       ) : null,
@@ -481,7 +487,7 @@ function FitnessScreenContent() {
   const fitnessPage = page(
     'fitness',
     true,
-    rangeSelector,
+    dayBar,
     <StagedPage last={WELLNESS_STAGE}>
       {(stage) => (
         <>
@@ -595,6 +601,9 @@ function FitnessScreenContent() {
                 thresholdPace={thresholdPace}
                 runLthr={runLthr ?? undefined}
                 decouplingSource={decouplingSource}
+                selectedDate={selectedDate}
+                onDateSelect={handleDateSelect}
+                onInteractionChange={handleInteractionChange}
               />
             </View>
           ) : null}

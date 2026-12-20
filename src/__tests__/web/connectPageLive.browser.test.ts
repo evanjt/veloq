@@ -91,7 +91,7 @@ describeWithChromium('the live session table on a 1440 px window in a headless C
       );
       await connect.until(CONNECTED, TIMEOUT_MS);
       await connect.evaluate(`location.hash = '#/live'`);
-      await connect.until(ROWS, TIMEOUT_MS);
+      await connect.until(ROWS);
 
       const fits = await connect.evaluate<Fit[]>(fitOf);
       expect(fits.length).toBeGreaterThan(0);

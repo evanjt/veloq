@@ -14,7 +14,12 @@ import {
 } from '@/features/fitness/lib/fitnessLayout';
 import { LAYOUT_BLOCK_LABEL_KEYS } from '@/shared/app/layoutBlockLabels';
 
-const block = (id: string, shown = true, anchor = false): FfiLayoutBlock => ({ id, shown, anchor });
+const block = (id: string, shown = true, anchor = false): FfiLayoutBlock => ({
+  id,
+  shown,
+  anchor,
+  sportFamilies: [],
+});
 
 const DEFAULT = [
   block('chart', true, true),

@@ -158,5 +158,10 @@
     "refused": {
       "unknownExercise": "Row {{row}}: this exercise is not in the catalog."
     }
+  },
+  "notifications": {
+    "settings": {
+      "fasterPercentDescription": "A ride counts as faster than usual when it is this many percent quicker. The route screen's trend uses the same figure."
+    }
   }
 }

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { I18nManager, useWindowDimensions } from 'react-native';
 import { Gesture } from 'react-native-gesture-handler';
 import { runOnJS, useSharedValue, type SharedValue } from 'react-native-reanimated';
@@ -9,15 +9,15 @@ import { SCRUB_SLOP, scrubPanDecision } from './scrubPanDecision';
 const noop = () => {};
 
 /**
- * The pan every chart scrubs with. Manual activation keeps the touch
+ * Builds the pan every scrub starts from. Manual activation keeps the touch
  * UNDETERMINED until it has travelled past the slop, so a vertical move fails
  * the scrub and the parent ScrollView keeps scrolling, and a horizontal one is
- * claimed with no hold, before a tab pager around the chart takes it.
+ * claimed with no hold, before a tab pager around the surface takes it.
  *
- * `touchX` follows the finger in chart-local pixels while the scrub runs and
- * reads -1 otherwise. `onActivate` runs on the JS thread when a scrub starts.
+ * `onActivate` runs on the JS thread when a scrub starts. The caller adds what
+ * the pan does once it is active.
  */
-export function useScrubPan(touchX: SharedValue<number>, onActivate?: () => void) {
+export function useScrubActivation(onActivate?: () => void) {
   const { width: screenWidth } = useWindowDimensions();
   const isRTL = I18nManager.isRTL;
   const startX = useSharedValue(0);
@@ -25,7 +25,7 @@ export function useScrubPan(touchX: SharedValue<number>, onActivate?: () => void
   const decided = useSharedValue(false);
   const onActivateOnJS = useGestureCallback(onActivate ?? noop);
 
-  return useMemo(
+  return useCallback(
     () =>
       Gesture.Pan()
         .manualActivation(true)
@@ -61,7 +61,21 @@ export function useScrubPan(touchX: SharedValue<number>, onActivate?: () => void
         .onTouchesUp((_e, mgr) => {
           'worklet';
           if (!decided.value) mgr.fail();
-        })
+        }),
+    [startX, startY, decided, screenWidth, isRTL, onActivateOnJS]
+  );
+}
+
+/**
+ * The pan every chart scrubs with. `touchX` follows the finger in chart-local
+ * pixels while the scrub runs and reads -1 otherwise.
+ */
+export function useScrubPan(touchX: SharedValue<number>, onActivate?: () => void) {
+  const scrubPan = useScrubActivation(onActivate);
+
+  return useMemo(
+    () =>
+      scrubPan()
         .onStart((e) => {
           'worklet';
           touchX.value = e.x;
@@ -74,6 +88,6 @@ export function useScrubPan(touchX: SharedValue<number>, onActivate?: () => void
           'worklet';
           touchX.value = -1;
         }),
-    [startX, startY, decided, screenWidth, isRTL, touchX, onActivateOnJS]
+    [scrubPan, touchX]
   );
 }

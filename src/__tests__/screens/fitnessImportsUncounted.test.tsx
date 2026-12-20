@@ -30,8 +30,6 @@ function card(
       timeRange="1m"
       wellness={statedForm([{ id: '2026-04-01', ctl: 40, atl: 48 }])}
       wellnessCoverage={'Fetched' as never}
-      loadDots={[]}
-      dailyLoads={[]}
       eftpChanges={[]}
       selectedDate={null}
       sharedSelectedIdx={{ value: -1 } as never}
@@ -137,8 +135,6 @@ describe('fitnessImportsUncounted', () => {
         timeRange="1m"
         wellness={[]}
         wellnessCoverage={'Fetched' as never}
-        loadDots={[]}
-        dailyLoads={[]}
         eftpChanges={[]}
         selectedDate={null}
         sharedSelectedIdx={{ value: -1 } as never}

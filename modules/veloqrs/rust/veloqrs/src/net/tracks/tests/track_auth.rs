@@ -119,6 +119,35 @@ fn a_track_run_parks_on_a_401_only_when_the_profile_confirms_it() {
     }
 }
 
+/// Scenario: a ride recorded without GPS, a pool swim or a trainer ride, is
+/// asked for its track, and the server answers with the series it has, none of
+/// them a position.
+///
+/// Expected behaviour: nothing is indexed and the fetch is not a failure. The
+/// push that asked for the track goes on to the ladder, which reads the metrics.
+#[test]
+fn a_single_activity_fetch_of_a_ride_with_no_track_is_not_a_failure() {
+    let _serial = crate::test_globals::serial_global_state();
+    let server = MockServer::start();
+    let _base = crate::net::sync::test_base_url(server.base_url());
+    crate::net::sync::set_credentials_from_native("api_key", "key", "1").expect("credential");
+    server.mock(|when, then| {
+        when.method(GET).path("/activity/a1/streams.json");
+        then.status(200).json_body(serde_json::json!([
+            {"type": "time", "data": [0, 1, 2]},
+            {"type": "heartrate", "data": [110, 112, 115]}
+        ]));
+    });
+
+    let outcome = fetch_and_index_activity("a1".to_string(), "Swim".to_string());
+
+    assert!(
+        matches!(outcome, Ok(None)),
+        "a ride with no track has nothing to index, and is not a failed fetch: {outcome:?}"
+    );
+    crate::net::sync::clear_test_credentials();
+}
+
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_single_activity_fetch_parks_on_a_401_only_when_the_profile_confirms_it() {

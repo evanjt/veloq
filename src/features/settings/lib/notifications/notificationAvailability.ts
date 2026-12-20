@@ -1,3 +1,4 @@
+import { FfiNotifyTiming } from 'veloqrs';
 import type { Source } from '@/shared/app/source';
 
 /** The one action a notice offers, or none. */
@@ -61,4 +62,59 @@ export function notificationAvailability({
     };
   }
   return { notice: null, action: null, showCategories: enabled };
+}
+
+/**
+ * The one line a notification surface shows about when alerts come, or why they
+ * cannot. The library answers whether anything in it can announce a ride and
+ * how the athlete hears of it; the sign-in method only decides the reason when
+ * nothing can. The tour slide, the settings row and the feed card all draw from
+ * here, so they cannot disagree about a library.
+ */
+
+export type NotificationLine = 'needsSignIn' | 'needsOAuth' | 'needsSource' | 'push' | 'onOpen';
+
+/** The copy each line is drawn with, reused from the strings the login comparison and the settings row already draw. */
+export const NOTIFICATION_LINE_KEY = {
+  needsSignIn: 'whatsNew.tutorial.notificationsNeedSignIn',
+  needsOAuth: 'notifications.settings.requiresOAuth',
+  needsSource: 'notifications.settings.requiresRideSource',
+  push: 'login.compareNotifyPush',
+  onOpen: 'login.compareNotifyOnOpen',
+} as const satisfies Record<NotificationLine, string>;
+
+/**
+ * The line for a session. Demo and a signed-out session are told to sign in.
+ * Where the library cannot announce, a personal API key is told to sign in with
+ * OAuth, and any other source is told it needs one that sends activities. Where
+ * it can, the library's timing says whether the alert comes as the change
+ * happens or when the app next opens.
+ */
+export function notificationLine({
+  source,
+  canNotify,
+  timing,
+}: {
+  source: Source | null;
+  canNotify: boolean;
+  timing: FfiNotifyTiming;
+}): NotificationLine {
+  if (!source || source.id === 'demo') return 'needsSignIn';
+  if (!canNotify) return source.scheme === 'apiKey' ? 'needsOAuth' : 'needsSource';
+  return timing === FfiNotifyTiming.Push ? 'push' : 'onOpen';
+}
+
+/**
+ * The library's timing where the engine has answered, else the signed-in
+ * source's own descriptor, as the answer for whether it can announce does.
+ */
+export function timingFor(
+  source: Source | null,
+  library: FfiNotifyTiming | undefined
+): FfiNotifyTiming {
+  if (library !== undefined) return library;
+  if (!source || source.id === 'demo') return FfiNotifyTiming.None;
+  if (source.can.remotePush) return FfiNotifyTiming.Push;
+  if (source.can.localNotify) return FfiNotifyTiming.OnOpen;
+  return FfiNotifyTiming.None;
 }

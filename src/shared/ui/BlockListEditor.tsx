@@ -42,6 +42,11 @@ interface BlockListEditorProps {
    * its blocks in an order the engine decides, so a move button would change nothing.
    */
   reorder?: boolean | undefined;
+  /**
+   * Opens the page of one row. A row draws a chevron after its switch when this is given, and
+   * the chevron is the only way in: the switch keeps its own press.
+   */
+  onOpen?: ((id: string) => void) | undefined;
 }
 
 function choices(items: readonly BlockListItem[]): BlockListChoice[] {
@@ -66,6 +71,7 @@ export function BlockListEditor({
   onChange,
   testID = 'block-list',
   reorder = true,
+  onOpen,
 }: BlockListEditorProps) {
   const { t } = useTranslation();
   const last = items.length - 1;
@@ -88,6 +94,17 @@ export function BlockListEditor({
                 }
               />
             </View>
+            {onOpen ? (
+              <IconButton
+                testID={`${testID}-${item.id}-open`}
+                variant="ghost"
+                compact
+                accessibilityLabel={t('layout.openPage', { name: item.label })}
+                onPress={() => onOpen(item.id)}
+              >
+                <IconButton.Glyph name="chevron-right" size={iconSize.md} />
+              </IconButton>
+            ) : null}
             {reorder ? (
               <>
                 <IconButton

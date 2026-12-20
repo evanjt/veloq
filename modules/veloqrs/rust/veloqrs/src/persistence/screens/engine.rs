@@ -64,6 +64,11 @@ impl crate::persistence::PersistentEngine {
     /// one shape everywhere.
     pub(super) fn matched_section(s: crate::sections::Section) -> crate::FfiSectionWithPolyline {
         let bounds = crate::Bounds::from_points(&s.polyline);
+        let shown = crate::sections::shown_elevation(
+            s.elevation_gain_m,
+            s.elevation_loss_m,
+            s.klass.as_deref(),
+        );
         crate::FfiSectionWithPolyline {
             id: s.id,
             name: s.name,
@@ -83,6 +88,8 @@ impl crate::persistence::PersistentEngine {
             elevation_loss_m: s.elevation_loss_m,
             avg_grade_percent: s.avg_grade_percent,
             max_grade_percent: s.max_grade_percent,
+            elevation_m: shown.map(|(metres, _)| metres),
+            elevation_is_loss: shown.is_some_and(|(_, loss)| loss),
             klass: s.klass,
             is_lift: s.is_lift,
             rank_score: s.rank_score,
@@ -300,18 +307,11 @@ impl crate::persistence::PersistentEngine {
     /// The app reads this through the pool, off the engine lock. This method
     /// is the same query on the write connection, for a caller that already
     /// holds the engine and for the tests that seed one.
-    // The parameters match the map FFI call and its layer switches.
-    #[allow(clippy::too_many_arguments)]
     pub fn map_screen_data(
         &self,
-        start_date: i64,
-        end_date: i64,
-        sport_types: Vec<String>,
-        distance_band: crate::MapDistanceBand,
-        is_metric: bool,
+        filter: &crate::FfiMapFilter,
         route_lines: bool,
         sections: bool,
-        name_needle: String,
     ) -> crate::FfiMapScreenData {
         // The write connection asks for the chips rather than taking them off
         // the read cache: a caller here may be part-way through a write, and
@@ -319,16 +319,11 @@ impl crate::persistence::PersistentEngine {
         let chips = pooled::available_sport_types(&self.db);
         pooled::screen_data(
             &self.db,
-            start_date,
-            end_date,
-            sport_types,
-            distance_band,
-            is_metric,
+            filter,
             pooled::MapLayers {
                 route_lines: route_lines.then_some(None),
                 sections: sections.then_some(None),
             },
-            name_needle,
             chips,
         )
     }

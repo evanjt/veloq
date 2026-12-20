@@ -94,9 +94,11 @@ function DevGalleryScreenContent() {
     variant?: string;
     capture?: string;
     annotate?: string;
+    entries?: string | undefined;
   }>();
   if (!galleryEnabled(__DEV__)) return <Redirect href="/" />;
-  if (params.capture === '1') return <CaptureRun annotate={params.annotate === '1'} />;
+  if (params.capture === '1')
+    return <CaptureRun annotate={params.annotate === '1'} entries={params.entries} />;
   if (params.entry && params.variant) {
     return (
       <GalleryVariantView

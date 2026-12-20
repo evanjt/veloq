@@ -221,6 +221,7 @@ function runOn(
     const output = execFileSync('node', [SCRIPT, '--root', root], {
       encoding: 'utf8',
       stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 60_000,
     });
     return { status: 0, output };
   } catch (error) {

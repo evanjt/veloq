@@ -1,7 +1,8 @@
 /**
  * The header of the routes and the sections list: one row holding the count,
- * the sport menu, the sort, the search control and whatever the list adds, so
- * the first row of the list sits close to the top of the screen. The search
+ * the search control, one filter button and whatever the list adds, so
+ * the first row of the list sits close to the top of the screen. The filter
+ * button opens the sport menu, the sort and the list's kind filters together. The search
  * field opens above the row when the control is tapped, and stays while a query
  * is set. Anything the
  * list needs under the row, a notice or an open filter panel, comes as
@@ -17,11 +18,13 @@ import {
   type NativeSyntheticEvent,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
+import { i18n } from '@/i18n';
 
-import { useTheme } from '@/shared/app';
+import { useMetricSystem, useTheme } from '@/shared/app';
 import { openHistoryRange, useHistoryRangeOffered } from '@/shared/app/historyRange';
 import { formatDateOrDash } from '@/shared/format/format';
 import {
+  Button,
   FitText,
   IconButton,
   InlineNotice,
@@ -45,6 +48,14 @@ import {
   typography,
 } from '@/theme';
 import { SportSelectButton } from './SportSelectButton';
+import { NarrowingPanel, type NarrowingBounds } from './NarrowingPanel';
+import {
+  narrowingChips,
+  removeNarrowing,
+  NO_NARROWING,
+  type Narrowing,
+} from '@/features/routes/lib/routesScreenQuery';
+import { narrowingLabel } from '@/features/routes/lib/narrowingLabels';
 
 /** The testIDs each list's row and controls carry, written out so a flow's id can be found. */
 const TEST_IDS = {
@@ -67,6 +78,17 @@ const TEST_IDS = {
     headerTestID: 'routes-header',
   },
 } as const;
+
+/** The narrowing controls a list offers, and what they hold. */
+export interface NarrowingControl {
+  value: Narrowing;
+  onChange: (next: Narrowing) => void;
+  /** Whether a position is held, which Within needs. */
+  hasPosition: boolean;
+  /** Asks for the position when Within is chosen without one, then applies that many kilometres. */
+  onNeedPosition: (km: number) => void;
+  bounds: NarrowingBounds;
+}
 
 /** The span of activities the engine holds, as the first and last day synced. */
 export interface SyncedSpan {
@@ -118,7 +140,17 @@ interface CatalogueListHeaderProps<S extends string> {
   onSportChange?: ((next: string | undefined) => void) | undefined;
   /** The sort, offered only when the list has more than one row to order. */
   sort?: { value: S; options: readonly SelectOption<S>[]; onChange: (next: S) => void } | null;
-  /** Controls that close the row, after the sort. */
+  /** The kind filters the list adds to the panel, under the sport and the sort. */
+  filterPanel?: ReactNode;
+  /** How many of those kind filters are set, counted on the filter button. */
+  kindsSet?: number;
+  /** Clears the kind filters; offered beside the sport while the panel is shut. */
+  onClearKinds?: (() => void) | undefined;
+  /** Nearness, progress, length, time and months, as a panel and removable chips. */
+  narrow?: NarrowingControl | undefined;
+  /** One plain line under the sort, for an order the list never explains. */
+  sortNote?: string | undefined;
+  /** Controls that close the row, after the filter button. */
   trailing?: ReactNode;
   children?: ReactNode;
 }
@@ -137,6 +169,11 @@ export function CatalogueListHeader<S extends string>({
   sportType,
   onSportChange,
   sort,
+  filterPanel,
+  kindsSet = 0,
+  onClearKinds,
+  narrow,
+  sortNote,
   trailing,
   children,
 }: CatalogueListHeaderProps<S>) {
@@ -159,12 +196,24 @@ export function CatalogueListHeader<S extends string>({
   // A sport set stays offered even when it is the only one, so it can be cleared.
   const offersSport = onSportChange !== undefined && (sports.length > 1 || sportType !== undefined);
 
+  const offersPanel = offersSport || Boolean(sort) || filterPanel != null || narrow !== undefined;
+  const [panelOpen, setPanelOpen] = useState(false);
+  const isMetric = useMetricSystem();
+  const narrowSet = narrow ? narrowingChips(narrow.value, kind) : [];
+  const filtersSet = (sportType !== undefined ? 1 : 0) + kindsSet + narrowSet.length;
+  const clearEverything = () => {
+    onSportChange?.(undefined);
+    onClearKinds?.();
+    narrow?.onChange(NO_NARROWING);
+  };
+  const sportName = sportType === undefined ? null : t(`activityTypes.${sportType}`, sportType);
+
   const spanText =
     span?.oldestDate && span.newestDate
       ? `${formatDateOrDash(span.oldestDate)} - ${formatDateOrDash(span.newestDate)}`
       : null;
   const countText = (
-    <Txt role="bodyCompactBold" testID={ids.countTestID}>
+    <Txt role="bodyCompactBold" testID={ids.countTestID} style={styles.count}>
       {countLabel}
     </Txt>
   );
@@ -213,6 +262,37 @@ export function CatalogueListHeader<S extends string>({
           </View>
         )}
         <View style={stacked ? styles.menusStacked : styles.menus}>
+          {searchShown ? null : (
+            <IconButton
+              testID={ids.searchTestID}
+              accessibilityLabel={searchLabel}
+              variant="ghost"
+              onPress={() => setSearchOpen(true)}
+            >
+              <Icon name="magnify" size={iconSize.md} color={palette.textSecondary} />
+            </IconButton>
+          )}
+          {offersPanel ? (
+            <Button
+              testID={`${kind}-filters`}
+              variant="secondary"
+              size="compact"
+              icon="filter-variant"
+              expanded={panelOpen}
+              accessibilityLabel={t(panelOpen ? 'feed.filter.hide' : 'feed.filter.show')}
+              label={
+                filtersSet > 0
+                  ? t('routes.filtersCount', { number: filtersSet })
+                  : t('routes.filters')
+              }
+              onPress={() => setPanelOpen((open) => !open)}
+            />
+          ) : null}
+          {trailing}
+        </View>
+      </View>
+      {offersPanel && panelOpen ? (
+        <View style={styles.panel} testID={`${kind}-filter-sheet`}>
           {offersSport ? (
             <SportSelectButton
               testID={ids.sportTestID}
@@ -233,19 +313,77 @@ export function CatalogueListHeader<S extends string>({
               onChange={sort.onChange}
             />
           ) : null}
-          {searchShown ? null : (
-            <IconButton
-              testID={ids.searchTestID}
-              accessibilityLabel={searchLabel}
-              variant="ghost"
-              onPress={() => setSearchOpen(true)}
-            >
-              <Icon name="magnify" size={iconSize.md} color={palette.textSecondary} />
-            </IconButton>
-          )}
-          {trailing}
         </View>
-      </View>
+      ) : null}
+      {offersPanel && panelOpen && sort && sortNote ? (
+        <Txt role="caption" tone="secondary" testID={`${kind}-sort-note`} style={styles.sortNote}>
+          {sortNote}
+        </Txt>
+      ) : null}
+      {offersPanel && panelOpen && narrow ? (
+        <NarrowingPanel
+          list={kind}
+          narrowing={narrow.value}
+          onChange={narrow.onChange}
+          hasPosition={narrow.hasPosition}
+          onNeedPosition={narrow.onNeedPosition}
+          bounds={narrow.bounds}
+        />
+      ) : null}
+      {offersPanel && panelOpen ? filterPanel : null}
+      {offersPanel &&
+      !panelOpen &&
+      (sportName !== null || (kindsSet > 0 && onClearKinds) || narrowSet.length > 0) ? (
+        <View style={styles.setFilters}>
+          {sportName !== null ? (
+            <Button
+              testID={`${kind}-clear-sport`}
+              variant="secondary"
+              size="compact"
+              icon="close"
+              label={sportName}
+              accessibilityLabel={t('common.clearFilters')}
+              onPress={() => onSportChange?.(undefined)}
+            />
+          ) : null}
+          {kindsSet > 0 && onClearKinds ? (
+            <Button
+              testID={`${kind}-clear-kinds`}
+              variant="secondary"
+              size="compact"
+              icon="close"
+              label={t('routes.filtersCount', { number: kindsSet })}
+              accessibilityLabel={t('common.clearFilters')}
+              onPress={onClearKinds}
+            />
+          ) : null}
+          {narrow
+            ? narrowSet.map((key) => (
+                <Button
+                  key={key}
+                  testID={`${kind}-clear-${key}`}
+                  variant="secondary"
+                  size="compact"
+                  icon="close"
+                  label={narrowingLabel(t, key, narrow.value, isMetric, i18n.language)}
+                  accessibilityLabel={t('narrow.removeFilter', {
+                    filter: narrowingLabel(t, key, narrow.value, isMetric, i18n.language),
+                  })}
+                  onPress={() => narrow.onChange(removeNarrowing(narrow.value, key))}
+                />
+              ))
+            : null}
+          {filtersSet > 1 ? (
+            <Button
+              testID={`${kind}-clear-all`}
+              variant="ghost"
+              size="compact"
+              label={t('narrow.clearAll')}
+              onPress={clearEverything}
+            />
+          ) : null}
+        </View>
+      ) : null}
       {workNotice ? (
         <InlineNotice
           testID={workNotice.busy ? 'routes-sync-banner' : 'routes-held-banner'}
@@ -298,6 +436,29 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     alignItems: 'center',
     gap: spacing.xs,
+  },
+  // The count holds its longest text on one line; the span line under it truncates first.
+  count: {
+    flexShrink: 0,
+  },
+  panel: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.xs,
+  },
+  sortNote: {
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.xs,
+  },
+  setFilters: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    marginBottom: spacing.xs,
   },
   menusStacked: {
     flexDirection: 'row',

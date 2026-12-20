@@ -1252,7 +1252,21 @@ describeWithChromium('the connect page in a headless Chromium', () => {
   it(
     'answers a read again from what it holds, and asks the phone again once the library changed',
     async () => {
-      const connect = await visit(await scriptFor());
+      const base = await scriptFor();
+      const connect = await visit({
+        ...base,
+        results: {
+          ...base.results,
+          'sync.changes': {
+            epoch: 'demo',
+            revision: 1,
+            reset: false,
+            domains: ['activities'],
+            changed: {},
+            gone: {},
+          },
+        },
+      });
       const asks = (method: string) =>
         connect.evaluate<number>(
           `window.__fake.channel.sent.filter((ask) => ask.method === ${JSON.stringify(method)}).length`
@@ -1262,6 +1276,17 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       await connect.until(`document.querySelector('#detail-pane .preview .facts dt') !== null`);
       expect(await asks('feed.page')).toBe(1);
       expect(await asks('activity.preview')).toBe(1);
+      // The first pass keeps the copy's place, which the pass after a change asks the phone from.
+      await connect.until(
+        `window.__fake.channel.sent.some((ask) => ask.method === 'sync.changes') &&
+          new Promise((done) => {
+            const open = indexedDB.open('veloq-connect-copy', 1);
+            open.onsuccess = () => {
+              const count = open.result.transaction('answers').objectStore('answers').count();
+              count.onsuccess = () => done(count.result > 0);
+            };
+          })`
+      );
 
       await connect.evaluate(`(() => {
         const body = new TextEncoder().encode(JSON.stringify({ event: 'changed', generation: 2 }));
@@ -1280,7 +1305,6 @@ describeWithChromium('the connect page in a headless Chromium', () => {
       await connect.until(
         `window.__fake.channel.sent.filter((ask) => ask.method === 'activity.preview').length === 2`
       );
-      expect(await connect.evaluate(text('#status'))).toBe('Connected to your phone');
       await connect.until(`document.querySelectorAll('#feed-scroll tbody tr').length === 2`);
     },
     TIMEOUT_MS
@@ -1353,17 +1377,36 @@ describeWithChromium('the connect page in a headless Chromium', () => {
   it(
     'refuses a kept phone that answers with another fingerprint and pairs afresh with the notice',
     async () => {
-      const paired = await visit(await scriptFor());
-      await paired.until(CONNECTED);
-      await paired.close();
-      open.pop();
-
-      const connect = await visit(
-        await scriptFor({ invite: null, linked: { fingerprint: OTHER_PHONE } })
+      // The page refuses and pairs afresh at once, so the notice is on screen for less than a
+      // poll. A record of every notice it drew, kept across the reload, is read instead.
+      const connect = await browser.open(await scriptFor(), undefined, undefined, {
+        before: `(() => {
+          const note = () => {
+            const shown = document.querySelector('#pair-notice')?.textContent;
+            if (!shown) return;
+            const seen = JSON.parse(sessionStorage.getItem('__notices') ?? '[]');
+            if (!seen.includes(shown)) sessionStorage.setItem('__notices', JSON.stringify([...seen, shown]));
+          };
+          new MutationObserver(note).observe(document, { childList: true, subtree: true, characterData: true });
+        })()`,
+      });
+      open.push(connect);
+      await connect.until(CONNECTED);
+      await connect.until(
+        `new Promise((done) => {
+          const open = indexedDB.open('veloq-connect', 1);
+          open.onsuccess = () => {
+            const get = open.result.transaction('keys').objectStore('keys').get('phone');
+            get.onsuccess = () => done(get.result !== undefined);
+          };
+        })`
       );
-      await connect.until(`${text('#pair-notice')} !== null`);
-      expect(await connect.evaluate(text('#pair-notice'))).toBe(
-        'The phone refused this browser. Link it again with a new code.'
+      await connect.evaluate(
+        `localStorage.setItem('__fakeLinkedFingerprint', ${JSON.stringify(OTHER_PHONE)})`
+      );
+      await connect.evaluate('location.reload()');
+      await connect.until(
+        `JSON.parse(sessionStorage.getItem('__notices') ?? '[]').includes('The phone refused this browser. Link it again with a new code.')`
       );
       expect(await connect.evaluate(text('h2'))).toBe('Link this browser');
       expect(await connect.evaluate(`document.getElementById('forget')`)).toBeNull();

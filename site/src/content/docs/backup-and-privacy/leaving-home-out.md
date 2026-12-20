@@ -26,6 +26,8 @@ Under **{{label backup.sectionExport}}**, open **{{label settings.exportPrivacyR
 
 Veloq looks at where most of your rides start. If one place stands out, it offers it, and **{{label settings.exportPrivacyConfirm}}** takes it as home. Or tap the map to put home where it belongs. Then pick a radius. Veloq says how many of your rides that shortens before you rely on it.
 
+{{walk backup-export-home}}
+
 With **{{label settings.exportPrivacyTitle}}** on, GPX and FIT files leave out the part of each track inside the radius, at the start and the end. Only the exported copy is shortened. Nothing in your library changes, and your sections and times are measured on the full tracks.
 
 ## What it covers

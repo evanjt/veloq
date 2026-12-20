@@ -887,9 +887,14 @@ export function createSnapshotPool({
     // Saved while the next render runs; the card shows its loading state until
     // emitSnapshotComplete.
     try {
+      // Only a drape has an angle worth keeping: a flat render is north-up.
+      const pose =
+        is3D && !standIn && Number.isFinite(data.bearing) && Number.isFinite(data.pitch)
+          ? { bearing: data.bearing as number, pitch: data.pitch as number }
+          : undefined;
       const uri = standIn
         ? await saveTerrainPreview(activityId, style, true, base64, { downgradedTo: 'flat' })
-        : await saveTerrainPreview(activityId, style, is3D, base64);
+        : await saveTerrainPreview(activityId, style, is3D, base64, pose ? { pose } : undefined);
       if (__DEV__) log.log(`[TerrainSnapshot:${workerId}] Saved ${activityId} → ${uri}`);
       emitSnapshotComplete(activityId, uri, { mapStyle: style, is3D: standIn || is3D });
       // After the emit, because the card waking is the end of the stage: the

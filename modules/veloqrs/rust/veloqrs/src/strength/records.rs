@@ -14,10 +14,6 @@ use crate::fit::FitExerciseSet;
 use crate::strength::aggregate::aggregate_strength_sets;
 use crate::strength::volume::set_volume_kg;
 
-/// A record has to reach at least this far back, eight weeks, to be one
-/// worth announcing: beating last week is not a record.
-const MIN_RECORD_SPAN_SECONDS: i64 = 56 * 86_400;
-
 /// A record has to beat at least this many earlier sessions, or months, of
 /// the same comparison.
 const MIN_RECORD_BEATEN: usize = 4;
@@ -85,8 +81,13 @@ impl SessionVolume {
 /// The record runs back to the latest earlier entry that reached `value`, and
 /// is `Some(None)` when none did. It holds only when it beats at least
 /// [`MIN_RECORD_BEATEN`] entries that had any volume and reaches at least
-/// [`MIN_RECORD_SPAN_SECONDS`] back.
-fn record_over(earlier: &[(i64, f64)], value: f64, date: i64) -> Option<Option<i64>> {
+/// `min_span` seconds back.
+fn record_over(
+    earlier: &[(i64, f64)],
+    value: f64,
+    date: i64,
+    min_span: i64,
+) -> Option<Option<i64>> {
     if !(value.is_finite() && value > 0.0) {
         return None;
     }
@@ -94,7 +95,7 @@ fn record_over(earlier: &[(i64, f64)], value: f64, date: i64) -> Option<Option<i
     let mut reach = None;
     for &(when, other) in earlier.iter().rev() {
         if other >= value {
-            let holds = beaten >= MIN_RECORD_BEATEN && date - when >= MIN_RECORD_SPAN_SECONDS;
+            let holds = beaten >= MIN_RECORD_BEATEN && date - when >= min_span;
             return holds.then_some(Some(when));
         }
         if other > 0.0 {
@@ -102,8 +103,7 @@ fn record_over(earlier: &[(i64, f64)], value: f64, date: i64) -> Option<Option<i
             reach = Some(when);
         }
     }
-    let holds = beaten >= MIN_RECORD_BEATEN
-        && reach.is_some_and(|first| date - first >= MIN_RECORD_SPAN_SECONDS);
+    let holds = beaten >= MIN_RECORD_BEATEN && reach.is_some_and(|first| date - first >= min_span);
     holds.then_some(None)
 }
 
@@ -127,14 +127,16 @@ fn month_of(date: i64) -> Option<(i32, u32)> {
 ///
 /// One finding: the session's total first, then a primary muscle group of the
 /// session, `primary` in the order the session lists them, then the month's
-/// total. Of several muscle records the one reaching furthest back wins.
+/// total. Of several muscle records the one reaching furthest back wins. A
+/// record has to reach `min_span` seconds back to be worth announcing.
 pub fn volume_record(
     earlier: &[SessionVolume],
     session: &SessionVolume,
     primary: &[String],
+    min_span: i64,
 ) -> Option<VolumeRecord> {
     let totals: Vec<(i64, f64)> = earlier.iter().map(|s| (s.date, s.total_kg)).collect();
-    if let Some(since) = record_over(&totals, session.total_kg, session.date) {
+    if let Some(since) = record_over(&totals, session.total_kg, session.date, min_span) {
         return Some(VolumeRecord {
             scope: RecordScope::Session,
             on: session.date,
@@ -149,7 +151,7 @@ pub fn volume_record(
             .iter()
             .map(|s| (s.date, s.muscles_kg.get(slug).copied().unwrap_or(0.0)))
             .collect();
-        let Some(since) = record_over(&series, value, session.date) else {
+        let Some(since) = record_over(&series, value, session.date, min_span) else {
             continue;
         };
         if best.as_ref().is_none_or(|(_, held)| further(since, *held)) {
@@ -164,7 +166,7 @@ pub fn volume_record(
         });
     }
 
-    month_record(earlier, session).then_some(VolumeRecord {
+    month_record(earlier, session, min_span).then_some(VolumeRecord {
         scope: RecordScope::Month,
         on: session.date,
         since: None,
@@ -174,7 +176,7 @@ pub fn volume_record(
 /// Whether this session took its calendar month past every earlier month's
 /// total. Only the session that crossed it: one after it in the same month
 /// finds the month already ahead.
-fn month_record(earlier: &[SessionVolume], session: &SessionVolume) -> bool {
+fn month_record(earlier: &[SessionVolume], session: &SessionVolume, min_span: i64) -> bool {
     let Some(this_month) = month_of(session.date) else {
         return false;
     };
@@ -202,7 +204,7 @@ fn month_record(earlier: &[SessionVolume], session: &SessionVolume) -> bool {
         .map(|(_, _, total)| *total)
         .fold(0.0, f64::max);
     let prior: Vec<(i64, f64)> = months.iter().map(|(_, first, t)| (*first, *t)).collect();
-    before <= most && record_over(&prior, after, session.date) == Some(None)
+    before <= most && record_over(&prior, after, session.date, min_span) == Some(None)
 }
 
 /// The volume record `activity_id` set, read from committed rows.
@@ -242,5 +244,7 @@ pub fn volume_record_pooled(
         .into_iter()
         .filter(|s| (s.date, s.activity_id.as_str()) < (session.date, activity_id))
         .collect();
-    volume_record(&earlier, &session, primary)
+    let min_span =
+        crate::notifications::preferences::Significance::on(conn).strength_record_span_seconds();
+    volume_record(&earlier, &session, primary, min_span)
 }

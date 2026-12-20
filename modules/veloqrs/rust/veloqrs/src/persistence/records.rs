@@ -412,8 +412,9 @@ pub fn section_record_lap(
 /// that judgement names, so a direction with no record, a lone outing or a
 /// tie at the top, has none.
 ///
-/// The last step carries the record's gain as [`section_record_gain`] states
-/// it, over the best other outing, rather than over the step before it.
+/// The last step carries the record's gain over the laps
+/// [`section_record_comparison`] names, the best other outing, rather than
+/// over the step before it.
 pub fn section_record_progression(
     result: &crate::SectionPerformanceResult,
     reverse: bool,
@@ -457,27 +458,87 @@ pub fn section_record_progression(
     steps
 }
 
-/// How far the direction's record lap beats the best other outing, in seconds,
-/// or `None` when no lap holds the record.
+/// The record lap's gain over the best other outing as `(seconds, speed)`,
+/// where a speed is metres per second and positive means faster, or `None`
+/// when no lap holds the record.
 ///
-/// This is the figure a record notification states and the record's step on
-/// the section chart carries, so both read it here. It is measured from the
-/// best lap of another activity, never from the step before the record: that
-/// step can be an earlier lap of the same outing, which is not a rival.
-pub fn section_record_gain(result: &crate::SectionPerformanceResult, reverse: bool) -> Option<f64> {
-    record_gain(result, reverse).map(|(secs, _)| secs)
+/// It is measured from the best lap of another activity, never from the step
+/// before the record: that step can be an earlier lap of the same outing,
+/// which is not a rival.
+fn record_gain(result: &crate::SectionPerformanceResult, reverse: bool) -> Option<(f64, f64)> {
+    let (_, record_lap, _, rival) = record_and_rival(result, reverse)?;
+    Some((rival.time - record_lap.time, record_lap.pace - rival.pace))
 }
 
-/// The record lap's gain over the best other outing as `(seconds, speed)`,
-/// where a speed is metres per second and positive means faster.
-fn record_gain(result: &crate::SectionPerformanceResult, reverse: bool) -> Option<(f64, f64)> {
+/// A direction's record as the push states it: the gain over the best other
+/// outing, and whether the record lap or that rival is an estimate.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SectionStanding {
+    pub gain: f64,
+    /// True when the record lap or the rival it beat was projected rather
+    /// than timed on the ground, so the gain is an estimate too.
+    pub estimated: bool,
+}
+
+/// The direction's record lap and the best lap of another outing it is
+/// measured against, each with the outing that rode it.
+fn record_and_rival(
+    result: &crate::SectionPerformanceResult,
+    reverse: bool,
+) -> Option<(
+    &crate::SectionPerformanceRecord,
+    &crate::SectionLap,
+    &crate::SectionPerformanceRecord,
+    &crate::SectionLap,
+)> {
     let (holder, record_lap) = section_record_lap(result, reverse)?;
-    let (_, rival) = record_eligible_laps(result, reverse)
+    let (rival_record, rival) = record_eligible_laps(result, reverse)
         .filter(|(record, lap)| {
             record.activity_id != holder.activity_id && lap.time.is_finite() && lap.time > 0.0
         })
         .min_by(|(_, a), (_, b)| a.time.total_cmp(&b.time))?;
-    Some((rival.time - record_lap.time, record_lap.pace - rival.pace))
+    Some((holder, record_lap, rival_record, rival))
+}
+
+/// The two laps a direction's record gain is taken between: the record lap
+/// and the best lap of another outing.
+#[derive(Debug, Clone, PartialEq)]
+pub struct RecordComparison {
+    pub lap_time: f64,
+    pub lap_estimated: bool,
+    pub rival_time: f64,
+    pub rival_activity_id: String,
+    pub rival_estimated: bool,
+}
+
+/// The laps a direction's record is measured between, or `None` when no lap
+/// holds the record or no other outing rode the direction.
+///
+/// The rival lap minus the record lap is the gain a record notification
+/// states, and the record's step on the section chart carries the same
+/// gain, so both are taken between these two laps.
+pub fn section_record_comparison(
+    result: &crate::SectionPerformanceResult,
+    reverse: bool,
+) -> Option<RecordComparison> {
+    let (_, record_lap, rival_record, rival) = record_and_rival(result, reverse)?;
+    Some(RecordComparison {
+        lap_time: record_lap.time,
+        lap_estimated: record_lap.estimated,
+        rival_time: rival.time,
+        rival_activity_id: rival_record.activity_id.clone(),
+        rival_estimated: rival.estimated,
+    })
+}
+
+impl RecordComparison {
+    /// The gain these two laps give, and whether either is an estimate.
+    pub fn standing(&self) -> SectionStanding {
+        SectionStanding {
+            gain: self.rival_time - self.lap_time,
+            estimated: self.lap_estimated || self.rival_estimated,
+        }
+    }
 }
 
 /// The best other outing in a section result's selected sport and direction.

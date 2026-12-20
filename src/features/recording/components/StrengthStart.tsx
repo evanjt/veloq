@@ -44,6 +44,8 @@ interface StrengthStartProps {
   onLogPast?: () => void;
   /** Today's planned workout for this recording, when it has lines to start from. */
   plan?: { name: string; lines: string[]; start: (lines: string[]) => unknown } | null;
+  /** The engine's read of the library to draw first, in place of reading it on mount. */
+  data?: FfiStrengthStartData;
 }
 
 /** The equipment slugs the engine sends. Any other slug is named as `other`. */
@@ -210,14 +212,20 @@ function readStart() {
  * saved workouts and an empty start. What each offers is the engine's read of the library; a tap
  * starts the session from that source and the engine prepares it.
  */
-export function StrengthStart({ start, refused, plan, onLogPast }: StrengthStartProps) {
+export function StrengthStart({
+  start,
+  refused,
+  plan,
+  onLogPast,
+  data: initial,
+}: StrengthStartProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
   const bottomClearance = useBottomClearance();
   const { data: athlete } = useAthlete();
   const gender = athlete?.sex === 'F' ? 'female' : 'male';
-  const [data, setData] = useState(readStart);
+  const [data, setData] = useState(() => initial ?? readStart());
   const openSheet = useSheetOpener();
   const largeText = useLargeText();
 

@@ -161,6 +161,8 @@ export function useInfiniteActivities() {
 const NO_SIZE = {
   distance: null,
   duration: null,
+  climb: null,
+  climbPerKm: null,
   labels: new Set<string>(),
   importRun: null,
 } as const;
@@ -219,7 +221,10 @@ export function useFeedSearch(
   searchText: string,
   groups: ReadonlySet<FeedGroup>,
   range: FeedRange | null = null,
-  size: Pick<FeedFilter, 'distance' | 'duration' | 'labels' | 'importRun'> = NO_SIZE
+  size: Pick<
+    FeedFilter,
+    'distance' | 'duration' | 'climb' | 'climbPerKm' | 'labels' | 'importRun'
+  > = NO_SIZE
 ) {
   const athleteId = useAuthStore((s) => s.athleteId);
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);

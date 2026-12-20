@@ -687,6 +687,27 @@ describe('pushTapRouting', () => {
       );
     });
 
+    /// The push arrives under the server's id, and a ride an uploaded
+    /// recording or a health session already held is stored under that row's
+    /// key. The native handler writes the key beside the id, and a tap on the
+    /// id alone would open a screen with nothing behind it.
+    it('opens the library key the native handler wrote ahead of the push id', () => {
+      const data = {
+        activityId: 'i456',
+        route: '/activity/i456',
+        activity_id: 'i456',
+        activityKey: 'local-recording-r1',
+      };
+      expect(tapTargetFromPushData(data)).toEqual({
+        path: '/activity/local-recording-r1',
+        mode: 'push',
+      });
+      expect(tapTargetFromPushData({ body: JSON.stringify(data) })).toEqual({
+        path: '/activity/local-recording-r1',
+        mode: 'push',
+      });
+    });
+
     it('reads the worker snake_case id as well as the tap camelCase one', () => {
       expect(tapTargetFromPushData({ activity_id: 'i7' })).toEqual({
         path: '/activity/i7',

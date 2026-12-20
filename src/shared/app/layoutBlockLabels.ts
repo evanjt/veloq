@@ -1,4 +1,5 @@
 import type { ParseKeys } from 'i18next';
+import type { Href } from 'expo-router';
 
 /**
  * The names the layout editor gives a screen's blocks, by the engine's screen name and then the
@@ -99,4 +100,15 @@ export function layoutBlockLabels(
 export function layoutScreenTitle(screen: string, t: (key: ParseKeys) => string): string {
   const key = (LAYOUT_SCREEN_TITLE_KEYS as Readonly<Record<string, ParseKeys>>)[screen];
   return key ? t(key) : screen;
+}
+
+/** Whether the rows of `screen` open a page of their own from the layout editor. */
+export function layoutOpensPages(screen: string): boolean {
+  return layoutBlockPage(screen, '') !== null;
+}
+
+/** The pushed page a block's row opens from the layout editor, or null for a block with none. */
+export function layoutBlockPage(screen: string, id: string): Href | null {
+  if (screen === 'insights') return { pathname: '/insights-category', params: { category: id } };
+  return null;
 }

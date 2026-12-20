@@ -65,6 +65,8 @@ export interface RouteGroup {
   distance?: number | undefined;
   /** Distance from the athlete to the route's centre, as the engine measured it */
   nearbyDistance?: number | undefined;
+  /** The median moving time of the route's counted attempts, in seconds */
+  usualTimeS?: number | undefined;
   /** Average match quality for grouped activities (0-100) - optional for engine groups */
   averageMatchQuality?: number | undefined;
   /** Best moving time in seconds (fastest completion) */
@@ -145,6 +147,10 @@ export interface Section {
   maxGradePercent?: number | undefined;
   /** climb, descent, rolling, flat or loop, absent when nothing says */
   klass?: string | undefined;
+  /** The vertical the list row prints, chosen by the engine; absent under 10 m or when unknown */
+  elevationM?: number | undefined;
+  /** Whether `elevationM` is the loss rather than the gain */
+  elevationIsLoss?: boolean | undefined;
   /** The detector read most of this ground as a lift rather than a ride */
   isLift?: boolean | undefined;
   /** Interestingness percentile across the catalogue, 0 to 1 */

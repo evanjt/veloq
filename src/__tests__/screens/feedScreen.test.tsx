@@ -970,18 +970,15 @@ describe('feedPinnedCardGap', () => {
       expect(screen.queryByTestId('home-filter-panel')).toBeNull();
     });
 
-    it('carries the jobs mark in the title bar, at the far right after the filter button', async () => {
+    it('carries the jobs mark in the title bar and no filter button beside it', async () => {
       await renderFeedFeedPinnedCardGap(fontScale);
-      const order = drawOrder();
-      expect(order).toContain('background-jobs-header-item');
-      expect(order.indexOf('background-jobs-header-item')).toBeGreaterThan(
-        order.indexOf('home-filter-button')
-      );
+      expect(drawOrder()).toContain('background-jobs-header-item');
+      expect(screen.queryByTestId('home-filter-button')).toBeNull();
     });
 
     vaultIt('pins the filter panel above the list, outside it', async () => {
       await renderFeedFeedPinnedCardGap(fontScale);
-      await fireEvent.press(screen.getByTestId('home-filter-button'));
+      await fireEvent(screen.getByTestId('native-header-search'), 'focus');
 
       const panel = screen.getByTestId('home-filter-panel');
       const list = screen.getByTestId('home-activity-list');
@@ -991,10 +988,22 @@ describe('feedPinnedCardGap', () => {
       expect(panel).toBeTruthy();
     });
 
-    vaultIt('opens the panel when the search field takes focus', async () => {
+    it('opens the panel when the search field takes focus and shuts it when search closes', async () => {
       await renderFeedFeedPinnedCardGap(fontScale);
       await fireEvent(screen.getByTestId('native-header-search'), 'focus');
       expect(screen.getByTestId('home-filter-panel')).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('native-header-search-close'));
+      expect(screen.queryByTestId('home-filter-panel')).toBeNull();
+    });
+
+    it('shuts the panel on submit and keeps the name as a chip', async () => {
+      await renderFeedFeedPinnedCardGap(fontScale);
+      const field = screen.getByTestId('native-header-search');
+      await fireEvent(field, 'focus');
+      await fireEvent.changeText(field, 'hill');
+      await fireEvent(field, 'submitEditing');
+      expect(screen.queryByTestId('home-filter-run')).toBeNull();
+      expect(screen.getByTestId('home-filter-chip-name')).toBeTruthy();
     });
 
     vaultIt(
@@ -1002,7 +1011,7 @@ describe('feedPinnedCardGap', () => {
       async () => {
         const keyboardHideListeners = jest.spyOn(Keyboard, 'addListener');
         await renderFeedFeedPinnedCardGap(fontScale);
-        await fireEvent.press(screen.getByTestId('home-filter-button'));
+        await fireEvent(screen.getByTestId('native-header-search'), 'focus');
         await fireEvent.press(screen.getByTestId('home-filter-run'));
 
         await fireEvent(screen.getByTestId('home-activity-list'), 'scrollBeginDrag');
@@ -1023,9 +1032,9 @@ describe('feedPinnedCardGap', () => {
 
     vaultIt('clears one filter from its chip and drops the panel once none is left', async () => {
       await renderFeedFeedPinnedCardGap(fontScale);
-      await fireEvent.press(screen.getByTestId('home-filter-button'));
+      await fireEvent(screen.getByTestId('native-header-search'), 'focus');
       await fireEvent.press(screen.getByTestId('home-filter-run'));
-      await fireEvent.press(screen.getByTestId('home-filter-button'));
+      await fireEvent.press(screen.getByTestId('native-header-search-close'));
 
       await fireEvent.press(screen.getByTestId('home-filter-chip-sport-run-clear'));
 

@@ -23,9 +23,18 @@ type SettleCameraAction =
  * The opening camera of a map that fits a track to the part of the page nothing covers: the inset
  * is the camera's padding, so its centre, tilt and rotate work around what the athlete sees.
  */
-export function paddedFit(bounds: LngLatBounds, inset: MapEdgeInset): MapCameraSpec {
-  return { bounds, padding: inset, padCamera: true };
+export function paddedFit(
+  bounds: LngLatBounds,
+  inset: MapEdgeInset,
+  maxZoom?: number
+): MapCameraSpec {
+  return maxZoom === undefined
+    ? { bounds, padding: inset, padCamera: true }
+    : { bounds, padding: inset, padCamera: true, maxZoom };
 }
+
+/** The closest zoom an automatic fit reaches, so a very short activity keeps its streets. */
+export const AUTOMATIC_FIT_MAX_ZOOM = 16;
 
 /** What the map tab's fits leave clear: its sheet, the popup it opens and the top controls. */
 interface MapTabFitInput {
@@ -124,24 +133,29 @@ export function openingCamera(
 }
 
 /**
- * The camera a surface opens with in 3D from a camera the athlete or the terrain heuristic chose.
- * It keeps its bearing and pitch and carries the padding. When its zoom no longer holds the track in
- * the visible frame, the track is fitted to that frame at the same bearing and pitch instead.
+ * The camera a surface opens with in 3D. A computed camera (the terrain heuristic's) always opens as
+ * a fit of the track to the visible frame at its bearing and pitch, since its seed zoom ignores the
+ * window, the inset and the pitch. A pinned camera is the athlete's: it keeps its centre and zoom
+ * and carries the track as its subject, and is fitted instead only when its zoom no longer holds
+ * the track in the visible frame.
  */
 export function terrainOpeningCamera(
   saved: Omit<PaddedCamera, 'padding'>,
   padding: MapEdgeInset,
-  track: { bounds: LngLatBounds; width: number; height: number }
+  track: { bounds: LngLatBounds; width: number; height: number },
+  pinned: boolean
 ): MapCameraSpec {
-  const { camera, refit } = openingCamera(saved, padding, track);
-  if (!refit) return { ...camera, padCamera: true };
-  return {
+  const fitted: MapCameraSpec = {
     bounds: track.bounds,
     bearing: saved.bearing,
     pitch: saved.pitch,
     padding,
     padCamera: true,
   };
+  if (!pinned) return fitted;
+  const { camera, refit } = openingCamera(saved, padding, track);
+  if (refit) return fitted;
+  return { ...camera, padCamera: true, subjectBounds: track.bounds };
 }
 
 /**
@@ -160,4 +174,26 @@ export function settleCameraAction(input: {
   return input.athleteMoved
     ? { kind: 'ease', padding: input.next, from: input.previous }
     : { kind: 'refit', padding: input.next };
+}
+
+/**
+ * The clear rectangle that draws `bounds` larger, the first of `options` on a tie. It depends only
+ * on the bounds, the map and the rectangles, so a sheet stop always returns to the same camera.
+ */
+export function chooseFitInset(
+  options: readonly [MapEdgeInset, ...MapEdgeInset[]],
+  bounds: LngLatBounds,
+  size: { width: number; height: number },
+  bearing = 0
+): MapEdgeInset {
+  let best = options[0];
+  let bestZoom = fitZoom(bounds, size, best, bearing);
+  for (const option of options.slice(1)) {
+    const zoom = fitZoom(bounds, size, option, bearing);
+    if (zoom > bestZoom + 1e-9) {
+      best = option;
+      bestZoom = zoom;
+    }
+  }
+  return best;
 }

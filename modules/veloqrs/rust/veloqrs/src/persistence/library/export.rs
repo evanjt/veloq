@@ -508,18 +508,30 @@ fn table_sizes(conn: &Connection, table: &str) -> Result<Vec<(String, u64)>, Str
     )
 }
 
+/// Library-wide mirror tables that carry an `activity_id` only to say which
+/// ride a row was attributed to. Their rows exist without one and are the
+/// library's, so a ride does not own them.
+pub(crate) const ATTRIBUTED_LIBRARY_TABLES: &[&str] = &["pace_history"];
+
+/// Whether a ride owns the rows of `table`: it names the ride in `activity_id`
+/// and is not one of the tables that only attribute a row to a ride.
+pub(crate) fn ride_owns_rows(conn: &Connection, table: &str) -> Result<bool, String> {
+    Ok(!ATTRIBUTED_LIBRARY_TABLES.contains(&table)
+        && has_column(conn, table, "activity_id").map_err(sql)?)
+}
+
 /// The mirror tables that are written as table files: the ones the
 /// declaration calls mirror and no ride owns. A ride owns the rows of a table
 /// that names it in `activity_id`, and `activities` itself, whose key is `id`.
+/// A table in [`ATTRIBUTED_LIBRARY_TABLES`] is the library's whatever its
+/// columns.
 pub(crate) fn library_tables(conn: &Connection) -> Result<Vec<&'static str>, String> {
     let mut names = Vec::new();
     for table in declared_tables() {
         if table.class != TableClass::Mirror || table.name == "activities" {
             continue;
         }
-        if table_exists(conn, table.name).map_err(sql)?
-            && !has_column(conn, table.name, "activity_id").map_err(sql)?
-        {
+        if table_exists(conn, table.name).map_err(sql)? && !ride_owns_rows(conn, table.name)? {
             names.push(table.name);
         }
     }
@@ -535,12 +547,11 @@ pub(crate) fn ride_tables(conn: &Connection) -> Result<Vec<&'static str>, String
         if table.class != TableClass::Mirror
             || table.name == "activities"
             || PACKED_RIDE_TABLES.contains(&table.name)
+            || ATTRIBUTED_LIBRARY_TABLES.contains(&table.name)
         {
             continue;
         }
-        if table_exists(conn, table.name).map_err(sql)?
-            && has_column(conn, table.name, "activity_id").map_err(sql)?
-        {
+        if table_exists(conn, table.name).map_err(sql)? && ride_owns_rows(conn, table.name)? {
             names.push(table.name);
         }
     }

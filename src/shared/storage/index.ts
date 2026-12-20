@@ -13,7 +13,7 @@ export {
   getBucketedStorageSize,
 } from './librarySize';
 export { PLATFORM_RECORD_FILE, platformRecordUri } from './platformRecord';
-export { getSetting, setSetting, removeSetting } from './settingsStorage';
+export { getSetting, setSetting, setSettingThroughEngine, removeSetting } from './settingsStorage';
 export { migrateSettingsToSqlite, PREFERENCE_KEYS } from './migrateSettingsToSqlite';
 export {
   rememberStoredActivityCount,

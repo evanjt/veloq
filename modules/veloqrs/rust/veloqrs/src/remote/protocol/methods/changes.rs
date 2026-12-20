@@ -295,7 +295,7 @@ pub(super) const CHANGES: &[Method] = &[
     },
     Method {
         name: "activity.readyMany",
-        doc: "Starts one background job on the phone that fetches each named activity again, in turn. It answers at once; `status.backgroundJobs` reports how many are done, failed and left. A second start while one runs is refused.",
+        doc: "Starts one background job on the phone that fetches each named activity again, in turn. It answers at once; `status.jobsList` reports how many are done, failed and left. A second start while one runs is refused.",
         params: "FfiLinkReadyManyAsk",
         result: "FfiLinkWriteDone",
         read: None,

@@ -50,6 +50,8 @@ describe('pushNotificationTemplates', () => {
     expect(templates.map((pair: { key: string }) => pair.key)).toEqual([
       ...NOTIFICATION_TEMPLATE_KEYS,
       ...Object.values(NOTIFICATION_DATE_KEYS),
+      'names.routeWord',
+      'names.sectionWord',
     ]);
   });
 
@@ -83,7 +85,7 @@ describe('pushNotificationTemplates', () => {
       templates.map((pair: { key: string; value: string }) => [pair.key, pair.value])
     );
     expect(byKey.get('notifications.activityBody.fasterOnRoute')).toBe(
-      'Quicker than usual on {{name}}'
+      'Quicker than usual on route {{name}}'
     );
     expect(byKey.get('notifications.activityBody.routePrDelta')).toBe(
       'Route PR on {{name}} ({{delta}} faster)'
@@ -110,7 +112,7 @@ describe('pushNotificationTemplates', () => {
     const fasterOnRoute = templates.find(
       (pair: { key: string }) => pair.key === 'notifications.activityBody.fasterOnRoute'
     );
-    expect(fasterOnRoute.value).not.toBe('Quicker than usual on {{name}}');
+    expect(fasterOnRoute.value).not.toBe('Quicker than usual on route {{name}}');
     expect(fasterOnRoute.value).not.toBe('notifications.activityBody.fasterOnRoute');
   });
 

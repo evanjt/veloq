@@ -240,8 +240,8 @@ of your library (cycling if none stands out).
 CTL and ATL come from intervals.icu. Form is worked out in the app as rounded CTL minus rounded
 ATL, and shown in zones: below -30 high risk, -30 to -10 optimal, -10 to 5 grey zone, 5 to 25
 fresh, above 25 transition. The ranges run from 7 days to 1 year and all read from the stored 365
-days. If you use form as a percent in intervals.icu, Veloq follows that. A strip under the chart
-shows daily load, and a day opens its activities. eFTP changes are marked.
+days. If you use form as a percent in intervals.icu, Veloq follows that. A grid of the year's days
+sits under the range, and a day picked on it opens its activities. eFTP changes are marked.
 
 For cycling there is a power curve of best power by duration, in watts or watts per kilogram, with
 an FTP line and the fitted models (2P, 3P, FFT, ECP) giving critical power and W'. The fits come
@@ -350,8 +350,8 @@ The route and section messages are worked out on the phone from your own routes 
 Three examples, with invented place names:
 
 * New PR: "Route PR on Hill Repeat (12 s faster)"
-* New PR: "PR on Riverside Climb (1:05 faster)"
-* Faster than usual: "Faster than usual on Lakeside Loop (34 s off PR)"
+* New PR: "Section PR on Riverside Climb (1:05 faster)"
+* Faster than usual: "Faster than usual on route Lakeside Loop (34 s faster)"
 
 ## Backup and restore
 

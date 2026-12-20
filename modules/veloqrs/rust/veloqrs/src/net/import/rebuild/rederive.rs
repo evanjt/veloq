@@ -27,7 +27,9 @@
 //! by [`finish_batch`]. What the athlete gave is never written: the body
 //! intervals.icu served, the name, notes and effort, corrections and edits. A
 //! ride read from a file keeps its body, which gains only a series kind the
-//! file now gives and its `stream_types` did not name.
+//! file now gives and its `stream_types` did not name, and, for a format that
+//! records no timer, the moving time and average speed the decoder measures
+//! from the samples.
 
 use crate::net::garmin::ingest::{Prepared, finish_batch};
 use crate::net::import::repair::parts_from_original;
@@ -129,6 +131,7 @@ fn rederive_ride(
             *decoded += 1;
             if let Some(prepared) = super::prepared_original(&engine.db, key)? {
                 looked.wrote |= from_original(engine, key, &prepared, source, &owed)?;
+                looked.wrote |= remeasure(engine, key, &prepared)?;
             }
         }
     }
@@ -181,6 +184,39 @@ fn from_original(
         wrote = true;
     }
     Ok(wrote)
+}
+
+/// The formats that record no timer, so the decoder measures a ride's moving
+/// time from its samples.
+const MEASURED_FORMATS: [&str; 3] = ["gpx", "tcx", "health"];
+
+/// The body keys the decoder measures from the samples of a ride read from
+/// one of [`MEASURED_FORMATS`]: the moving time, and the average speed over
+/// it.
+const MEASURED_KEYS: [&str; 2] = ["moving_time", "average_speed"];
+
+/// Give a ride read from a format with no timer the moving time and average
+/// speed the current decoder measures from its original, or none when the
+/// samples hold nothing to measure from. A body intervals.icu served is not
+/// written. False when nothing changed.
+fn remeasure(
+    engine: &mut PersistentEngine,
+    key: &str,
+    prepared: &Prepared,
+) -> rusqlite::Result<bool> {
+    if !MEASURED_FORMATS.contains(&prepared.format) {
+        return Ok(false);
+    }
+    if ride_parts::origins_of(&engine.db, key)?
+        .iter()
+        .any(|stamped| stamped.part == Part::ServerFigures)
+    {
+        return Ok(false);
+    }
+    let Ok(serde_json::Value::Object(measured)) = serde_json::from_str(&prepared.body.raw) else {
+        return Ok(false);
+    };
+    engine.rewrite_measured_figures(key, &measured, &MEASURED_KEYS)
 }
 
 /// Name in the body's `stream_types` every kind of `streams` it does not name

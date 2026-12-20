@@ -749,6 +749,26 @@ fn on_disk(base: &Path, tile: (u8, u32, u32)) -> Vec<u8> {
     pixels_of(&std::fs::read(png(base, tile)).expect("the tile is on disk"))
 }
 
+/// The tile on disk once it holds `expected`, polled to a deadline.
+///
+/// A store starts its redraw on a background thread, so the pass may not have
+/// registered when `settle` looks, and the tile is then missing or still the
+/// one drawn before. Returns whatever is on disk at the deadline, `None` when
+/// nothing is.
+fn on_disk_once(base: &Path, tile: (u8, u32, u32), expected: &[u8]) -> Option<Vec<u8>> {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        let found = std::fs::read(png(base, tile))
+            .ok()
+            .map(|bytes| pixels_of(&bytes));
+        if found.as_deref() == Some(expected) || Instant::now() >= deadline {
+            return found;
+        }
+        settle();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
 fn hide(id: &str, hidden: bool) {
     with_persistent_engine(|e| e.set_heatmap_hidden(id, hidden))
         .expect("engine")
@@ -844,8 +864,10 @@ fn a_hidden_activity_stays_hidden_through_a_remove_and_a_store() {
     let listed = with_persistent_engine(|e| e.heatmap_hidden_activity_ids()).expect("engine");
     turn_the_heatmap_off();
     assert_eq!(listed, vec!["east".to_string()]);
+    let expected = drawn_from(&[&crossing()], low);
+    let drawn = on_disk_once(&tiles, low, &expected).expect("the tile is on disk");
     assert!(
-        on_disk(&tiles, low) == drawn_from(&[&crossing()], low),
+        drawn == expected,
         "the ride stored again was drawn though it is hidden"
     );
 }

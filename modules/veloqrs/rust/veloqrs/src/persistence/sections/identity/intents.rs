@@ -357,9 +357,12 @@ pub(super) fn cut_judged(
         .is_some_and(|m| pooled || m.sport_type == cut.sport_type)
 }
 
-/// One arrival's passes over a carried section: the cut's own passes when the
-/// cut counted the ride, which are the rows a batch of the same rides writes,
-/// and the held line's when the cut never saw it.
+/// One arrival's passes over a carried section. The cut's verdict decides
+/// membership and the held line decides the rows: a row is timed between the
+/// gates of the line it is stored under, so the passes are cut over the held
+/// line, as the attach and the rematch cut it. The cut's own passes, counted
+/// over its own line, stand only when the held line gives the ride none, so a
+/// carried section stays monotone across an add.
 pub(super) fn arrival_portions<'a>(
     aid: &str,
     track: &[GpsPoint],
@@ -369,18 +372,27 @@ pub(super) fn arrival_portions<'a>(
     polyline: &'a [GpsPoint],
     config: &SectionConfig,
 ) -> Vec<tracematch::SectionPortion> {
-    match cut {
-        Some(cut) if judged(cut, aid) => cut
-            .activity_portions
-            .iter()
-            .filter(|p| p.activity_id == aid)
-            .cloned()
-            .collect(),
-        _ => line
-            .get_or_insert_with(|| tracematch::PreparedLine::new(polyline, config))
+    let mut held = || {
+        line.get_or_insert_with(|| tracematch::PreparedLine::new(polyline, config))
             .as_ref()
             .map(|l| l.portions(aid, track))
-            .unwrap_or_default(),
+            .unwrap_or_default()
+    };
+    match cut {
+        Some(cut) if judged(cut, aid) => {
+            let counted: Vec<_> = cut
+                .activity_portions
+                .iter()
+                .filter(|p| p.activity_id == aid)
+                .cloned()
+                .collect();
+            if counted.is_empty() {
+                return counted;
+            }
+            let own = held();
+            if own.is_empty() { counted } else { own }
+        }
+        _ => held(),
     }
 }
 

@@ -17,6 +17,7 @@ import { ChartTypeSelector } from './ChartTypeSelector';
 import { ChartXAxisSwitch, type ChartXAxisMode } from './ChartXAxisSwitch';
 import { IntervalsTable } from './IntervalsTable';
 import { ActivityProvenanceLine } from './ActivityProvenance';
+import { ActivityNotificationClaim } from './ActivityNotificationClaim';
 import { InsightfulStats } from './stats';
 import type { StatStream } from './stats/types';
 import {
@@ -41,7 +42,9 @@ import type {
   HrZoneBand,
   PowerZoneBand,
   ActivityFitnessImpact,
+  ActivityFitnessStep,
   ActivityRecord,
+  NotificationClaim,
   FfiSourceKind,
   ActivitySummary,
   FfiMaxHrSource,
@@ -170,6 +173,7 @@ interface ActivityChartsSectionProps {
   /** Where `maxHR` came from, from the same read */
   maxHrSource?: FfiMaxHrSource | undefined;
   fitnessImpact?: ActivityFitnessImpact | null | undefined;
+  fitnessStep?: ActivityFitnessStep | null | undefined;
   /** Tile coverage against earlier activities, for the new ground stat */
   newGround?: ActivityNewGround | undefined;
   /** The speed, times and cadence stored with the activity, from the detail screen read */
@@ -179,6 +183,8 @@ interface ActivityChartsSectionProps {
   /** The engine-resolved power zone bands in watts and time in each, from the detail screen read */
   powerZones?: PowerZoneBand[] | undefined;
   provenance?: FfiSourceKind | null | undefined;
+  /** What the activity's notification claimed, from the detail screen read */
+  notificationClaim?: NotificationClaim | null | undefined;
   /** The hold on the ride, from the detail screen read: its laps are not shared */
   heldBack?: FfiActivityHeldBack | null | undefined;
   /** Who worked the ride's figures out, from the detail screen read */
@@ -222,11 +228,13 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   maxHR,
   maxHrSource,
   fitnessImpact,
+  fitnessStep,
   newGround,
   summary,
   hrZones,
   powerZones,
   provenance,
+  notificationClaim,
   heldBack,
   origins,
   estimatedFtp,
@@ -669,6 +677,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                     maxHR={maxHR}
                     maxHrSource={maxHrSource}
                     fitnessImpact={fitnessImpact}
+                    fitnessStep={fitnessStep}
                     newGround={newGround}
                     summary={summary}
                     heldBack={heldBack}
@@ -693,6 +702,8 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                 <ActivityGarminSwap activityId={activityId} />
               </>
             ) : null}
+
+            <ActivityNotificationClaim claim={notificationClaim} />
 
             {hiddenCount > 0 ? (
               <Button

@@ -49,6 +49,12 @@
       "healthConnect": "Z Health Connect",
       "appleHealth": "Z Apple Health"
     },
+    "notificationClaim": {
+      "title": "Dlaczego dostałem to powiadomienie?",
+      "section": "{{lap}} wobec {{rival}} do pobicia",
+      "ftp": "{{before}} W do {{after}} W",
+      "unsettled": "Dopasowanie trasy nie było jeszcze ustalone w chwili wysłania."
+    },
     "syncFailed": {
       "title": "Nie udało się zsynchronizować",
       "chip": "Nie udało się zsynchronizować · ponów",
@@ -133,14 +139,17 @@
       "fatigueThatDay": "Zmęczenie tego dnia (ATL)",
       "fitnessThatDay": "Kondycja tego dnia (CTL)",
       "yourForm": "Twoja forma",
-      "eftpContext": "eFTP tej aktywności {{value}}",
+      "eftpStepContext": "eFTP {{after}} ({{change}})",
       "intensityContext": "IF {{percent}}",
       "speed": "Prędkość",
       "pace": "Tempo",
       "cadence": "Kadencja",
       "movingTime": "Czas w ruchu",
       "elapsedTime": "Czas całkowity",
-      "needsIntervals": "Wymaga intervals.icu"
+      "needsIntervals": "Wymaga intervals.icu",
+      "intervalsAddsTitle": "Co dodaje intervals.icu",
+      "intervalsAddsBody": "intervals.icu oblicza je dla aktywności, którymi dzieli się z aplikacjami. Nie obiecuje ich dla aktywności Garmin.",
+      "intervalsAddsAction": "Dodaj intervals.icu"
     },
     "hrZoneTotal": "{{duration}} z pomiarem tętna",
     "powerZoneTotal": "{{duration}} z pomiarem mocy",
@@ -1060,6 +1069,8 @@
     "activitiesCount_other": "{{count}} aktywności",
     "failedToLoad": "Nie udało się wczytać aktywności",
     "firstSyncBody": "Tylko przy pierwszym ładowaniu. Kanał otworzy się, gdy dotrą pierwsze aktywności.",
+    "firstSyncFromIntervals": "Pobieramy Twoje aktywności z intervals.icu, od najnowszych.",
+    "firstSyncFromGarmin": "Pobieramy Twoje aktywności z Garmin, od najnowszych, a potem wstecz do pierwszej.",
     "firstSyncTitle": "Synchronizowanie Twoich aktywności",
     "range": {
       "last90Days": "Ostatnie 90 dni",
@@ -1079,6 +1090,15 @@
       "duration": "Czas trwania",
       "durationFrom": "Minimalny czas trwania",
       "durationTo": "Maksymalny czas trwania",
+      "climb": "Podjazd",
+      "climbTotal": "Łącznie",
+      "climbPerKm": "Na km",
+      "climbPerMile": "Na milę",
+      "climbFrom": "Minimalny podjazd",
+      "climbTo": "Maksymalny podjazd",
+      "climbRateFrom": "Minimalny podjazd na dystans",
+      "climbRateTo": "Maksymalny podjazd na dystans",
+      "climbChip": "Podjazd {{range}}",
       "importRun": "Zaimportowano {{date}}",
       "importRunUnknown": "Zaimportowane aktywności"
     },
@@ -1121,22 +1141,16 @@
     "swimming": "Pływanie"
   },
   "fitness": {
-    "activitiesCount_one": "{{count}} aktywność",
-    "activitiesCount_few": "{{count}} aktywności",
-    "activitiesCount_many": "{{count}} aktywności",
-    "activitiesCount_other": "{{count}} aktywności",
-    "daysTrained": "Dni treningowe",
     "fatigueATL": "Zmęczenie (ATL)",
     "fitnessCTL": "Kondycja (CTL)",
-    "loadUnavailable": "Niedostępne",
     "noData": "Brak dostępnych danych kondycji",
     "noDataCause": "Forma, zmęczenie i świeżość pochodzą z intervals.icu, który nie ma zapisanych danych dla tego okresu.",
-    "restDay": "Dzień odpoczynku",
     "selectActivity": "Wybierz aktywność",
     "noDataCauseOwnLoad": "Forma, zmęczenie i świeżość wymagają obciążenia treningowego, którego Veloq nie ma dla tego okresu.",
     "noDataCauseFiguresOff": "Forma, zmęczenie i świeżość to tutaj własne wartości Veloq, wyłączone w Ustawieniach."
   },
   "fitnessScreen": {
+    "clearDay": "Wyczyść wybrany dzień",
     "atl": "ATL",
     "ctl": "CTL",
     "fatigueDescription": "to Twoje obciążenie treningowe uśrednione przez około {{days}} dni, z większą wagą dla ostatnich dni.",
@@ -1248,7 +1262,9 @@
       },
       "sheetMeta": "Wszystkie trasy z niedawnym rekordem lub trendem. Otwórz trasę, aby zobaczyć pełną historię."
     },
-    "ftpIncrease": "eFTP kolarskie: {{current}} (+{{change}})",
+    "ftpIncrease": "eFTP kolarskie: {{current}}W (+{{change}}W)",
+    "paceImproved": "Prędkość krytyczna: {{current}} ({{delta}} szybciej)",
+    "swimPaceImproved": "CSS pływackie: {{current}} ({{delta}} szybciej)",
     "milestone": {
       "eftpUp": "eFTP kolarskie w górę",
       "eftpDown": "eFTP kolarskie w dół",
@@ -1259,7 +1275,6 @@
       "powerSource": "Dzienny szacunek z Twojej krzywej mocy",
       "paceSource": "Szacowane z Twojej krzywej tempa"
     },
-    "paceImproved": "Tempo poprawione {{delta}}",
     "weeklyVolumeChange": "{{percent}} tygodniowego wolumenu",
     "weeklyLoadChange": "{{percent}} obciążenia treningowego",
     "loadBody": "Obciążenie treningowe: {{currentTss}} dotąd w tym tygodniu vs {{previousTss}} w tym samym momencie zeszłego tygodnia. Czas: {{currentDuration}} vs {{previousDuration}}.",
@@ -1639,15 +1654,32 @@
     "demoCaption": "Przykładowe jazdy. Nic nie jest zapisywane, a demo kończy się po zamknięciu aplikacji.",
     "tryDemo": "Wypróbuj demo",
     "useApiKey": "Użyj klucza API",
-    "useGarminOnly": "Używaj tylko z Garminem",
-    "garminOnlyDescription": "Konto intervals.icu nie jest potrzebne. Veloq pobiera Twoje przejazdy z Garmina za pomocą klucza Garmin.",
-    "garminOnlyConnect": "Połącz kluczem Garmin",
     "garminNoAccount": "Garmin zaakceptował klucz, ale nie podał, do kogo należy, więc nie można zachować dla niego biblioteki.",
     "importFromComputer": "Importuj z komputera",
     "compareIntervalsTitle": "Z intervals.icu",
-    "compareIntervalsBody": "Nowe jazdy trafiają na telefon, razem z danymi o samopoczuciu, liczbami z serwera i automatyczną synchronizacją, w granicach limitów zapytań.",
     "compareLocalTitle": "Tylko na tym telefonie",
-    "compareLocalBody": "Wszystko zostaje na telefonie, bez konta i bez limitów. Telefon udostępnia dane stronie internetowej i API."
+    "startGarmin": "Dodaj klucz Garmin",
+    "startBoth": "Skonfiguruj oba",
+    "compareGarminTitle": "Z kluczem Garmin",
+    "compareStoreTitle": "Z {{store}}",
+    "compareBrings": "Dostarcza: {{kinds}}",
+    "compareNotifyPush": "Powiadamia od razu o zmianach",
+    "compareNotifyOnOpen": "Powiadamia po otwarciu aplikacji",
+    "compareNotifyNone": "Bez powiadomień",
+    "garminSheetStep1": "1. Otwórz stronę kluczy Garmin i zaloguj się.",
+    "garminSheetStep2": "2. Utwórz klucz osobisty i skopiuj go.",
+    "garminSheetStep3": "3. Wróć i wklej go tutaj.",
+    "garminSheetPaste": "Wklej ze schowka",
+    "garminSheetSkip": "Pomiń na razie",
+    "compareKindActivities": "aktywności",
+    "compareKindWellness": "dobrostan",
+    "compareKindCalendar": "twój kalendarz",
+    "compareKindSelfReport": "jak się czułeś",
+    "compareKindActivityExtras": "pogodę i regenerację",
+    "compareKindWriteBack": "odesłane zmiany",
+    "useGarminOnly": "Używaj tylko z Garminem",
+    "garminOnlyDescription": "Konto intervals.icu nie jest potrzebne. Veloq pobiera Twoje przejazdy z Garmina za pomocą klucza Garmin.",
+    "garminOnlyConnect": "Połącz kluczem Garmin"
   },
   "mapScreen": {
     "loadingActivities": "Wczytywanie aktywności…",
@@ -1666,10 +1698,6 @@
     "unmappedDownloading_other": "{{count}} pobiera się",
     "expandRange": "Rozszerz zakres",
     "distanceAny": "Dowolna",
-    "distanceFilter": "Dystans",
-    "distanceUnder": "Poniżej {{distance}}",
-    "distanceBetween": "{{from}}–{{to}}",
-    "distanceOver": "{{distance}} lub więcej",
     "showFilters": "Pokaż wszystkie filtry",
     "hideFilters": "Pokaż mniej filtrów",
     "searchFilteredBy": "filtry: {{filters}}",
@@ -1853,7 +1881,36 @@
       "requiresSignIn": "Powiadomienia wymagają logowania w intervals.icu.",
       "privacyHint": "Przechowuje token push i identyfikator sportowca na naszym serwerze (wygasa po 30 dniach). Zobacz veloq.fit/privacy",
       "sectionPr": "Rekordy życiowe",
-      "fitnessMilestone": "Kamienie milowe formy"
+      "sectionPrDescription": "Nowy najlepszy czas na trasie lub odcinku",
+      "fasterThanUsual": "Szybciej niż zwykle",
+      "fasterThanUsualDescription": "Przejazd szybszy niż Twój zwykły czas na trasie",
+      "fitnessMilestone": "Kamienie milowe formy",
+      "fitnessMilestoneDescription": "Poprawa FTP, tempa biegu lub tempa pływania",
+      "recordsFrom": "Rekordy z",
+      "recordsBoth": "Trasy i odcinki",
+      "recordsSections": "Tylko odcinki",
+      "recordsRoutes": "Tylko trasy",
+      "familyFtp": "FTP",
+      "familyRunPace": "Tempo biegu",
+      "familySwimPace": "Tempo pływania",
+      "alsoAnnounced": "Ogłaszane także po aktywności",
+      "strengthSession": "Treningi siłowe",
+      "strengthSessionDescription": "Grupy mięśniowe, które pracowały podczas treningu siłowego",
+      "offFootnote": "Wyłączony rodzaj wraca do zwykłego powiadomienia o aktywności.",
+      "presetEverything": "Wszystko",
+      "presetBigNewsOnly": "Tylko ważne wiadomości",
+      "presetCustom": "Własne",
+      "slowerThanUsual": "Wolniej niż zwykle",
+      "slowerThanUsualDescription": "Trasa lub odcinek wolniej niż zwykle, i o ile",
+      "fasterPercent": "Szybciej o",
+      "fasterPercentDescription": "Przejazd liczy się jako szybszy niż zwykle, gdy jest szybszy o tyle procent. Trend na ekranie trasy używa tej samej wartości.",
+      "ftpStepWatts": "Krok FTP",
+      "ftpStepWattsDescription": "Najmniejszy wzrost FTP, który daje powiadomienie o kamieniu milowym.",
+      "strengthRecordWeeks": "Zakres rekordu",
+      "strengthRecordWeeksDescription": "O ile tygodni wstecz rekord siłowy musi być lepszy.",
+      "weeksReading": "{{count}} tyg.",
+      "significanceDecrease": "Zmniejsz",
+      "significanceIncrease": "Zwiększ"
     },
     "prompt": {
       "settingsHint": "Możesz włączyć powiadomienia w dowolnym momencie w Ustawieniach",
@@ -1865,13 +1922,22 @@
       "routePrDelta": "PR na trasie {{name}} ({{delta}} szybciej)",
       "routePrUnnamed": "PR trasy",
       "routePrUnnamedDelta": "PR trasy ({{delta}} szybciej)",
-      "sectionPr": "PR na {{name}}",
-      "sectionPrDelta": "PR na {{name}} ({{delta}} szybciej)",
+      "sectionPr": "PR na odcinku {{name}}",
+      "sectionPrDelta": "PR na odcinku {{name}} ({{delta}} szybciej)",
+      "sectionPrEstimated": "PR na odcinku {{name}} (około {{delta}} szybciej)",
       "sectionPrCount": "PR na {{count}} odcinkach",
-      "sectionPrMany": "PR na {{name}} i {{count}} innych",
-      "sectionPrManyOne": "PR na {{name}} i jednym innym",
-      "fasterOnRoute": "Szybciej niż zwykle na {{name}}",
-      "fasterOnRouteDelta": "Szybciej niż zwykle na {{name}} ({{delta}} szybciej)",
+      "sectionPrMany": "PR na odcinku {{name}} i {{count}} innych",
+      "sectionPrManyOne": "PR na odcinku {{name}} i jednym innym",
+      "fasterOnRoute": "Szybciej niż zwykle na trasie {{name}}",
+      "fasterOnRouteDelta": "Szybciej niż zwykle na trasie {{name}} ({{delta}} szybciej)",
+      "sectionSummary": "{{faster}} z {{total}} odcinków szybciej",
+      "sectionSummarySlower": "{{faster}} z {{total}} odcinków szybciej, {{slower}} wolniej",
+      "slowerOnRoute": "Trasa {{name}}: {{delta}} wolniej niż zwykle",
+      "slowerOnSection": "Odcinek {{name}}: {{delta}} wolniej niż zwykle",
+      "newSection": "Znaleziono nowy odcinek: {{name}}",
+      "newSectionUnnamed": "Znaleziono nowy odcinek",
+      "prAttempts": ", najlepszy z {{count}}",
+      "prAttemptsStored": ", najlepszy z {{count}} lokalnie",
       "strengthMuscles": "Przećwiczone mięśnie: {{muscles}}",
       "strengthVolumeEver": "Największa objętość w jednym treningu",
       "strengthVolumeSince": "Największa objętość od {{date}}",
@@ -2232,10 +2298,12 @@
     "sortMostVisited": "Najczęściej odwiedzane",
     "sortNameAZ": "Nazwa A-Z",
     "sortNearby": "W pobliżu",
+    "sortNearbyAged": "{{label}} · {{age}}",
     "sortRecent": "Ostatnio przejechane",
     "sortRelevance": "Trafność",
     "standingBest": "Twój najszybszy z {{total}}",
     "standingBestBy": "Twój najszybszy z {{total}}, o {{improvement}} szybciej niż poprzedni rekord",
+    "fasterThanUsual": "{{delta}} szybciej niż zwykle",
     "standingRank": "Miejsce {{rank}} z {{total}}, {{gap}} do najlepszego",
     "standingRankPercentile": "Miejsce {{rank}} z {{total}}, szybciej niż {{percent}} z nich, {{gap}} do najlepszego",
     "largeSectionPerformanceWarning": "Przetwarzanie dużych odcinków może potrwać dłużej.",
@@ -2533,6 +2601,7 @@
     "unflagLiftConfirm": "Detektor oznaczył ten odcinek jako wyciąg. Oznaczenia nie da się przywrócić.",
     "latestIsRecord": "Twój najlepszy czas tutaj to ostatni przejazd",
     "wellnessLinks": "Powiązania ze zdrowiem",
+    "recentRecords": "Ostatnie rekordy",
     "wellnessLinkFound": "Znaleziono powiązanie ze zdrowiem",
     "trendingFaster": "Trend szybszych czasów",
     "trendingSlower": "Trend wolniejszych czasów",
@@ -2721,7 +2790,7 @@
     "terrain3DOff": "Wyłączone",
     "terrain3DSmart": "Inteligentny",
     "terrain3DAlways": "Zawsze",
-    "terrain3DSmartHint": "Inteligentny pokazuje w 3D karty z aktywnościami i mapy aktywności, gdy najniższy i najwyższy punkt trasy dzieli {{height}} lub więcej.",
+    "terrain3DSmartHint": "Inteligentny pokazuje w 3D karty z aktywnościami i mapy aktywności, gdy najwyższy i najniższy punkt trasy dzieli {{height}} lub więcej, a ta różnica wysokości to co najmniej jedna część na {{parts}} rozciągłości trasy.",
     "smartSatellite": "Inteligentny satelita",
     "smartFallback": "Gdzie zdjęć brakuje",
     "smartFallbackTheme": "Motyw",
@@ -3135,10 +3204,10 @@
     "yesterday": "Wczoraj"
   },
   "todayBanner": {
-    "prCountThisWeek_one": "{{count}} rekord sekcji w tym tygodniu",
-    "prCountThisWeek_few": "{{count}} rekordy sekcji w tym tygodniu",
-    "prCountThisWeek_many": "{{count}} rekordów sekcji w tym tygodniu",
-    "prCountThisWeek_other": "{{count}} rekordu sekcji w tym tygodniu"
+    "prCountInDays_one": "{{count}} rekord sekcji w ostatnich {{days}} dniach",
+    "prCountInDays_few": "{{count}} rekordy sekcji w ostatnich {{days}} dniach",
+    "prCountInDays_many": "{{count}} rekordów sekcji w ostatnich {{days}} dniach",
+    "prCountInDays_other": "{{count}} rekordu sekcji w ostatnich {{days}} dniach"
   },
   "trainingScreen": {
     "routes": "Trasy",
@@ -3263,7 +3332,16 @@
     "historyArrivingHint": "Historia dobrostanu z Garmin pobiera się w tle i uzupełnia ten wykres w miarę napływania.",
     "weight": "Waga",
     "sleepDuration": "{{hours}} godz. {{minutes}} min",
-    "hrvOvernightShort": "Nocna HRV"
+    "hrvOvernightShort": "Nocna HRV",
+    "steps": "Kroki",
+    "vo2max": "VO2max",
+    "bodyFat": "Tkanka tłuszczowa",
+    "bodyBattery": "Body Battery",
+    "garminStress": "Stres Garmin",
+    "respiration": "Oddychanie",
+    "pulseOx": "Pulsoksymetria",
+    "breathsPerMinute": "odd./min",
+    "figureFrom": "{{figure}} z {{source}}"
   },
   "wellnessScreen": {
     "trends": "Trendy zdrowia"
@@ -4316,7 +4394,9 @@
     "notificationsOff": "Powiadomienia są wyłączone dla Veloq. Włącz je w Ustawieniach.",
     "cameraOff": "Dostęp do aparatu jest wyłączony dla Veloq. Włącz go w Ustawieniach, aby zeskanować kod.",
     "locationOffTitle": "Lokalizacja jest wyłączona",
-    "locationOff": "Lokalizacja jest wyłączona dla Veloq. Włącz ją w Ustawieniach, aby pokazać, gdzie jesteś."
+    "locationOff": "Lokalizacja jest wyłączona dla Veloq. Włącz ją w Ustawieniach, aby pokazać, gdzie jesteś.",
+    "noPositionTitle": "Nie znaleziono lokalizacji",
+    "noPosition": "Veloq nie mógł ustalić Twojej lokalizacji, więc sortowanie W pobliżu nie jest możliwe. Spróbuj ponownie za chwilę."
   },
   "a11y": {
     "personalRecord": "Rekord życiowy",
@@ -4347,11 +4427,6 @@
       "daysActive_few": "{{name}}, od {{start}} do {{end}}: aktywność w {{active}} z {{count}} dni.",
       "daysActive_many": "{{name}}, od {{start}} do {{end}}: aktywność w {{active}} z {{count}} dni.",
       "daysActive_other": "{{name}}, od {{start}} do {{end}}: aktywność w {{active}} z {{count}} dnia.",
-      "longestBreak": "Najdłuższa przerwa: {{gap}}.",
-      "dayCount_one": "{{count}} dzień",
-      "dayCount_few": "{{count}} dni",
-      "dayCount_many": "{{count}} dni",
-      "dayCount_other": "{{count}} dnia",
       "peakDay": "Maksimum {{value}} w dniu {{day}}."
     },
     "column": {
@@ -4423,6 +4498,10 @@
     "garminUpdate": {
       "title": "Aktualizuj aktywności z Garmin",
       "blurb": "Zastępuje kopię z intervals.icu własnym plikiem Garmin, gdy ten zawiera więcej. Wymaga klucza Garmin. Niedokończone."
+    },
+    "garminBackgroundCheck": {
+      "title": "Sprawdzaj Garmin w tle",
+      "blurb": "Co dwie do trzech godzin sprawdza w Garmin nowe aktywności, gdy Veloq jest zamknięty, i powiadamia o każdej. O tym, kiedy to nastąpi, decyduje telefon. Wymaga klucza Garmin i włączonych powiadomień. W trakcie pomiarów."
     },
     "climbingBests": {
       "title": "Najlepsze wyniki na podjazdach",
@@ -4860,6 +4939,7 @@
       "clearAll": "Wyczyść wszystko",
       "figures": {
         "climb": "Przewyższenie",
+        "climbPerKm": "Przewyższenie na km",
         "load": "Obciążenie treningowe",
         "intensity": "Intensywność",
         "averageHeartRate": "Średnie tętno",
@@ -6677,7 +6757,6 @@
         "failed": "Nieudane"
       },
       "detectionAwaiting": "Czeka na wykrywanie",
-      "streamDays": "Dni do zakończenia strumieni",
       "downloadsHeld": "Pobieranie wstrzymane do",
       "step": {
         "athlete": "Sportowiec",
@@ -8475,6 +8554,7 @@
     "alwaysShown": "Zawsze widoczne",
     "moveUp": "Przesuń {{name}} w górę",
     "moveDown": "Przesuń {{name}} w dół",
+    "openPage": "Otwórz stronę {{name}}",
     "reset": "Przywróć domyślne",
     "hiddenEdit_one": "{{count}} ukryty blok, edytuj",
     "hiddenEdit_few": "{{count}} ukryte bloki, edytuj",
@@ -8570,7 +8650,8 @@
       "moveDown": "W dół",
       "moveUpNamed": "Przesuń {{name}} w górę",
       "moveDownNamed": "Przesuń {{name}} w dół",
-      "only": "Pobieraj wellness tylko z tego konektora"
+      "only": "Pobieraj wellness tylko z tego konektora",
+      "intervalsPullsGarmin": "intervals.icu pobiera to także z Garmina. Jego kopia pokazuje się pierwsza, a twój klucz Garmin uzupełnia dni, których mu brakuje."
     }
   },
   "strengthImport": {
@@ -8618,5 +8699,31 @@
     "leftOut_few": "{{count}} serie zawierały dane, których Veloq nie zachowuje.",
     "leftOut_many": "{{count}} serii zawierało dane, których Veloq nie zachowuje.",
     "leftOut_other": "{{count}} serii zawierało dane, których Veloq nie zachowuje."
+  },
+  "narrow": {
+    "climb": "Podjazd",
+    "climbTotal": "Łącznie",
+    "climbGrade": "Średnie nachylenie",
+    "climbPerKm": "Na km",
+    "within": "W promieniu {{km}} km",
+    "needsPosition": "Zezwól na dostęp do lokalizacji, aby filtrować według odległości",
+    "faster": "Szybciej",
+    "slower": "Wolniej",
+    "trendNote": "Ostatnie 3 przejazdy wobec 3 poprzednich",
+    "length": "Długość",
+    "usualTime": "Zwykły czas",
+    "months": "Miesiące",
+    "lastDone": "Ostatnio",
+    "lastDoneDays_one": "Przejechane w ostatnim {{count}} dniu",
+    "lastDoneDays_few": "Przejechane w ostatnich {{count}} dniach",
+    "lastDoneDays_many": "Przejechane w ostatnich {{count}} dniach",
+    "lastDoneDays_other": "Przejechane w ostatnich {{count}} dniach",
+    "rangeBoth": "od {{min}} do {{max}}",
+    "rangeFrom": "{{min}} lub więcej",
+    "rangeTo": "Do {{max}}",
+    "usualTimeRow": "Zwykły czas {{time}}",
+    "relevanceNote": "Waży jednakowo: położenie odcinka na twoich trasach, jego największe nachylenie, miesiące, w których go jeździsz, kształt, dojazdy, jak dawno go jechałeś i twoje wysiłki na nim.",
+    "clearAll": "Wyczyść wszystko",
+    "removeFilter": "Usuń: {{filter}}"
   }
 }

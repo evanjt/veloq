@@ -110,7 +110,14 @@ fn the_load_holds_one_chunk_of_decoded_points_at_a_time() {
     activities.insert(4, ("broken".into(), activities[3].1));
 
     crate::heatmap::raster::work::take_peak_decoded();
-    let loaded = load_tracks_in_chunks(&conn, &activities, 3).expect("the engine is not suspended");
+    let loaded = load_tracks_in_chunks(
+        &conn,
+        &activities,
+        3,
+        FailedChunk::Skip,
+        crate::heatmap::raster::ProjectedTrack::new,
+    )
+    .expect("the engine is not suspended");
     let peak = crate::heatmap::raster::work::take_peak_decoded();
 
     let largest_chunk = activities

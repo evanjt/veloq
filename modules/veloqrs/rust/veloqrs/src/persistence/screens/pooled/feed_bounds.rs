@@ -1,5 +1,6 @@
 //! The span the feed's filter bars draw across.
 
+use crate::persistence::feed_match::climb_sql;
 use rusqlite::Connection;
 
 /// The span the feed's filter bars draw across, from one pass over the
@@ -10,8 +11,8 @@ use rusqlite::Connection;
 ///
 /// With sport families chosen, the distance and time bounds take only the
 /// activities in those families, so a bar drawn for Run stops at the longest
-/// run. The dates, figures and facets always span the whole library, and an
-/// empty `families` takes every sport.
+/// run, and so do the figures. The dates and facets always span the whole
+/// library, and an empty `families` takes every sport.
 pub fn feed_filter_bounds(
     conn: &Connection,
     families: &[crate::FfiSportFamily],
@@ -51,15 +52,43 @@ pub fn feed_filter_bounds(
         bounds.min_moving_time = narrow(bounds.min_moving_time, row.get(3)?, f64::min);
         bounds.max_moving_time = narrow(bounds.max_moving_time, row.get(4)?, f64::max);
     }
-    let value = |figure: crate::FfiFeedFigure| {
-        let keys: Vec<String> = figure
-            .body_keys()
-            .iter()
-            .map(|key| format!("json_extract(raw, '$.{key}')"))
+    let value = |figure: crate::FfiFeedFigure| match figure {
+        crate::FfiFeedFigure::Climb => climb_sql("raw"),
+        crate::FfiFeedFigure::ClimbPerKm => format!(
+            "(CASE WHEN CAST(json_extract(raw, '$.distance') AS REAL) >= 1000
+                   THEN {climb} / (CAST(json_extract(raw, '$.distance') AS REAL) / 1000.0) END)",
+            climb = climb_sql("raw")
+        ),
+        _ => {
+            let keys: Vec<String> = figure
+                .body_keys()
+                .iter()
+                .map(|key| format!("json_extract(raw, '$.{key}')"))
+                .collect();
+            match keys.as_slice() {
+                [only] => format!("CAST({only} AS REAL)"),
+                _ => format!("CAST(COALESCE({}) AS REAL)", keys.join(", ")),
+            }
+        }
+    };
+    let in_families = if families.is_empty() {
+        String::new()
+    } else {
+        let sports: Vec<String> = conn
+            .prepare("SELECT DISTINCT COALESCE(json_extract(raw, '$.type'), '') FROM activity_bodies WHERE json_valid(raw)")?
+            .query_map([], |row| row.get::<_, String>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+            .into_iter()
+            .filter(|sport| families.contains(&crate::FfiSportFamily::of(sport)))
+            .map(|sport| format!("'{}'", sport.replace('\'', "''")))
             .collect();
-        match keys.as_slice() {
-            [only] => format!("CAST({only} AS REAL)"),
-            _ => format!("CAST(COALESCE({}) AS REAL)", keys.join(", ")),
+        if sports.is_empty() {
+            " AND 0".to_owned()
+        } else {
+            format!(
+                " AND COALESCE(json_extract(raw, '$.type'), '') IN ({})",
+                sports.join(", ")
+            )
         }
     };
     let extremes: Vec<String> = crate::FfiFeedFigure::ALL
@@ -68,7 +97,7 @@ pub fn feed_filter_bounds(
         .collect();
     let held = conn.query_row(
         &format!(
-            "SELECT {} FROM activity_bodies WHERE json_valid(raw)",
+            "SELECT {} FROM activity_bodies WHERE json_valid(raw){in_families}",
             extremes.join(", ")
         ),
         [],

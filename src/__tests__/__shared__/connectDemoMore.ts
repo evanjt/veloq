@@ -246,6 +246,8 @@ function highlightsOf(a: DemoActivity): Result<'feed.highlights'> {
               trend: prRoute ? 1 : 0,
               timeDeltaSeconds: prRoute ? -41 : 18,
               trendSeconds: null,
+              usualGapSeconds: null,
+              usualLossSeconds: null,
               prImprovementSeconds: prRoute ? 41 : null,
             },
           ],
@@ -396,6 +398,8 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
           fatigueDays: 7,
         }
       : null,
+    fitnessStep: null,
+    notificationClaim: null,
     hasGpsTrack: a.sport.gps,
     hasSamples: true,
     routeGroups: route === null ? [] : [routeGroupOf(route)],
@@ -457,6 +461,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     },
     labels: labelsOf(a),
     imagerySharp: null,
+    terrainPose: null,
     blocks: [],
   };
 }
@@ -750,6 +755,8 @@ function performanceData(
         matchPercentage: 96,
         isRecord: false,
         estimated: false,
+        vamMPerH: null,
+        verticalWPerKg: null,
       },
     ],
     lapCount: 1,
@@ -1109,11 +1116,11 @@ function routeDetail(index: number): Result<'route.detail'> {
     imagerySharp: null,
     missingTimeStreamIds: [],
     blocks: [
-      { id: 'stats', shown: true, anchor: false },
-      { id: 'directions', shown: true, anchor: false },
-      { id: 'performance', shown: true, anchor: true },
-      { id: 'calendar', shown: true, anchor: false },
-      { id: 'export', shown: true, anchor: false },
+      { id: 'stats', shown: true, anchor: false, sportFamilies: [] },
+      { id: 'directions', shown: true, anchor: false, sportFamilies: [] },
+      { id: 'performance', shown: true, anchor: true, sportFamilies: [] },
+      { id: 'calendar', shown: true, anchor: false, sportFamilies: [] },
+      { id: 'export', shown: true, anchor: false, sportFamilies: [] },
     ],
   };
 }
@@ -1362,11 +1369,11 @@ function sectionDetail(index: number): Result<'section.detail'> {
     imagerySharp: null,
     pinnedVersion: null,
     blocks: [
-      { id: 'performance', shown: true, anchor: true },
-      { id: 'calendar', shown: true, anchor: false },
-      { id: 'laps', shown: true, anchor: false },
-      { id: 'history', shown: true, anchor: false },
-      { id: 'export', shown: true, anchor: false },
+      { id: 'performance', shown: true, anchor: true, sportFamilies: [] },
+      { id: 'calendar', shown: true, anchor: false, sportFamilies: [] },
+      { id: 'laps', shown: true, anchor: false, sportFamilies: [] },
+      { id: 'history', shown: true, anchor: false, sportFamilies: [] },
+      { id: 'export', shown: true, anchor: false, sportFamilies: [] },
     ],
   };
 }
@@ -1991,6 +1998,7 @@ function calendarScreen(): Result<'calendar.screen'> {
     today: isoDay(LIBRARY_END),
     firstWeekday: 1,
     plannedWindow: PLANNED_WINDOW,
+    planSource: true,
     days,
     weeks,
   };

@@ -130,6 +130,32 @@ pub(super) async fn settle_server_keyed_copy(
     .map_err(|e| NetError::storage("server-keyed copy settle failed", &e))
 }
 
+/// Fetch and store the 42-day pace curve of a run or swim's family, so the
+/// critical speed snapshot that curve writes exists before a push reads it.
+///
+/// A sport that reads no pace curve asks nothing.
+pub(crate) async fn ready_pace_curve(
+    install: u64,
+    source: &impl Source,
+    sport_type: &str,
+) -> Result<(), NetError> {
+    let family = if crate::sport::is_running(sport_type) {
+        "Run"
+    } else if crate::sport::is_swimming(sport_type) {
+        "Swim"
+    } else {
+        return Ok(());
+    };
+    super::process::pace_curve_job(
+        install,
+        source,
+        family.to_string(),
+        crate::persistence::fitness::derivations::pooled::SYNC_PACE_WINDOW_DAYS,
+        false,
+    )
+    .await
+}
+
 /// Fetch and store what one activity still lacks for a screen that opens with
 /// no network, as `gap` names it: the detail body, the detail streams (which
 /// carry the track) and the intervals.
@@ -584,15 +610,11 @@ pub(super) async fn sync_planned_activity_window(
         if let Some(key) = local.get(&record.id) {
             record.id = key.clone();
         }
-        if let (Some(eftp), Some(delta)) = (record.icu_rolling_ftp, record.icu_rolling_ftp_delta)
-            && delta != 0.0
-            && eftp.is_finite()
-            && delta.is_finite()
-            && record
-                .activity_type
-                .as_deref()
-                .is_some_and(crate::sport::is_cycling)
-        {
+        if let Some((eftp, delta)) = crate::persistence::fitness::derivations::eftp_step_from_fields(
+            record.activity_type.as_deref(),
+            record.icu_rolling_ftp,
+            record.icu_rolling_ftp_delta,
+        ) {
             eftp_changes.push((
                 record.id.clone(),
                 date,

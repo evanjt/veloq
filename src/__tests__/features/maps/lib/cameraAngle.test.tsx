@@ -155,8 +155,8 @@ function track(relief: number) {
   const coordinates: [number, number][] = [];
   const altitude: number[] = [];
   for (let i = 0; i <= 20; i++) {
-    coordinates.push([6.6 + i * 0.001, 46.5 + i * 0.0005]);
-    altitude.push(400 + (relief * i) / 20);
+    coordinates.push([6.6 + i * 0.0001, 46.5 + i * 0.00005]);
+    altitude.push(400 + relief * Math.min(1, Math.max(0, (i - 1) / 18)));
   }
   return { coordinates, altitude };
 }
@@ -422,7 +422,7 @@ describe('cameraAngle', () => {
       describe('elevation-aware camera', () => {
         vaultIt('points toward high terrain on a mountain climb', () => {
           // Route goes north (lat increases), altitude increases with latitude
-          const coords = line(10, 45, 10, 46, 20);
+          const coords = line(10, 45, 10, 45.03, 20);
           const altitude = Array.from({ length: 20 }, (_, i) => 500 + (i / 19) * 1500);
           // Range: 500m to 2000m (1500m range)
           const result = calculateTerrainCamera(coords, altitude);
@@ -436,7 +436,7 @@ describe('cameraAngle', () => {
           // Mountainous pitch
           expect(result.camera.pitch).toBe(52);
           expect(result.hasInterestingTerrain).toBe(true);
-          expect(result.elevationRange).toBe(1500);
+          expect(result.elevationRange).toBeCloseTo(1440, 6);
         });
 
         vaultIt('handles loop routes well (camera faces summit side)', () => {
@@ -519,19 +519,19 @@ describe('cameraAngle', () => {
       describe('center', () => {
         vaultIt('stays on the bounds midpoint when the high ground lies north', () => {
           // Route goes north, altitude increases to the north
-          const coords = line(10, 45, 10, 46, 20);
+          const coords = line(10, 45, 10, 45.03, 20);
           const altitude = Array.from({ length: 20 }, (_, i) => 500 + (i / 19) * 1500);
 
           const result = calculateTerrainCamera(coords, altitude);
           expect(result.hasInterestingTerrain).toBe(true);
           expect(result.camera.center[0]).toBeCloseTo(10, 6);
-          expect(result.camera.center[1]).toBeCloseTo((45 + 46) / 2, 6);
+          expect(result.camera.center[1]).toBeCloseTo((45 + 45.03) / 2, 6);
         });
       });
 
       describe('adaptive pitch', () => {
         vaultIt('uses 62° pitch for moderate elevation (< 100m range)', () => {
-          const coords = line(10, 45, 10.1, 45.1, 20);
+          const coords = line(10, 45, 10.005, 45.005, 20);
           // 80m range - above flat threshold, below medium
           const altitude = Array.from({ length: 20 }, (_, i) => 200 + (i / 19) * 80);
           const result = calculateTerrainCamera(coords, altitude);
@@ -539,7 +539,7 @@ describe('cameraAngle', () => {
         });
 
         vaultIt('uses 52° pitch for mountainous terrain (> 400m range)', () => {
-          const coords = line(10, 45, 10.1, 45.1, 20);
+          const coords = line(10, 45, 10.005, 45.005, 20);
           const altitude = Array.from({ length: 20 }, (_, i) => 200 + (i / 19) * 1000);
           const result = calculateTerrainCamera(coords, altitude);
           expect(result.camera.pitch).toBe(52);
@@ -548,7 +548,7 @@ describe('cameraAngle', () => {
 
       describe('zoom', () => {
         vaultIt('is the fitted seed zoom whatever the elevation range', () => {
-          const coords = line(10, 45, 10.1, 45.1, 20);
+          const coords = line(10, 45, 10.005, 45.005, 20);
           const tall = calculateTerrainCamera(
             coords,
             Array.from({ length: 20 }, (_, i) => 200 + (i / 19) * 900)
@@ -557,8 +557,8 @@ describe('cameraAngle', () => {
             coords,
             Array.from({ length: 20 }, (_, i) => 200 + (i / 19) * 90)
           );
-          expect(tall.elevationRange).toBe(900);
-          expect(shallow.elevationRange).toBe(90);
+          expect(tall.elevationRange).toBeCloseTo(864, 6);
+          expect(shallow.elevationRange).toBeCloseTo(86.4, 6);
           expect(tall.camera.zoom).toBe(shallow.camera.zoom);
           expect(tall.camera.zoom).toBe(calculateFlatCamera(coords).zoom);
         });
@@ -574,7 +574,7 @@ describe('cameraAngle', () => {
 
       describe('bearing normalisation', () => {
         vaultIt('returns bearing in 0-360 range', () => {
-          const coords = line(10, 45, 10.1, 45.1, 20);
+          const coords = line(10, 45, 10.005, 45.005, 20);
           const altitude = Array.from({ length: 20 }, (_, i) => 200 + (i / 19) * 500);
           const result = calculateTerrainCamera(coords, altitude);
           expect(result.camera.bearing).toBeGreaterThanOrEqual(0);
@@ -584,7 +584,7 @@ describe('cameraAngle', () => {
 
       describe('robustness', () => {
         vaultIt('handles NaN values in altitude array', () => {
-          const coords = line(10, 45, 11, 46, 10);
+          const coords = line(10, 45, 10.01, 45.01, 10);
           const altitude = [500, NaN, 600, NaN, 800, 900, NaN, 1200, 1500, 2000];
           const result = calculateTerrainCamera(coords, altitude);
           // Should still work with valid points
@@ -599,8 +599,10 @@ describe('cameraAngle', () => {
         // [gain, distance, expected, why]
         const cases: [number, number, boolean, string][] = [
           [17, 4600, false, 'flat city walk'],
-          [147, 12600, true, 'mountain route'],
+          [400, 12600, true, 'mountain route'],
           [25, 20000, false, 'high-altitude plateau, low gain/km'],
+          [100, 10000, false, '10 m/km is under the 25 m/km floor'],
+          [300, 10000, true, '30 m/km at any distance'],
           [15, 500, false, 'very low gain (<30m)'],
           [50, 800, true, 'short but steep'],
           [40, 50000, false, 'long flat, 0.8 m/km'],
@@ -679,15 +681,19 @@ describe('cameraAngle', () => {
       const ramp = (range: number) => coords.map((_, i) => (i / (coords.length - 1)) * range);
       const override = { center: [1, 2] as [number, number], zoom: 12, bearing: 10, pitch: 40 };
 
-      it('shows 3D from the altitude range when the gain prefilter would veto it', () => {
-        // 100 m gain over 40 km is 2.5 m/km, under the prefilter, with a 60 m range
+      it('shows 3D from the altitude relief when the gain prefilter would veto it', () => {
+        // 100 m gain over 40 km is 2.5 m/km, under the prefilter, with a 60 m relief over 1 km
         const gain = 100;
         const distance = 40000;
         expect(isLikelyInterestingTerrain(gain, distance)).toBe(false);
+        const short = Array.from({ length: 20 }, (_, i): [number, number] => [
+          8.5,
+          47.4 + i * 0.0005,
+        ]);
         const v = resolveTerrain3D({
           mode: 'smart',
-          coordinates: coords,
-          altitude: ramp(60),
+          coordinates: short,
+          altitude: short.map((_, i) => (i / 19) * 60),
           gain,
           distance,
           override: null,
@@ -698,7 +704,7 @@ describe('cameraAngle', () => {
 
       it('stays flat when the prefilter passes but the altitude range is under the floor', () => {
         const gain = 80;
-        const distance = 20000;
+        const distance = 2000;
         expect(isLikelyInterestingTerrain(gain, distance)).toBe(true);
         const v = resolveTerrain3D({
           mode: 'smart',
@@ -749,11 +755,79 @@ describe('cameraAngle', () => {
           altitude: undefined,
           override: null,
         };
-        expect(resolveTerrain3D({ ...base, gain: 200, distance: 20000 }).show3D).toBe(true);
+        expect(resolveTerrain3D({ ...base, gain: 300, distance: 10000 }).show3D).toBe(true);
+        expect(resolveTerrain3D({ ...base, gain: 100, distance: 10000 }).show3D).toBe(false);
         expect(resolveTerrain3D({ ...base, gain: 10, distance: 20000 }).show3D).toBe(false);
-        expect(resolveTerrain3D({ ...base, gain: 200, distance: 20000, altitude: [] }).show3D).toBe(
+        expect(resolveTerrain3D({ ...base, gain: 300, distance: 10000, altitude: [] }).show3D).toBe(
           true
         );
+      });
+
+      describe('relief against the extent of the route', () => {
+        /** A straight north-south route of the given ground length, altitude climbing end to end. */
+        function route(lengthM: number, reliefM: number, mutate?: (alt: number[]) => void) {
+          const n = 50;
+          const coordinates = Array.from({ length: n }, (_, i): [number, number] => [
+            8.5,
+            47.4 + ((i / (n - 1)) * lengthM) / 111320,
+          ]);
+          const altitude = coordinates.map((_, i) => (i / (n - 1)) * reliefM);
+          mutate?.(altitude);
+          return { coordinates, altitude };
+        }
+        const smart = (r: { coordinates: [number, number][]; altitude: number[] }) =>
+          resolveTerrain3D({ mode: 'smart', ...r, gain: 0, distance: 0, override: null }).show3D;
+
+        it.each([
+          [47, 2300, false, '47 m over 2.3 km is a ratio of .020'],
+          [260, 4900, true, 'relief of .053 of the extent'],
+          [431, 10900, false, '.039 is under the cut'],
+          [20, 100, false, 'under the 30 m floor whatever the ratio'],
+          [600, 5000, true, 'a mountain'],
+        ])('%s m over %s m: 3D is %s (%s)', (relief, length, expected) => {
+          expect(smart(route(length, relief))).toBe(expected);
+        });
+
+        it('one spiked sample does not flip a flat route', () => {
+          const r = route(4000, 15, (alt) => {
+            alt[10] += 200;
+          });
+          expect(smart(r)).toBe(false);
+        });
+
+        it('a route of 260 m raw range whose percentile relief is 32 m over 4.5 km stays flat', () => {
+          const r = route(4500, 32, (alt) => {
+            alt[3] -= 114;
+            alt[40] += 114;
+          });
+          expect(smart(r)).toBe(false);
+        });
+
+        it('always draws 3D on a flat route', () => {
+          const r = route(2300, 47);
+          const v = resolveTerrain3D({
+            mode: 'always',
+            ...r,
+            gain: 0,
+            distance: 0,
+            override: null,
+          });
+          expect(v.show3D).toBe(true);
+        });
+      });
+
+      it('without altitude the gain per kilometre applies at any distance', () => {
+        const base = {
+          mode: 'smart' as const,
+          coordinates: [],
+          altitude: undefined,
+          override: null,
+        };
+        expect(resolveTerrain3D({ ...base, gain: 100, distance: 10000 }).show3D).toBe(false);
+        expect(resolveTerrain3D({ ...base, gain: 300, distance: 10000 }).show3D).toBe(true);
+        expect(resolveTerrain3D({ ...base, gain: 40, distance: 1000 }).show3D).toBe(true);
+        expect(resolveTerrain3D({ ...base, gain: 40, distance: 800 }).show3D).toBe(true);
+        expect(resolveTerrain3D({ ...base, gain: 40, distance: 2000 }).show3D).toBe(false);
       });
 
       it('off is flat and always is 3D, whatever the data says', () => {
@@ -803,13 +877,13 @@ describe('smart3DHint', () => {
    * height the rule itself tests, so the copy and the rule cannot drift apart.
    */
 
-  /** A straight 2 km track whose altitude climbs `relief` metres end to end. */
+  /** A straight track whose altitude climbs `relief` metres end to end. */
 
   describe('the smart 3D threshold', () => {
     it('turns 3D on at the quoted height and leaves it off just below', () => {
       const at = track(SMART_3D_MIN_RELIEF_M);
       const below = track(SMART_3D_MIN_RELIEF_M - 1);
-      const base = { mode: 'smart' as const, gain: 0, distance: 2000, override: null };
+      const base = { mode: 'smart' as const, gain: 0, distance: 200, override: null };
 
       expect(resolveTerrain3D({ ...base, ...at }).show3D).toBe(true);
       expect(resolveTerrain3D({ ...base, ...below }).show3D).toBe(false);
@@ -819,10 +893,10 @@ describe('smart3DHint', () => {
       const base = { mode: 'smart' as const, coordinates: [], altitude: undefined, override: null };
 
       expect(
-        resolveTerrain3D({ ...base, gain: SMART_3D_MIN_RELIEF_M, distance: 2000 }).show3D
+        resolveTerrain3D({ ...base, gain: SMART_3D_MIN_RELIEF_M, distance: 1000 }).show3D
       ).toBe(true);
       expect(
-        resolveTerrain3D({ ...base, gain: SMART_3D_MIN_RELIEF_M - 1, distance: 2000 }).show3D
+        resolveTerrain3D({ ...base, gain: SMART_3D_MIN_RELIEF_M - 1, distance: 1000 }).show3D
       ).toBe(false);
     });
   });
@@ -851,12 +925,13 @@ describe('smart3DHint', () => {
 
   describe('the smart 3D hint string', () => {
     vaultIt.each(SUPPORTED_LOCALES.map((l) => [l]))(
-      'exists in %s and takes the height',
+      'exists in %s and takes the height and the proportion',
       (locale) => {
         const settings = (
           resolvedLocale(locale) as unknown as Record<string, Record<string, string>>
         ).settings;
         expect(settings.terrain3DSmartHint).toContain('{{height}}');
+        expect(settings.terrain3DSmartHint).toContain('{{parts}}');
       }
     );
   });

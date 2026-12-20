@@ -184,7 +184,7 @@ describeWithChromium('the filter in a list toolbar', () => {
 
       await connect.evaluate(typeInto(text));
       const narrowed = `${matching} of ${total}`;
-      await connect.until(`${countText} === ${JSON.stringify(narrowed)}`, TIMEOUT_MS);
+      await connect.until(`${countText} === ${JSON.stringify(narrowed)}`);
       await connect.until(`location.hash.includes('q=${encodeURIComponent(text)}')`);
       const left = await connect.evaluate<number>(rowCount(rows));
       expect(left).toBeGreaterThan(0);
@@ -224,7 +224,7 @@ describeWithChromium('the filter in a list toolbar', () => {
         TIMEOUT_MS
       );
       await connect.evaluate(typeInto('zzzz'));
-      await connect.until(`${countText} === '0 of ${ROUTE_NAMES.length}'`, TIMEOUT_MS);
+      await connect.until(`${countText} === '0 of ${ROUTE_NAMES.length}'`);
       expect(await connect.evaluate<number>(rowCount('#routes-list tbody tr[data-row]'))).toBe(0);
       expect(
         await connect.evaluate(`document.querySelector('[data-kit=list-filter] button') !== null`)

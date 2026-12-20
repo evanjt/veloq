@@ -60,6 +60,7 @@ mod migration_stream_exact_codec;
 mod migration_import_entry_facts;
 mod migration_import_scan;
 mod migration_library_id;
+mod migration_pace_history_activity;
 mod migration_pack_state;
 mod migration_remote_spent;
 mod migration_ride_original_lost;
@@ -128,6 +129,12 @@ mod migration_drop_rank_record_flag;
 
 mod migration_push_runs_posted_entry;
 
+mod migration_garmin_checks;
+
+mod migration_activity_terrain_pose;
+
+mod migration_push_claims;
+
 mod migration_saved_views;
 
 mod migration_activity_lines;
@@ -166,6 +173,7 @@ mod migration_garmin_recordings_to_uploads;
 mod migration_intervals_link_holders;
 
 mod migration_library_sources;
+mod migration_measured_moving_time;
 
 mod migration_wellness_sources;
 

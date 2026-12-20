@@ -40,7 +40,7 @@ pub fn heatmap_tile_bytes(z: u8, x: u32, y: u32) -> Option<Vec<u8>> {
     count_on_request(|c| c.misses += 1);
     // A second ask for a tile being drawn waits for that draw and reads what
     // it wrote, rather than drawing the same tile again beside it.
-    let _flight = TileDraw::claim((z, x, y));
+    let _flight = TileDraw::claim((None, (z, x, y)));
     if let Some(drawn) = read_drawn_tile(base, z, x, y) {
         crate::persistence::deep_tiles::tile_read(base, on_request_zooms(), (z, x, y));
         return drawn;
@@ -78,7 +78,7 @@ pub(super) fn draw_tile_on_request(
     x: u32,
     y: u32,
 ) -> Option<Option<Vec<u8>>> {
-    let reaching = activities_reaching_tile(&source.bounds, &source.hidden, z, x, y);
+    let reaching = activities_reaching_tile(&source.bounds, &source.hidden, None, (z, x, y));
     count_on_request(|c| c.tracks_loaded += reaching.len());
     let tracks = if reaching.is_empty() {
         LoadedTracksById::new()
@@ -108,12 +108,13 @@ pub(super) fn draw_tile_on_request(
 
 /// The activities whose bounds can put ink in a tile: the tile is inside the
 /// box's tile range with the one-tile halo a point's stroke can bleed into.
+/// The hidden ones are left out, and with a `kept` set so is every activity
+/// not in it.
 pub(super) fn activities_reaching_tile(
     index: &rstar::RTree<crate::persistence::ActivityBoundsEntry>,
     hidden: &HashSet<String>,
-    z: u8,
-    x: u32,
-    y: u32,
+    kept: Option<&HashSet<String>>,
+    (z, x, y): TileKey,
 ) -> Vec<(String, Bounds)> {
     // The tile and every neighbour, which is the widest a reach can be, read
     // off the index; the exact reach is tested on what that returns.
@@ -125,6 +126,7 @@ pub(super) fn activities_reaching_tile(
     index
         .locate_in_envelope_intersecting(&around)
         .filter(|entry| !hidden.contains(&entry.activity_id))
+        .filter(|entry| kept.is_none_or(|kept| kept.contains(&entry.activity_id)))
         .filter(|entry| {
             let b = &entry.bounds;
             let reach = crate::heatmap::raster::reach_range_for_bounds(
@@ -216,18 +218,21 @@ pub(super) fn keep_tile_drawn_on_request(
     }
 }
 
-/// The deep tiles being drawn on request, one draw each.
-pub(super) static TILE_DRAWS: Mutex<BTreeSet<TileKey>> = Mutex::new(BTreeSet::new());
+/// A tile and the filter it is drawn under, `None` for the whole library.
+pub(super) type DrawKey = (Option<u64>, TileKey);
+
+/// The tiles being drawn on request, one draw each.
+pub(super) static TILE_DRAWS: Mutex<BTreeSet<DrawKey>> = Mutex::new(BTreeSet::new());
 
 /// Signalled when a draw in [`TILE_DRAWS`] ends.
 pub(super) static TILE_DRAW_ENDED: Condvar = Condvar::new();
 
 /// The one draw of a tile under way, held until it is written or given up.
-pub(super) struct TileDraw(TileKey);
+pub(super) struct TileDraw(DrawKey);
 
 impl TileDraw {
     /// Wait out a draw of `key` already under way, then take it.
-    fn claim(key: TileKey) -> Self {
+    pub(super) fn claim(key: DrawKey) -> Self {
         let held = TILE_DRAWS.lock_recover();
         let mut held = TILE_DRAW_ENDED
             .wait_while(held, |drawing| drawing.contains(&key))
@@ -249,7 +254,7 @@ impl Drop for TileDraw {
 #[doc(hidden)]
 #[derive(Debug, Default, Clone, Copy)]
 pub struct OnRequestCounts {
-    /// Asks for a deep tile the set did not hold.
+    /// Asks for a tile that was not held.
     pub misses: usize,
     /// Tiles drawn.
     pub draws: usize,

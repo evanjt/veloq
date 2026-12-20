@@ -4,7 +4,14 @@
  * other bound, never leaves 0 to maxIndex, and never moves against the step when the
  * range it was handed is already tighter than the gap.
  */
-import { stepTrimBound, trimMinGap } from '@/shared/math/trimRange';
+import {
+  RANGE_BAR_STEPS,
+  rangeMinGapSteps,
+  rangeStepToValue,
+  rangeValueToStep,
+  stepTrimBound,
+  trimMinGap,
+} from '@/shared/math/trimRange';
 
 describe('stepTrimBound', () => {
   it('moves the start by the step', () => {
@@ -75,5 +82,62 @@ describe('trimMinGap', () => {
 
   it('ignores a track that has not been measured yet', () => {
     expect(trimMinGap(100, 0, 28)).toBe(5);
+  });
+});
+
+describe('range bar scale', () => {
+  it('lets 10 to 15 be chosen on a 1 to 200 span across a 220 dp bar', () => {
+    const gap = rangeMinGapSteps(220);
+    const low = rangeValueToStep(10, 1, 200, 'log');
+    const high = rangeValueToStep(15, 1, 200, 'log');
+    expect(high - low).toBeGreaterThanOrEqual(gap);
+    expect(rangeStepToValue(low, 1, 200, 'log')).toBeCloseTo(10, 0);
+    expect(rangeStepToValue(high, 1, 200, 'log')).toBeCloseTo(15, 0);
+  });
+
+  it('cannot choose that range on the linear scale', () => {
+    const gap = rangeMinGapSteps(220);
+    const low = rangeValueToStep(10, 1, 200, 'linear');
+    const high = rangeValueToStep(15, 1, 200, 'linear');
+    expect(high - low).toBeLessThan(gap);
+  });
+
+  it.each(['linear', 'log'] as const)('returns the exact bounds at both ends, %s', (scale) => {
+    expect(rangeStepToValue(0, 1, 200, scale)).toBe(1);
+    expect(rangeStepToValue(RANGE_BAR_STEPS, 1, 200, scale)).toBe(200);
+    expect(rangeValueToStep(1, 1, 200, scale)).toBe(0);
+    expect(rangeValueToStep(200, 1, 200, scale)).toBe(RANGE_BAR_STEPS);
+  });
+
+  it('gives zero its own end step on a span starting at zero', () => {
+    expect(rangeValueToStep(0, 0, 200, 'log')).toBe(0);
+    expect(rangeStepToValue(0, 0, 200, 'log')).toBe(0);
+    const first = rangeStepToValue(1, 0, 200, 'log');
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(1);
+    expect(rangeStepToValue(RANGE_BAR_STEPS, 0, 200, 'log')).toBe(200);
+    expect(rangeValueToStep(10, 0, 200, 'log')).toBeGreaterThan(1);
+  });
+
+  it('rises with every step on a span starting at zero', () => {
+    let previous = -1;
+    for (let step = 0; step <= RANGE_BAR_STEPS; step += 1) {
+      const value = rangeStepToValue(step, 0, 200, 'log');
+      expect(value).toBeGreaterThan(previous);
+      previous = value;
+    }
+  });
+
+  it('maps a span of one value to the first step', () => {
+    expect(rangeValueToStep(5, 5, 5, 'log')).toBe(0);
+    expect(rangeValueToStep(5, 5, 5, 'linear')).toBe(0);
+    expect(rangeStepToValue(0, 5, 5, 'log')).toBe(5);
+  });
+
+  it('round-trips a step through its value', () => {
+    for (const step of [1, 137, 500, 999]) {
+      expect(rangeValueToStep(rangeStepToValue(step, 0, 200, 'log'), 0, 200, 'log')).toBe(step);
+      expect(rangeValueToStep(rangeStepToValue(step, 3, 200, 'log'), 3, 200, 'log')).toBe(step);
+    }
   });
 });

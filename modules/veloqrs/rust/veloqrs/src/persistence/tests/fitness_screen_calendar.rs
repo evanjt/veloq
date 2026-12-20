@@ -712,6 +712,44 @@ fn no_stored_athlete_answers_the_default_window() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_library_with_no_account_draws_every_week_it_holds_a_row_in() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    store_held_rows(&mut engine, &[("a", "2026-02-02"), ("b", "2026-12-01")]);
+    let windows = FfiFitnessScreenWindows {
+        heatmap_first_day: "2025-12-22".into(),
+        heatmap_last_day: "2026-12-19".into(),
+        ..windows()
+    };
+
+    let data = fitness_screen_data(&engine.db, "2026-12-19", &[], &windows).unwrap();
+
+    assert_eq!(data.calendar_first_day, "2026-02-02");
+    let held: Vec<_> = data.heatmap.iter().map(|d| d.date.as_str()).collect();
+    assert!(held.contains(&"2026-02-02") && held.contains(&"2026-12-01"));
+    assert_eq!(data.calendar_older_owed, 0);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_held_row_older_than_the_cap_is_not_drawn() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    store_held_rows(&mut engine, &[("a", "2025-06-02"), ("b", "2026-12-01")]);
+    let windows = FfiFitnessScreenWindows {
+        heatmap_first_day: "2025-12-22".into(),
+        heatmap_last_day: "2026-12-19".into(),
+        ..windows()
+    };
+
+    let data = fitness_screen_data(&engine.db, "2026-12-19", &[], &windows).unwrap();
+
+    assert_eq!(
+        data.calendar_first_day, "2026-09-14",
+        "the default window, since the row before the cap is not read"
+    );
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_widened_ask_grows_the_span_and_the_older_rows_leave_the_count() {
     let mut engine = signed_in("2026-07-20");
     let census = weekly_census(&mut engine, "2025-11-03");
@@ -730,14 +768,17 @@ fn a_widened_ask_grows_the_span_and_the_older_rows_leave_the_count() {
 }
 
 #[test]
-fn older_rows_downloaded_are_not_owed() {
+fn older_rows_downloaded_are_drawn_and_not_owed() {
     let mut engine = signed_in("2026-07-20");
     let census = weekly_census(&mut engine, "2025-11-03");
     download(&mut engine, &census);
 
     let data = span_read(&engine);
 
-    assert_eq!(data.calendar_first_day, "2026-07-20");
+    assert_eq!(
+        data.calendar_first_day, "2025-11-03",
+        "a downloaded row older than the window is drawn"
+    );
     assert_eq!(data.calendar_older_owed, 0);
 }
 

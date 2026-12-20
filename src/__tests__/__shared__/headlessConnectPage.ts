@@ -98,11 +98,13 @@ export interface OpenOptions {
   hash?: string;
   /** Files of the page whose names match are not answered until `release` is called. */
   held?: RegExp;
+  /** Basemap paths whose names match are never answered, as a source that hangs. */
+  unanswered?: RegExp;
   /** JavaScript run in the page before any of its own scripts, after the scripted phone is in place. */
   before?: string;
 }
 
-/** The longest one `until` waits, whatever limit its caller names. */
+/** The longest one `until` waits, whatever limit its caller names; a bare `until` waits 10 s. */
 const MAX_WAIT_MS = 30_000;
 
 export interface ConnectBrowser {
@@ -200,6 +202,8 @@ export async function launchConnectBrowser(
     { pattern: RegExp; released: Promise<void>; release: () => void }
   >();
 
+  const unanswered = new Map<string, RegExp>();
+
   const record = (sessionId: string | undefined, text: string) =>
     pages.get(sessionId ?? '')?.push(text);
 
@@ -235,6 +239,7 @@ export async function launchConnectBrowser(
       ? url.pathname.slice('/connect/'.length)
       : null;
     if (url.origin === BASEMAP_ORIGIN) {
+      if (unanswered.get(sessionId ?? '')?.test(url.pathname)) return;
       // The basemap host allows any origin to read its tiles, glyphs and sprite.
       headers.push({ name: 'Access-Control-Allow-Origin', value: '*' });
       const path = url.pathname;
@@ -313,6 +318,7 @@ export async function launchConnectBrowser(
       const released = new Promise<void>((done) => {
         release = done;
       });
+      if (options?.unanswered) unanswered.set(sessionId, options.unanswered);
       if (options?.held) holds.set(sessionId, { pattern: options.held, released, release });
       const send = (method: string, params: Record<string, unknown> = {}) =>
         protocol.send(method, params, sessionId);

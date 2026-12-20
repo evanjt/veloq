@@ -801,6 +801,21 @@ describe('mapSurface', () => {
           });
         });
 
+        describe('a page built from bounds', () => {
+          it('opens at the asked bearing and pitch', () => {
+            const html = buildMapSurfaceHtml(
+              surfaceConfig({
+                bounds: { sw: [7, 46], ne: [8, 47] },
+                bearing: 126,
+                pitch: 40,
+              })
+            );
+            expect(html).toContain(
+              'options.fitBoundsOptions = { padding: _fitPadding, bearing: 126, pitch: 40 };'
+            );
+          });
+        });
+
         describe('the saved regional camera', () => {
           const STORAGE_KEY = '@map_camera_state';
 
@@ -1846,6 +1861,39 @@ describe('mapSurface', () => {
       it('animates a bounds camera for the given duration', () => {
         expect(buildSetCameraScript({ bounds }, 300)).toContain(
           'duration: (window._veloqReduceMotion ? 0 : 300)'
+        );
+      });
+
+      it('keeps bearing and pitch in a bounds camera', () => {
+        const flat = buildSetCameraScript({ bounds, bearing: 126, pitch: 55 });
+        expect(flat).toContain('bearing: 126');
+        expect(flat).toContain('pitch: 55');
+        const padded = buildSetCameraScript({ bounds, bearing: 126, pitch: 55, padCamera: true });
+        expect(padded).toMatch(/_veloqFitInset\([^\n]*bearing: 126/);
+        expect(padded).toContain('jumpTo({ pitch: 55 })');
+      });
+
+      it('leaves bearing and pitch out of a bounds camera that names none', () => {
+        const script = buildSetCameraScript({ bounds });
+        expect(script).not.toContain('bearing');
+        expect(script).not.toContain('pitch');
+      });
+
+      it('points the refit subject at a centre camera, so a shared map does not refit the last one', () => {
+        const withSubject = buildSetCameraScript({
+          center: [1, 2],
+          zoom: 5,
+          subjectBounds: bounds,
+        });
+        expect(withSubject).toContain('window._routeBounds = [[10,20],[11,21]]');
+        expect(buildSetCameraScript({ center: [1, 2], zoom: 5 })).toContain(
+          'window._routeBounds = null'
+        );
+      });
+
+      it('sets the subject on a bounds camera that is not padded', () => {
+        expect(buildSetCameraScript({ bounds })).toContain(
+          'window._routeBounds = [[10,20],[11,21]]'
         );
       });
 

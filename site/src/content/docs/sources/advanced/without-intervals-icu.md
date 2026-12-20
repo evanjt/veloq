@@ -36,6 +36,12 @@ You do not need an intervals.icu account to use Veloq. The library is on the pho
 
 The table is read from the code when this site is built.
 
+## Garmin and intervals.icu together
+
+Both can be connected at once, from the first screen with **{{label login.startBoth}}** or later from the Garmin connector. The Garmin key is added beside the intervals.icu sign-in and never replaces it, so by data kind:
+
+With both connected, the intervals.icu push is the alert, and the Garmin pull fills in activities that have not arrived yet. The first screen lists what each start brings, so the comparison is read from the same table the Sources page reads.
+
 ## What it means
 
 - **Pages.** Only the two intervals.icu sign-ins have a site of their own to send you to. A Garmin key, files and the demo have none.

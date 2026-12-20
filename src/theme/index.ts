@@ -38,6 +38,7 @@ export {
   insightToneColor,
   recording,
   contributionRamp,
+  contributionTint,
   bodyDiagram,
   shaderWarmup,
   ink,

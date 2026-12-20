@@ -1478,7 +1478,7 @@ function record(over: Partial<GalleryRecord>): GalleryRecord {
     variant: 'open',
     theme: 'light',
     scale: 1,
-    locale: 'en',
+    locale: 'en-AU',
     source: 'src/shared/ui/KennelLatch.tsx',
     ...over,
   };

@@ -2,14 +2,14 @@
  * Map visualization delegates.
  *
  * Spatial queries and bounding-box/viewport helpers backed by the Rust R-tree
- * index. Date inputs are converted to Unix seconds before crossing the FFI.
+ * index. Times in a filter are Unix seconds.
  */
 
 import type {
   FfiActivitiesUnderPoint,
   FfiMapContextLayers,
+  FfiMapFilter,
   FfiMapScreenData,
-  MapDistanceBand,
 } from '../generated/veloqrs';
 import type { DelegateHost } from './host';
 
@@ -23,35 +23,15 @@ import type { DelegateHost } from './host';
  */
 export function getMapScreenData(
   host: DelegateHost,
-  startDate: Date,
-  endDate: Date,
-  sportTypesArray: string[],
-  distanceBand: MapDistanceBand,
-  isMetric: boolean,
+  filter: FfiMapFilter,
   routeLines: boolean,
   sections: boolean,
-  nameNeedle: string,
   heldRouteLines?: number,
   heldSections?: number
 ): FfiMapScreenData | undefined {
   if (!host.ready) return undefined;
-  const startTs = startDate.getTime() / 1000;
-  const endTs = endDate.getTime() / 1000;
   return host.timed('getMapScreenData', () =>
-    host.engine
-      .maps()
-      .getScreenData(
-        startTs,
-        endTs,
-        sportTypesArray,
-        distanceBand,
-        isMetric,
-        routeLines,
-        sections,
-        nameNeedle,
-        heldRouteLines,
-        heldSections
-      )
+    host.engine.maps().getScreenData(filter, routeLines, sections, heldRouteLines, heldSections)
   );
 }
 

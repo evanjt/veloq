@@ -11,6 +11,7 @@ import {
   deleteSupersededTerrainPreviews,
   reconcileTerrainOrder,
   deleteTerrainPreviewsForActivity,
+  getTerrainPreviewPose,
 } from '@/features/maps/lib/storage/terrainPreviewCache';
 import { excludeFromBackup } from '@/shared/native/backupExclusion';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -1467,6 +1468,64 @@ describe('terrainPreviewCache.renderKey', () => {
 
       expect(hasTerrainPreview('a1', 'light', FLAT)).toBe(true);
       expect(hasTerrainPreview('a1', 'light', DRAPED)).toBe(false);
+    });
+
+    it('keeps the angle a drape was drawn at across a re-init', async () => {
+      await saveTerrainPreview('a1', 'light', DRAPED, 'drapedbytes', {
+        pose: { bearing: 96, pitch: 35 },
+      });
+
+      await initTerrainPreviewCache();
+
+      expect(getTerrainPreviewPose('a1', 'light', DRAPED)).toEqual({ bearing: 96, pitch: 35 });
+    });
+
+    it('has no angle for a render saved without one', async () => {
+      await saveTerrainPreview('a1', 'light', DRAPED, 'drapedbytes');
+
+      expect(getTerrainPreviewPose('a1', 'light', DRAPED)).toBeNull();
+    });
+
+    it('drops the angle with its key when the activity is cleared', async () => {
+      await saveTerrainPreview('a1', 'light', DRAPED, 'drapedbytes', {
+        pose: { bearing: 96, pitch: 35 },
+      });
+      await saveTerrainPreview('a2', 'light', DRAPED, 'other', {
+        pose: { bearing: 10, pitch: 50 },
+      });
+
+      await deleteTerrainPreviewsForActivity('a1');
+      await initTerrainPreviewCache();
+
+      expect(getTerrainPreviewPose('a1', 'light', DRAPED)).toBeNull();
+      expect(getTerrainPreviewPose('a2', 'light', DRAPED)).toEqual({ bearing: 10, pitch: 50 });
+    });
+
+    it('drops the angle with its key when the one render is deleted', async () => {
+      await saveTerrainPreview('a1', 'light', DRAPED, 'drapedbytes', {
+        pose: { bearing: 96, pitch: 35 },
+      });
+
+      await deleteTerrainPreview('a1', 'light', DRAPED);
+      await saveTerrainPreview('a1', 'light', DRAPED, 'again');
+
+      expect(getTerrainPreviewPose('a1', 'light', DRAPED)).toBeNull();
+    });
+
+    it('replaces the angle when the render is drawn again', async () => {
+      await saveTerrainPreview('a1', 'light', DRAPED, 'one', { pose: { bearing: 96, pitch: 35 } });
+      await saveTerrainPreview('a1', 'light', DRAPED, 'two', { pose: { bearing: 20, pitch: 60 } });
+
+      expect(getTerrainPreviewPose('a1', 'light', DRAPED)).toEqual({ bearing: 20, pitch: 60 });
+    });
+
+    it('drops every angle with the cache', async () => {
+      await saveTerrainPreview('a1', 'light', DRAPED, 'one', { pose: { bearing: 96, pitch: 35 } });
+
+      await clearTerrainPreviews();
+      await initTerrainPreviewCache();
+
+      expect(getTerrainPreviewPose('a1', 'light', DRAPED)).toBeNull();
     });
 
     it('drops the index entry before it awaits the file removal', async () => {

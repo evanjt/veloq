@@ -21,25 +21,16 @@ import { FLOW_FITNESS_RANGE } from '@/shared/debug/flowTiming';
 import { FitnessChartCard } from '@/features/fitness/components/sections/FitnessChartCard';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 import { WellnessTrendsCard } from '@/features/fitness';
-import { ActivityHeatmap, SeasonComparison, WeeklySummary } from '@/features/stats';
+import { ActivityHeatmap, FTPTrendChart, SeasonComparison, WeeklySummary } from '@/features/stats';
 import { Card } from '@/shared/ui';
-import {
-  typography,
-  colorWithOpacity,
-  colourTokens,
-  opacity,
-  sportFamilyColours,
-  spacing,
-} from '@/theme';
+import { typography, colorWithOpacity, colourTokens, opacity, spacing } from '@/theme';
 import { WithScreenRead } from '../__shared__/withScreenRead';
 import { Rect } from '@shopify/react-native-skia';
 import { FitnessChart } from '@/features/fitness/components/FitnessChart';
 import { FormZoneChart } from '@/features/fitness/components/FormZoneChart';
-import { ActivityDotsChart } from '@/features/fitness/components/ActivityDotsChart';
 import type { EftpChange } from '@/features/fitness/lib/eftpChanges';
-import { ChartBar } from '@/shared/charts/ChartMarks';
 import { formatShortDate } from '@/shared/format/format';
-import type { DayActivity } from '@/features/activity/light';
+import { formatLocalDate } from '@/shared/time/localDay';
 import { layoutViews } from '../__shared__/layoutViews';
 import { openLayoutSheet } from '@/shared/app/layoutSheet';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -276,6 +267,7 @@ jest.mock('@/features/stats', () =>
         ),
         WeeklySummary: () => <View testID="weekly-summary" />,
         SeasonComparison: () => <View testID="season-comparison" />,
+        PeriodDayBar: () => <View testID="time-range" />,
         useCalendarPartlyDownloaded: () => false,
       };
     },
@@ -285,6 +277,10 @@ jest.mock('@/features/stats', () =>
         ActivityHeatmap: () => <View testID="activity-heatmap" />,
         WeeklySummary: () => <View testID="weekly-summary" />,
         SeasonComparison: () => <View testID="season-comparison" />,
+        PeriodDayBar: (props: object) => {
+          const { PeriodPicker } = require('@/shared/ui');
+          return <PeriodPicker testID="fitness-range" {...props} />;
+        },
         useCalendarPartlyDownloaded: () => false,
       };
     },
@@ -300,18 +296,6 @@ jest.mock('@/features/stats', () =>
       }),
     }),
   ])
-);
-
-jest.mock('@/features/fitness/hooks/useDailyActivityLoads', () =>
-  require('../__shared__/moduleVariants').variants(
-    '@/features/fitness/hooks/useDailyActivityLoads',
-    [
-      () => ({
-        useDailyActivityLoads: () => [],
-      }),
-      () => jest.requireActual('@/features/fitness/hooks/useDailyActivityLoads'),
-    ]
-  )
 );
 
 jest.mock('@/shared/native/useRangeCoverage', () =>
@@ -495,7 +479,6 @@ jest.mock('@/features/fitness', () =>
             },
             wellness: [],
             activities: [],
-            dailyLoads: [],
             eftpChanges: [],
             isLoading: false,
             isFetching: false,
@@ -557,7 +540,6 @@ jest.mock('@/features/fitness', () =>
             },
             wellness: [],
             activities: [],
-            dailyLoads: [],
             eftpChanges: [],
             isLoading: false,
             isFetching: false,
@@ -629,7 +611,6 @@ jest.mock('@/features/fitness', () =>
             },
             wellness: undefined,
             activities: [],
-            dailyLoads: [],
             eftpChanges: [],
             isLoading: false,
             isFetching: false,
@@ -646,7 +627,7 @@ jest.mock('@/features/fitness', () =>
             changeTimeRange: jest.fn(),
             sharedSelectedIdx: { value: -1 },
             chartInteracting: false,
-            selectedDate: null,
+            selectedDate: mockSelectedDate.current,
             selectedValues: null,
             handleInteractionChange: jest.fn(),
             handleDateSelect: jest.fn(),
@@ -678,7 +659,6 @@ jest.mock('@/features/fitness/components', () =>
     () => ({
       FitnessChart: () => null,
       FormZoneChart: () => null,
-      ActivityDotsChart: () => null,
     }),
   ])
 );
@@ -920,6 +900,8 @@ const mockCardProps: unknown[] = [];
 
 const mockWellnessCardProps: unknown[] = [];
 
+const mockSelectedDate: { current: string | null } = { current: null };
+
 function runFramesFitnessWellnessReadFailure() {
   const frames: FrameRequestCallback[] = [];
   const request = jest.spyOn(global, 'requestAnimationFrame').mockImplementation((callback) => {
@@ -1047,7 +1029,6 @@ describe('fitnessRangeReads', () => {
     useVariant('@expo/vector-icons/MaterialCommunityIcons', 0);
     useVariant('@/features/wellness', 0);
     useVariant('@/features/stats', 0);
-    useVariant('@/features/fitness/hooks/useDailyActivityLoads', 0);
     useVariant('@/shared/native/useRangeCoverage', 0);
     useVariant('@/features/fitness/components/sections', 0);
     useVariant('@/features/fitness/components/BestEffortsHeaderButton', 0);
@@ -1112,6 +1093,130 @@ describe('fitnessRangeReads', () => {
   });
 });
 
+describe('fitnessDayGrid', () => {
+  beforeAll(async () => {
+    useVariant('veloqrs', 0);
+    useVariant('@/shared/native/engine', 0);
+    useVariant('@/shared/native/useSyncStatus', 0);
+    useVariant('react-native-iap', 0);
+    useVariant('@/shared/debug/tabSwitchTiming', 0);
+    useVariant('@/shared/debug/renderTimer', 0);
+    useVariant('expo-router', 0);
+    useVariant('react-native-gesture-handler', 0);
+    useVariant('react-native-safe-area-context', 0);
+    useVariant('@/shared/app/TopSafeAreaContext', 0);
+    useVariant('@/shared/ui/withScreenBoundary', 0);
+    useVariant('@/shared/app/useRevealChart', 0);
+    useVariant('@expo/vector-icons/MaterialCommunityIcons', 0);
+    useVariant('@/features/wellness', 0);
+    useVariant('@/features/stats', 0);
+    useVariant('@/shared/native/useRangeCoverage', 0);
+    useVariant('@/features/fitness/components/sections', 1);
+    useVariant('@/features/fitness/components/BestEffortsHeaderButton', 0);
+    useVariant('react-i18next', 0);
+    useVariant('@/shared/ui', 0);
+    useVariant('@/shared/app', 0);
+    useVariant('@/features/fitness', 0);
+    useVariant('@/features/fitness/hooks/useZoneDistribution', 1);
+    useVariant('@/features/fitness/components', 0);
+    useVariant('@/features/fitness/components/sections/FitnessChartCard', 0);
+    useVariant('@/shared/native/syncRefresh', 0);
+    await initialiseI18n();
+  });
+
+  /**
+   * Scenario: the Fitness page pins the period bar over its charts, and the
+   * chart card drew a day strip of its own under the plot.
+   *
+   * Expected behaviour: the year's day grid sits in the pinned bar, the card has
+   * no strip, and a day selected on the grid is the day the charts read.
+   */
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    listeners.clear();
+    (getEngine as jest.MockedFunction<typeof getEngine>).mockReturnValue({
+      ...engineFitness,
+      getWellnessDays: jest.fn(() => ({
+        days: [],
+        coverage: RangeCoverage.Loaded,
+        formAsPercent: false,
+        formZoneEdges: [],
+      })),
+      getWellnessSource: jest.fn(() => undefined),
+    } as unknown as ReturnType<typeof getEngine>);
+  });
+
+  it('pins the day grid, and a day selected on it reaches the fitness chart', async () => {
+    const dayClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await render(
+      <QueryClientProvider client={dayClient}>
+        <FitnessScreen />
+      </QueryClientProvider>
+    );
+    const page = () => within(screen.getByTestId('tab-page-fitness'));
+    // A memo component's instance carries the component inside it as its type.
+    const chartDay = () => page().UNSAFE_getByType(FitnessChart.type).props.selectedDate;
+    await waitFor(() => expect(page().getByTestId('fitness-form-zone-chart')).toBeTruthy());
+
+    expect(pinnedOn('fitness').ids).toContain('fitness-range-grid');
+    expect(page().queryByTestId('fitness-activity-dots')).toBeNull();
+    expect(chartDay()).toBeNull();
+
+    await fireEvent(page().getByTestId('fitness-range-days'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'activate' },
+    });
+
+    expect(chartDay()).toBe(formatLocalDate(new Date()));
+    expect(page().getByTestId('fitness-range-day-line')).toBeTruthy();
+
+    await fireEvent.press(page().getByTestId('fitness-range-day-clear'));
+    expect(chartDay()).toBeNull();
+    expect(page().getByTestId('fitness-range-1m')).toBeTruthy();
+    dayClient.clear();
+  });
+
+  it('pins the day grid above the sport row on Performance and on Trends', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await render(
+      <QueryClientProvider client={client}>
+        <FitnessScreen />
+      </QueryClientProvider>
+    );
+
+    for (const place of ['performance', 'trends']) {
+      await fireEvent.press(await screen.findByTestId(`tab-${place}`));
+      const ids = pinnedOn(place).ids;
+      const grid = ids.indexOf('fitness-range-grid');
+      const sport = ids.findIndex((id) => id.startsWith('fitness-sport-toggle'));
+      expect(grid).toBeGreaterThanOrEqual(0);
+      expect(sport).toBeGreaterThan(grid);
+    }
+    client.clear();
+  });
+
+  it('reaches the eFTP trend with a day selected on the Trends grid', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await render(
+      <QueryClientProvider client={client}>
+        <FitnessScreen />
+      </QueryClientProvider>
+    );
+    await fireEvent.press(await screen.findByTestId('tab-trends'));
+    const trends = within(screen.getByTestId('tab-page-trends'));
+    await waitFor(() => expect(trends.getByTestId('fitness-section-trends')).toBeTruthy());
+    const eftpDay = () => trends.UNSAFE_getByType(FTPTrendChart).props.selectedDate;
+    expect(eftpDay()).toBeNull();
+
+    await fireEvent(trends.getByTestId('fitness-range-days'), 'accessibilityAction', {
+      nativeEvent: { actionName: 'activate' },
+    });
+
+    expect(eftpDay()).toBe(formatLocalDate(new Date()));
+    client.clear();
+  });
+});
+
 describe('fitnessBestEffortsTrophy', () => {
   beforeAll(async () => {
     useVariant('@/shared/debug/tabSwitchTiming', 0);
@@ -1132,7 +1237,6 @@ describe('fitnessBestEffortsTrophy', () => {
     useVariant('@/shared/app/TopSafeAreaContext', 0);
     useVariant('@expo/vector-icons/MaterialCommunityIcons', 0);
     useVariant('@/features/fitness/hooks/useZoneDistribution', 1);
-    useVariant('@/features/fitness/hooks/useDailyActivityLoads', 0);
     useVariant('@/shared/native/useRangeCoverage', 0);
     useVariant('@/features/fitness/components/sections', 2);
     useVariant('@/features/fitness/components/BestEffortsHeaderButton', 1);
@@ -1161,7 +1265,7 @@ describe('fitnessBestEffortsTrophy', () => {
     await mountScreenFitnessScreenReads();
 
     expect(screen.getAllByTestId('fitness-best-efforts-button').length).toBeGreaterThan(0);
-    expect(screen.queryAllByTestId('fitness-best-efforts-shine')).toHaveLength(shines);
+    expect(screen.queryAllByTestId('fitness-best-efforts-trophy')).toHaveLength(shines);
   });
 
   it('carries the jobs mark at the far right of the title bar, after the best-efforts button', async () => {
@@ -1197,7 +1301,6 @@ describe('fitnessFormZones', () => {
     useVariant('@expo/vector-icons/MaterialCommunityIcons', 1);
     useVariant('@/features/wellness', 1);
     useVariant('@/features/stats', 1);
-    useVariant('@/features/fitness/hooks/useDailyActivityLoads', 1);
     useVariant('@/shared/native/useRangeCoverage', 1);
     useVariant('@/features/fitness/components/sections', 1);
     useVariant('@/features/fitness/components/BestEffortsHeaderButton', 1);
@@ -1283,7 +1386,6 @@ vaultDescribe('fitness', () => {
     useVariant('@expo/vector-icons/MaterialCommunityIcons', 1);
     useVariant('@/features/wellness', 2);
     useVariant('@/features/stats', 2);
-    useVariant('@/features/fitness/hooks/useDailyActivityLoads', 1);
     useVariant('@/shared/native/useRangeCoverage', 1);
     useVariant('@/features/fitness/components/sections', 1);
     useVariant('@/features/fitness/components/BestEffortsHeaderButton', 1);
@@ -1317,7 +1419,6 @@ vaultDescribe('fitness', () => {
       useVariant('@/shared/app/TopSafeAreaContext', 1);
       useVariant('@expo/vector-icons/MaterialCommunityIcons', 1);
       useVariant('@/features/fitness/hooks/useZoneDistribution', 0);
-      useVariant('@/features/fitness/hooks/useDailyActivityLoads', 1);
       useVariant('@/shared/native/useRangeCoverage', 1);
       useVariant('@/features/fitness/components/sections', 1);
       useVariant('@/features/fitness/components/BestEffortsHeaderButton', 1);
@@ -1517,7 +1618,6 @@ vaultDescribe('fitness', () => {
       useVariant('@/shared/app/TopSafeAreaContext', 1);
       useVariant('@expo/vector-icons/MaterialCommunityIcons', 1);
       useVariant('@/features/fitness/hooks/useZoneDistribution', 0);
-      useVariant('@/features/fitness/hooks/useDailyActivityLoads', 1);
       useVariant('@/shared/native/useRangeCoverage', 1);
       useVariant('@/features/fitness/components/sections', 1);
       useVariant('@/features/fitness/components/BestEffortsHeaderButton', 1);
@@ -1681,7 +1781,6 @@ vaultDescribe('fitness', () => {
       useVariant('@/shared/app/TopSafeAreaContext', 0);
       useVariant('@expo/vector-icons/MaterialCommunityIcons', 0);
       useVariant('@/features/fitness/hooks/useZoneDistribution', 1);
-      useVariant('@/features/fitness/hooks/useDailyActivityLoads', 0);
       useVariant('@/shared/native/useRangeCoverage', 0);
       useVariant('@/features/fitness/components/sections', 2);
       useVariant('@/features/fitness/components/BestEffortsHeaderButton', 0);
@@ -1796,7 +1895,6 @@ vaultDescribe('fitness', () => {
       useVariant('@/shared/app/TopSafeAreaContext', 1);
       useVariant('@expo/vector-icons/MaterialCommunityIcons', 1);
       useVariant('@/features/fitness/hooks/useZoneDistribution', 0);
-      useVariant('@/features/fitness/hooks/useDailyActivityLoads', 1);
       useVariant('@/shared/native/useRangeCoverage', 1);
       useVariant('@/features/fitness/components/sections', 1);
       useVariant('@/features/fitness/components/BestEffortsHeaderButton', 1);
@@ -1817,6 +1915,7 @@ vaultDescribe('fitness', () => {
       mockRefetch.mockClear();
       mockCardProps.length = 0;
       mockWellnessCardProps.length = 0;
+      mockSelectedDate.current = null;
     });
 
     describe('fitness tab with the wellness read failing', () => {
@@ -1859,6 +1958,36 @@ vaultDescribe('fitness', () => {
       });
     });
 
+    describe('the day held on the fitness tab', () => {
+      it('reaches the wellness trends card with the handlers that set it', async () => {
+        mockSelectedDate.current = '2026-04-02';
+        const frames = runFramesFitnessWellnessReadFailure();
+        try {
+          await render(
+            <SafeAreaProvider
+              initialMetrics={{
+                frame: { x: 0, y: 0, width: 390, height: 844 },
+                insets: { top: 0, right: 0, bottom: 0, left: 0 },
+              }}
+            >
+              <FitnessScreen />
+            </SafeAreaProvider>
+          );
+          await frames.flush();
+
+          expect(mockWellnessCardProps.at(-1)).toEqual(
+            expect.objectContaining({
+              selectedDate: '2026-04-02',
+              onDateSelect: expect.any(Function),
+              onInteractionChange: expect.any(Function),
+            })
+          );
+        } finally {
+          frames.restore();
+        }
+      });
+    });
+
     describe('fitness chart card with the wellness read failing', () => {
       function renderFailedCard(onRetry: () => void, readError: unknown = mockError) {
         return render(
@@ -1866,8 +1995,6 @@ vaultDescribe('fitness', () => {
             timeRange="1m"
             wellness={[]}
             wellnessCoverage={RangeCoverage.NotFetched}
-            loadDots={[]}
-            dailyLoads={[]}
             eftpChanges={[]}
             selectedDate={null}
             sharedSelectedIdx={{ value: -1 } as never}
@@ -1922,7 +2049,6 @@ vaultDescribe('fitnessCardTitles', () => {
     useVariant('@expo/vector-icons/MaterialCommunityIcons', 0);
     useVariant('@/features/wellness', 3);
     useVariant('@/features/stats', 1);
-    useVariant('@/features/fitness/hooks/useDailyActivityLoads', 1);
     useVariant('@/shared/native/useRangeCoverage', 1);
     useVariant('@/features/fitness/components/sections', 1);
     useVariant('@/features/fitness/components/BestEffortsHeaderButton', 1);
@@ -2010,7 +2136,6 @@ vaultDescribe('fitnessCardLanes', () => {
     useVariant('@expo/vector-icons/MaterialCommunityIcons', 1);
     useVariant('@/features/wellness', 4);
     useVariant('@/features/stats', 1);
-    useVariant('@/features/fitness/hooks/useDailyActivityLoads', 1);
     useVariant('@/shared/native/useRangeCoverage', 1);
     useVariant('@/features/fitness/components/sections', 1);
     useVariant('@/features/fitness/components/BestEffortsHeaderButton', 1);
@@ -2025,18 +2150,16 @@ vaultDescribe('fitnessCardLanes', () => {
   });
 
   /**
-   * Scenario: the Fitness card stacks the fitness and fatigue plot, the days
-   * trained strip and the form plot on one date axis. Each lane named its marks
+   * Scenario: the Fitness card stacks the fitness and fatigue plot and
+   * the form plot on one date axis. Each lane named its marks
    * apart from them: a legend of line switches under the plot, a five-dot zone
-   * legend whose dots did not match the bands, a date axis under the top lane
-   * only, and day strips stacked by sport name with the first one drawn on top.
+   * legend whose dots did not match the bands, and a date axis under the top
+   * lane only.
    *
    * Expected behaviour: the readout is the legend, each value keyed and itself
    * the switch for its line, and the eFTP mark is keyed only on a day it marks; the
    * form zones are named inside their bands and washed at the tint step; the
-   * dates run once, under the form lane; a day stacks its families in their
-   * fixed order from the bottom, in the family colours, and a day with no load
-   * draws as an outline.
+   * dates run once, under the form lane.
    */
 
   // The engine's edges between form zones, which it sends with every wellness read.
@@ -2157,60 +2280,6 @@ vaultDescribe('fitnessCardLanes', () => {
       const axis = tree.getByTestId('form-chart-date-axis');
       expect(within(axis).getByText(formatShortDate('2026-04-01'))).toBeTruthy();
       expect(within(axis).getByText(formatShortDate('2026-04-03'))).toBeTruthy();
-    });
-  });
-
-  describe('the days trained lane', () => {
-    const activity = (id: string, type: string, day: string, load = 0): DayActivity =>
-      ({
-        id,
-        name: id,
-        type,
-        load,
-        startDateLocal: `${day}T07:00:00`,
-        movingTime: 3600,
-        distance: 0,
-      }) as DayActivity;
-    const WELLNESS = [
-      { id: '2026-04-01', ctl: 40, atl: 50 },
-      { id: '2026-04-02', ctl: 41, atl: 49 },
-    ] as WellnessData[];
-
-    it.each([
-      [false, 'light'],
-      [true, 'dark'],
-    ] as const)(
-      'stacks ride under strength in the family colours (dark %s)',
-      async (dark, theme) => {
-        mockDark = dark;
-        const activities = [
-          activity('gym', 'WeightTraining', '2026-04-01', 30),
-          activity('ride', 'Ride', '2026-04-01', 60),
-        ];
-        const tree = await render(<ActivityDotsChart data={WELLNESS} activities={activities} />);
-        await layoutViews(tree, 300, 32);
-
-        const bars = tree.UNSAFE_queryAllByType(ChartBar).map((b) => b.props);
-        const ride = bars.find((b) => b.color === sportFamilyColours[theme].Ride[0]);
-        const strength = bars.find((b) => b.color === sportFamilyColours[theme].Strength[0]);
-        expect(ride).toBeDefined();
-        expect(strength).toBeDefined();
-        // y grows downwards: the bottom portion has the larger top.
-        expect(Math.min(ride!.from, ride!.to)).toBeGreaterThan(
-          Math.max(strength!.from, strength!.to)
-        );
-        expect(tree.getByTestId('fitness-strip-key-Ride')).toBeTruthy();
-      }
-    );
-
-    it('draws a day trained without load as an outline', async () => {
-      const activities = [activity('walk', 'Walk', '2026-04-02')];
-      const tree = await render(<ActivityDotsChart data={WELLNESS} activities={activities} />);
-      await layoutViews(tree, 300, 32);
-
-      const bars = tree.UNSAFE_queryAllByType(ChartBar).map((b) => b.props);
-      expect(bars).toHaveLength(1);
-      expect(bars[0].outline).toBe(true);
     });
   });
 });

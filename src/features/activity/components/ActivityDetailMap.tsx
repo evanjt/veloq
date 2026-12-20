@@ -18,6 +18,7 @@ import {
   focusFitInset,
   type MapSideCover,
   lngLatFromLatLngPoint,
+  calculateTerrainCamera,
   resolveTerrain3D,
   selectionCameraSpec,
   submitSectionCreation,
@@ -216,19 +217,28 @@ export function ActivityDetailMap({ activityId: id }: ActivityDetailMapProps) {
     [activity?.id, onCameraCapture, undoCameraCapture, t]
   );
   const terrain3DMode = activity ? terrain3DModeFor(getTerrain3DMode, activity) : 'off';
-  const { camera: saved3DCamera, pinned: saved3DCameraPinned } = useMemo(() => {
-    if (!activity?.id || terrain3DMode === 'off') return { camera: null, pinned: false };
+  const {
+    camera: saved3DCamera,
+    pinned: saved3DCameraPinned,
+    manualCamera: manual3DCamera,
+  } = useMemo(() => {
+    if (!activity?.id) return { camera: null, pinned: false, manualCamera: null };
+    const lngLat = previewCoordinates.map((c): [number, number] => [c.longitude, c.latitude]);
+    // A flat verdict still gives 3D turned on by hand a camera fitted to the route.
+    const manualCamera =
+      lngLat.length >= 2 ? calculateTerrainCamera(lngLat, previewAltitude).camera : null;
+    if (terrain3DMode === 'off') return { camera: null, pinned: false, manualCamera };
     const verdict = resolveTerrain3D({
       mode: terrain3DMode,
-      coordinates: previewCoordinates.map((c): [number, number] => [c.longitude, c.latitude]),
+      coordinates: lngLat,
       altitude: previewAltitude,
       gain: activity.elevationGain,
       distance: activity.distance,
       override: getActivityCamera(activity.id) ?? null,
     });
     return verdict.show3D
-      ? { camera: verdict.camera, pinned: verdict.pinned }
-      : { camera: null, pinned: false };
+      ? { camera: verdict.camera, pinned: verdict.pinned, manualCamera }
+      : { camera: null, pinned: false, manualCamera };
   }, [activity, terrain3DMode, previewCoordinates, previewAltitude, getActivityCamera]);
 
   // The tool's progress belongs to the map; the tool itself is the stop store's.
@@ -296,6 +306,7 @@ export function ActivityDetailMap({ activityId: id }: ActivityDetailMapProps) {
             onCameraCapture={handleCameraCapture}
             initial3DCamera={saved3DCamera}
             initial3DCameraPinned={saved3DCameraPinned}
+            manual3DCamera={manual3DCamera}
             creationMode={creationMode}
             creationState={creationState}
             creationError={creationError}

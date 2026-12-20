@@ -679,6 +679,7 @@ fn sync_profile(engine: &mut PersistentEngine) {
                 resting_hr: Some(47.0),
                 weight: None,
                 sleep_secs: Some(crate::WholeNumber(26_100)),
+                steps: None,
             }],
         )
         .unwrap();
@@ -1537,13 +1538,6 @@ const ALLOWED: &[Allowed] = &[
     ("settings", "updated_at", STORED_HERE),
     (
         "settings",
-        "value",
-        "the best-efforts seen-state holds a tied climbing figure under the ride that was \
-         stored first, and a restore stores every ride before it judges, so it names another \
-         holder of the same figure",
-    ),
-    (
-        "settings",
         ROWS,
         "the export privacy home, which no backup carries because it says where the athlete \
          lives: the restored library holds the marker that one was chosen in its place",
@@ -1735,12 +1729,20 @@ const DERIVED_EXEMPT: &[(&str, &str)] = &[
         "holds a fault of the last sync, which a clean sync clears",
     ),
     (
+        "activity_terrain_pose",
+        "chosen when an activity's 3D picture is first drawn, which a library build never does",
+    ),
+    (
         "activity_held_back",
         "holds the stub activities upstream answers empty, which this library has none of",
     ),
     (
         "garmin_link_unresolved",
         "holds Garmin activities that match more than one ride, which this library has none of",
+    ),
+    (
+        "garmin_checks",
+        "a log of the background Garmin checks on this install",
     ),
     (
         "job_attempts",
@@ -1757,6 +1759,14 @@ const DERIVED_EXEMPT: &[(&str, &str)] = &[
     (
         "overlap_cache",
         "a pairwise cache the detector fills only while it works",
+    ),
+    (
+        "push_announced",
+        "the entries put in the tray on this install",
+    ),
+    (
+        "push_claims",
+        "the claims of entries posted on this install",
     ),
     ("push_runs", "a log of native push runs on this install"),
     (

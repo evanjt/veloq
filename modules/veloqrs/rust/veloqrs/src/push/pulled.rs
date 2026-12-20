@@ -8,7 +8,10 @@
 //! the ride is announced once whichever route reaches the phone first: the
 //! record of one row of the ride stops the other.
 
-use super::{PushRunOutcome, activity_notification_entry, fallback_entry, handler_gate, runs};
+use super::claims::ClaimPath;
+use super::{
+    Entry, PushRunOutcome, activity_notification_entry, fallback_entry, handler_gate, runs,
+};
 use crate::persistence::SourceKind;
 use crate::persistence::library::capabilities::{
     FfiAvailability, FfiDataKind, library_capabilities,
@@ -21,7 +24,7 @@ use std::thread::JoinHandle;
 /// How old a ride may be, from its start, and still be announced when the pull
 /// stores it. The backfill and the first window reach back months: those rides
 /// are history, not news.
-const ANNOUNCE_WITHIN: Duration = Duration::hours(48);
+pub(crate) const ANNOUNCE_WITHIN: Duration = Duration::hours(48);
 
 /// Whether a ride that started at `start_gmt` (Garmin's `YYYY-MM-DD HH:MM:SS`
 /// in UTC) is recent enough to announce at `now`. A start that cannot be read
@@ -30,6 +33,16 @@ pub(crate) fn is_recent(start_gmt: Option<&str>, now: DateTime<Utc>) -> bool {
     start_gmt
         .and_then(|t| NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M:%S").ok())
         .is_some_and(|start| is_news(start.and_utc(), now))
+}
+
+/// Whether a ride whose detail names `start_local` is recent enough to announce
+/// at `now`. The start is intervals.icu's local wall-clock time, read as UTC the
+/// way the ladder dates a ride, so it is off by the athlete's UTC offset. A start
+/// that cannot be read is not announced.
+pub(crate) fn is_recent_local(start_local: Option<&str>, now: DateTime<Utc>) -> bool {
+    crate::net::sync::start_date_to_timestamp(start_local)
+        .and_then(|at| DateTime::from_timestamp(at, 0))
+        .is_some_and(|start| is_news(start, now))
 }
 
 fn is_news(start: DateTime<Utc>, now: DateTime<Utc>) -> bool {
@@ -59,7 +72,7 @@ pub(crate) fn announce_read_ride(
     std::thread::Builder::new()
         .name("veloq-announce".to_string())
         .spawn(move || {
-            super::ready_stored_ride(install, &key);
+            let settled = super::ready_stored_ride(install, &key);
             let name = crate::persistence::read_pool::with_read_conn(|conn| {
                 conn.query_row(
                     "SELECT name FROM activity_metrics WHERE activity_id = ?1",
@@ -69,7 +82,15 @@ pub(crate) fn announce_read_ride(
                 .ok()
             })
             .flatten();
-            announce_pulled_ride(install, &key, name.as_deref().unwrap_or_default());
+            announce_pulled_ride(
+                install,
+                &key,
+                name.as_deref().unwrap_or_default(),
+                Arrival {
+                    path: ClaimPath::HealthRead,
+                    settled,
+                },
+            );
         })
         .map_err(|e| log::warn!("[push] no thread to announce a ride: {e}"))
         .ok()
@@ -86,10 +107,18 @@ fn library_notifies() -> bool {
         .any(|c| c.kind == FfiDataKind::LocalNotify && c.availability == FfiAvailability::Supplied)
 }
 
-/// Announce the stored ride `key`, once. Returns whether an entry was
-/// put forward for the app to post: false when notifications are off, or when
-/// a run for any row of this ride already put an entry in the tray.
-pub(crate) fn announce_pulled_ride(install: u64, key: &str, name: &str) -> bool {
+/// How a pulled ride reached the library, for the record of what its entry
+/// claims.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Arrival {
+    pub path: ClaimPath,
+    /// Whether its route settled before the ladder read, `None` when nothing
+    /// was waited on.
+    pub settled: Option<bool>,
+}
+
+/// Whether the athlete's notification preferences let an entry post at all.
+pub(crate) fn notifications_on() -> bool {
     let row = crate::persistence::read_pool::with_read_conn(|conn| {
         crate::persistence::settings::setting_from(
             conn,
@@ -99,22 +128,49 @@ pub(crate) fn announce_pulled_ride(install: u64, key: &str, name: &str) -> bool 
         .flatten()
     })
     .flatten();
-    let Some((announce_prs, announce_milestones)) = handler_gate(row.as_deref()) else {
+    handler_gate(row.as_deref()).is_some()
+}
+
+/// Announce the stored ride `key`, once. Returns whether an entry was
+/// put forward for the app to post: false when notifications are off, or when
+/// a run for any row of this ride already put an entry in the tray.
+pub(crate) fn announce_pulled_ride(install: u64, key: &str, name: &str, arrival: Arrival) -> bool {
+    let row = crate::persistence::read_pool::with_read_conn(|conn| {
+        crate::persistence::settings::setting_from(
+            conn,
+            crate::persistence::settings::settings_keys::NOTIFICATION_PREFERENCES,
+        )
+        .ok()
+        .flatten()
+    })
+    .flatten();
+    let Some(gate) = handler_gate(row.as_deref()) else {
         return false;
     };
-    let (outcome, entry, detail) =
-        match activity_notification_entry(key, name, announce_prs, announce_milestones) {
-            Ok(Ok(entry)) => (PushRunOutcome::Posted, entry, None),
-            Ok(Err(outcome)) => (outcome, fallback_entry(Some(name)), None),
-            Err(e) => (PushRunOutcome::Failed, fallback_entry(Some(name)), Some(e)),
-        };
+    let (outcome, mut entry, detail) = match activity_notification_entry(key, name, &gate) {
+        Ok(Ok(entry)) => (PushRunOutcome::Posted, entry, None),
+        Ok(Err(quiet)) => (
+            quiet.outcome,
+            Entry {
+                claim: *quiet.claim,
+                ..fallback_entry(Some(name))
+            },
+            None,
+        ),
+        Err(e) => (PushRunOutcome::Failed, fallback_entry(Some(name)), Some(e)),
+    };
+    entry.claim.settled = arrival.settled;
     let posts = runs::settle_for(
         install,
         key,
         outcome,
         detail.as_deref(),
-        &entry.title,
-        &entry.body,
+        &runs::Posted {
+            title: &entry.title,
+            body: &entry.body,
+            path: arrival.path,
+            claim: &entry.claim,
+        },
     ) == runs::Placement::Post;
     if posts {
         // Recorded owed until the app confirms it presented the entry: a
@@ -136,7 +192,20 @@ pub(crate) fn announce_pulled_ride(install: u64, key: &str, name: &str) -> bool 
 /// stays owed until `confirm_pulled_ride_posted`, so one the app failed to
 /// present is presented again. Called at registration.
 pub(crate) fn present_owed_rides() {
-    for key in runs::owed_rides(crate::persistence::engine_install()) {
+    let row = crate::persistence::read_pool::with_read_conn(|conn| {
+        crate::persistence::settings::setting_from(
+            conn,
+            crate::persistence::settings::settings_keys::NOTIFICATION_PREFERENCES,
+        )
+        .ok()
+        .flatten()
+    })
+    .flatten();
+    if handler_gate(row.as_deref()).is_none() {
+        return;
+    }
+    let oldest = Utc::now().timestamp() - ANNOUNCE_WITHIN.num_seconds();
+    for key in runs::owed_rides_since(crate::persistence::engine_install(), oldest) {
         crate::observer::notify(crate::observer::Announcement::BodyStored {
             kind: RIDE_NOTIFICATION.to_string(),
             activity_id: key,
@@ -190,6 +259,11 @@ pub(crate) const RIDE_NOTIFICATION: &str = "ride_notification";
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const PULLED: Arrival = Arrival {
+        path: ClaimPath::GarminPull,
+        settled: Some(true),
+    };
     use crate::test_globals::serial_global_state;
 
     const KEY: &str = "src-garmin-7001";
@@ -251,7 +325,7 @@ mod tests {
 
     fn webhook_for(id: &str) -> Option<serde_json::Value> {
         crate::net::sync::clear_test_credentials();
-        super::super::activity_push_json(id, "i1")
+        super::super::activity_push_json(id, "i1", None)
             .expect("an answer")
             .map(|json| serde_json::from_str(&json).expect("json"))
     }
@@ -263,7 +337,7 @@ mod tests {
         let _tmp = engine_with(r#"{"enabled":true}"#);
         let install = crate::persistence::engine_install();
 
-        assert!(announce_pulled_ride(install, KEY, "Morning Ride"));
+        assert!(announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
         assert_eq!(posted_runs(KEY), 1);
     }
 
@@ -273,8 +347,8 @@ mod tests {
         let _tmp = engine_with(r#"{"enabled":true}"#);
         let install = crate::persistence::engine_install();
 
-        assert!(announce_pulled_ride(install, KEY, "Morning Ride"));
-        assert!(!announce_pulled_ride(install, KEY, "Morning Ride"));
+        assert!(announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
+        assert!(!announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
         assert_eq!(posted_runs(KEY), 1);
     }
 
@@ -289,7 +363,7 @@ mod tests {
             None,
             "nothing is recorded before the announcement"
         );
-        assert!(announce_pulled_ride(install, KEY, "Morning Ride"));
+        assert!(announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
 
         let entry = recorded_entry(KEY).expect("the recorded entry");
         assert!(!entry.title.is_empty());
@@ -304,7 +378,7 @@ mod tests {
         crate::observer::set_observer(Some(crate::observer::recorder::Recorder::new()));
         store_stub("i900", "7001");
 
-        assert!(announce_pulled_ride(install, KEY, "Morning Ride"));
+        assert!(announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
         let entry = recorded_entry(KEY).expect("the recorded entry");
         confirm_pulled_ride_posted(install, KEY, &entry.title, &entry.body);
         let answer = webhook_for("i900").expect("the push is answered");
@@ -322,7 +396,7 @@ mod tests {
         crate::observer::set_observer(Some(crate::observer::recorder::Recorder::new()));
         store_stub("i900", "7001");
 
-        assert!(announce_pulled_ride(install, KEY, "Morning Ride"));
+        assert!(announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
         let answer = webhook_for("i900").expect("the push is answered");
 
         assert_eq!(answer.get("repeat"), None, "{answer}");
@@ -338,7 +412,7 @@ mod tests {
         let first = crate::observer::recorder::Recorder::new();
         crate::observer::set_observer(Some(first.clone()));
 
-        assert!(announce_pulled_ride(install, KEY, "Morning Ride"));
+        assert!(announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
         crate::observer::set_observer(None);
 
         let second = crate::observer::recorder::Recorder::new();
@@ -360,12 +434,63 @@ mod tests {
     }
 
     #[test]
+    fn an_owed_ride_is_not_presented_once_the_switch_is_off() {
+        let _guard = serial_global_state();
+        let _tmp = engine_with(r#"{"enabled":true}"#);
+        let install = crate::persistence::engine_install();
+        crate::observer::set_observer(None);
+        assert!(announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
+        crate::persistence::with_persistent_engine(|engine| {
+            engine
+                .set_setting(
+                    crate::persistence::settings::settings_keys::NOTIFICATION_PREFERENCES,
+                    r#"{"enabled":false}"#,
+                )
+                .expect("the preferences");
+        })
+        .expect("the engine");
+
+        let recorder = crate::observer::recorder::Recorder::new();
+        crate::observer::set_observer(Some(recorder.clone()));
+        crate::push::present_owed_rides();
+
+        assert!(recorder.events().is_empty(), "{:?}", recorder.events());
+        crate::observer::set_observer(None);
+    }
+
+    #[test]
+    fn an_owed_ride_older_than_news_is_not_presented() {
+        let _guard = serial_global_state();
+        let _tmp = engine_with(r#"{"enabled":true}"#);
+        let install = crate::persistence::engine_install();
+        crate::observer::set_observer(None);
+        assert!(announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
+        crate::persistence::with_persistent_engine(|engine| {
+            engine
+                .db
+                .execute(
+                    "UPDATE push_runs SET ts = ts - 1209600 WHERE activity_id = ?1",
+                    [KEY],
+                )
+                .expect("age the row");
+        })
+        .expect("the engine");
+
+        let recorder = crate::observer::recorder::Recorder::new();
+        crate::observer::set_observer(Some(recorder.clone()));
+        crate::push::present_owed_rides();
+
+        assert!(recorder.events().is_empty(), "{:?}", recorder.events());
+        crate::observer::set_observer(None);
+    }
+
+    #[test]
     fn confirming_records_the_text_the_app_presented() {
         let _guard = serial_global_state();
         let _tmp = engine_with(r#"{"enabled":true}"#);
         let install = crate::persistence::engine_install();
 
-        assert!(announce_pulled_ride(install, KEY, "Morning Ride"));
+        assert!(announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
         confirm_pulled_ride_posted(install, KEY, "Shown title", "Shown body");
 
         assert_eq!(
@@ -387,7 +512,7 @@ mod tests {
         crate::observer::set_observer(None);
         store_stub("i900", "7001");
 
-        announce_pulled_ride(install, KEY, "Morning Ride");
+        announce_pulled_ride(install, KEY, "Morning Ride", PULLED);
         let answer = webhook_for("i900").expect("the push is answered");
 
         assert_eq!(answer.get("repeat"), None, "{answer}");
@@ -402,7 +527,7 @@ mod tests {
         let install = crate::persistence::engine_install();
         crate::observer::set_observer(None);
 
-        announce_pulled_ride(install, KEY, "Morning Ride");
+        announce_pulled_ride(install, KEY, "Morning Ride", PULLED);
         let recorder = crate::observer::recorder::Recorder::new();
         crate::observer::set_observer(Some(recorder.clone()));
         crate::push::present_owed_rides();
@@ -432,8 +557,14 @@ mod tests {
 
         let answer = webhook_for("i900").expect("the push is answered");
         assert_eq!(answer.get("repeat"), None, "{answer}");
+        runs::confirm_push_posted(
+            install,
+            "i900",
+            answer["title"].as_str().expect("a title"),
+            answer["body"].as_str().expect("a body"),
+        );
 
-        assert!(!announce_pulled_ride(install, KEY, "Morning Ride"));
+        assert!(!announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
         assert_eq!(posted_runs(KEY), 0);
     }
 
@@ -460,11 +591,57 @@ mod tests {
             super::super::Entry {
                 title: "Route PR".into(),
                 body: "Hill".into(),
+                ..Default::default()
             },
+            ClaimPath::of_webhook(),
         );
         assert!(!json.contains("repeat"), "{json}");
 
-        assert!(!announce_pulled_ride(install, KEY, "Morning Ride"));
+        assert!(!announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
+    }
+
+    /// Scenario: a webhook announced the ride under the intervals.icu id
+    /// while nothing held it. The pull then stored the original, which took
+    /// the id and absorbed the stub, so nothing is stored under the id any
+    /// more.
+    ///
+    /// Expected behaviour: the run under the id counts as an announcement of
+    /// the row that now holds it, so the pull announces nothing.
+    #[test]
+    fn a_webhook_announced_before_the_original_took_its_id_leaves_the_pull_nothing() {
+        let _guard = serial_global_state();
+        let _tmp = engine_with(r#"{"enabled":true}"#);
+        let install = crate::persistence::engine_install();
+        let placement = runs::settle_for(
+            install,
+            "i900",
+            PushRunOutcome::Posted,
+            None,
+            &runs::Posted {
+                title: "Route PR",
+                body: "Hill",
+                path: ClaimPath::of_webhook(),
+                claim: &crate::push::claims::Claim::default(),
+            },
+        );
+        assert_eq!(placement, runs::Placement::Post);
+        runs::confirm_push_posted(install, "i900", "Route PR", "Hill");
+        hold_garmin_original();
+        crate::persistence::with_persistent_engine(|engine| {
+            engine
+                .db
+                .execute(
+                    "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, 0, '{}')",
+                    [KEY],
+                )
+                .expect("the original");
+            crate::persistence::ride_sources::link_intervals(&engine.db, KEY, "i900", 1)
+                .expect("the link");
+        })
+        .expect("the engine");
+
+        assert!(!announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
+        assert_eq!(posted_runs(KEY), 0);
     }
 
     #[test]
@@ -475,11 +652,12 @@ mod tests {
         let install = crate::persistence::engine_install();
         store_stub("i900", "7001");
 
-        assert!(announce_pulled_ride(install, KEY, "Morning Ride"));
+        assert!(announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
         assert!(announce_pulled_ride(
             install,
             "src-garmin-7002",
-            "Evening Ride"
+            "Evening Ride",
+            PULLED
         ));
     }
 
@@ -490,7 +668,7 @@ mod tests {
         let _tmp = engine_with(r#"{"enabled":false}"#);
         let install = crate::persistence::engine_install();
 
-        assert!(!announce_pulled_ride(install, KEY, "Morning Ride"));
+        assert!(!announce_pulled_ride(install, KEY, "Morning Ride", PULLED));
         assert_eq!(posted_runs(KEY), 0);
     }
 

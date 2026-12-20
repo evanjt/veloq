@@ -202,23 +202,39 @@ pub(super) fn period_comparisons(
     (week_over_week, week_against_chronic)
 }
 
-/// How many sections hold a recent record, per sport, from the sport of each
-/// row the recent-record loop found. The workout list is capped at five rows,
-/// so the count is read from here and never from it.
+/// How many sections hold a recent record, per sport, from the
+/// (section, sport) pairs the recent-record loop found. The workout list is
+/// capped at five rows, so the count is read from here and never from it.
+///
+/// A sport is counted as the sections list counts it: by its family, with a
+/// section once however many sports of the family it holds a record in. Every
+/// sport of a family present is keyed, so a workout in any of them finds it.
 pub(super) fn recent_pr_counts<'a>(
-    sports: impl IntoIterator<Item = &'a str>,
+    held: impl IntoIterator<Item = (&'a str, &'a str)>,
 ) -> Vec<crate::FfiSportPrCount> {
-    let mut counts: Vec<crate::FfiSportPrCount> = Vec::new();
-    for sport in sports {
-        match counts.iter_mut().find(|c| c.sport_type == sport) {
-            Some(held) => held.count += 1,
-            None => counts.push(crate::FfiSportPrCount {
-                sport_type: sport.to_string(),
-                count: 1,
-            }),
+    let held: Vec<(&str, &str)> = held.into_iter().collect();
+    let mut keys: Vec<&str> = Vec::new();
+    for (_, sport) in &held {
+        for member in crate::sport::family_of(sport) {
+            if !keys.contains(&member) {
+                keys.push(member);
+            }
         }
     }
-    counts
+    keys.into_iter()
+        .filter_map(|key| {
+            let family = crate::sport::family_of(key);
+            let sections: std::collections::HashSet<&str> = held
+                .iter()
+                .filter(|(_, sport)| family.contains(sport))
+                .map(|(id, _)| *id)
+                .collect();
+            (!sections.is_empty()).then(|| crate::FfiSportPrCount {
+                sport_type: key.to_string(),
+                count: sections.len() as u32,
+            })
+        })
+        .collect()
 }
 
 pub(super) fn previous_week_end(

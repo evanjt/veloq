@@ -31,6 +31,8 @@ pub(super) fn routes_screen_data(
     let now_wall = sections::ranking::wall_now();
     let section_page = pooled_route_section_page(conn, &query, now_wall);
     let activity_count = activities::pooled::activity_count(conn).unwrap_or(0);
+    let (section_length_min_m, section_length_max_m) = section_length_bounds(conn);
+    let route_bounds = route_catalogue_bounds(conn, query.min_group_activity_count);
     let (group_empty_reason, section_empty_reason) =
         catalogue_empty_reasons(conn, query.min_group_activity_count);
     // The graveyard the retired screen lists, read once and shared by its two
@@ -53,6 +55,13 @@ pub(super) fn routes_screen_data(
         groups_hold: empty_reason::regroup_hold(conn, groups_dirty),
         filtered_group_count: group_page.filtered_count,
         filtered_section_count: section_page.filtered_count,
+        section_length_min_m,
+        section_length_max_m,
+        route_length_min_m: route_bounds.length_m.map(|(least, _)| least),
+        route_length_max_m: route_bounds.length_m.map(|(_, most)| most),
+        route_usual_time_min_s: route_bounds.usual_time_s.map(|(least, _)| least),
+        route_usual_time_max_s: route_bounds.usual_time_s.map(|(_, most)| most),
+        route_sport_families: route_bounds.families,
         unaccepted_auto_count: section_page.unaccepted_auto_count,
         accepted_auto_count: section_page.accepted_auto_count,
         custom_count: section_page.custom_count,
@@ -64,6 +73,239 @@ pub(super) fn routes_screen_data(
         }),
         group_empty_reason,
         section_empty_reason,
+    }
+}
+
+/// The shortest and longest section the list can show: every one not removed,
+/// whatever the sport, search or filters, so the range the athlete drags does
+/// not move as they drag it.
+fn section_length_bounds(conn: &Connection) -> (Option<f64>, Option<f64>) {
+    conn.query_row(
+        "SELECT MIN(distance_meters), MAX(distance_meters) FROM sections
+         WHERE COALESCE(disabled, 0) = 0 AND superseded_by IS NULL
+           AND distance_meters IS NOT NULL",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .unwrap_or((None, None))
+}
+
+/// What the route filters are drawn over: every route the minimum leaves,
+/// whatever the sport, search or filters, so a range the athlete drags does
+/// not move as they drag it.
+struct RouteBounds {
+    length_m: Option<(f64, f64)>,
+    usual_time_s: Option<(f64, f64)>,
+    families: Vec<crate::FfiSportFamily>,
+}
+
+/// The routes the minimum leaves, with each one's counted attempts: members
+/// that are not excluded from it and have a moving time. A route whose count
+/// was never stored is counted from its members. Answered in SQL so that no
+/// route or attempt row reaches Rust.
+const CATALOGUE_ATTEMPTS: &str = "
+    WITH routes AS (
+        SELECT id, representative_id FROM route_groups
+        WHERE COALESCE(activity_count,
+                       CASE WHEN json_valid(activity_ids)
+                            THEN json_array_length(activity_ids) END) >= ?1),
+    counted AS (
+        SELECT r.id AS route_id, m.sport_type, m.moving_time,
+               ROW_NUMBER() OVER (PARTITION BY r.id ORDER BY m.moving_time) AS place,
+               COUNT(*) OVER (PARTITION BY r.id) AS total
+        FROM routes r
+        JOIN route_groups g ON g.id = r.id AND json_valid(g.activity_ids)
+        JOIN json_each(g.activity_ids) j
+        JOIN activity_metrics m ON m.activity_id = j.value AND m.moving_time > 0
+        WHERE NOT EXISTS (SELECT 1 FROM activity_matches x
+                          WHERE x.route_id = r.id AND x.activity_id = j.value
+                            AND x.excluded = 1))";
+
+fn route_catalogue_bounds(conn: &Connection, min_group_activity_count: u32) -> RouteBounds {
+    let range = |sql: &str| -> Option<(f64, f64)> {
+        conn.query_row(sql, params![min_group_activity_count], |row| {
+            Ok((row.get::<_, Option<f64>>(0)?, row.get::<_, Option<f64>>(1)?))
+        })
+        .ok()
+        .and_then(|(least, most)| least.zip(most))
+    };
+    let length_m = range(
+        "WITH routes AS (
+            SELECT representative_id FROM route_groups
+            WHERE COALESCE(activity_count,
+                           CASE WHEN json_valid(activity_ids)
+                                THEN json_array_length(activity_ids) END) >= ?1)
+         SELECT MIN(m.distance), MAX(m.distance)
+         FROM routes r JOIN activity_metrics m ON m.activity_id = r.representative_id
+         WHERE m.distance > 0",
+    );
+    let usual_time_s = range(&format!(
+        "{CATALOGUE_ATTEMPTS},
+         usual AS (
+            SELECT AVG(moving_time) AS time FROM counted
+            WHERE place IN ((total + 1) / 2, (total + 2) / 2)
+            GROUP BY route_id)
+         SELECT MIN(time), MAX(time) FROM usual"
+    ));
+    let sports: Vec<String> = conn
+        .prepare(&format!(
+            "{CATALOGUE_ATTEMPTS} SELECT DISTINCT sport_type FROM counted"
+        ))
+        .and_then(|mut stmt| {
+            stmt.query_map(params![min_group_activity_count], |row| row.get(0))
+                .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    let families: std::collections::BTreeSet<usize> = sports
+        .iter()
+        .map(|sport| {
+            let family = crate::FfiSportFamily::of(sport);
+            crate::FfiSportFamily::ALL
+                .iter()
+                .position(|f| *f == family)
+                .unwrap_or(0)
+        })
+        .collect();
+    RouteBounds {
+        length_m,
+        usual_time_s,
+        families: families
+            .into_iter()
+            .map(|i| crate::FfiSportFamily::ALL[i])
+            .collect(),
+    }
+}
+
+/// The median moving time of the attempts in the chosen families, every family
+/// when none is chosen. `None` when none is in them.
+fn usual_time(
+    attempts: &[routes::pooled::RouteAttempt],
+    families: &[crate::FfiSportFamily],
+) -> Option<f64> {
+    let mut times: Vec<i64> = attempts
+        .iter()
+        .filter(|a| {
+            families.is_empty() || families.contains(&crate::FfiSportFamily::of(&a.sport_type))
+        })
+        .map(|a| a.moving_time)
+        .collect();
+    times.sort_unstable();
+    let mid = times.len() / 2;
+    match times.len() {
+        0 => None,
+        n if n % 2 == 1 => Some(times[mid] as f64),
+        _ => Some((times[mid - 1] + times[mid]) as f64 / 2.0),
+    }
+}
+
+/// Whether one attempt is in a chosen sport family and a chosen month, which
+/// is judged on the one attempt.
+fn attempt_matches(
+    attempt: &routes::pooled::RouteAttempt,
+    families: &[crate::FfiSportFamily],
+    months: &[u32],
+) -> bool {
+    use chrono::Datelike;
+    (families.is_empty() || families.contains(&crate::FfiSportFamily::of(&attempt.sport_type)))
+        && (months.is_empty()
+            || chrono::DateTime::from_timestamp(attempt.date, 0)
+                .is_some_and(|at| months.contains(&at.month())))
+}
+
+/// The families the route list is narrowed to: the filters' own, or the one
+/// sport the older single-sport query names.
+fn chosen_families(query: &crate::FfiRoutesScreenQuery) -> Vec<crate::FfiSportFamily> {
+    if !query.route_filters.sport_families.is_empty() {
+        return query.route_filters.sport_families.clone();
+    }
+    query
+        .group_sport_type
+        .as_deref()
+        .map(|sport| vec![crate::FfiSportFamily::of(sport)])
+        .unwrap_or_default()
+}
+
+/// Narrows the routes by length, distance away, usual time, sport families and
+/// months. The distance range does nothing while the athlete has no position.
+fn retain_in_route_ranges(
+    conn: &Connection,
+    groups: &mut Vec<GroupSummary>,
+    query: &crate::FfiRoutesScreenQuery,
+) {
+    let filters = &query.route_filters;
+    if !filters.narrows() {
+        return;
+    }
+    let within = |value: f64, least: Option<f64>, most: Option<f64>| {
+        least.is_none_or(|least| value >= least) && most.is_none_or(|most| value <= most)
+    };
+    groups.retain(|g| {
+        within(
+            g.distance_meters,
+            filters.min_length_m,
+            filters.max_length_m,
+        )
+    });
+    let located = query.user_lat.is_finite() && query.user_lng.is_finite();
+    if located && (filters.min_away_m.is_some() || filters.max_away_m.is_some()) {
+        let ids: Vec<&str> = groups
+            .iter()
+            .map(|g| g.representative_id.as_str())
+            .collect();
+        let starts = route_starts(conn, &ids);
+        groups.retain(|g| {
+            nearby_distance_meters(
+                starts.get(&g.representative_id).copied(),
+                g.bounds.as_ref(),
+                query.user_lat,
+                query.user_lng,
+            )
+            .is_some_and(|away| within(away, filters.min_away_m, filters.max_away_m))
+        });
+    }
+    let by_climb = filters.min_climb_m.is_some()
+        || filters.max_climb_m.is_some()
+        || filters.min_climb_per_km.is_some()
+        || filters.max_climb_per_km.is_some();
+    if by_climb {
+        let ids: Vec<&str> = groups
+            .iter()
+            .map(|g| g.representative_id.as_str())
+            .collect();
+        let climbs = routes::pooled::body_climbs(conn, &ids);
+        groups.retain(|g| {
+            let Some(&(climb, distance)) = climbs.get(&g.representative_id) else {
+                return false;
+            };
+            let per_km = distance
+                .filter(|metres| *metres >= 1_000.0)
+                .map(|metres| climb / (metres / 1_000.0));
+            within(climb, filters.min_climb_m, filters.max_climb_m)
+                && (filters.min_climb_per_km.is_none() && filters.max_climb_per_km.is_none()
+                    || per_km.is_some_and(|value| {
+                        within(value, filters.min_climb_per_km, filters.max_climb_per_km)
+                    }))
+        });
+    }
+    let families = chosen_families(query);
+    let by_attempt = !families.is_empty() || !filters.months.is_empty();
+    let by_time = filters.min_usual_time_s.is_some() || filters.max_usual_time_s.is_some();
+    if by_attempt || by_time {
+        let ids: Vec<&str> = groups.iter().map(|g| g.group_id.as_str()).collect();
+        let attempts = routes::pooled::route_attempts(conn, &ids);
+        groups.retain(|g| {
+            let Some(own) = attempts.get(&g.group_id) else {
+                return false;
+            };
+            (!by_attempt
+                || own
+                    .iter()
+                    .any(|a| attempt_matches(a, &families, &filters.months)))
+                && (!by_time
+                    || usual_time(own, &families).is_some_and(|time| {
+                        within(time, filters.min_usual_time_s, filters.max_usual_time_s)
+                    }))
+        });
     }
 }
 
@@ -129,7 +371,11 @@ pub(super) fn paged_group_page(
     // is walked.
     let (sort, descending) = query.group_order();
     let by_count = sort == crate::FfiGroupSort::Activities && descending;
-    if !by_count || !query.group_search.trim().is_empty() || query.group_sport_type.is_some() {
+    if !by_count
+        || !query.group_search.trim().is_empty()
+        || query.group_sport_type.is_some()
+        || query.route_filters.narrows()
+    {
         return None;
     }
     let sizes = routes::pooled::group_sizes(conn)?;
@@ -148,7 +394,7 @@ pub(super) fn paged_group_page(
     routes::pooled::name_groups(conn, &mut page);
     routes::pooled::fill_page_details(conn, &mut page);
     Some(PooledGroupPage {
-        groups: pooled_group_rows(conn, page, query.user_lat, query.user_lng),
+        groups: pooled_group_rows(conn, page, query),
         // The minimum is the list's total, so a list that takes no search and
         // no sport has its total and its shown count equal.
         total_count: filtered_count,
@@ -176,7 +422,9 @@ pub(super) fn walked_group_page(
     let reads_names = !group_needle.is_empty() || matches!(group_sort, crate::FfiGroupSort::Name);
     let mut raw_summaries = routes::pooled::group_keys(
         conn,
-        matches!(group_sort, crate::FfiGroupSort::Distance),
+        matches!(group_sort, crate::FfiGroupSort::Distance)
+            || query.route_filters.min_length_m.is_some()
+            || query.route_filters.max_length_m.is_some(),
         reads_names,
     );
     // The list's total is the routes the minimum leaves: the sport and the
@@ -196,14 +444,25 @@ pub(super) fn walked_group_page(
                 .is_some_and(|n| name_fold::fold_name(n).contains(&group_needle))
         });
     }
+    retain_in_route_ranges(conn, &mut raw_summaries, query);
     // The representative's distance is what the list shows, so it is what
     // the distance order has to read, and the summary carries it.
+    let starts = if matches!(group_sort, crate::FfiGroupSort::Nearby) {
+        let rep_ids: Vec<&str> = raw_summaries
+            .iter()
+            .map(|g| g.representative_id.as_str())
+            .collect();
+        route_starts(conn, &rep_ids)
+    } else {
+        Starts::new()
+    };
     sort_pooled_groups(
         &mut raw_summaries,
         group_sort,
         group_descending,
         user_lat,
         user_lng,
+        &starts,
     );
     let filtered_group_count = raw_summaries.len();
     let paged_summaries: Vec<_> = raw_summaries
@@ -218,7 +477,7 @@ pub(super) fn walked_group_page(
         routes::pooled::name_groups(conn, &mut paged_summaries);
     }
     routes::pooled::fill_page_details(conn, &mut paged_summaries);
-    let groups = pooled_group_rows(conn, paged_summaries, user_lat, user_lng);
+    let groups = pooled_group_rows(conn, paged_summaries, query);
 
     PooledGroupPage {
         groups,
@@ -231,9 +490,15 @@ pub(super) fn walked_group_page(
 fn pooled_group_rows(
     conn: &Connection,
     paged_summaries: Vec<GroupSummary>,
-    user_lat: f64,
-    user_lng: f64,
+    query: &crate::FfiRoutesScreenQuery,
 ) -> Vec<crate::FfiGroupWithPolyline> {
+    let (user_lat, user_lng) = (query.user_lat, query.user_lng);
+    let families = chosen_families(query);
+    let group_ids: Vec<&str> = paged_summaries
+        .iter()
+        .map(|g| g.group_id.as_str())
+        .collect();
+    let attempts = routes::pooled::route_attempts(conn, &group_ids);
     // Batch-load representative polylines from signatures table (1 query instead of N)
     let rep_ids: Vec<&str> = paged_summaries
         .iter()
@@ -251,6 +516,7 @@ fn pooled_group_rows(
         conn, &unsigned,
     ));
 
+    let starts = route_starts(conn, &rep_ids);
     let groups: Vec<crate::FfiGroupWithPolyline> = paged_summaries
         .into_iter()
         .map(|g| {
@@ -260,6 +526,7 @@ fn pooled_group_rows(
                 .unwrap_or_default();
             crate::FfiGroupWithPolyline {
                 nearby_distance_meters: nearby_distance_meters(
+                    starts.get(&g.representative_id).copied(),
                     g.bounds.as_ref(),
                     user_lat,
                     user_lng,
@@ -279,6 +546,9 @@ fn pooled_group_rows(
                 )
                 .best
                 .map(|p| p.moving_time as f64),
+                usual_time_s: attempts
+                    .get(&g.group_id)
+                    .and_then(|own| usual_time(own, &families)),
                 group_id: g.group_id,
             }
         })
@@ -344,6 +614,7 @@ pub(super) fn paged_section_page(
         || query.section_sport_type.is_some()
         || query.section_filters.recent_record_days > 0
         || query.section_filters.only_wellness_links
+        || query.section_filters.narrows_by_range()
     {
         return None;
     }
@@ -431,6 +702,7 @@ pub(super) fn walked_section_page(
             now_wall,
             section_filters.recent_record_days,
             section_filters.recent_record_min_outings,
+            query.section_sport_type.as_deref(),
         );
         raw_sections.retain(|s| holders.contains(&s.id));
     }
@@ -446,6 +718,7 @@ pub(super) fn walked_section_page(
                 .is_some_and(|n| name_fold::fold_name(n).contains(&section_needle))
         });
     }
+    retain_in_ranges(conn, &mut raw_sections, query, now_wall);
     let timing = matches!(
         section_sort,
         crate::FfiSectionSort::Best | crate::FfiSectionSort::Last
@@ -453,14 +726,20 @@ pub(super) fn walked_section_page(
     .then(|| {
         sections::pooled::section_best_and_last(conn, None, query.section_sport_type.as_deref())
     });
+    let starts = if matches!(section_sort, crate::FfiSectionSort::Nearby) {
+        let ids: Vec<&str> = raw_sections.iter().map(|s| s.id.as_str()).collect();
+        section_starts(conn, &ids)
+    } else {
+        Starts::new()
+    };
     sort_pooled_sections(
         &mut raw_sections,
         section_sort,
         section_descending,
         within_sport,
-        user_lat,
-        user_lng,
+        (user_lat, user_lng),
         timing.as_ref(),
+        &starts,
     );
     // A removed section follows every visible one, in the same order.
     raw_sections.sort_by_key(|s| s.disabled || s.superseded_by.is_some());
@@ -501,6 +780,77 @@ pub(super) fn walked_section_page(
         accepted_auto_count: counters.accepted_auto,
         custom_count: counters.custom,
         removed_count,
+    }
+}
+
+/// Narrows the sections by the trend, the distance away, the length and the
+/// days since last done, each read as the row shows it: the arrow from
+/// `page_trends`, the distance from `nearby_distance_meters`, the last done in
+/// the chosen sport. The distance range does nothing while the athlete has no
+/// position.
+fn retain_in_ranges(
+    conn: &Connection,
+    raw_sections: &mut Vec<SectionSummary>,
+    query: &crate::FfiRoutesScreenQuery,
+    now_wall: i64,
+) {
+    let filters = &query.section_filters;
+    if !filters.narrows_by_range() {
+        return;
+    }
+    let sport = query.section_sport_type.as_deref();
+    let within = |value: f64, least: Option<f64>, most: Option<f64>| {
+        least.is_none_or(|least| value >= least) && most.is_none_or(|most| value <= most)
+    };
+    raw_sections.retain(|s| {
+        within(
+            s.distance_meters,
+            filters.min_length_m,
+            filters.max_length_m,
+        )
+    });
+
+    let located = query.user_lat.is_finite() && query.user_lng.is_finite();
+    if located && (filters.min_away_m.is_some() || filters.max_away_m.is_some()) {
+        let ids: Vec<&str> = raw_sections.iter().map(|s| s.id.as_str()).collect();
+        let starts = section_starts(conn, &ids);
+        raw_sections.retain(|s| {
+            nearby_distance_meters(
+                starts.get(&s.id).copied(),
+                s.bounds.as_ref(),
+                query.user_lat,
+                query.user_lng,
+            )
+            .is_some_and(|away| within(away, filters.min_away_m, filters.max_away_m))
+        });
+    }
+    if filters.min_climb_m.is_some() || filters.max_climb_m.is_some() {
+        raw_sections.retain(|s| {
+            crate::sections::shown_elevation(
+                s.elevation_gain_m,
+                s.elevation_loss_m,
+                s.klass.as_deref(),
+            )
+            .is_some_and(|(metres, _)| within(metres, filters.min_climb_m, filters.max_climb_m))
+        });
+    }
+    if filters.min_grade_percent.is_some() || filters.max_grade_percent.is_some() {
+        raw_sections.retain(|s| {
+            s.avg_grade_percent.is_some_and(|grade| {
+                within(grade, filters.min_grade_percent, filters.max_grade_percent)
+            })
+        });
+    }
+    if filters.trend_filter != 0 {
+        let ids: Vec<&str> = raw_sections.iter().map(|s| s.id.as_str()).collect();
+        let trends = sections::ranking::pooled::page_trends(conn, &ids, sport);
+        let wanted = filters.trend_filter.signum();
+        raw_sections.retain(|s| trends.get(&s.id).is_some_and(|t| t.signum() == wanted));
+    }
+    if let Some(days) = filters.max_days_since_last {
+        let last = sections::pooled::section_best_and_last(conn, None, sport);
+        let oldest = now_wall - i64::from(days) * 86_400;
+        raw_sections.retain(|s| last.get(&s.id).is_some_and(|&(_, last)| last >= oldest));
     }
 }
 
@@ -576,6 +926,7 @@ fn pooled_section_rows(
     // Batch-load section polylines (1 query instead of N)
     let section_ids: Vec<&str> = paged_sections.iter().map(|s| s.id.as_str()).collect();
     let section_polylines = sections::pooled::section_polylines(conn, &section_ids);
+    let starts = section_starts(conn, &section_ids);
     let latest_is_record =
         sections::pooled::sections_where_latest_is_record(conn, &section_ids, selected_sport);
     let trends = sections::ranking::pooled::page_trends(conn, &section_ids, selected_sport);
@@ -597,10 +948,16 @@ fn pooled_section_rows(
                 timing.get(&s.id).map_or((None, None), |&(best, last)| {
                     (Some(best), Some(last as f64))
                 });
+            let shown = crate::sections::shown_elevation(
+                s.elevation_gain_m,
+                s.elevation_loss_m,
+                s.klass.as_deref(),
+            );
             crate::FfiSectionWithPolyline {
                 best_time_secs,
                 last_attempt,
                 nearby_distance_meters: nearby_distance_meters(
+                    starts.get(&s.id).copied(),
                     s.bounds.as_ref(),
                     user_lat,
                     user_lng,
@@ -623,6 +980,8 @@ fn pooled_section_rows(
                 elevation_loss_m: s.elevation_loss_m,
                 avg_grade_percent: s.avg_grade_percent,
                 max_grade_percent: s.max_grade_percent,
+                elevation_m: shown.map(|(metres, _)| metres),
+                elevation_is_loss: shown.is_some_and(|(_, loss)| loss),
                 klass: s.klass,
                 is_lift: s.is_lift,
                 rank_score: s.rank_score,
@@ -651,9 +1010,9 @@ pub(super) fn sort_pooled_sections(
     sort: crate::FfiSectionSort,
     descending: bool,
     within_sport: bool,
-    user_lat: f64,
-    user_lng: f64,
+    (user_lat, user_lng): (f64, f64),
     timing: Option<&std::collections::HashMap<String, (f64, i64)>>,
+    starts: &Starts,
 ) {
     use std::cmp::Ordering;
     let against = descending != sort.descending_by_default();
@@ -684,9 +1043,12 @@ pub(super) fn sort_pooled_sections(
         }
         crate::FfiSectionSort::Nearby => {
             let near = |s: &SectionSummary| {
-                s.bounds
-                    .as_ref()
-                    .map(|b| bounds_center_distance_meters(Some(b), user_lat, user_lng))
+                nearby_distance_meters(
+                    starts.get(&s.id).copied(),
+                    s.bounds.as_ref(),
+                    user_lat,
+                    user_lng,
+                )
             };
             sections.sort_by(|a, b| match (near(a), near(b)) {
                 (None, None) => by_id(a, b),
@@ -768,15 +1130,19 @@ fn sort_pooled_groups(
     descending: bool,
     user_lat: f64,
     user_lng: f64,
+    starts: &Starts,
 ) {
     use std::cmp::Ordering;
     let against = descending != sort.descending_by_default();
     match sort {
         crate::FfiGroupSort::Nearby => {
             let near = |g: &GroupSummary| {
-                g.bounds
-                    .as_ref()
-                    .map(|b| bounds_center_distance_meters(Some(b), user_lat, user_lng))
+                nearby_distance_meters(
+                    starts.get(&g.representative_id).copied(),
+                    g.bounds.as_ref(),
+                    user_lat,
+                    user_lng,
+                )
             };
             groups.sort_by(|a, b| match (near(a), near(b)) {
                 (None, None) => a.group_id.cmp(&b.group_id),
@@ -864,9 +1230,9 @@ mod sport_filter_tests {
                 FfiSectionSort::Signature,
                 true,
                 within_sport,
-                f64::NAN,
-                f64::NAN,
+                (f64::NAN, f64::NAN),
                 None,
+                &crate::persistence::Starts::new(),
             );
             list.into_iter().map(|s| s.id).collect::<Vec<_>>()
         };
@@ -894,9 +1260,9 @@ mod sport_filter_tests {
             FfiSectionSort::Signature,
             true,
             true,
-            f64::NAN,
-            f64::NAN,
+            (f64::NAN, f64::NAN),
             None,
+            &crate::persistence::Starts::new(),
         );
         assert_eq!(ids(list), ["a", "b"]);
     }
@@ -918,9 +1284,9 @@ mod sport_filter_tests {
             FfiSectionSort::Signature,
             true,
             false,
-            f64::NAN,
-            f64::NAN,
+            (f64::NAN, f64::NAN),
             None,
+            &crate::persistence::Starts::new(),
         );
         assert_eq!(ids(list), ["a", "b", "c", "unranked"]);
     }
@@ -943,9 +1309,9 @@ mod sport_filter_tests {
             FfiSectionSort::Distance,
             true,
             false,
-            f64::NAN,
-            f64::NAN,
+            (f64::NAN, f64::NAN),
             None,
+            &crate::persistence::Starts::new(),
         );
         assert_eq!(ids(list), ["a", "b", "c"]);
     }
@@ -1005,15 +1371,22 @@ mod name_order_tests {
             FfiSectionSort::Name,
             descending,
             false,
-            f64::NAN,
-            f64::NAN,
+            (f64::NAN, f64::NAN),
             None,
+            &crate::persistence::Starts::new(),
         );
         list.iter().map(|s| s.id.clone()).collect()
     }
 
     fn group_ids(list: &mut [GroupSummary], descending: bool) -> Vec<String> {
-        sort_pooled_groups(list, FfiGroupSort::Name, descending, f64::NAN, f64::NAN);
+        sort_pooled_groups(
+            list,
+            FfiGroupSort::Name,
+            descending,
+            f64::NAN,
+            f64::NAN,
+            &crate::persistence::Starts::new(),
+        );
         list.iter().map(|g| g.group_id.clone()).collect()
     }
 

@@ -3,6 +3,7 @@ import {
   DEFAULT_CAPTURE_AXES,
   captureMatrix,
   captureFileName,
+  selectEntries,
 } from '@/shared/gallery/captureMatrix';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 
@@ -68,5 +69,17 @@ describe('captureMatrix', () => {
 
   vaultIt('returns no cells when an axis is empty', () => {
     expect(captureMatrix(REGISTRY, { ...DEFAULT_CAPTURE_AXES, locales: [] })).toEqual([]);
+  });
+});
+
+describe('selectEntries', () => {
+  it('keeps the named entries in registry order, and every entry when none are named', () => {
+    expect(selectEntries(REGISTRY, ['beta-box']).map((e) => e.id)).toEqual(['beta-box']);
+    expect(selectEntries(REGISTRY, ['beta-box', 'alpha']).map((e) => e.id)).toEqual([
+      'alpha',
+      'beta-box',
+    ]);
+    expect(selectEntries(REGISTRY, undefined)).toEqual(REGISTRY);
+    expect(selectEntries(REGISTRY, [])).toEqual(REGISTRY);
   });
 });

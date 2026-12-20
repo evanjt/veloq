@@ -19,6 +19,7 @@ import type {
   GroupWithPolyline,
   SectionWithPolyline,
   SectionHiddenFilters,
+  RouteListFilters,
   FfiRetiredMapData,
 } from 'veloqrs';
 import { FfiGroupSort, FfiSectionSort, routes, sections } from 'veloqrs';
@@ -31,6 +32,7 @@ import {
 } from '@/features/routes/lib/routesPageQuery';
 import { followRoutesStatus } from '@/shared/native/routesStatusPoll';
 import { reasonJobsKey, reasonMovesOnItsOwn } from '@/features/routes/lib/emptyReasonFollow';
+import { NO_ROUTE_FILTERS } from '@/features/routes/lib/routesScreenQuery';
 
 const DEFAULT_PAGE_SIZE = 50;
 
@@ -78,6 +80,7 @@ const NO_FILTERS: SectionHiddenFilters = {
   recentRecordMinOutings: 0,
   onlyWellnessLinks: false,
   markWellnessLinks: false,
+  trendFilter: 0,
 };
 
 /**
@@ -100,6 +103,7 @@ function readFirstPage(query: {
   sectionSort: FfiSectionSort;
   sectionSearch: string;
   sectionFilters: SectionHiddenFilters;
+  routeFilters: RouteListFilters;
   groupSportType?: string | undefined;
   sectionSportType?: string | undefined;
   userLat: number;
@@ -120,6 +124,7 @@ function readFirstPage(query: {
       sectionSort: query.sectionSort,
       sectionSearch: query.sectionSearch,
       sectionFilters: query.sectionFilters,
+      routeFilters: query.routeFilters,
       ...(query.groupSportType !== undefined && { groupSportType: query.groupSportType }),
       ...(query.sectionSportType !== undefined && { sectionSportType: query.sectionSportType }),
       userLat: query.userLat,
@@ -147,6 +152,7 @@ export function useRoutesScreenData(opts?: {
   sectionSort?: FfiSectionSort;
   sectionSearch?: string;
   sectionFilters?: SectionHiddenFilters;
+  routeFilters?: RouteListFilters;
   groupSportType?: string | undefined;
   sectionSportType?: string | undefined;
   userLocation?: LatLngShort | null;
@@ -158,6 +164,7 @@ export function useRoutesScreenData(opts?: {
   const sectionSort = opts?.sectionSort ?? FfiSectionSort.Visits;
   const sectionSearch = opts?.sectionSearch ?? '';
   const sectionFilters = opts?.sectionFilters ?? NO_FILTERS;
+  const routeFilters = opts?.routeFilters ?? NO_ROUTE_FILTERS;
   const groupSportType = opts?.groupSportType;
   const sectionSportType = opts?.sectionSportType;
   const userLat = opts?.userLocation?.lat ?? Number.NaN;
@@ -227,6 +234,7 @@ export function useRoutesScreenData(opts?: {
     sectionSort,
     sectionSearch,
     JSON.stringify(sectionFilters),
+    JSON.stringify(routeFilters),
     groupSportType ?? '',
     sectionSportType ?? '',
     Number.isFinite(userLat) ? userLat.toFixed(6) : 'nan',
@@ -271,6 +279,7 @@ export function useRoutesScreenData(opts?: {
         sectionSort,
         sectionSearch,
         sectionFilters,
+        routeFilters,
         ...(groupSportType !== undefined && { groupSportType }),
         ...(sectionSportType !== undefined && { sectionSportType }),
         userLat,
@@ -341,6 +350,7 @@ export function useRoutesScreenData(opts?: {
     sectionSort,
     sectionSearch,
     sectionFilters,
+    routeFilters,
     groupSportType,
     sectionSportType,
     userLat,
@@ -367,6 +377,7 @@ export function useRoutesScreenData(opts?: {
       sectionSort,
       sectionSearch,
       sectionFilters,
+      routeFilters,
       groupSportType,
       sectionSportType,
       userLat,
@@ -540,6 +551,7 @@ function retiredCounts(): RetiredCounts {
       sectionSort: FfiSectionSort.Visits,
       sectionSearch: '',
       sectionFilters: NO_FILTERS,
+      routeFilters: NO_ROUTE_FILTERS,
       userLat: 0,
       userLng: 0,
     })

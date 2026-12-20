@@ -70,7 +70,7 @@ export function volumeQuery(route: Route, choices: VolumeChoices): Route {
 export function volumeAsk(choices: VolumeChoices, now: Date): Ask {
   const { oldestTs, newestTs } = boundsOf(choices.period, now);
   return {
-    startTs: oldestTs ?? 0,
+    startTs: oldestTs,
     endTs: newestTs ?? endOfTodayWall(now),
     bucket: choices.bucket,
     sportFamilies: choices.families,
@@ -203,7 +203,8 @@ export function bucketRange(
       : bucket === 'month'
         ? Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)
         : Date.UTC(start.getUTCFullYear(), 11, 31);
-  const [first, last] = [dayText(ask.startTs * 1000), dayText(ask.endTs * 1000)];
+  const first = ask.startTs === null ? '' : dayText(ask.startTs * 1000);
+  const last = dayText(ask.endTs * 1000);
   const [from, to] = [startDay, dayText(end)];
   return { from: from < first ? first : from, to: to > last ? last : to };
 }

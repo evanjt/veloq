@@ -692,8 +692,20 @@ pub(crate) mod pooled {
     use chrono::{DateTime, Datelike};
     use rusqlite::{Connection, Result as SqlResult, params};
 
-    /// The most buckets a totals read answers.
+    /// The most buckets a window the caller names may answer.
     pub(crate) const TOTALS_MAX_BUCKETS: i64 = 1_000;
+
+    /// The most buckets an all-time answer may hold, from the library's first
+    /// activity to today. 10,000 weeks is about 192 years.
+    pub(crate) const TOTALS_ALL_TIME_MAX_BUCKETS: i64 = 10_000;
+
+    /// The date of the library's first activity, or none for an empty library.
+    fn first_activity_ts(conn: &Connection) -> Result<Option<i64>, String> {
+        conn.query_row("SELECT MIN(date) FROM activity_metrics", [], |row| {
+            row.get::<_, Option<i64>>(0)
+        })
+        .map_err(|e| e.to_string())
+    }
 
     /// The first day of the bucket holding `day`: Monday for a week, the 1st
     /// for a month, 1 January for a year.
@@ -746,11 +758,14 @@ pub(crate) mod pooled {
     /// running total over the part of it the window holds. `families` empty
     /// counts every family. Every bucket from the one holding the first day to
     /// the one holding the last is answered, a bucket with nothing included,
-    /// and a bucket that ends after `today` is `partial`. A window that would
-    /// answer more than `TOTALS_MAX_BUCKETS` buckets is an error.
+    /// and a bucket that ends after `today` is `partial`. A `start_ts` of none
+    /// is all time: the window opens at the library's first activity, and an
+    /// empty library answers no buckets. A window the caller names that would
+    /// answer more than `TOTALS_MAX_BUCKETS` buckets is an error, and so is an
+    /// all-time answer past `TOTALS_ALL_TIME_MAX_BUCKETS`.
     pub(crate) fn totals_series(
         conn: &Connection,
-        start_ts: i64,
+        start_ts: Option<i64>,
         end_ts: i64,
         bucket: crate::remote::protocol::FfiTotalsBucket,
         families: &[crate::FfiSportFamily],
@@ -767,20 +782,29 @@ pub(crate) mod pooled {
                 .map(|t| t.date_naive())
                 .ok_or_else(|| "the window holds a time that is not a date".to_string())
         };
-        let first = bucket_start(day_of(start_ts)?, bucket);
-        let last = bucket_start(day_of(end_ts)?, bucket);
+        let first_day = match start_ts {
+            Some(start) => Some(day_of(start)?),
+            None => first_activity_ts(conn)?.map(day_of).transpose()?,
+        };
         let mut starts = Vec::new();
-        let mut at = first;
-        while at <= last {
-            if starts.len() as i64 >= TOTALS_MAX_BUCKETS {
-                return Err(format!(
-                    "the window holds more than {TOTALS_MAX_BUCKETS} buckets"
-                ));
+        if let Some(first_day) = first_day {
+            let cap = if start_ts.is_some() {
+                TOTALS_MAX_BUCKETS
+            } else {
+                TOTALS_ALL_TIME_MAX_BUCKETS
+            };
+            let last = bucket_start(day_of(end_ts)?, bucket);
+            let mut at = bucket_start(first_day, bucket);
+            while at <= last {
+                if starts.len() as i64 >= cap {
+                    return Err(format!("the window holds more than {cap} buckets"));
+                }
+                starts.push(at);
+                at = next_bucket(at, bucket);
             }
-            starts.push(at);
-            at = next_bucket(at, bucket);
         }
 
+        let lower_ts = start_ts.unwrap_or(i64::MIN);
         let mut stmt = conn
             .prepare_cached(
                 "SELECT date, sport_type, moving_time, distance, elevation_gain, training_load
@@ -788,7 +812,7 @@ pub(crate) mod pooled {
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map(params![start_ts, end_ts], |row| {
+            .query_map(params![lower_ts, end_ts], |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
                     row.get::<_, String>(1)?,
@@ -887,7 +911,7 @@ pub(crate) mod pooled {
             buckets,
             cumulative,
             coverage: crate::persistence::activities::pooled::period_coverage(
-                conn, start_ts, end_ts,
+                conn, lower_ts, end_ts,
             ),
         })
     }
@@ -900,6 +924,17 @@ pub(crate) mod pooled {
         conn: &Connection,
         activity_ids: &[String],
     ) -> Vec<crate::FfiActivityRouteHighlight> {
+        route_highlights_counted(conn, activity_ids)
+            .into_iter()
+            .map(|(highlight, _)| highlight)
+            .collect()
+    }
+
+    /// [`route_highlights`] with the attempts each one's bucket counts.
+    pub fn route_highlights_counted(
+        conn: &Connection,
+        activity_ids: &[String],
+    ) -> Vec<(crate::FfiActivityRouteHighlight, u32)> {
         use super::highlights::GroupView;
         use std::collections::{HashMap, HashSet};
 
@@ -959,6 +994,44 @@ pub(crate) mod pooled {
             &super::highlights::route_names(conn),
             |id| efforts.get(id).cloned(),
             activity_ids,
+            crate::notifications::preferences::Significance::on(conn).faster_deadband(),
+        )
+    }
+
+    /// What `activity_id` was judged against on the route `route_id`, read
+    /// from committed rows: the same bucket its route highlight is drawn from.
+    pub fn route_comparison(
+        conn: &Connection,
+        activity_id: &str,
+        route_id: &str,
+    ) -> Option<super::highlights::RouteComparison> {
+        use std::collections::HashMap;
+
+        let (group_id, members) = group_membership_of(conn, &[route_id.to_string()])
+            .into_iter()
+            .next()?;
+        let loaded = match_directions(conn, &[group_id.as_str()]);
+        let directions: HashMap<&str, tracematch::Direction> = loaded
+            .get(&group_id)
+            .map(|by_activity| {
+                by_activity
+                    .iter()
+                    .map(|(id, direction)| (id.as_str(), *direction))
+                    .collect()
+            })
+            .unwrap_or_default();
+        let excluded = super::highlights::excluded_members(conn);
+        let member_ids: Vec<&str> = members.iter().map(String::as_str).collect();
+        let efforts = member_efforts(conn, &member_ids);
+        super::highlights::route_comparison(
+            &super::highlights::GroupView {
+                group_id: &group_id,
+                activity_ids: &members,
+            },
+            Some(&directions),
+            excluded.get(&group_id),
+            activity_id,
+            &|id| efforts.get(id).cloned(),
         )
     }
 
@@ -1056,6 +1129,8 @@ pub(crate) mod pooled {
                 recent_since,
                 active_window_days: p.active_window_days,
                 history_limit: p.history_limit,
+                trend_deadband: crate::notifications::preferences::Significance::on(conn)
+                    .faster_deadband(),
             },
         );
         let named: Vec<&str> = rows.iter().map(|r| r.route_id.as_str()).collect();
@@ -1288,6 +1363,10 @@ pub(crate) mod pooled {
     /// are kept, because they are a real reading of a real range, and they are
     /// not compared with these.
     pub(crate) const SYNC_PACE_WINDOW_DAYS: i64 = 42;
+
+    /// The smallest change in critical speed, in metres per second, that is a
+    /// move: about a second off the kilometre. Under it the figure reads flat.
+    pub(crate) const PACE_STEP_MPS: f64 = 0.02;
 
     /// Aggregated stats for a date range: count, total duration, distance, TSS.
     /// Zero on a failed read as well as on a quiet window.
@@ -1766,7 +1845,7 @@ pub(crate) mod pooled {
         // `FTP_LOOKBACK_DAYS` bounds the FTP trend.
         let previous = rows
             .iter()
-            .find(|(speed, _)| (speed - latest_speed).abs() > 0.02);
+            .find(|(speed, _)| (speed - latest_speed).abs() > PACE_STEP_MPS);
 
         // The unit the sport is paced in. A swimmer reads seconds off the
         // hundred and a runner seconds off the kilometre, so the trend states
@@ -2126,6 +2205,100 @@ pub(crate) mod pooled {
             })
         })?;
         Ok(rows.flatten().collect())
+    }
+
+    /// The fitness step one activity caused. For a ride, the eFTP step the
+    /// engine recorded for it, in watts. For a run or a swim, the critical
+    /// speed step from the snapshot before to the snapshot that names it, in
+    /// metres per second. `None` when the activity moved nothing, is unknown,
+    /// or its step cannot be told from what came between.
+    pub(crate) fn activity_fitness_step(
+        conn: &Connection,
+        activity_id: &str,
+    ) -> Option<super::ActivityFitnessStep> {
+        let sport: String = conn
+            .query_row(
+                "SELECT sport_type FROM activity_metrics WHERE activity_id = ?",
+                [activity_id],
+                |row| row.get(0),
+            )
+            .ok()?;
+        if crate::sport::is_cycling(&sport) {
+            let (after, delta): (f64, f64) = conn
+                .query_row(
+                    "SELECT eftp, delta FROM eftp_changes WHERE activity_id = ?",
+                    [activity_id],
+                    |row| Ok((row.get(0)?, row.get(1)?)),
+                )
+                .ok()?;
+            return Some(super::ActivityFitnessStep {
+                before: after - delta,
+                after,
+                unit: "W".to_string(),
+            });
+        }
+        if crate::sport::is_running(&sport) || crate::sport::is_swimming(&sport) {
+            return critical_speed_step(conn, activity_id, &sport);
+        }
+        None
+    }
+
+    /// The critical speed step the snapshot naming `activity_id` records: from
+    /// the 42-day snapshot before it to that one.
+    ///
+    /// The step is the activity's only when nothing else could have moved the
+    /// figure between the two: the earlier snapshot is inside the curve's
+    /// window, so no point has aged out of it since, and no other activity of
+    /// the family is dated after that snapshot's day and before this one's.
+    fn critical_speed_step(
+        conn: &Connection,
+        activity_id: &str,
+        sport: &str,
+    ) -> Option<super::ActivityFitnessStep> {
+        let family = crate::sport::sql_list(&crate::sport::family_of(sport));
+        let (day, after): (i64, f64) = conn
+            .query_row(
+                &format!(
+                    "SELECT date, critical_speed FROM pace_history
+                     WHERE activity_id = ?1 AND sport_type IN ({family})
+                       AND window_days = {SYNC_PACE_WINDOW_DAYS}
+                     ORDER BY date DESC LIMIT 1"
+                ),
+                [activity_id],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .ok()?;
+        let (earlier, before): (i64, f64) = conn
+            .query_row(
+                &format!(
+                    "SELECT date, critical_speed FROM pace_history
+                     WHERE sport_type IN ({family}) AND window_days = {SYNC_PACE_WINDOW_DAYS}
+                       AND date < ?1
+                     ORDER BY date DESC LIMIT 1"
+                ),
+                [day],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .ok()?;
+        if earlier < day - SYNC_PACE_WINDOW_DAYS * SECONDS_PER_DAY {
+            return None;
+        }
+        let others: i64 = conn
+            .query_row(
+                &format!(
+                    "SELECT COUNT(*) FROM activity_metrics
+                     WHERE sport_type IN ({family}) AND activity_id != ?1
+                       AND date >= ?2 AND date < ?3"
+                ),
+                params![activity_id, earlier + SECONDS_PER_DAY, day],
+                |row| row.get(0),
+            )
+            .ok()?;
+        (others == 0).then_some(super::ActivityFitnessStep {
+            before,
+            after,
+            unit: "m/s".to_string(),
+        })
     }
 
     /// Every activity that moved the accepted eFTP, oldest first. A failed
@@ -2641,6 +2814,98 @@ pub(crate) fn calendar_from(
         section_distance,
     };
     Some(result)
+}
+
+/// What one activity did to the accepted fitness figure: the value before it,
+/// the value after, and the unit both are in.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[uniffi(name = "FfiActivityFitnessStep")]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityFitnessStep {
+    /// Unit: watt.
+    pub before: f64,
+    /// Unit: watt.
+    pub after: f64,
+    /// `"W"` for a ride's eFTP, `"m/s"` for a run's critical speed or a
+    /// swim's CSS.
+    pub unit: String,
+}
+
+/// The activity that moved the critical speed snapshot of `sport` dated
+/// `day`: of the activities holding a point the fit was drawn through,
+/// `holders`, the one dated on that day. Each holder is named by the device's
+/// id or by intervals.icu's. `None` when no holder is dated that day, and when
+/// more than one is, since the move cannot then be given to either.
+pub(crate) fn pace_snapshot_activity(
+    conn: &rusqlite::Connection,
+    sport: &str,
+    day: i64,
+    holders: &[String],
+) -> SqlResult<Option<String>> {
+    let family = crate::sport::sql_list(&crate::sport::family_of(sport));
+    let mut stmt = conn.prepare(&format!(
+        "SELECT m.activity_id FROM activity_metrics m
+         WHERE m.sport_type IN ({family}) AND m.date >= ?2 AND m.date < ?3
+           AND (m.activity_id = ?1 OR m.activity_id IN (
+                SELECT activity_id FROM ride_sources
+                WHERE kind = ?4 AND upstream_ref = ?1))"
+    ))?;
+    let mut found: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
+    for holder in holders {
+        let rows = stmt.query_map(
+            params![
+                holder,
+                day,
+                day + 86_400,
+                crate::persistence::SourceKind::Intervals.as_str()
+            ],
+            |row| row.get::<_, String>(0),
+        )?;
+        for row in rows {
+            found.insert(row?);
+        }
+    }
+    let mut found = found.into_iter();
+    Ok(match (found.next(), found.next()) {
+        (Some(one), None) => Some(one),
+        _ => None,
+    })
+}
+
+/// The eFTP an activity moved and by how much, from the two fields a list row
+/// and a detail body both carry. `None` for anything but a cycling activity
+/// whose accepted eFTP changed, or whose figures are not finite.
+pub(crate) fn eftp_step_from_fields(
+    sport: Option<&str>,
+    eftp: Option<f64>,
+    delta: Option<f64>,
+) -> Option<(f64, f64)> {
+    let (eftp, delta) = (eftp?, delta?);
+    (delta != 0.0
+        && eftp.is_finite()
+        && delta.is_finite()
+        && sport.is_some_and(crate::sport::is_cycling))
+    .then_some((eftp, delta))
+}
+
+/// The eFTP change a pushed or fetched detail body records, with the
+/// activity's name. `None` when the body records none.
+pub(crate) fn eftp_change_from_detail_body(body: &str) -> Option<(f64, f64, String)> {
+    #[derive(serde::Deserialize)]
+    struct Fields {
+        #[serde(rename = "type")]
+        sport: Option<String>,
+        name: Option<String>,
+        icu_rolling_ftp: Option<f64>,
+        icu_rolling_ftp_delta: Option<f64>,
+    }
+    let fields: Fields = serde_json::from_str(body).ok()?;
+    let (eftp, delta) = eftp_step_from_fields(
+        fields.sport.as_deref(),
+        fields.icu_rolling_ftp,
+        fields.icu_rolling_ftp_delta,
+    )?;
+    Some((eftp, delta, fields.name.unwrap_or_default()))
 }
 
 impl PersistentEngine {

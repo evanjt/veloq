@@ -1445,6 +1445,10 @@ mod registry_excluded_members;
 mod registry_admit_one;
 
 #[cfg(test)]
+#[path = "tests/registry_recut.rs"]
+mod registry_recut;
+
+#[cfg(test)]
 #[path = "tests/bulk_acceptance.rs"]
 mod bulk_acceptance;
 

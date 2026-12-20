@@ -2,18 +2,14 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import type { ActivityBoundsItem } from '@/types';
-import { maps } from 'veloqrs';
-import type {
-  FfiMapEmptyReason,
-  FfiMapUnmapped,
-  FfiRouteLineLayer,
-  MapDistanceBand,
-} from 'veloqrs';
+import { maps, MapDistanceBand } from 'veloqrs';
+import type { FfiMapEmptyReason, FfiMapFilter, FfiMapUnmapped, FfiRouteLineLayer } from 'veloqrs';
 import type { RouteLineLayerInput } from '@/features/maps/lib/routeLineCollection';
 import { createLayerHold } from '@/features/maps/lib/mapLayerHold';
 import { createSectionLineCache, type MapSection } from '@/features/maps/lib/sectionLineCollection';
-import { fromEngineSportFamily } from '@/shared/activity/engineSportFamily';
+import { fromEngineSportFamily, toEngineSportFamily } from '@/shared/activity/engineSportFamily';
 import type { SportFamily } from '@/shared/activity/sportCategories';
+import type { NumericRange } from '@/features/activity';
 
 const NO_UNMAPPED: FfiMapUnmapped = { withoutGps: 0, downloading: 0 };
 
@@ -29,11 +25,17 @@ interface UseEngineMapActivitiesOptions {
   startDate: Date;
   /** End of date range filter */
   endDate: Date;
-  /** Sport types to include (empty = all types) */
-  selectedTypes: Set<string>;
-  /** Distance band in the current unit system */
-  distanceBand: MapDistanceBand;
-  /** Whether distances use metric band edges */
+  /** Sport families to include (empty = all families) */
+  selectedFamilies: ReadonlySet<SportFamily>;
+  /** Distance span to keep, in metres. Null keeps every distance. */
+  distanceRange?: NumericRange | null;
+  /** Moving-time span to keep, in seconds. Null keeps every duration. */
+  durationRange?: NumericRange | null;
+  /** Climb span to keep, in metres. Null keeps every climb. */
+  climbRange?: NumericRange | null;
+  /** Climb-per-kilometre span to keep, in metres per kilometre. Null keeps every rate. */
+  climbPerKmRange?: NumericRange | null;
+  /** Whether distances use metric units */
   isMetric: boolean;
   /** Text the activity name must contain, ignoring case. Empty matches all. */
   nameNeedle?: string;
@@ -67,6 +69,8 @@ interface UseEngineMapActivitiesReturn {
   emptyReason: FfiMapEmptyReason | undefined;
   /** The period's activities the filters keep and the map cannot draw, by why */
   unmapped: FfiMapUnmapped;
+  /** Names the filter in the heatmap's tile source; undefined while the heat is the whole library's */
+  heatmapToken: string | undefined;
   /** The screen read threw, so nothing above describes the library */
   isError: boolean;
   /** What the screen read threw, when it did */
@@ -79,8 +83,11 @@ interface UseEngineMapActivitiesReturn {
 export function useEngineMapActivities({
   startDate,
   endDate,
-  selectedTypes,
-  distanceBand,
+  selectedFamilies,
+  distanceRange = null,
+  durationRange = null,
+  climbRange = null,
+  climbPerKmRange = null,
   isMetric,
   nameNeedle = '',
   showRoutes = false,
@@ -115,6 +122,7 @@ export function useEngineMapActivities({
     sectionOverlay,
     emptyReason,
     unmapped,
+    heatmapToken,
     isError,
     error,
   } = useMemo(() => {
@@ -133,22 +141,36 @@ export function useEngineMapActivities({
       sectionOverlay: sectionCache.overlay(undefined),
       emptyReason: undefined as FfiMapEmptyReason | undefined,
       unmapped: NO_UNMAPPED,
+      heatmapToken: undefined as string | undefined,
     });
     if (!enabled) return empty();
 
-    const sportTypesArray = Array.from(selectedTypes);
+    const filter: FfiMapFilter = {
+      oldestTs: startDate.getTime() / 1000, // true-instant: the period start the caller chose, sent as epoch seconds
+      newestTs: endDate.getTime() / 1000, // true-instant: the period end the caller chose, sent as epoch seconds
+      sportFamilies: Array.from(selectedFamilies, toEngineSportFamily),
+      sportTypes: [],
+      distanceBand: MapDistanceBand.All,
+      isMetric,
+      ...(distanceRange && { minDistance: distanceRange.low, maxDistance: distanceRange.high }),
+      ...(durationRange && {
+        minMovingTime: durationRange.low,
+        maxMovingTime: durationRange.high,
+      }),
+      ...(climbRange && { minClimb: climbRange.low, maxClimb: climbRange.high }),
+      ...(climbPerKmRange && {
+        minClimbPerKm: climbPerKmRange.low,
+        maxClimbPerKm: climbPerKmRange.high,
+      }),
+      nameNeedle,
+    };
     let data;
     try {
       data = readEngine(() =>
         maps.getMapScreenData(
-          startDate,
-          endDate,
-          sportTypesArray,
-          distanceBand,
-          isMetric,
+          filter,
           showRoutes,
           showSections && sectionsEnabled,
-          nameNeedle,
           routeHold.stamp(),
           sectionCache.stamp()
         )
@@ -194,6 +216,7 @@ export function useEngineMapActivities({
       sectionOverlay: sectionCache.overlay(sectionsEnabled ? data.sections : undefined),
       emptyReason: data.emptyReason,
       unmapped: data.unmapped,
+      heatmapToken: data.heatmapToken,
     };
   }, [
     enabled,
@@ -203,8 +226,11 @@ export function useEngineMapActivities({
     readEngine,
     startDate,
     endDate,
-    selectedTypes,
-    distanceBand,
+    selectedFamilies,
+    distanceRange,
+    durationRange,
+    climbRange,
+    climbPerKmRange,
     isMetric,
     showRoutes,
     showSections,
@@ -224,6 +250,7 @@ export function useEngineMapActivities({
     sectionsGeoJSON: sectionOverlay.collection,
     emptyReason,
     unmapped,
+    heatmapToken,
     isError,
     error,
     refetch,

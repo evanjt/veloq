@@ -36,6 +36,8 @@ const FILTER: FeedFilter = {
   range: null,
   distance: null,
   duration: null,
+  climb: null,
+  climbPerKm: null,
   labels: new Set(),
   importRun: null,
 };

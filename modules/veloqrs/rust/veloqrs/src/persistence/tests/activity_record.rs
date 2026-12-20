@@ -77,6 +77,20 @@ fn a_detail_body_types_every_key_the_screen_reads() {
 }
 
 #[test]
+fn a_detail_body_shows_the_device_peak_only_where_no_served_pmax_exists() {
+    let max_power = |body: &str| activity_record("a1", body).expect("record").max_power;
+    assert_eq!(
+        max_power(r#"{"id":"a1","type":"Ride","device_max_power":912.0}"#),
+        Some(912.0)
+    );
+    assert_eq!(
+        max_power(r#"{"id":"a1","icu_pm_p_max":610,"device_max_power":912.0}"#),
+        Some(610.0)
+    );
+    assert_eq!(max_power(r#"{"id":"a1","icu_pm_p_max":null}"#), None);
+}
+
+#[test]
 fn a_finite_decoupling_is_read_as_stored() {
     let decoupling = |body: &str| activity_record("a1", body).expect("record").decoupling;
     assert_eq!(decoupling(r#"{"id":"a1","decoupling":3.4}"#), Some(3.4));

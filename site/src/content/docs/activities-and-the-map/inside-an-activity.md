@@ -18,6 +18,8 @@ claims:
     proof: src/features/activity/components/ActivitySectionsSection.tsx
   - says: A line at the foot names the source when it is not intervals.icu.
     proof: src/features/activity/components/ActivityProvenance.tsx
+  - says: When the activity produced a notification, the charts tab shows, under the stat cards, the notification as it was sent and the figures it was judged on.
+    proof: src/features/activity/components/ActivityNotificationClaim.tsx#ActivityNotificationClaim
 ---
 
 Tap a card in the feed and the activity opens.
@@ -52,6 +54,10 @@ Whatever style, 3D or camera you leave an activity with is kept for that activit
 - **{{label activityDetail.tabs.sections}}** has a card for every section the activity crosses, each with a small plot of your times. The top line counts records, faster and slower. Tap a card once to mark it on the map and again to open it. Swipe one away to remove it from this activity, with an undo.
 
 The route and sections tabs appear for activities with GPS, and only with route matching on. See [routes and sections](../../routes-and-sections/).
+
+## Why you got a notification
+
+An activity that produced a notification shows, under the stat cards on its charts tab, **{{label activity.notificationClaim.title}}**. It holds the notification as it was sent and the figures it was judged on: your time on a section against the time to beat, or the watts of a threshold step. If the route match had not settled when the notification was sent, it says so. An activity that produced none shows nothing.
 
 ## Stat cards
 

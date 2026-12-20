@@ -8,6 +8,8 @@
  * empty result is the athlete's filter rather than an empty library.
  */
 
+import { FfiFeedFigure } from 'veloqrs';
+
 import { FEED_GROUPS, type FeedGroup } from './feedActivityGroups';
 import type { FeedRange } from './feedRange';
 
@@ -23,6 +25,10 @@ export interface FeedFilter {
   range: FeedRange | null;
   distance: NumericRange | null;
   duration: NumericRange | null;
+  /** Metres climbed in all. */
+  climb: NumericRange | null;
+  /** Metres climbed per kilometre travelled. An activity under a kilometre has none. */
+  climbPerKm: NumericRange | null;
   /** The library's labels chosen, spelt as it holds them. An activity carrying any one matches. */
   labels: ReadonlySet<string>;
   /** The import run the feed is narrowed to, by its id. Set from a link, never from the panel. */
@@ -38,6 +44,8 @@ export function isFeedSearch({
   groups,
   distance,
   duration,
+  climb,
+  climbPerKm,
   labels,
   importRun,
 }: Omit<FeedFilter, 'range'>): boolean {
@@ -46,9 +54,18 @@ export function isFeedSearch({
     groups.size > 0 ||
     distance !== null ||
     duration !== null ||
+    climb !== null ||
+    climbPerKm !== null ||
     labels.size > 0 ||
     importRun !== null
   );
+}
+
+/** An inclusive bound on one stored figure, as the engine's filter record takes it. */
+interface FeedFigureBound {
+  figure: FfiFeedFigure;
+  min: number;
+  max: number;
 }
 
 /**
@@ -58,12 +75,21 @@ export function isFeedSearch({
 export function feedFilterEngineQuery({
   labels,
   importRun,
-}: Pick<FeedFilter, 'labels' | 'importRun'>): {
-  filters?: { labels?: string[]; importRun?: number };
+  climb,
+  climbPerKm,
+}: Pick<FeedFilter, 'labels' | 'importRun' | 'climb' | 'climbPerKm'>): {
+  filters?: { labels?: string[]; importRun?: number; figures?: FeedFigureBound[] };
 } {
+  const figures: FeedFigureBound[] = [
+    ...(climb ? [{ figure: FfiFeedFigure.Climb, min: climb.low, max: climb.high }] : []),
+    ...(climbPerKm
+      ? [{ figure: FfiFeedFigure.ClimbPerKm, min: climbPerKm.low, max: climbPerKm.high }]
+      : []),
+  ];
   const filters = {
     ...(labels.size > 0 && { labels: [...labels] }),
     ...(importRun !== null && { importRun }),
+    ...(figures.length > 0 && { figures }),
   };
   return Object.keys(filters).length > 0 ? { filters } : {};
 }
@@ -84,7 +110,7 @@ export function toggleFeedLabel(labels: ReadonlySet<string>, label: string): Set
   return next;
 }
 
-/** A search, a sport chip, a distance, a duration or a date range is narrowing the feed. */
+/** A search, a sport chip, a size, a climb or a date range is narrowing the feed. */
 export function isFeedFiltered(filter: FeedFilter): boolean {
   return isFeedSearch(filter) || filter.range !== null;
 }
@@ -146,7 +172,8 @@ export function feedFilterBoundsQuery({
   };
 }
 
-type FeedFilterChipKind = 'import' | 'date' | 'distance' | 'duration' | 'sport' | 'label' | 'name';
+type FeedFilterChipKind =
+  'import' | 'date' | 'distance' | 'duration' | 'climb' | 'climbPerKm' | 'sport' | 'label' | 'name';
 
 export interface FeedFilterChip {
   kind: FeedFilterChipKind;
@@ -162,6 +189,8 @@ interface ChipFormat {
   date: (range: FeedRange) => string;
   distance: (range: NumericRange) => string;
   duration: (range: NumericRange) => string;
+  climb: (range: NumericRange) => string;
+  climbPerKm: (range: NumericRange) => string;
   sport: (group: FeedGroup) => string;
 }
 
@@ -181,6 +210,10 @@ export function feedFilterChips(filter: FeedFilter, format: ChipFormat): FeedFil
     ...(filter.duration
       ? [{ kind: 'duration' as const, label: format.duration(filter.duration) }]
       : []),
+    ...(filter.climb ? [{ kind: 'climb' as const, label: format.climb(filter.climb) }] : []),
+    ...(filter.climbPerKm
+      ? [{ kind: 'climbPerKm' as const, label: format.climbPerKm(filter.climbPerKm) }]
+      : []),
     ...FEED_GROUPS.filter((group) => filter.groups.has(group)).map((group) => ({
       kind: 'sport' as const,
       label: format.sport(group),
@@ -193,4 +226,15 @@ export function feedFilterChips(filter: FeedFilter, format: ChipFormat): FeedFil
     })),
     ...(name ? [{ kind: 'name' as const, label: name }] : []),
   ];
+}
+
+/** The span of the climb and the climb per km the library holds, from the engine's figure bounds. */
+export function climbBoundsOf(
+  figures: readonly { figure: FfiFeedFigure; min: number; max: number }[] | undefined
+): { climb: MeasureBounds | null; climbPerKm: MeasureBounds | null } {
+  const of = (figure: FfiFeedFigure) => {
+    const found = figures?.find((f) => f.figure === figure);
+    return found ? measureBounds(found.min, found.max) : null;
+  };
+  return { climb: of(FfiFeedFigure.Climb), climbPerKm: of(FfiFeedFigure.ClimbPerKm) };
 }

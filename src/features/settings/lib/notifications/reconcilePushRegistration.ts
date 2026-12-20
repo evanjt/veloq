@@ -4,6 +4,7 @@ import { registersToken } from '@/shared/app/source/sessionNotify';
 import { readNotificationPermission } from '@/shared/app/permissions/notifications';
 import {
   getNotificationPreferences,
+  useNotificationPreferences,
   resolvePendingUnregisterAthleteId,
   retryPendingUnregister,
 } from '../../stores/NotificationPreferencesStore';
@@ -41,4 +42,20 @@ export async function reconcilePushRegistrationOnForeground(): Promise<void> {
   if (outcome !== 'granted') return;
   const { athleteId } = useAuthStore.getState();
   if (athleteId) await refreshPushTokenRegistration(athleteId).catch(() => {});
+}
+
+/**
+ * After a restore, release the token when the restored switch reads off. The
+ * restore replaces the switch without a toggle, so the server may still hold a
+ * token for this device and keep sending. The request is recorded first, so a
+ * failed one is retried at launch.
+ */
+export async function reconcilePushRegistrationAfterRestore(): Promise<void> {
+  if (getNotificationPreferences().enabled) return;
+  const { athleteId, authMethod, isDemoMode } = useAuthStore.getState();
+  if (!athleteId) return;
+  const source = sourceFor({ authMethod, isDemoMode });
+  if (source && !registersToken(source)) return;
+  useNotificationPreferences.getState().markPendingUnregister(athleteId);
+  await retryPendingUnregister(athleteId);
 }

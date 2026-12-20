@@ -13,7 +13,16 @@ import {
   TextSeparator,
   PressTarget,
 } from '@/shared/ui';
-import { colors, controlHeight, darkColors, layers, layout, spacing, typography } from '@/theme';
+import {
+  colors,
+  controlHeight,
+  darkColors,
+  iconSize,
+  layers,
+  layout,
+  spacing,
+  typography,
+} from '@/theme';
 import {
   FITNESS_SPARKLINE_HEIGHT,
   SummaryCardSparkline,
@@ -371,7 +380,11 @@ export const SummaryCard = React.memo(function SummaryCard({
                 same corner, so the trophy is hidden, not removed, while a scrub is held. */}
             {settingsPreview ? null : (
               <View
-                style={[styles.bestEfforts, scrubValues ? styles.bestEffortsHidden : null]}
+                style={[
+                  styles.bestEffortsSlot,
+                  styles.bestEfforts,
+                  scrubValues ? styles.bestEffortsHidden : null,
+                ]}
                 pointerEvents={scrubValues ? 'none' : 'auto'}
                 importantForAccessibility={scrubValues ? 'no-hide-descendants' : 'auto'}
               >
@@ -379,6 +392,7 @@ export const SummaryCard = React.memo(function SummaryCard({
                   testID="summary-card-best-efforts-button"
                   period={BEST_EFFORTS_DEFAULT_PERIOD}
                   isNew={hasNewBestEfforts}
+                  compact
                 />
               </View>
             )}
@@ -505,7 +519,10 @@ export function SummaryCardSkeleton({
                 </View>
               ) : null}
             </View>
-            <View style={styles.bestEffortsPlaceholder} />
+            <View
+              testID="summary-card-best-efforts-placeholder"
+              style={[styles.bestEffortsSlot, styles.bestEffortsPlaceholder]}
+            />
           </Stack>
           {sparklineHeight !== null ? (
             <View style={styles.sparklineRow}>
@@ -549,13 +566,19 @@ const styles = StyleSheet.create({
 
   // Top row - hero inline
 
-  // The trophy's own 48 dp target, top-aligned with the hero.
+  // The trophy's compact square, drawn in the hero's first line: its centre sits on the line's
+  // centre, and its glyph ends on the content edge the sparkline ends on. The 48 dp target is
+  // hit slop. The skeleton's placeholder takes the same slot, so loading does not move the hero.
+  bestEffortsSlot: {
+    marginTop: (typography.statsValueLarge.lineHeight - controlHeight.buttonSm) / 2,
+    marginEnd: -(controlHeight.buttonSm - iconSize.sm) / 2,
+  },
   bestEfforts: {
     alignSelf: 'flex-start',
   },
   bestEffortsPlaceholder: {
-    width: controlHeight.button,
-    height: controlHeight.button,
+    width: controlHeight.buttonSm,
+    height: controlHeight.buttonSm,
   },
   bestEffortsHidden: {
     opacity: 0,

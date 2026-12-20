@@ -9,7 +9,7 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { PaperProvider } from 'react-native-paper';
-import { act, render, screen } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 
 import { i18n, initialiseI18n } from '@/i18n';
 import { FeedFilterChips } from '@/features/activity/components/FeedFilterChips';
@@ -115,6 +115,7 @@ describe('tap-target floor', () => {
           disabled: false,
           unaccepted: false,
           wellnessLinks: false,
+          recentRecords: false,
         }}
         onFilterPress={jest.fn()}
         trueDisabledCount={1}
@@ -264,6 +265,8 @@ describe('tap-target floor', () => {
         shownGroupCount={2}
       />
     );
+
+    fireEvent.press(screen.getByTestId('routes-filters'));
 
     expect(reach(screen.getByTestId('routes-sort')).height).toBeGreaterThanOrEqual(
       layout.minTapTarget

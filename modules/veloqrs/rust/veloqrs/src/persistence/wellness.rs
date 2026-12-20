@@ -60,6 +60,8 @@ pub struct HealthPlatformDay {
     pub resting_hr: Option<f64>,
     pub weight: Option<f64>,
     pub sleep_secs: Option<crate::WholeNumber>,
+    /// Steps taken in the day.
+    pub steps: Option<f64>,
 }
 
 /// The HRV methods a day can be stored under. RMSSD and SDNN are on different
@@ -182,6 +184,25 @@ fn sport_load(raw: &str) -> Vec<crate::FfiSportLoad> {
         .collect()
 }
 
+/// The figures only Garmin serves, read from a stored answer row. `None`
+/// when the day's summary holds none of them.
+fn garmin_figures(raw: &str) -> Option<crate::FfiGarminFigures> {
+    let answer: serde_json::Value = serde_json::from_str(raw).ok()?;
+    let summary = answer.get("dailySummary")?;
+    let figure = |block: &str, key: &str| finite(summary.get(block)?.get(key)?.as_f64());
+    let figures = crate::FfiGarminFigures {
+        stress: figure("stress", "avgStressLevel"),
+        body_battery: figure("bodyBattery", "highestValue"),
+        respiration: figure("respiration", "avgWakingRespirationValue"),
+        pulse_ox: figure("pulseOx", "averageSpo2"),
+    };
+    let any = figures.stress.is_some()
+        || figures.body_battery.is_some()
+        || figures.respiration.is_some()
+        || figures.pulse_ox.is_some();
+    any.then_some(figures)
+}
+
 impl PersistentEngine {
     /// Store the days intervals.icu served in one transaction, each replacing
     /// what it served of that day before, and resolve them. Idempotent on
@@ -276,6 +297,7 @@ impl PersistentEngine {
                 resting_hr: day.resting_hr,
                 weight: day.weight,
                 sleep_secs: day.sleep_secs.map(|s| s.0),
+                steps: day.steps,
                 ..super::wellness_store::UpstreamDay::default()
             })
             .collect();
@@ -606,7 +628,8 @@ pub(crate) mod pooled {
                     sleep_secs, sleep_score, soreness, fatigue, stress,
                     mood, motivation, raw, source,
                     load_from, hrv_from, resting_hr_from, weight_from,
-                    sleep_from, body_fat_from, hrv_method
+                    sleep_from, body_fat_from, hrv_method,
+                    steps, steps_from, vo2max, vo2max_from, body_fat
              FROM wellness
              WHERE date >= ? AND date <= ?
              ORDER BY date ASC",
@@ -639,9 +662,16 @@ pub(crate) mod pooled {
                 hrv_method: r.get(22)?,
                 load_computed: r.get::<_, Option<String>>(16)?.as_deref()
                     == Some(crate::persistence::wellness_resolve::Source::Veloq.as_str()),
+                steps: finite(r.get(23)?),
+                steps_source: kind_of(r.get(24)?),
+                vo2max: finite(r.get(25)?),
+                vo2max_source: kind_of(r.get(26)?),
+                body_fat: finite(r.get(27)?),
+                garmin: None,
             })
         })?;
         let mut days = rows.collect::<SqlResult<Vec<_>>>()?;
+        attach_garmin_figures(conn, oldest, newest, &mut days)?;
         let show = use_computed_figures(conn);
         let share = UnservedShare::read(conn, newest)?;
         for day in &mut days {
@@ -665,6 +695,36 @@ pub(crate) mod pooled {
             }
         }
         Ok(days)
+    }
+
+    /// Garmin's own figures onto each day Garmin's row holds them for, when
+    /// Garmin is among the connectors the athlete's order takes wellness from.
+    fn attach_garmin_figures(
+        conn: &Connection,
+        oldest: &str,
+        newest: &str,
+        days: &mut [crate::FfiWellnessDay],
+    ) -> SqlResult<()> {
+        use crate::persistence::wellness_resolve::{Group, Source};
+        let order = crate::persistence::wellness_order::resolver_order(conn)?;
+        if !order.of(Group::Hrv).contains(&Source::GARMIN) {
+            return Ok(());
+        }
+        let mut stmt = conn.prepare(
+            "SELECT date, raw FROM wellness_upstream
+             WHERE source = ?1 AND raw IS NOT NULL AND date >= ?2 AND date <= ?3",
+        )?;
+        let held = stmt
+            .query_map(params![Source::GARMIN.as_str(), oldest, newest], |r| {
+                Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+            })?
+            .collect::<SqlResult<std::collections::HashMap<_, _>>>()?;
+        for day in days {
+            day.garmin = held
+                .get(&day.date)
+                .and_then(|raw| super::garmin_figures(raw));
+        }
+        Ok(())
     }
 
     /// The stored days of a window with the HRV of one method only, for the

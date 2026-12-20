@@ -3,17 +3,19 @@ import {
   getNotificationPreferences,
   resolvePendingUnregisterAthleteId,
 } from '@/features/settings/stores/NotificationPreferencesStore';
+import { PrSource, Preset } from '@/__tests__/__shared__/veloqrsStub';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('@/shared/storage', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/storage', [
     () => ({
       getSetting: jest.fn(() => Promise.resolve(stored.value)),
-      setSetting: (key: string, value: string) => mockSetSetting(key, value),
+      setSettingThroughEngine: (key: string, value: string, store: () => string | null) =>
+        mockSetSetting(key, store() ?? value),
     }),
     () => ({
       getSetting: jest.fn().mockResolvedValue(null),
-      setSetting: jest.fn().mockResolvedValue(undefined),
+      setSettingThroughEngine: jest.fn().mockResolvedValue(true),
     }),
   ])
 );
@@ -52,6 +54,9 @@ jest.mock('@/shared/app/AuthStore', () =>
     }),
   ])
 );
+
+const ALL_FAMILIES = { ftp: true, runPace: true, swimPace: true };
+const TODAYS_SIGNIFICANCE = { fasterPercent: 2, ftpStepWatts: 5, strengthRecordWeeks: 8 };
 
 const stored: { value: string | null } = { value: null };
 
@@ -117,7 +122,13 @@ describe('NotificationPreferencesStore.notificationConsentBeforeToken', () => {
       privacyAccepted: false,
       pendingUnregister: false,
       pendingUnregisterAthleteId: null,
-      categories: { sectionPr: true, fitnessMilestone: true },
+      categories: {
+        sectionPr: true,
+        fitnessMilestone: true,
+        slowerThanUsual: true,
+        fasterThanUsual: true,
+        strengthSession: true,
+      },
       isLoaded: true,
     });
   });
@@ -184,7 +195,13 @@ describe('NotificationPreferencesStore.consentOnHydration', () => {
       privacyAccepted: false,
       pendingUnregister: false,
       pendingUnregisterAthleteId: null,
-      categories: { sectionPr: true, fitnessMilestone: true },
+      categories: {
+        sectionPr: true,
+        fitnessMilestone: true,
+        slowerThanUsual: true,
+        fasterThanUsual: true,
+        strengthSession: true,
+      },
       isLoaded: false,
     });
   });
@@ -302,6 +319,168 @@ describe('NotificationPreferencesStore.pendingUnregisterSurvivesSignOut', () => 
   });
 });
 
+describe('NotificationPreferencesStore.engineOwnsTheRow', () => {
+  const { settings } = require('veloqrs') as typeof import('veloqrs');
+  const engineRow = {
+    enabled: true,
+    privacyAccepted: true,
+    pendingUnregister: false,
+    pendingUnregisterAthleteId: undefined,
+    types: { sectionPr: false, fitnessMilestone: true, slowerThanUsual: true },
+    options: {
+      prSource: PrSource.Both,
+      milestoneFamilies: ALL_FAMILIES,
+      significance: TODAYS_SIGNIFICANCE,
+      prSports: [],
+      fasterSports: [],
+    },
+    preset: Preset.Everything,
+  };
+
+  beforeAll(() => {
+    useVariant('@/shared/storage', 0);
+    useVariant('@/features/settings/lib/notifications/pushTokenRegistration', 1);
+    useVariant('@/shared/app/AuthStore', 0);
+  });
+
+  /**
+   * Scenario: the engine is open and holds the row, and the athlete turns one
+   * kind of entry off.
+   *
+   * Expected behaviour: the store hydrates from the engine's read rather than
+   * parsing the row itself, the switch is handed to the engine as the typed
+   * choices, and the AsyncStorage copy is the row the engine stored.
+   */
+  beforeEach(() => {
+    stored.value = null;
+    mockSetSetting.mockClear();
+    (settings.getNotificationPreferences as jest.Mock).mockReturnValue(engineRow);
+    (settings.setNotificationPreferences as jest.Mock).mockImplementation((choices) => choices);
+  });
+
+  afterEach(() => {
+    (settings.getNotificationPreferences as jest.Mock).mockReturnValue(null);
+    (settings.setNotificationPreferences as jest.Mock).mockReturnValue(null);
+  });
+
+  it('hydrates from the engine read', async () => {
+    stored.value = JSON.stringify({ enabled: false });
+    await useNotificationPreferences.getState().initialise();
+
+    const state = useNotificationPreferences.getState();
+    expect(state.enabled).toBe(true);
+    expect(state.categories).toEqual({
+      sectionPr: false,
+      fitnessMilestone: true,
+      slowerThanUsual: true,
+    });
+    expect(state.pendingUnregisterAthleteId).toBeNull();
+  });
+
+  it('writes a switch through the engine and mirrors what it stored', async () => {
+    await useNotificationPreferences.getState().initialise();
+    useNotificationPreferences.getState().setCategoryEnabled('fitnessMilestone', false);
+    await Promise.resolve();
+
+    expect(settings.setNotificationPreferences).toHaveBeenLastCalledWith({
+      enabled: true,
+      privacyAccepted: true,
+      pendingUnregister: false,
+      types: { sectionPr: false, fitnessMilestone: false, slowerThanUsual: true },
+      options: {
+        prSource: PrSource.Both,
+        milestoneFamilies: ALL_FAMILIES,
+        significance: TODAYS_SIGNIFICANCE,
+        prSports: [],
+        fasterSports: [],
+      },
+      preset: Preset.Custom,
+    });
+    const [key, mirrored] = mockSetSetting.mock.calls.at(-1)!;
+    expect(key).toBe('veloq-notification-preferences');
+    expect(JSON.parse(mirrored)).toEqual({
+      enabled: true,
+      privacyAccepted: true,
+      pendingUnregister: false,
+      pendingUnregisterAthleteId: null,
+      categories: { sectionPr: false, fitnessMilestone: false, slowerThanUsual: true },
+      options: {
+        prSource: PrSource.Both,
+        milestoneFamilies: ALL_FAMILIES,
+        significance: TODAYS_SIGNIFICANCE,
+        prSports: [],
+        fasterSports: [],
+      },
+      preset: 'custom',
+    });
+  });
+
+  it('shows a switch edit as Custom until the engine answers', async () => {
+    await useNotificationPreferences.getState().initialise();
+    useNotificationPreferences.getState().setCategoryEnabled('fitnessMilestone', false);
+    await Promise.resolve();
+
+    expect(useNotificationPreferences.getState().preset).toBe(Preset.Custom);
+  });
+
+  it('applies a preset through the engine and takes the row it answers', async () => {
+    const answered = {
+      ...engineRow,
+      types: { sectionPr: true, fitnessMilestone: true, slowerThanUsual: true },
+      preset: Preset.BigNewsOnly,
+    };
+    (settings.applyNotificationPreset as jest.Mock).mockReturnValue(answered);
+    await useNotificationPreferences.getState().initialise();
+
+    useNotificationPreferences.getState().applyPreset(Preset.BigNewsOnly);
+
+    expect(settings.applyNotificationPreset).toHaveBeenLastCalledWith(Preset.BigNewsOnly);
+    const state = useNotificationPreferences.getState();
+    expect(state.preset).toBe(Preset.BigNewsOnly);
+    expect(state.categories).toEqual(answered.types);
+    const [key, mirrored] = mockSetSetting.mock.calls.at(-1)!;
+    expect(key).toBe('veloq-notification-preferences');
+    expect(JSON.parse(mirrored).preset).toBe('bigNewsOnly');
+    (settings.applyNotificationPreset as jest.Mock).mockReturnValue(null);
+  });
+
+  it('keeps what it holds when the engine refuses a preset', async () => {
+    (settings.applyNotificationPreset as jest.Mock).mockImplementation(() => {
+      throw new Error('refused');
+    });
+    await useNotificationPreferences.getState().initialise();
+    const before = useNotificationPreferences.getState();
+
+    useNotificationPreferences.getState().applyPreset(Preset.BigNewsOnly);
+
+    expect(useNotificationPreferences.getState().categories).toEqual(before.categories);
+    expect(useNotificationPreferences.getState().preset).toBe(before.preset);
+    (settings.applyNotificationPreset as jest.Mock).mockReset();
+    (settings.applyNotificationPreset as jest.Mock).mockReturnValue(null);
+  });
+
+  it('keeps the options the engine read when a switch is written', async () => {
+    const options = {
+      prSource: PrSource.Sections,
+      milestoneFamilies: { ftp: false, runPace: true, swimPace: true },
+      significance: { fasterPercent: 5, ftpStepWatts: 10, strengthRecordWeeks: 12 },
+      prSports: [],
+      fasterSports: [],
+    };
+    (settings.getNotificationPreferences as jest.Mock).mockReturnValue({
+      ...engineRow,
+      options,
+    });
+    await useNotificationPreferences.getState().initialise();
+    useNotificationPreferences.getState().setCategoryEnabled('sectionPr', true);
+    await Promise.resolve();
+
+    expect(settings.setNotificationPreferences).toHaveBeenLastCalledWith(
+      expect.objectContaining({ options })
+    );
+  });
+});
+
 describe('parseNotificationPreferences', () => {
   const {
     parseNotificationPreferences,
@@ -311,7 +490,20 @@ describe('parseNotificationPreferences', () => {
     expect(parseNotificationPreferences('{"enabled":true}').categories).toEqual({
       sectionPr: true,
       fitnessMilestone: true,
+      slowerThanUsual: true,
+      fasterThanUsual: true,
+      strengthSession: true,
     });
+  });
+
+  it("reads a row without significance as today's figures", () => {
+    expect(parseNotificationPreferences('{"enabled":true}').options.significance).toEqual(
+      TODAYS_SIGNIFICANCE
+    );
+    expect(
+      parseNotificationPreferences('{"options":{"significance":{"fasterPercent":5}}}').options
+        .significance
+    ).toEqual({ ...TODAYS_SIGNIFICANCE, fasterPercent: 5 });
   });
 
   it('returns null for an absent or unparsable row', () => {
@@ -321,5 +513,21 @@ describe('parseNotificationPreferences', () => {
 
   it('carries an enabled row with no privacy flag as accepted', () => {
     expect(parseNotificationPreferences('{"enabled":true}').privacyAccepted).toBe(true);
+  });
+
+  it('reads a row with no preset as Everything while its switches are the defaults', () => {
+    expect(parseNotificationPreferences('{"enabled":true}').preset).toBe(Preset.Everything);
+  });
+
+  it('reads a row with no preset as Custom once a switch is off', () => {
+    expect(
+      parseNotificationPreferences('{"enabled":true,"categories":{"sectionPr":false}}').preset
+    ).toBe(Preset.Custom);
+  });
+
+  it('reads the preset a row names under its stored key', () => {
+    expect(parseNotificationPreferences('{"preset":"bigNewsOnly"}').preset).toBe(
+      Preset.BigNewsOnly
+    );
   });
 });

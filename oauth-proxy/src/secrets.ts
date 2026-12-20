@@ -39,3 +39,22 @@ export function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
   }
   return difference === 0;
 }
+
+function toHex(bytes: Uint8Array): string {
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+/** The SHA-256 of a secret in hex, which is what is stored in its place. */
+export async function secretHash(value: string): Promise<string> {
+  return toHex(await digest(value));
+}
+
+/**
+ * Whether `provided` hashes to `storedHash`, compared over the full digest
+ * whatever came in. Anything that is not a non-empty string is refused before
+ * it is hashed, as in `secretsMatch`.
+ */
+export async function matchesStoredHash(provided: unknown, storedHash: string): Promise<boolean> {
+  if (typeof provided !== 'string' || provided.length === 0) return false;
+  return equalBytes(encoder.encode(await secretHash(provided)), encoder.encode(storedHash));
+}

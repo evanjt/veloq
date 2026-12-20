@@ -563,6 +563,50 @@ describe('WellnessTrendsChart', () => {
         jest.restoreAllMocks();
       });
 
+      it('draws steps, VO2max, body fat and the Garmin figures as rows, naming each figure its source and keeping Garmin stress apart from how-you-felt stress', async () => {
+        const days: WellnessData[] = Array.from({ length: 5 }, (_, i) => ({
+          id: `2026-06-${String(i + 1).padStart(2, '0')}`,
+          hrv: 50 + i,
+          stress: 2,
+          steps: 6000 + i * 100,
+          stepsSource: FfiSourceKind.HealthConnect,
+          vo2max: 50 + i / 10,
+          vo2maxSource: FfiSourceKind.Garmin,
+          bodyFat: 15,
+          garmin: { stress: 30 + i, bodyBattery: 70 + i, respiration: 14, pulseOx: 96 },
+        }));
+        await render(<WellnessTrendsChart data={days} timeRange="1m" source={GARMIN} />);
+
+        for (const key of [
+          'steps',
+          'vo2max',
+          'bodyFat',
+          'garminStress',
+          'bodyBattery',
+          'respiration',
+          'pulseOx',
+        ]) {
+          expect(screen.getByTestId(`wellness-row-${key}`)).toBeTruthy();
+        }
+        expect(screen.queryByTestId('wellness-row-stress')).toBeNull();
+        expect(screen.getByTestId('wellness-figure-source-steps')).toHaveTextContent(
+          /Health Connect/
+        );
+        expect(screen.getByTestId('wellness-figure-source-vo2max')).toHaveTextContent(/Garmin/);
+        expect(screen.getByTestId('wellness-figure-source-garmin')).toHaveTextContent(/Garmin/);
+      });
+
+      it('draws no row for a figure no day holds', async () => {
+        await render(
+          <WellnessTrendsChart data={DAYSWellnessSourceLine} timeRange="1m" source={GARMIN} />
+        );
+
+        for (const key of ['steps', 'vo2max', 'bodyFat', 'bodyBattery', 'garminStress']) {
+          expect(screen.queryByTestId(`wellness-row-${key}`)).toBeNull();
+        }
+        expect(screen.queryByTestId('wellness-figure-source-garmin')).toBeNull();
+      });
+
       it('prints each row its own low and high with a unit', async () => {
         await renderRowsWellnessRows();
         expect(screen.getByTestId('wellness-range-hrv')).toHaveTextContent('43-62 ms');
@@ -836,6 +880,57 @@ vaultDescribe('WellnessTrendsChart', () => {
       await scrub(scrubPan(built), 120, [160, 200]);
 
       expect(svg.mock.calls.length).toBe(atRest);
+    });
+
+    describe('a day pinned by a sibling chart', () => {
+      const PINNED = '2026-06-04';
+
+      async function renderPinned(selectedDate: string | null) {
+        const tree = await render(
+          <WellnessTrendsChart
+            data={DAYSWellnessTrendsChart}
+            timeRange="1m"
+            onReadoutDate={onReadoutDate}
+            selectedDate={selectedDate}
+          />
+        );
+        await layoutWellnessTrendsChart(tree);
+        return tree;
+      }
+
+      it('reads that day on every row and names it', async () => {
+        await renderPinned(PINNED);
+
+        expect(onReadoutDate).toHaveBeenLastCalledWith(PINNED);
+        expect(screen.getByTestId('wellness-reading-hrv-value')).toHaveTextContent(/^43 \S+$/);
+      });
+
+      it('leaves the rows at rest for a day it does not hold', async () => {
+        await renderPinned('2025-01-01');
+
+        expect(onReadoutDate).toHaveBeenLastCalledWith('2026-06-30');
+        expect(screen.getByTestId('wellness-reading-hrv-value')).toHaveTextContent(/^41 \S+$/);
+      });
+
+      it('reports the day a scrub selects and null on release', async () => {
+        const built = capturePans();
+        const onDateSelect = jest.fn();
+        const tree = await render(
+          <WellnessTrendsChart
+            data={DAYSWellnessTrendsChart}
+            timeRange="1m"
+            onDateSelect={onDateSelect}
+          />
+        );
+        await layoutWellnessTrendsChart(tree);
+        const pan = scrubPan(built);
+
+        await scrub(pan, 120);
+        expect(onDateSelect).toHaveBeenLastCalledWith(expect.stringMatching(/^2026-06-\d\d$/));
+
+        await release(pan);
+        expect(onDateSelect).toHaveBeenLastCalledWith(null);
+      });
     });
 
     it('keeps one gesture across the scrub', async () => {

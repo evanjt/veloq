@@ -25,11 +25,13 @@ interface PulledRideDeps {
 
 /**
  * A handler for `bodyStored` announcements. Resolves true when it posted an
- * entry. A ride already posted by this handler is not posted again, and one
- * whose post failed may be tried again.
+ * entry. A ride already posted by this handler is not posted again with the
+ * same title and body, and one whose post failed may be tried again. An entry
+ * the engine rewrote since (a section found after the first was posted)
+ * replaces the tray's entry for the ride.
  */
 export function createPulledRidePoster(deps: PulledRideDeps) {
-  const posted = new Set<string>();
+  const posted = new Map<string, string>();
   const inFlight = new Set<string>();
 
   return async (payload: unknown): Promise<boolean> => {
@@ -37,14 +39,16 @@ export function createPulledRidePoster(deps: PulledRideDeps) {
     if (kind !== RIDE_NOTIFICATION_KIND || typeof activityId !== 'string' || !activityId) {
       return false;
     }
-    if (posted.has(activityId) || inFlight.has(activityId)) return false;
+    if (inFlight.has(activityId)) return false;
 
     inFlight.add(activityId);
     try {
       const entry = await deps.readEntry(activityId);
       if (!entry || !entry.title.trim()) return false;
+      const wording = JSON.stringify([entry.title, entry.body]);
+      if (posted.get(activityId) === wording) return false;
       await deps.present(activityId, entry.title, entry.body);
-      posted.add(activityId);
+      posted.set(activityId, wording);
       try {
         await deps.confirm(activityId, entry.title, entry.body);
       } catch {

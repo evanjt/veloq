@@ -10,8 +10,11 @@
 //!
 //! A cell the row has never held is absorbed as seen, so a first sync, a
 //! first-fetched period and a first-ever best are never new. A held cell is new
-//! when its figure beats the one seen, or when a different activity holds it
-//! that reached this device after the last visit.
+//! only when a different activity holds it than the one seen, that activity
+//! reached this device after the last visit, and its figure beats the one seen.
+//! A best that ages out of its window, a figure recomputed higher and a
+//! window that empties are never new: those cells take the current figure as
+//! their baseline without a mark.
 
 use rusqlite::{Connection, Result as SqlResult};
 use serde::{Deserialize, Serialize};
@@ -96,34 +99,40 @@ pub(crate) fn cell_key(sport: &str, checkpoint: f64, days: i64) -> String {
     format!("{sport}|{checkpoint}|{days}")
 }
 
-/// Judge `current` against the state: absorb a cell the state does not hold,
-/// and rebuild `fresh` whole from the rule. `first_seen` is when an activity
-/// reached this device.
+/// Judge `current` against the state and rebuild `fresh` whole. A cell is new
+/// only when a different activity holds it than the one seen, that activity
+/// reached this device after the last visit, and its figure beats the seen
+/// one. Any other cell takes the current figure and holder as its baseline,
+/// silently, and a cell with nothing in its window is dropped. `first_seen` is
+/// when an activity reached this device.
 pub(crate) fn judge(state: &mut State, current: &[Cell], first_seen: &dyn Fn(&str) -> Option<i64>) {
     let mut fresh = BTreeMap::new();
+    let keys: BTreeSet<&str> = current.iter().map(|c| c.key.as_str()).collect();
+    state.cells.retain(|key, _| keys.contains(key.as_str()));
     for cell in current {
         let now_held = Held {
             figure: cell.figure,
             holder: cell.holder.clone(),
         };
-        let Some(seen) = state.cells.get(&cell.key) else {
-            state.cells.insert(cell.key.clone(), now_held);
-            continue;
-        };
-        let better = if cell.higher_is_better {
-            cell.figure > seen.figure
-        } else {
-            cell.figure < seen.figure
-        };
-        let taken_since = cell.holder != seen.holder
-            && cell
-                .holder
-                .as_deref()
-                .and_then(first_seen)
-                .zip(state.seen_at)
-                .is_some_and(|(arrived, visited)| arrived > visited);
-        if better || taken_since {
+        let is_new = state.cells.get(&cell.key).is_some_and(|seen| {
+            let better = if cell.higher_is_better {
+                cell.figure > seen.figure
+            } else {
+                cell.figure < seen.figure
+            };
+            let arrived_since = cell.holder != seen.holder
+                && cell
+                    .holder
+                    .as_deref()
+                    .and_then(first_seen)
+                    .zip(state.seen_at)
+                    .is_some_and(|(arrived, visited)| arrived > visited);
+            better && arrived_since
+        });
+        if is_new {
             fresh.insert(cell.key.clone(), now_held);
+        } else {
+            state.cells.insert(cell.key.clone(), now_held);
         }
     }
     state.fresh = fresh;
@@ -276,13 +285,17 @@ mod tests {
         assert_eq!(state.cells.len(), 2);
     }
 
+    fn after(_: &str) -> Option<i64> {
+        Some(150)
+    }
+
     #[test]
     fn a_higher_power_is_new_and_names_every_period_holding_it() {
         let mut state = seen(&[power(90, 300.0, "a"), power(0, 300.0, "a")], 100);
         judge(
             &mut state,
             &[power(90, 310.0, "b"), power(0, 310.0, "b")],
-            &never,
+            &after,
         );
         assert!(state.has_fresh());
         visit(&mut state, 200);
@@ -299,40 +312,76 @@ mod tests {
     }
 
     #[test]
-    fn a_lower_figure_whose_holder_arrived_before_the_visit_is_not_new() {
+    fn a_higher_figure_whose_holder_arrived_before_the_visit_is_not_new() {
         let mut state = seen(&[power(90, 300.0, "a")], 100);
-        judge(&mut state, &[power(90, 290.0, "b")], &|_| Some(50));
+        judge(&mut state, &[power(90, 310.0, "b")], &|_| Some(50));
         assert!(!state.has_fresh());
     }
 
     #[test]
-    fn a_lower_figure_whose_holder_arrived_after_the_visit_is_new() {
+    fn a_best_leaving_its_window_for_a_weaker_later_arrival_is_not_new() {
+        let mut state = seen(&[power(7, 300.0, "a")], 100);
+        judge(&mut state, &[power(7, 250.0, "b")], &after);
+        assert!(!state.has_fresh());
+        assert_eq!(state.cells[&cell_key("Ride", 300.0, 7)].figure, 250.0);
+    }
+
+    #[test]
+    fn the_same_holder_recomputed_higher_is_not_new() {
         let mut state = seen(&[power(90, 300.0, "a")], 100);
-        judge(&mut state, &[power(90, 290.0, "b")], &|_| Some(150));
+        judge(&mut state, &[power(90, 301.0, "a")], &after);
+        assert!(!state.has_fresh());
+        let mut state = seen(&[pace(30, 1500.0, "a")], 100);
+        judge(&mut state, &[pace(30, 1490.0, "a")], &after);
+        assert!(!state.has_fresh());
+    }
+
+    #[test]
+    fn an_older_activity_recomputed_past_the_holder_is_not_new() {
+        let mut state = seen(&[power(90, 300.0, "a")], 100);
+        judge(&mut state, &[power(90, 320.0, "old")], &|_| Some(50));
+        assert!(!state.has_fresh());
+    }
+
+    #[test]
+    fn after_a_best_leaves_its_window_a_later_arrival_beating_the_rest_is_new() {
+        let mut state = seen(&[power(7, 300.0, "a")], 100);
+        judge(&mut state, &[power(7, 250.0, "b")], &|_| Some(50));
+        state.seen_at = Some(100);
+        judge(&mut state, &[power(7, 260.0, "c")], &after);
         assert!(state.has_fresh());
     }
 
     #[test]
-    fn a_new_holder_counts_for_nothing_before_a_first_visit() {
+    fn a_ride_into_an_emptied_window_is_not_new() {
+        let mut state = seen(&[power(7, 300.0, "a")], 100);
+        judge(&mut state, &[], &never);
+        assert!(!state.cells.contains_key(&cell_key("Ride", 300.0, 7)));
+        judge(&mut state, &[power(7, 200.0, "b")], &after);
+        assert!(!state.has_fresh());
+    }
+
+    #[test]
+    fn a_better_figure_counts_for_nothing_before_a_first_visit() {
         let mut state = State::default();
         judge(&mut state, &[power(90, 300.0, "a")], &never);
-        judge(&mut state, &[power(90, 290.0, "b")], &|_| Some(150));
+        judge(&mut state, &[power(90, 310.0, "b")], &after);
         assert!(!state.has_fresh());
     }
 
     #[test]
     fn a_pace_cell_is_new_for_a_lower_time_and_not_for_a_higher() {
         let mut state = seen(&[pace(30, 1500.0, "a")], 100);
-        judge(&mut state, &[pace(30, 1490.0, "a")], &never);
+        judge(&mut state, &[pace(30, 1490.0, "b")], &after);
         assert!(state.has_fresh());
-        judge(&mut state, &[pace(30, 1510.0, "a")], &never);
+        judge(&mut state, &[pace(30, 1510.0, "b")], &after);
         assert!(!state.has_fresh());
     }
 
     #[test]
     fn an_old_activity_first_seen_today_taking_the_all_time_cell_is_new() {
         let mut state = seen(&[power(0, 300.0, "a")], 100);
-        judge(&mut state, &[power(0, 320.0, "old")], &|_| Some(150));
+        judge(&mut state, &[power(0, 320.0, "old")], &after);
         assert!(state.has_fresh());
     }
 
@@ -342,7 +391,7 @@ mod tests {
         judge(
             &mut state,
             &[power(90, 300.0, "a"), power(30, 400.0, "b")],
-            &|_| Some(150),
+            &after,
         );
         assert!(!state.has_fresh());
         assert!(state.cells.contains_key(&cell_key("Ride", 300.0, 30)));
@@ -351,7 +400,7 @@ mod tests {
     #[test]
     fn a_cell_that_lost_its_best_leaves_fresh() {
         let mut state = seen(&[power(90, 300.0, "a")], 100);
-        judge(&mut state, &[power(90, 310.0, "b")], &never);
+        judge(&mut state, &[power(90, 310.0, "b")], &after);
         assert!(state.has_fresh());
         judge(&mut state, &[], &never);
         assert!(!state.has_fresh());
@@ -360,13 +409,13 @@ mod tests {
     #[test]
     fn a_second_visit_highlights_nothing() {
         let mut state = seen(&[power(90, 300.0, "a")], 100);
-        judge(&mut state, &[power(90, 310.0, "b")], &never);
+        judge(&mut state, &[power(90, 310.0, "b")], &after);
         visit(&mut state, 200);
         assert_eq!(state.showing_periods(), vec![90]);
         visit(&mut state, 300);
         assert!(state.showing_periods().is_empty());
         assert!(!state.has_fresh());
-        judge(&mut state, &[power(90, 310.0, "b")], &never);
+        judge(&mut state, &[power(90, 310.0, "b")], &after);
         assert!(!state.has_fresh());
     }
 }

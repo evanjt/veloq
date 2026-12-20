@@ -1,5 +1,6 @@
 /** Record ZIP backup and conversion of earlier backup formats. */
 
+import { reconcilePushRegistrationAfterRestore } from '@/features/settings/lib/notifications/reconcilePushRegistration';
 import { RestoreRefusedError, type RestoreRefusal } from './restoreRefusal';
 import type { RestoreReport } from './restoreNotice';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -359,6 +360,7 @@ async function settleRestoredRecord(result: RecordRestoreOutcome): Promise<void>
   await mirrorRestoredPreferences();
   await adoptStoredDetectionSwitch();
   await reinitialiseAllStores();
+  await reconcilePushRegistrationAfterRestore().catch(() => {});
   await queryClient.invalidateQueries();
 }
 

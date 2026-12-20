@@ -236,15 +236,16 @@ async function readGarminKey(): Promise<string | null> {
  *
  * Runs while the credential can still prove the athlete, and the request reads
  * it before its first await. Only an OAuth token can prove the athlete, so an
- * API-key session has nothing to release. When the request does not land
- * (offline, a timeout, a refusal) nothing could retry it once the credential
- * is deleted, so a sign-out (`credentialEnds`) clears the pending request rather
- * than recording it and tells the athlete once that this device may keep
- * receiving notifications until the server's token expires. A wipe that leaves
- * the credential in place records the request for the launch retry. A wipe
- * turns notifications off, so it releases the token first. A rejected
- * credential (`credentialRejected`) skips the request the server would refuse
- * and takes the same outcome as a sign-out that could not send it.
+ * API-key session has nothing to release. A rejected credential
+ * (`credentialRejected`) is not sent, since the server would refuse it, and the
+ * install's release key goes alone. When the request does not land (offline, a
+ * timeout, a refusal) it is recorded for the launch retry, which proves the row
+ * with the release key once the credential is gone. A sign-out
+ * (`credentialEnds`) on an install that holds no release key has nothing to
+ * retry with, so it clears the request rather than recording it and tells the
+ * athlete once that this device may keep receiving notifications until the
+ * server's token expires. A wipe turns notifications off, so it releases the
+ * token first.
  */
 export async function releasePushRegistration(
   options: { credentialEnds?: boolean; credentialRejected?: boolean } = {}
@@ -259,18 +260,24 @@ export async function releasePushRegistration(
     } = require('@/features/settings/stores/NotificationPreferencesStore');
     const pendingFor: string | null = resolvePendingUnregisterAthleteId();
     if (!getNotificationPreferences().enabled && !pendingFor) return;
-    if (!options.credentialRejected) {
-      const {
-        unregisterPushToken,
-      } = require('@/features/settings/lib/notifications/pushTokenRegistration');
-      const unregistered = await unregisterPushToken(pendingFor ?? athleteId).catch(() => false);
-      if (unregistered) {
-        useNotificationPreferences.getState().clearPendingUnregister();
-        return;
-      }
+    const { readPushReleaseKey } = require('@/features/settings/lib/notifications/pushReleaseKey');
+    const {
+      unregisterPushToken,
+    } = require('@/features/settings/lib/notifications/pushTokenRegistration');
+    const releasing = pendingFor ?? athleteId;
+    const request: Promise<boolean> = options.credentialRejected
+      ? unregisterPushToken(releasing, { credential: false })
+      : unregisterPushToken(releasing);
+    const unregistered = await request.catch(() => false);
+    if (unregistered) {
+      useNotificationPreferences.getState().clearPendingUnregister();
+      return;
     }
-    if (!options.credentialEnds && !options.credentialRejected) {
-      useNotificationPreferences.getState().markPendingUnregister(athleteId);
+    const retryable =
+      (!options.credentialEnds && !options.credentialRejected) ||
+      (await readPushReleaseKey()) !== null;
+    if (retryable) {
+      useNotificationPreferences.getState().markPendingUnregister(releasing);
       return;
     }
     useNotificationPreferences.getState().clearPendingUnregister();

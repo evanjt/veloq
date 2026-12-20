@@ -16,6 +16,8 @@ interface ActivityRoutesSectionProps {
   routeImprovementSeconds: number | null;
   /** Seconds this activity was off the route best, from the engine's route highlight. */
   routeGapSeconds: number | null;
+  /** Seconds this activity beat its usual time on the route by, from the same highlight. */
+  routeUsualGapSeconds: number | null;
   cacheDays: number;
   isDark: boolean;
   routeGroups: readonly EngineRouteGroup[];
@@ -27,6 +29,7 @@ export const ActivityRoutesSection = React.memo(function ActivityRoutesSection({
   hasMatchedRoute,
   routeImprovementSeconds,
   routeGapSeconds,
+  routeUsualGapSeconds,
   cacheDays,
   isDark,
   routeGroups,
@@ -53,6 +56,7 @@ export const ActivityRoutesSection = React.memo(function ActivityRoutesSection({
             activityType={activityType}
             improvementSeconds={routeImprovementSeconds}
             gapToBestSeconds={routeGapSeconds}
+            usualGapSeconds={routeUsualGapSeconds}
             routeGroups={routeGroups}
           />
         </ComponentErrorBoundary>

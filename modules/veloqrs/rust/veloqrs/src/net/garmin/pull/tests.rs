@@ -1,4 +1,5 @@
 use super::*;
+use crate::net::garmin::checks::RequestKind;
 use crate::net::garmin::wellness::GarminDay;
 use crate::net::governor::{Governor, NoopPolicy};
 use crate::{FfiGarminHalt, FfiGarminPullPhase};
@@ -176,6 +177,8 @@ struct MemoryStore {
     vitals: Mutex<Vec<GarminDay>>,
     /// How each settled pull ended: `ok` or the halt.
     ends: Mutex<Vec<String>>,
+    /// Each light check's record, in the order they were written.
+    checks: Mutex<Vec<CheckRecord>>,
 }
 
 impl MemoryStore {
@@ -254,11 +257,16 @@ impl PullStore for MemoryStore {
         self.calls.lock().unwrap().push("finish".to_string());
     }
 
-    fn announce(&self, listed: &ListedActivity) {
+    fn announce(&self, listed: &ListedActivity) -> bool {
         self.calls
             .lock()
             .unwrap()
             .push(format!("announce:{}", listed.activity_id));
+        true
+    }
+
+    fn record_check(&self, record: &CheckRecord) {
+        self.checks.lock().unwrap().push(record.clone());
     }
 
     fn store_vitals(&self, days: &[GarminDay]) -> bool {
@@ -1637,4 +1645,337 @@ fn the_pull_does_not_start_while_an_import_holds_the_writer_claim() {
     let active = Active::take().expect("free once the import ends");
     assert!(is_active());
     drop(active);
+}
+
+/// A listing of rides each with its start in UTC, as Garmin's
+/// `YYYY-MM-DD HH:MM:SS`.
+fn listing_started(rides: &[(i64, &str)]) -> serde_json::Value {
+    json!(
+        rides
+            .iter()
+            .map(|(id, gmt)| json!({
+                "activityId": id,
+                "startTimeLocal": gmt,
+                "startTimeGMT": gmt,
+                "activityType": {"typeKey": "cycling"}
+            }))
+            .collect::<Vec<_>>()
+    )
+}
+
+fn at(text: &str) -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339(text)
+        .unwrap()
+        .with_timezone(&Utc)
+}
+
+/// Scenario: a background check runs at midday on the 25th. Garmin lists a
+/// ride from this morning, one the library already holds, and one that started
+/// three days ago and was uploaded late.
+///
+/// Expected behaviour: the check asks for the last two days once, downloads
+/// only this morning's ride, stores and announces it, and asks for no wellness,
+/// no other window and no history. No checkpoint of the full pull moves.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_light_check_lists_two_days_and_downloads_only_the_new_ride() {
+    let garmin = Garmin::new();
+    let two_days = garmin.server.mock(|when, then| {
+        when.method(GET)
+            .path(LIST_PATH)
+            .query_param("startDate", "2026-10-24")
+            .query_param("endDate", "2026-10-25");
+        then.status(200).json_body(listing_started(&[
+            (1, "2026-10-25 06:00:00"),
+            (2, "2026-10-24 17:00:00"),
+            (3, "2026-10-22 06:00:00"),
+        ]));
+    });
+    let other_lists = garmin.server.mock(|when, then| {
+        when.method(GET).path(LIST_PATH);
+        then.status(200).json_body(json!([]));
+    });
+    let new = garmin.serves(1);
+    let held = garmin.serves(2);
+    let old = garmin.serves(3);
+    let wellness = garmin.serves_no_wellness_else();
+    let store = MemoryStore::default();
+    store.held.lock().unwrap().insert(2);
+
+    let checked = crate::runtime::block_on(light_check(
+        &garmin.client(),
+        &store,
+        at("2026-10-25T12:00:00Z"),
+        day(2026, 10, 25),
+        None,
+        &never(),
+        Trigger::Background,
+    ))
+    .unwrap();
+
+    two_days.assert_calls(1);
+    other_lists.assert_calls(0);
+    new.assert_calls(1);
+    held.assert_calls(0);
+    old.assert_calls(0);
+    wellness.assert_calls(0);
+    assert_eq!(checked.stored, 1);
+    assert_eq!(
+        store.calls.lock().unwrap().clone(),
+        ["ingest:1", "finish", "announce:1"]
+    );
+    for key in [WATERMARK, CURSOR, FLOOR, BACKFILL_DONE, SKIPPED] {
+        assert_eq!(store.get(key), None, "{key}");
+    }
+    assert!(store.vitals_dates().is_empty());
+}
+
+/// Scenario: the background check's deadline has passed before its first ride.
+///
+/// Expected behaviour: the listing is made, no original is downloaded, and
+/// the check ends without error.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_light_check_past_its_deadline_downloads_nothing() {
+    let garmin = Garmin::new();
+    garmin.server.mock(|when, then| {
+        when.method(GET).path(LIST_PATH);
+        then.status(200)
+            .json_body(listing_started(&[(1, "2026-10-25 06:00:00")]));
+    });
+    let new = garmin.serves(1);
+    let store = MemoryStore::default();
+
+    let checked = crate::runtime::block_on(light_check(
+        &garmin.client(),
+        &store,
+        at("2026-10-25T12:00:00Z"),
+        day(2026, 10, 25),
+        Some(std::time::Instant::now()),
+        &never(),
+        Trigger::Background,
+    ))
+    .unwrap();
+
+    new.assert_calls(0);
+    assert_eq!(checked.stored, 0);
+}
+
+/// Where a Garmin hold outlives the process, as the settings row keeps it.
+#[derive(Default)]
+struct MemoryHold(Mutex<Option<DateTime<Utc>>>);
+
+impl crate::net::governor::GarminHoldStore for MemoryHold {
+    fn load(&self) -> Option<DateTime<Utc>> {
+        *self.0.lock().unwrap()
+    }
+
+    fn save(&self, until: DateTime<Utc>) {
+        *self.0.lock().unwrap() = Some(until);
+    }
+}
+
+/// Scenario: Garmin refuses a background check with a 429 asking for an hour,
+/// and the process ends. The next check runs in a new process, inside the hour.
+///
+/// Expected behaviour: the refusal's end is kept where the next process reads
+/// it, and that process's check sends Garmin nothing at all, not even the token
+/// exchange, and ends paused until the same instant.
+#[test]
+fn a_hold_an_earlier_process_wrote_stops_the_next_check_sending_anything() {
+    let hold = Arc::new(MemoryHold::default());
+    let earlier = Garmin::new();
+    earlier.server.mock(|when, then| {
+        when.method(GET).path(LIST_PATH);
+        then.status(429).header("retry-after", "3600");
+    });
+    let earlier_client = earlier.client_on(
+        Governor::new(1000, Box::new(NoopPolicy))
+            .with_garmin_gap(std::time::Duration::ZERO)
+            .without_backoff_waits()
+            .with_garmin_hold(hold.clone()),
+    );
+    let before = Utc::now();
+    let refused = crate::runtime::block_on(light_check(
+        &earlier_client,
+        &MemoryStore::default(),
+        before,
+        before.date_naive(),
+        None,
+        &never(),
+        Trigger::Background,
+    ));
+    let Err(Halt::Paused { until }) = refused else {
+        panic!("{refused:?}");
+    };
+    assert!(until - before >= Duration::minutes(59), "{until}");
+    assert_eq!(*hold.0.lock().unwrap(), Some(until));
+
+    let later = MockServer::start();
+    let exchange = later.mock(|when, then| {
+        when.method(POST).path(TOKEN_PATH);
+        then.status(200).body(token());
+    });
+    let anything = later.mock(|when, then| {
+        when.method(GET);
+        then.status(200).json_body(json!([]));
+    });
+    let later_client = GarminClient::with_governor(
+        later.base_url(),
+        "pasted-key",
+        Arc::new(
+            Governor::new(1000, Box::new(NoopPolicy))
+                .with_garmin_gap(std::time::Duration::ZERO)
+                .without_backoff_waits()
+                .with_garmin_hold(hold),
+        ),
+    );
+    let store = MemoryStore::default();
+    let again = crate::runtime::block_on(light_check(
+        &later_client,
+        &store,
+        Utc::now(),
+        Utc::now().date_naive(),
+        None,
+        &never(),
+        Trigger::Background,
+    ));
+
+    assert_eq!(again, Err(Halt::Paused { until }));
+    exchange.assert_calls(0);
+    anything.assert_calls(0);
+    assert!(store.ingested().is_empty());
+}
+
+/// Scenario: a background check lists today and Garmin answers the listing
+/// with a 429 asking for ten minutes. The client holds a token an earlier
+/// process exchanged.
+///
+/// Expected behaviour: one row is written, ended refused, naming the status,
+/// the list request, the six hundred seconds Garmin asked for, the hold it
+/// set and the single request sent with the token reused.
+#[test]
+fn a_refused_check_leaves_one_row_naming_the_request_and_the_retry_after() {
+    let garmin = Garmin::new();
+    garmin.server.mock(|when, then| {
+        when.method(GET).path(LIST_PATH);
+        then.status(429).header("retry-after", "600");
+    });
+    let client = garmin.client();
+    assert!(client.adopt_token(&token()));
+    let store = MemoryStore::default();
+    let now = Utc::now();
+
+    let end = crate::runtime::block_on(light_check(
+        &client,
+        &store,
+        now,
+        now.date_naive(),
+        None,
+        &never(),
+        Trigger::Background,
+    ));
+
+    let Err(Halt::Paused { until }) = end else {
+        panic!("{end:?}");
+    };
+    let checks = store.checks.lock().unwrap();
+    assert_eq!(checks.len(), 1);
+    let row = &checks[0];
+    assert_eq!(row.outcome, CheckOutcome::Refused);
+    assert_eq!(row.trigger, Trigger::Background);
+    assert_eq!(row.started_at, now);
+    assert_eq!(row.requests, 1);
+    assert_eq!(row.token, Some(TokenUse::Reused));
+    assert_eq!(
+        row.refusal,
+        Some(Refusal {
+            status: 429,
+            request: RequestKind::List,
+            retry_after_secs: Some(600),
+        })
+    );
+    assert_eq!(row.hold_until, Some(until));
+    assert_eq!((row.listed, row.new, row.posted), (0, 0, 0));
+}
+
+/// Scenario: an earlier process stored a Garmin hold that is still running,
+/// and the next check starts inside it.
+///
+/// Expected behaviour: one row is written, ended held, with no request sent,
+/// no token use and no refusal, and the hold's end.
+#[test]
+fn a_check_inside_a_stored_hold_leaves_a_held_row_with_no_requests() {
+    let hold = Arc::new(MemoryHold::default());
+    let until = Utc::now() + Duration::minutes(30);
+    *hold.0.lock().unwrap() = Some(until);
+    let garmin = Garmin::new();
+    let client = garmin.client_on(
+        Governor::new(1000, Box::new(NoopPolicy))
+            .with_garmin_gap(std::time::Duration::ZERO)
+            .without_backoff_waits()
+            .with_garmin_hold(hold),
+    );
+    let store = MemoryStore::default();
+    let now = Utc::now();
+
+    let end = crate::runtime::block_on(light_check(
+        &client,
+        &store,
+        now,
+        now.date_naive(),
+        None,
+        &never(),
+        Trigger::Background,
+    ));
+
+    assert_eq!(end, Err(Halt::Paused { until }));
+    let checks = store.checks.lock().unwrap();
+    assert_eq!(checks.len(), 1);
+    assert_eq!(checks[0].outcome, CheckOutcome::Held);
+    assert_eq!(checks[0].requests, 0);
+    assert_eq!(checks[0].token, None);
+    assert_eq!(checks[0].refusal, None);
+    assert_eq!(checks[0].hold_until, Some(until));
+}
+
+/// Scenario: a check at midday lists one ride that ended at six that morning,
+/// and one the library already holds.
+///
+/// Expected behaviour: the row says two listed, one new, one posted, and the
+/// smallest and largest delay are the six hours between the ride's end and
+/// the clock handed in.
+#[test]
+fn a_check_that_posts_a_ride_records_the_delay_from_its_end() {
+    let garmin = Garmin::new();
+    garmin.server.mock(|when, then| {
+        when.method(GET).path(LIST_PATH);
+        then.status(200).json_body(listing_started(&[
+            (1, "2026-10-25 06:00:00"),
+            (2, "2026-10-25 05:00:00"),
+        ]));
+    });
+    garmin.serves(1);
+    let store = MemoryStore::default();
+    store.held.lock().unwrap().insert(2);
+
+    crate::runtime::block_on(light_check(
+        &garmin.client(),
+        &store,
+        at("2026-10-25T12:00:00Z"),
+        day(2026, 10, 25),
+        None,
+        &never(),
+        Trigger::Background,
+    ))
+    .unwrap();
+
+    let checks = store.checks.lock().unwrap();
+    assert_eq!(checks.len(), 1);
+    let row = &checks[0];
+    assert_eq!(row.outcome, CheckOutcome::Checked);
+    assert_eq!(row.token, Some(TokenUse::Exchanged));
+    assert_eq!((row.listed, row.new, row.posted), (2, 1, 1));
+    assert_eq!(row.fastest_post_secs, Some(6 * 3600));
+    assert_eq!(row.slowest_post_secs, Some(6 * 3600));
 }

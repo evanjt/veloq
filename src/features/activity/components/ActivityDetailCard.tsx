@@ -615,11 +615,13 @@ export function ActivityDetailCard({
             maxHR={detail?.maxHR}
             maxHrSource={detail?.maxHrSource}
             fitnessImpact={detail?.fitnessImpact}
+            fitnessStep={detail?.fitnessStep}
             summary={detail?.summary}
             newGround={newGround}
             hrZones={detail?.hrZones}
             powerZones={detail?.powerZones}
             provenance={detail?.provenance}
+            notificationClaim={detail?.notificationClaim}
             heldBack={detail?.heldBack}
             origins={detail}
             estimatedFtp={detail?.estimatedFtp}
@@ -660,6 +662,7 @@ export function ActivityDetailCard({
                 routeHighlight?.isPr ? (routeHighlight.prImprovementSeconds ?? null) : null
               }
               routeGapSeconds={routeHighlight?.timeDeltaSeconds ?? null}
+              routeUsualGapSeconds={routeHighlight?.usualGapSeconds ?? null}
               cacheDays={cacheDays}
               isDark={isDark}
               routeGroups={detail?.routeGroups ?? NO_ROUTE_GROUPS}

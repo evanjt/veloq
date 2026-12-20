@@ -8,6 +8,7 @@ import { getStoredCredentials } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
 import { OAUTH } from '@/features/auth/light';
 import { TIME } from '@/shared/app/time';
+import { ensurePushReleaseKey, readPushReleaseKey } from './pushReleaseKey';
 
 const log = debug.create('PushToken');
 
@@ -116,7 +117,9 @@ export async function registerPushToken(athleteId: string): Promise<boolean> {
   const credentials = getStoredCredentials();
   const authorization = authorizationHeader(credentials);
   if (!authorization || credentials.athleteId !== athleteId) return false;
-  const token = await getExpoPushToken();
+  const lookup = getExpoPushToken();
+  const releaseKey = await ensurePushReleaseKey();
+  const token = await lookup;
   if (!token) return false;
   const current = getStoredCredentials();
   if (current.athleteId !== athleteId || authorizationHeader(current) !== authorization)
@@ -132,6 +135,7 @@ export async function registerPushToken(athleteId: string): Promise<boolean> {
           athleteId,
           token,
           platform: Platform.OS === 'ios' ? 'ios' : 'android',
+          ...(releaseKey ? { releaseKey } : {}),
         }),
       },
       NET_DEADLINE_MS.interactive
@@ -177,21 +181,37 @@ async function tokenWithinDeadline(): Promise<string | null> {
 
 /**
  * Unregister the Expo push token from auth.veloq.fit.
- * Called on logout or when user disables notifications.
+ * Called on logout, when user disables notifications, and at launch for a
+ * request an earlier session left pending.
+ *
+ * The request carries the install's release key, which proves the row on its
+ * own once a sign-out has deleted the credential, and the credential too while
+ * it is held for the athlete named. The credential is read before the first
+ * await, so a sign-out that starts the request and then deletes it still sends
+ * it. `credential: false` sends the key alone, for a credential the server has
+ * already rejected.
  */
-export async function unregisterPushToken(athleteId: string): Promise<boolean> {
-  const authorization = authorizationHeader(getStoredCredentials());
-  if (!authorization) return false;
-  const token = await tokenWithinDeadline();
-  if (!token) return false;
+export async function unregisterPushToken(
+  athleteId: string,
+  options: { credential?: boolean } = {}
+): Promise<boolean> {
+  const credentials = getStoredCredentials();
+  const authorization =
+    options.credential !== false && credentials.athleteId === athleteId
+      ? authorizationHeader(credentials)
+      : null;
+  const [releaseKey, token] = await Promise.all([readPushReleaseKey(), tokenWithinDeadline()]);
+  if (!token || (!authorization && !releaseKey)) return false;
 
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (authorization) headers.Authorization = authorization;
   try {
     const response = await fetchWithDeadline(
       `${OAUTH.PROXY_URL}/devices/unregister`,
       {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json', Authorization: authorization },
-        body: JSON.stringify({ athleteId, token }),
+        headers,
+        body: JSON.stringify({ athleteId, token, ...(releaseKey ? { releaseKey } : {}) }),
       },
       NET_DEADLINE_MS.interactive
     );

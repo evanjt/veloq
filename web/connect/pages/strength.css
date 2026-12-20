@@ -11,17 +11,32 @@
   gap: var(--web-space-sm);
 }
 
-/* The body figure, the weeks and the balance side by side, each card the row's height. */
+/* The body figure beside the weeks, with the balance under the weeks: a short card never sits
+   beside a tall one. */
 .strength-overview {
   display: grid;
-  grid-template-columns: minmax(0, 17fr) minmax(0, 25fr) minmax(0, 16fr);
+  grid-template-columns: minmax(0, 17fr) minmax(0, 41fr);
   gap: var(--web-space-md);
   align-items: stretch;
 }
 
+.strength-overview > :first-child {
+  grid-row: span 2;
+}
+
+.strength-overview .balance-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--web-space-md);
+}
+
 @container content (max-width: 68.75rem) {
   .strength-overview {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .strength-overview > :first-child {
+    grid-row: auto;
   }
 
   .strength-tables {
@@ -30,7 +45,7 @@
 }
 
 .strength-overview .body-figure-view {
-  height: clamp(10rem, 13vw, 22rem);
+  height: clamp(10rem, 21vw, 36rem);
 }
 
 .strength-overview .meta {

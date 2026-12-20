@@ -33,17 +33,31 @@ fn test_backup_screen_data_reads_stored_home_and_radius() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_background_jobs_data_reads_a_recorded_run() {
+fn test_jobs_list_data_reads_a_recorded_run() {
     use crate::persistence::job_runs::{BackgroundJob, JobRun, RunOutcome, record_job_run};
 
     let _guard = serial_global_state();
     let _tmp = init_global_engine("settings.db");
     let settings = SettingsManager::new();
 
-    let empty = settings.background_jobs_data().unwrap();
-    assert!(empty.runs.is_empty());
-    assert_eq!(empty.detection_awaiting, Some(0));
-    assert!(!empty.cutover_owed);
+    let last_runs = |settings: &SettingsManager| -> Vec<JobRun> {
+        settings
+            .jobs_list_data()
+            .unwrap()
+            .rows
+            .into_iter()
+            .filter_map(|row| row.last_run)
+            .collect()
+    };
+    assert!(last_runs(&settings).is_empty());
+    let detection = settings
+        .jobs_list_data()
+        .unwrap()
+        .rows
+        .into_iter()
+        .find(|row| row.job == BackgroundJob::Detection)
+        .unwrap();
+    assert_eq!(detection.owed, 0);
 
     crate::error::with_engine(|engine| {
         record_job_run(
@@ -62,9 +76,8 @@ fn test_background_jobs_data_reads_a_recorded_run() {
         )
     })
     .unwrap();
-    let data = settings.background_jobs_data().unwrap();
     assert_eq!(
-        data.runs,
+        last_runs(&settings),
         vec![JobRun {
             job: BackgroundJob::StreamBackfill,
             finished_at: crate::WholeNumber(1_791_000_000_000),
@@ -125,7 +138,9 @@ fn test_record_screen_data_orders_library_sports_by_activity_count() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn test_background_jobs_data_carries_the_garmin_pull_only_while_a_key_is_held() {
+fn test_job_detail_carries_the_garmin_pull_only_while_a_key_is_held() {
+    use crate::persistence::job_runs::BackgroundJob;
+
     let _guard = serial_global_state();
     let _tmp = init_global_engine("settings.db");
     let settings = SettingsManager::new();
@@ -133,7 +148,7 @@ fn test_background_jobs_data_carries_the_garmin_pull_only_while_a_key_is_held() 
 
     assert!(
         settings
-            .background_jobs_data()
+            .job_detail_data(BackgroundJob::GarminPull)
             .unwrap()
             .garmin_pull
             .is_none()
@@ -153,7 +168,10 @@ fn test_background_jobs_data_carries_the_garmin_pull_only_while_a_key_is_held() 
         })
         .unwrap();
     }
-    let pull = settings.background_jobs_data().unwrap().garmin_pull;
+    let pull = settings
+        .job_detail_data(BackgroundJob::GarminPull)
+        .unwrap()
+        .garmin_pull;
     crate::net::garmin_key::clear_garmin_key();
 
     let pull = pull.expect("a held key shows the pull");
@@ -481,7 +499,7 @@ fn detection_run(finished_at: i64, added: u32) -> crate::persistence::job_runs::
 /// Expected behaviour: the history lists both runs, the second first, while
 /// the last-run row holds only the second.
 #[test]
-fn test_background_jobs_data_lists_each_run_newest_first() {
+fn test_jobs_list_data_lists_each_run_newest_first() {
     use crate::persistence::job_runs::record_job_run;
 
     let _guard = serial_global_state();
@@ -494,8 +512,8 @@ fn test_background_jobs_data_lists_each_run_newest_first() {
     })
     .unwrap();
 
-    let data = settings.background_jobs_data().unwrap();
-    let history: Vec<_> = data
+    let list = settings.jobs_list_data().unwrap();
+    let history: Vec<_> = list
         .history
         .iter()
         .map(|entry| (entry.job.token(), entry.finished_at.0, entry.added))
@@ -507,7 +525,12 @@ fn test_background_jobs_data_lists_each_run_newest_first() {
             ("detection", 1_791_000_000_000, 3),
         ]
     );
-    assert_eq!(data.runs, vec![detection_run(1_791_000_060_000, 1)]);
+    let detection = list
+        .rows
+        .iter()
+        .find(|row| row.job == crate::persistence::job_runs::BackgroundJob::Detection)
+        .and_then(|row| row.last_run.clone());
+    assert_eq!(detection, Some(detection_run(1_791_000_060_000, 1)));
 }
 
 /// Scenario: a default sync holds the slot, then ends on a failure the athlete
@@ -517,41 +540,47 @@ fn test_background_jobs_data_lists_each_run_newest_first() {
 /// slot, the failed one leaves a history row naming what started it, and the
 /// quiet one moves the last-run time and adds no row.
 #[test]
-fn test_background_jobs_data_carries_the_sync_running_and_its_failure() {
+fn test_jobs_list_data_carries_the_sync_running_and_its_failure() {
     use crate::net::sync::{FfiSyncErrorReason, SYNC_SERVICE, SyncFailure, SyncState};
+    use crate::persistence::job_registry::FfiJobState;
     use crate::persistence::job_runs::{BackgroundJob, RunOutcome, SyncCause};
 
     let _guard = serial_global_state();
     let _tmp = init_global_engine("settings.db");
     let settings = SettingsManager::new();
-    let sync_run = |data: &crate::FfiBackgroundJobsData| {
-        data.runs
+    let sync_run = |data: &crate::FfiJobsListData| {
+        data.rows
             .iter()
-            .find(|run| run.job == BackgroundJob::Sync)
-            .cloned()
+            .find(|row| row.job == BackgroundJob::Sync)
+            .and_then(|row| row.last_run.clone())
     };
 
     crate::net::sync::test_hold_sync_slot();
-    let held = settings.background_jobs_data().unwrap();
-    let running: Vec<_> = held
-        .running
-        .iter()
-        .map(|job| (job.job, job.cause))
-        .collect();
-    assert_eq!(
-        running,
-        vec![(BackgroundJob::Sync, Some(SyncCause::Schedule))]
-    );
-    assert!(held.running[0].started_at.is_some());
+    let sync_state = |settings: &SettingsManager| {
+        settings
+            .jobs_list_data()
+            .unwrap()
+            .rows
+            .iter()
+            .find(|row| row.job == BackgroundJob::Sync)
+            .map(|row| row.state)
+    };
+    assert_eq!(sync_state(&settings), Some(FfiJobState::Running));
 
     SYNC_SERVICE.finish(
         SyncState::Idle,
         Some(SyncFailure::new(FfiSyncErrorReason::Storage, "disk")),
         false,
     );
-    let failed = settings.background_jobs_data().unwrap();
-    assert!(failed.running.is_empty(), "the slot is free");
-    let history: Vec<_> = failed
+    let failed = settings.jobs_list_data().unwrap();
+    assert_ne!(
+        sync_state(&settings),
+        Some(FfiJobState::Running),
+        "the slot is free"
+    );
+    let history: Vec<_> = settings
+        .jobs_list_data()
+        .unwrap()
         .history
         .iter()
         .map(|entry| (entry.job, entry.outcome, entry.cause))
@@ -570,9 +599,9 @@ fn test_background_jobs_data_carries_the_sync_running_and_its_failure() {
     std::thread::sleep(std::time::Duration::from_millis(5));
     crate::net::sync::test_hold_sync_slot();
     SYNC_SERVICE.finish(SyncState::Idle, None, true);
-    let quiet = settings.background_jobs_data().unwrap();
+    let quiet = settings.jobs_list_data().unwrap();
     assert_eq!(
-        quiet.history.len(),
+        settings.jobs_list_data().unwrap().history.len(),
         1,
         "a sync that stored nothing adds no row"
     );
@@ -636,8 +665,9 @@ fn test_a_sync_that_edits_a_stored_activity_leaves_a_history_row() {
     SYNC_SERVICE.note_bodies_at_start();
     store_page_during_sync("i500", "Morning ride, renamed");
     SYNC_SERVICE.finish(SyncState::Idle, None, true);
-    let edited = settings.background_jobs_data().unwrap();
-    let rows: Vec<_> = edited
+    let rows: Vec<_> = settings
+        .jobs_list_data()
+        .unwrap()
         .history
         .iter()
         .map(|entry| (entry.job, entry.added, entry.changed))
@@ -648,9 +678,8 @@ fn test_a_sync_that_edits_a_stored_activity_leaves_a_history_row() {
     SYNC_SERVICE.note_bodies_at_start();
     store_page_during_sync("i500", "Morning ride, renamed");
     SYNC_SERVICE.finish(SyncState::Idle, None, true);
-    let rewritten = settings.background_jobs_data().unwrap();
     assert_eq!(
-        rewritten.history.len(),
+        settings.jobs_list_data().unwrap().history.len(),
         1,
         "an unchanged rewrite adds no row"
     );

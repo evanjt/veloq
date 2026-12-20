@@ -362,6 +362,8 @@ mod tests {
             match_percentage: None,
             is_record: false,
             estimated: false,
+            vam_m_per_h: None,
+            vertical_w_per_kg: None,
         }
     }
 
@@ -424,6 +426,12 @@ mod tests {
             body_source: None,
             hrv_method: None,
             load_computed: false,
+            steps: None,
+            steps_source: None,
+            vo2max: None,
+            vo2max_source: None,
+            body_fat: None,
+            garmin: None,
         };
         f(&mut d);
         d
@@ -813,6 +821,12 @@ mod tests {
                 body_source: None,
                 hrv_method: None,
                 load_computed: false,
+                steps: None,
+                steps_source: None,
+                vo2max: None,
+                vo2max_source: None,
+                body_fat: None,
+                garmin: None,
             });
         }
         (result(records), wellness)

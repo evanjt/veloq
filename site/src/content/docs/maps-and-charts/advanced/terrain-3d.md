@@ -6,8 +6,8 @@ sidebar:
 claims:
   - says: The 3D terrain setting is Off, Smart or Always, and an activity type can override it.
     proof: src/features/settings/components/MapsSection.tsx#TERRAIN_MODES
-  - says: Smart opens a route in 3D only when its lowest and highest points are at least the minimum relief apart.
-    proof: src/features/maps/lib/cameraAngle.ts#SMART_3D_MIN_RELIEF_M
+  - says: Smart opens a route in 3D only when its highest and lowest points are at least the minimum relief apart and that height is at least the stated proportion of the route's extent.
+    proof: src/features/maps/lib/cameraAngle.ts#SMART_3D_RELIEF_PARTS
   - says: The camera turns to face the high ground, found from how height changes across the route.
     proof: src/features/maps/lib/cameraAngle.ts
   - says: The tilt has three values chosen by the route's relief, and the more relief, the less the camera is tilted.
@@ -30,7 +30,7 @@ claims:
 
 ## Smart
 
-Smart is for hills, so it looks at the route first. It opens in 3D only when the route's lowest and highest points are at least {{fact maps.smartReliefMetres}} m apart, and the app says so beside the setting: {{label settings.terrain3DSmartHint}} Feed cards and activity maps both follow it.
+Smart is for hills, so it looks at the route first. It opens in 3D only when the route's highest and lowest points are at least {{fact maps.smartReliefMetres}} m apart and that height is at least one part in {{fact maps.smartReliefParts}} of the route's extent, and the app says so beside the setting: {{label settings.terrain3DSmartHint}} Feed cards and activity maps both follow it.
 
 **{{label settings.terrain3DAlways}}** skips that test.
 

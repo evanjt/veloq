@@ -241,3 +241,82 @@ fn test_get_activities_needing_time_streams_skips_unsent_local_recording() {
         ["i100", "local-recording-body-sent", "local-recording-sent"]
     );
 }
+
+fn climbing_points(n: usize) -> Vec<crate::GpsPoint> {
+    (0..n)
+        .map(|i| {
+            crate::GpsPoint::with_elevation(46.0 + i as f64 * 1e-5, 7.0, 100.0 + 0.25 * i as f64)
+        })
+        .collect()
+}
+
+fn climb_of_ride(source: u8, is_lift: bool) -> (Option<f64>, Option<f64>) {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    seed_section(&engine);
+    engine
+        .add_activity("ride".into(), climbing_points(1201), "Ride".into())
+        .unwrap();
+    engine
+        .record_elevation_source(&[("ride".to_string(), source)])
+        .unwrap();
+    engine
+        .store_time_stream("ride", &(0..1201).collect::<Vec<u32>>())
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO section_activities (section_id, activity_id, direction,
+                start_index, end_index, distance_meters, lap_time, lap_pace)
+             VALUES ('section', 'ride', 'same', 0, 1200, 400.0, 1200.0, 0.33)",
+            [],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                elapsed_time, elevation_gain, sport_type)
+             VALUES ('ride', 'Hill', 1767225600, 400, 1200, 1200, 300, 'Ride')",
+            [],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE sections SET is_lift = ?",
+            params![i64::from(is_lift)],
+        )
+        .unwrap();
+    let result = super::pooled::section_performances(&engine.db, "section", None);
+    let lap = &result.records[0].laps[0];
+    (lap.vam_m_per_h, lap.vertical_w_per_kg)
+}
+
+#[test]
+fn a_lap_on_recorded_elevation_carries_its_climb_rate() {
+    for source in [
+        crate::persistence::ELEVATION_SOURCE_DEVICE,
+        crate::persistence::ELEVATION_SOURCE_RECORDED,
+    ] {
+        let (vam, watts) = climb_of_ride(source, false);
+        let vam = vam.expect("a climb rate");
+        assert!((vam - 900.0).abs() < 1e-6, "{vam}");
+        assert!((watts.expect("vertical power") - 900.0 / 3600.0 * 9.81).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn a_lap_on_corrected_or_unknown_elevation_or_on_a_lift_has_no_climb_rate() {
+    assert_eq!(
+        climb_of_ride(crate::persistence::ELEVATION_SOURCE_CORRECTED, false),
+        (None, None)
+    );
+    assert_eq!(
+        climb_of_ride(crate::persistence::ELEVATION_SOURCE_UNKNOWN, false),
+        (None, None)
+    );
+    assert_eq!(
+        climb_of_ride(crate::persistence::ELEVATION_SOURCE_DEVICE, true),
+        (None, None)
+    );
+}

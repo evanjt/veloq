@@ -245,7 +245,6 @@ function maps(): Module {
   const focus = () => ({
     resolveFocusActivityId: jest.requireActual('@/features/maps/lib/linkedFocus')
       .resolveFocusActivityId,
-    ...jest.requireActual('@/features/maps/lib/mapDistanceBand'),
     ...jest.requireActual('@/features/maps/lib/mapStatusLine'),
     mapDataLicenceEntries: jest.requireActual('@/features/maps/lib/mapSourceCredits')
       .mapDataLicenceEntries,
@@ -254,10 +253,12 @@ function maps(): Module {
     DEFAULT_MAP_PERIOD: 'all',
     getPeriodStart: () => new Date('2026-01-01'),
     PERIOD_OPTIONS: [{ id: 'all', labelKey: 'all' }],
+    mapRangeDates: jest.requireActual('@/features/maps/lib/mapPeriod').mapRangeDates,
   });
   const realChips = () => ({
     periodSelectLabelKey: jest.requireActual('@/features/maps/lib/mapPeriod').periodSelectLabelKey,
-    sportChipOrder: jest.requireActual('@/features/maps/lib/sportChipOrder').sportChipOrder,
+    sportFamilyRowOrder: jest.requireActual('@/features/maps/lib/sportFamilyRowOrder')
+      .sportFamilyRowOrder,
   });
   return switched('@/features/maps', {
     attribution: () => ({
@@ -296,7 +297,7 @@ function maps(): Module {
       MapNameSearch: SearchWithResults,
       periodSelectLabelKey: () => 'all',
       RegionalMapView: () => null,
-      sportChipOrder: (chips: unknown[]) => chips,
+      sportFamilyRowOrder: (chips: unknown[]) => chips,
       SyncProgressBanner: () => null,
       useEngineMapActivities: () => ({
         activities: [{ id: 'a1' }, { id: 'a2' }],
@@ -312,8 +313,7 @@ function maps(): Module {
         .resolveFocusActivityId,
       ...jest.requireActual('@/features/maps/lib/filterSheet'),
       ...jest.requireActual('@/features/maps/lib/mapPeriod'),
-      ...jest.requireActual('@/features/maps/lib/sportChipOrder'),
-      ...jest.requireActual('@/features/maps/lib/mapDistanceBand'),
+      ...jest.requireActual('@/features/maps/lib/sportFamilyRowOrder'),
       ...jest.requireActual('@/features/maps/lib/mapStatusLine'),
       ATTRIBUTION_CLEARANCE: 26,
       AttributionOverlay: () => null,

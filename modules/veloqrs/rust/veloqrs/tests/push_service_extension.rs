@@ -38,7 +38,11 @@ unsafe extern "C" {
         athlete_id: *const c_char,
         refusal: *mut *mut c_char,
     ) -> bool;
-    fn veloq_push_activity(activity_id: *const c_char, athlete_id: *const c_char) -> *mut c_char;
+    fn veloq_push_activity(
+        activity_id: *const c_char,
+        athlete_id: *const c_char,
+        event_type: *const c_char,
+    ) -> *mut c_char;
     fn veloq_push_widget_snapshot() -> *mut c_char;
     fn veloq_push_string_free(text: *mut c_char);
     fn veloq_widget_refresh(
@@ -110,7 +114,7 @@ fn take(answer: *mut c_char) -> Option<String> {
 fn activity_push(activity_id: &str) -> Option<String> {
     let id = CString::new(activity_id).unwrap();
     let athlete = CString::new("i1").unwrap();
-    take(unsafe { veloq_push_activity(id.as_ptr(), athlete.as_ptr()) })
+    take(unsafe { veloq_push_activity(id.as_ptr(), athlete.as_ptr(), std::ptr::null()) })
 }
 
 /// Scenario: a ride is uploaded and the extension asks for the push, on an
@@ -157,7 +161,7 @@ fn a_push_for_an_athlete_with_notifications_off_answers_the_skip_marker() {
 #[test]
 fn an_activity_push_with_no_id_is_null() {
     assert_eq!(
-        take(unsafe { veloq_push_activity(std::ptr::null(), std::ptr::null()) }),
+        take(unsafe { veloq_push_activity(std::ptr::null(), std::ptr::null(), std::ptr::null()) }),
         None
     );
 }
@@ -327,10 +331,13 @@ fn bundle() -> Vec<(String, String)> {
             "notifications.activityBody.routePrUnnamedDelta",
             "Route PR ({{delta}} faster)",
         ),
-        ("notifications.activityBody.sectionPr", "PR on {{name}}"),
+        (
+            "notifications.activityBody.sectionPr",
+            "Section PR on {{name}}",
+        ),
         (
             "notifications.activityBody.sectionPrDelta",
-            "PR on {{name}} ({{delta}} faster)",
+            "Section PR on {{name}} ({{delta}} faster)",
         ),
         (
             "notifications.activityBody.sectionPrCount",
@@ -338,19 +345,19 @@ fn bundle() -> Vec<(String, String)> {
         ),
         (
             "notifications.activityBody.sectionPrMany",
-            "PR on {{name}} and {{count}} more",
+            "Section PR on {{name}} and {{count}} more",
         ),
         (
             "notifications.activityBody.sectionPrManyOne",
-            "PR on {{name}} and one more",
+            "Section PR on {{name}} and one more",
         ),
         (
             "notifications.activityBody.fasterOnRoute",
-            "Faster than usual on {{name}}",
+            "Faster than usual on route {{name}}",
         ),
         (
             "notifications.activityBody.fasterOnRouteDelta",
-            "Faster than usual on {{name}} ({{delta}} faster)",
+            "Faster than usual on route {{name}} ({{delta}} faster)",
         ),
     ]
     .into_iter()

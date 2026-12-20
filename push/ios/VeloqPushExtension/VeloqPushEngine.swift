@@ -69,10 +69,12 @@ enum VeloqPushEngine {
   /// the gate is read before anything is fetched, the detail body writes the
   /// metrics row the ladder needs to date a lap, and it carries the ride's
   /// name, which the push itself does not.
-  static func sentence(activityId: String, athleteId: String) -> String? {
+  static func sentence(activityId: String, athleteId: String, eventType: String) -> String? {
     activityId.withCString { id in
       athleteId.withCString { athlete in
-        take(veloq_push_activity(id, athlete))
+        eventType.withCString { event in
+          take(veloq_push_activity(id, athlete, event))
+        }
       }
     }
   }
@@ -111,8 +113,12 @@ enum VeloqPushEngine {
 struct VeloqSentence {
   let title: String
   let body: String
+  /// The key the library holds the ride under, when it is not the push's own
+  /// id: an uploaded recording, a health session or a Garmin original the
+  /// intervals.icu activity was given to. A tap opens this.
+  let key: String?
 
-  /// The crate writes the JSON by hand, two keys and nothing nested. An
+  /// The crate writes the JSON by hand, flat and nothing nested. An
   /// answer that will not parse, or has no title, is no answer: the caller
   /// posts its own fallback rather than an empty line. An empty body is an
   /// answer, the stored title for a run that failed before it learned the
@@ -127,6 +133,7 @@ struct VeloqSentence {
     else { return nil }
     self.title = title
     self.body = body
+    self.key = (fields["key"] as? String).flatMap { $0.isEmpty ? nil : $0 }
   }
 
   /// Whether the answer is the engine's own refusal, notifications off or an

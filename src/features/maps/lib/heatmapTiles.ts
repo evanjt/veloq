@@ -27,8 +27,8 @@ export const HEATMAP_SOURCE_MINZOOM = 0;
  * the platform answers off the heatmap directory in that base's heat steps. A
  * base change is a different URL, so the source asks for its tiles again.
  */
-export function heatmapTileTemplate(base: MapBase, generation = 0): string {
-  const template = nativeHeatmapTileUrl(base);
+export function heatmapTileTemplate(base: MapBase, generation = 0, token?: string): string {
+  const template = nativeHeatmapTileUrl(base, token);
   // A finished pass is a different picture under the same path, and MapLibre
   // will not ask a URL it has already resolved. The interceptor reads the path
   // and drops the query on both platforms, so the version only moves the URL.
@@ -44,11 +44,16 @@ const HEATMAP_SOURCE_MAXZOOM = 17;
 /**
  * The raster source every map that draws the heatmap declares: the one writer
  * of its URL, so the global map and the detail maps ask for the same tiles.
+ * Only the Map tab passes `token`; the detail maps ask for the whole library.
  */
-export function heatmapRasterSource(base: MapBase, generation = 0): MapRasterSourceSpec {
+export function heatmapRasterSource(
+  base: MapBase,
+  generation = 0,
+  token?: string
+): MapRasterSourceSpec {
   return {
     kind: 'raster',
-    tiles: [heatmapTileTemplate(base, generation)],
+    tiles: [heatmapTileTemplate(base, generation, token)],
     tileSize: 256,
     minzoom: HEATMAP_SOURCE_MINZOOM,
     maxzoom: HEATMAP_SOURCE_MAXZOOM,

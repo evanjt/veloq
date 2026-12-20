@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert, type AlertButton } from 'react-native';
-import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import { GarminConnector } from '@/features/settings/components/GarminConnector';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import {
@@ -221,6 +221,13 @@ async function connectedScreen(syncsActivities: boolean | undefined) {
   return screen;
 }
 
+/** Opens the key sheet from the connector and pastes the key into it. */
+async function pasteInSheet(screen: ReturnType<typeof render>, key: string) {
+  fireEvent.press(screen.getByTestId('garmin-add-key'));
+  fireEvent.changeText(await screen.findByTestId('garmin-sheet-input'), key);
+  fireEvent.press(screen.getByTestId('garmin-sheet-connect'));
+}
+
 function restoredGarminSource({ besideIntervals = true } = {}) {
   const entry = (kind: FfiSourceKind, scheme: FfiSourceScheme) => ({
     kind,
@@ -411,7 +418,7 @@ describe('GarminConnector', () => {
         const screen = await connectedScreen(true);
         (removeSetting as jest.Mock).mockRejectedValueOnce(new Error('invented storage failure'));
         disconnectAndConfirm(screen);
-        await waitFor(() => expect(screen.getByTestId('garmin-get-key')).toBeTruthy());
+        await waitFor(() => expect(screen.getByTestId('garmin-add-key')).toBeTruthy());
         expect(screen.queryByTestId('garmin-disconnect')).toBeNull();
         expect(mockKeychain.has(GARMIN_KEY_STORAGE_KEY)).toBe(false);
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -458,7 +465,7 @@ describe('GarminConnector', () => {
         restoredGarminSource();
         const screen = await render(<GarminConnector />);
         await waitFor(() => expect(screen.getByTestId('garmin-key-needed')).toBeTruthy());
-        expect(screen.getByTestId('garmin-key-input')).toBeTruthy();
+        expect(screen.getByTestId('garmin-add-key')).toBeTruthy();
         expect(screen.queryByTestId('garmin-disconnect')).toBeNull();
       });
 
@@ -514,7 +521,7 @@ describe('GarminConnector', () => {
         const screen = render(<GarminConnector />);
         await waitFor(() => expect(screen.getByTestId('garmin-disconnect')).toBeTruthy());
         disconnectAndConfirm(screen);
-        await waitFor(() => expect(screen.getByTestId('garmin-get-key')).toBeTruthy());
+        await waitFor(() => expect(screen.getByTestId('garmin-add-key')).toBeTruthy());
         expect(screen.queryByTestId('garmin-disconnect')).toBeNull();
       });
     });
@@ -789,8 +796,7 @@ describe('GarminConnector', () => {
       async function pasteAndConnect(account: unknown) {
         (engineKey.garminAccount as jest.Mock).mockResolvedValueOnce(account);
         const screen = await render(<GarminConnector />);
-        fireEvent.changeText(screen.getByTestId('garmin-key-input'), 'invented-key');
-        fireEvent.press(screen.getByTestId('garmin-connect'));
+        await pasteInSheet(screen, 'invented-key');
         await waitFor(() => expect(screen.getByTestId('garmin-disconnect')).toBeTruthy());
         return screen;
       }
@@ -818,8 +824,7 @@ describe('GarminConnector', () => {
             GarminKeyStatus.NoActivityAccess
           );
           const screen = await render(<GarminConnector />);
-          fireEvent.changeText(screen.getByTestId('garmin-key-input'), 'invented-key');
-          fireEvent.press(screen.getByTestId('garmin-connect'));
+          await pasteInSheet(screen, 'invented-key');
           await waitFor(() =>
             expect(screen.getByText('garmin.statusNoActivityAccess')).toBeTruthy()
           );
@@ -833,14 +838,77 @@ describe('GarminConnector', () => {
           new Error('invented keychain failure')
         );
         const screen = await render(<GarminConnector />);
-        fireEvent.changeText(screen.getByTestId('garmin-key-input'), 'invented-key');
-        fireEvent.press(screen.getByTestId('garmin-connect'));
+        await pasteInSheet(screen, 'invented-key');
         await waitFor(() => expect(screen.getByText('garmin.statusSaveFailed')).toBeTruthy());
         expect(screen.queryByTestId('garmin-disconnect')).toBeNull();
-        expect(screen.getByTestId('garmin-key-input')).toBeTruthy();
+        expect(screen.getByTestId('garmin-sheet-input')).toBeTruthy();
         expect(mockKeychain.size).toBe(0);
         expect(engineKey.clearGarminKey).toHaveBeenCalledTimes(1);
       });
+    });
+  });
+
+  describe('the Garmin key sheet in the connector', () => {
+    beforeEach(() => {
+      mockKeychain.clear();
+      mockSettings.clear();
+      jest.clearAllMocks();
+      (engineKey.connectGarmin as jest.Mock).mockResolvedValue(GarminKeyStatus.Connected);
+    });
+
+    it('opens the key sheet from Add your Garmin key, and the connector holds no key field', async () => {
+      const screen = await render(<GarminConnector />);
+      await waitFor(() => expect(screen.getByTestId('garmin-add-key')).toBeTruthy());
+      expect(screen.queryByTestId('garmin-key-sheet')).toBeNull();
+      expect(screen.queryByTestId('garmin-key-input')).toBeNull();
+
+      fireEvent.press(screen.getByTestId('garmin-add-key'));
+
+      const sheet = within(await screen.findByTestId('garmin-key-sheet'));
+      expect(sheet.getByTestId('garmin-sheet-input')).toBeTruthy();
+    });
+
+    it('titles the sheet for an athlete who already has intervals.icu, not as a Garmin-only start', async () => {
+      const screen = await render(<GarminConnector />);
+      fireEvent.press(await screen.findByTestId('garmin-add-key'));
+
+      const sheet = within(await screen.findByTestId('garmin-key-sheet'));
+      expect(sheet.getByText('login.startGarmin')).toBeTruthy();
+      expect(sheet.queryByText('login.useGarminOnly')).toBeNull();
+      expect(sheet.queryByText('login.garminOnlyDescription')).toBeNull();
+    });
+
+    it('keeps a key Garmin accepts in the sheet, and closes the sheet', async () => {
+      const screen = await render(<GarminConnector />);
+      await pasteInSheet(screen, 'invented-key');
+
+      await waitFor(() => expect(screen.getByTestId('garmin-disconnect')).toBeTruthy());
+      expect(screen.queryByTestId('garmin-key-sheet')).toBeNull();
+      expect(mockKeychain.get(GARMIN_KEY_STORAGE_KEY)).toBe('invented-key');
+    });
+
+    it('keeps the sheet open with the reason when Garmin refuses the key', async () => {
+      (engineKey.connectGarmin as jest.Mock).mockResolvedValue(GarminKeyStatus.Rejected);
+      const screen = await render(<GarminConnector />);
+      await pasteInSheet(screen, 'invented-key');
+
+      await waitFor(() => expect(screen.getByText('garmin.statusRejected')).toBeTruthy());
+      expect(screen.getByTestId('garmin-key-sheet')).toBeTruthy();
+      expect(screen.queryByTestId('garmin-disconnect')).toBeNull();
+      expect(mockKeychain.size).toBe(0);
+    });
+
+    it('forgets the key pasted into the sheet when the sheet is dismissed', async () => {
+      const screen = await render(<GarminConnector />);
+      fireEvent.press(screen.getByTestId('garmin-add-key'));
+      fireEvent.changeText(await screen.findByTestId('garmin-sheet-input'), 'invented-key');
+      fireEvent.press(screen.getByTestId('garmin-sheet-dismiss'));
+      await waitFor(() => expect(screen.queryByTestId('garmin-key-sheet')).toBeNull());
+
+      fireEvent.press(screen.getByTestId('garmin-add-key'));
+
+      expect((await screen.findByTestId('garmin-sheet-input')).props.value).toBe('');
+      expect(mockKeychain.size).toBe(0);
     });
   });
 
@@ -1152,8 +1220,7 @@ vaultDescribe('GarminConnectorScreen', () => {
       expect(GarminKeyStatus.Connected).toBe(0);
       const screen = render(<GarminConnector />);
       expect(screen.queryByTestId('garmin-expiry-input')).toBeNull();
-      fireEvent.changeText(await screen.findByTestId('garmin-key-input'), 'abc');
-      fireEvent.press(screen.getByTestId('garmin-connect'));
+      await pasteInSheet(screen, 'abc');
       await waitFor(() => expect(screen.queryByTestId('garmin-disconnect')).not.toBeNull());
       const written = (setSetting as jest.Mock).mock.calls.map(([key]) => key);
       expect(written).not.toContain('veloq-garmin-key-expiry');

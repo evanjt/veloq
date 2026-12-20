@@ -138,7 +138,12 @@ jest.mock('@/features/routes/components/RoutesList', () =>
   ])
 );
 
-jest.mock('@/features/routes/components/SectionsList', () => ({ SectionsList: () => null }));
+jest.mock('@/features/routes/components/SectionsList', () => ({
+  SectionsList: (props: Record<string, unknown>) => {
+    mockSectionListProps.push(props);
+    return null;
+  },
+}));
 
 jest.mock('@/features/routes/hooks/useWellnessLinksShown', () => ({
   useWellnessLinksShown: () => false,
@@ -175,7 +180,12 @@ jest.mock('@/features/strength', () =>
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 
 jest.mock('@/shared/app/useUserLocation', () => ({
-  useUserLocation: () => ({ location: null, requestPermission: jest.fn() }),
+  useUserLocation: () => ({
+    location: mockHeldPosition.location,
+    locationAt: mockHeldPosition.at,
+    isLoading: false,
+    requestPermission: mockRequestPosition,
+  }),
 }));
 
 jest.mock('@/shared/native/engineStatus', () =>
@@ -278,6 +288,14 @@ function insightsPage(): React.ReactElement {
   return mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === 'insights')];
 }
 
+function routesPage(): React.ReactElement {
+  return mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === 'routes')];
+}
+
+function sectionsPage(): React.ReactElement {
+  return mockStrip.pages[mockStrip.tabs.findIndex((tab) => tab.key === 'sections')];
+}
+
 function pairs(): [string, string | undefined][] {
   return mockStrip.tabs.map((tab, i) => [
     tab.key,
@@ -289,7 +307,16 @@ let mockTrackStage: unknown = null;
 
 const mockListProps: Record<string, unknown>[] = [];
 
+const mockSectionListProps: Record<string, unknown>[] = [];
+
 let mockRoutesData: Record<string, unknown> = { groups: [], activityCount: 0 };
+
+const mockHeldPosition: {
+  location: { lat: number; lng: number } | null;
+  at: number | null;
+} = { location: null, at: null };
+
+const mockRequestPosition = jest.fn();
 
 afterAll(settleVariants);
 
@@ -517,6 +544,84 @@ describe('insightsTabsAndPages', () => {
 
       await push();
       expect(mockStrip.activeTab).toBe('strength');
+    });
+
+    vaultIt('hands the age of a held position to both lists, and none without one', async () => {
+      const twoHoursAgo = Date.now() - 2 * 60 * 60 * 1000;
+      mockHeldPosition.location = { lat: 46.5, lng: 6.6 };
+      mockHeldPosition.at = twoHoursAgo;
+      Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
+      mockListProps.length = 0;
+      mockSectionListProps.length = 0;
+      const screenRender = await render(<InsightsScreen />);
+      render(<>{routesPage()}</>);
+      render(<>{sectionsPage()}</>);
+      expect(mockListProps.at(-1)).toMatchObject({ positionAt: twoHoursAgo });
+      expect(mockSectionListProps.at(-1)).toMatchObject({ positionAt: twoHoursAgo });
+
+      mockHeldPosition.location = null;
+      mockHeldPosition.at = null;
+      mockListProps.length = 0;
+      await act(async () => {
+        screenRender.rerender(<InsightsScreen />);
+      });
+      render(<>{routesPage()}</>);
+      render(<>{sectionsPage()}</>);
+      expect(mockListProps.at(-1)?.positionAt ?? null).toBeNull();
+      expect(mockSectionListProps.at(-1)?.positionAt ?? null).toBeNull();
+    });
+
+    vaultIt('asks for a position when Nearby is chosen, even with one already held', async () => {
+      mockHeldPosition.location = { lat: 46.5, lng: 6.6 };
+      Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
+      mockRequestPosition.mockReset();
+      mockRequestPosition.mockResolvedValueOnce({ lat: 47.4, lng: 8.5 });
+      mockListProps.length = 0;
+      await render(<InsightsScreen />);
+      render(<>{routesPage()}</>);
+
+      const routesList = mockListProps.at(-1) as { onSortChange: (next: string) => Promise<void> };
+      await act(async () => {
+        await routesList.onSortChange('nearby');
+      });
+
+      expect(mockRequestPosition).toHaveBeenCalledTimes(1);
+      mockHeldPosition.location = null;
+    });
+
+    vaultIt('keeps the order when Nearby is chosen and no position comes', async () => {
+      mockHeldPosition.location = null;
+      Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
+      mockRequestPosition.mockReset();
+      mockRequestPosition.mockResolvedValueOnce(null);
+      mockListProps.length = 0;
+      await render(<InsightsScreen />);
+      render(<>{routesPage()}</>);
+
+      const routesList = mockListProps.at(-1) as { onSortChange: (next: string) => Promise<void> };
+      await act(async () => {
+        await routesList.onSortChange('nearby');
+      });
+
+      expect(mockListProps.at(-1)).toMatchObject({ sortOption: 'activities' });
+    });
+
+    vaultIt('falls back to the default order when the position is withdrawn', async () => {
+      mockHeldPosition.location = { lat: 46.5, lng: 6.6 };
+      Object.assign(mockFlags, { strength: 'hidden', routeMatching: true, debug: false });
+      mockListProps.length = 0;
+      const screenRender = await render(<InsightsScreen />);
+      render(<>{routesPage()}</>);
+      expect(mockListProps.at(-1)).toMatchObject({ sortOption: 'nearby' });
+
+      mockHeldPosition.location = null;
+      mockListProps.length = 0;
+      await act(async () => {
+        screenRender.rerender(<InsightsScreen />);
+      });
+      render(<>{routesPage()}</>);
+
+      expect(mockListProps.at(-1)).toMatchObject({ sortOption: 'activities' });
     });
   });
 

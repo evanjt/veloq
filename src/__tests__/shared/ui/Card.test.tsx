@@ -112,7 +112,6 @@ jest.mock('@/features/fitness/components', () =>
     () => ({
       FitnessChart: () => null,
       FormZoneChart: () => null,
-      ActivityDotsChart: () => null,
     }),
   ])
 );
@@ -821,8 +820,6 @@ vaultDescribe('Card', () => {
               timeRange="1m"
               wellness={[]}
               wellnessCoverage={RangeCoverage.Loaded}
-              loadDots={[]}
-              dailyLoads={[]}
               eftpChanges={[]}
               selectedDate={null}
               sharedSelectedIdx={{ value: -1 } as never}

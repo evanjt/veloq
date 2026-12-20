@@ -76,7 +76,7 @@ describeWithChromium('the connect insights page in a headless Chromium', () => {
     'draws one card per finding, each carrying its category, and the next planned workout, and opens a card in a drawer with its chart',
     async () => {
       await connect.evaluate(`location.hash = '#/insights'`);
-      await connect.until(`${count('#insight-cards article')} > 0`, TIMEOUT_MS);
+      await connect.until(`${count('#insight-cards article')} > 0`);
       expect(await connect.evaluate(count('#insight-cards [data-category]'))).toBeGreaterThan(0);
       expect(await connect.evaluate(`document.getElementById('insights-today') === null`)).toBe(
         true
@@ -114,7 +114,7 @@ describeWithChromium('the connect insights page in a headless Chromium', () => {
     'keeps the insight cards off the fitness page',
     async () => {
       await connect.evaluate(`location.hash = '#/fitness'`);
-      await connect.until(`document.getElementById('fitness-page') !== null`, TIMEOUT_MS);
+      await connect.until(`document.getElementById('fitness-page') !== null`);
       expect(await connect.evaluate(`document.getElementById('insight-cards') === null`)).toBe(
         true
       );
@@ -193,7 +193,7 @@ describeWithChromium('the insight cards on a 2560 by 1600 screen', () => {
     'lays cards 17.5 to 22.5 rem wide, equal in height within a row, with no empty track before a short last row',
     async () => {
       await connect.evaluate(`location.hash = '#/insights'`);
-      await connect.until(`${count('#insight-cards article')} > 0`, TIMEOUT_MS);
+      await connect.until(`${count('#insight-cards article')} > 0`);
 
       const layout = await connect.evaluate<CardList[]>(`(() => {
         const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);

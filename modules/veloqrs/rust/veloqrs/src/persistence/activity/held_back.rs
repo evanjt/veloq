@@ -65,6 +65,22 @@ pub fn sync_from_body(conn: &Connection, activity_id: &str, body: &str) -> SqlRe
     }
 }
 
+/// Move the mark of `from` to `to`, replacing any `to` carries, or clear `to`'s
+/// when `from` has none. A row that absorbs the stub of its own ride keeps the
+/// stub's mark, so intervals.icu is not taken to serve figures it withholds.
+pub fn carry(conn: &Connection, from: &str, to: &str) -> SqlResult<()> {
+    conn.execute(
+        "DELETE FROM activity_held_back WHERE activity_id = ?1",
+        params![to],
+    )?;
+    conn.execute(
+        "INSERT INTO activity_held_back (activity_id, source, external_id)
+         SELECT ?2, source, external_id FROM activity_held_back WHERE activity_id = ?1",
+        params![from, to],
+    )?;
+    Ok(())
+}
+
 fn write_count(conn: &Connection, count: u32) -> SqlResult<()> {
     conn.execute(
         "INSERT INTO settings (key, value, updated_at)

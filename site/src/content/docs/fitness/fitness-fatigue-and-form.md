@@ -18,7 +18,7 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness.rs#reads_form_as_percent
   - says: Ramp is fitness today minus fitness a week earlier.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/fitness_series.rs#RAMP_DAYS
-  - says: A day with several activities opens a picker when tapped on the fitness chart's activity dots.
+  - says: A day picked on the grid under the period opens its activity, or a picker when it holds several.
     proof: src/app/sheets/day-activities.tsx
 ---
 
@@ -52,7 +52,7 @@ The exact edges, and the arithmetic, are in [fitness, fatigue and form](../advan
 
 ## Reading a day
 
-Drag along the chart to read any day. Under it, a strip of dots shows the activities by size of load. Tap a dot, and the day opens. If you did more than one thing that day, you pick which.
+Drag along the chart to read any day. The little grid under the period is your last year, one square a day, and the tinted squares are the period you picked. Press or drag on it and the day's date, activities and moving time take the period's place. Tap that line and the day opens. If you did more than one thing that day, you pick which. The cross brings the period back.
 
 **{{label fitnessScreen.rampRate}}** is how much your fitness changed over the past week. A steep climb is how people get hurt, so watch it after a block of hard weeks.
 

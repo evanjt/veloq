@@ -84,23 +84,30 @@ describe('the fetch a month owes', () => {
   const span = { oldest: '2026-09-28', newest: '2026-11-08' };
 
   it('owes nothing for a grid inside the stored planned window', () => {
-    expect(owedFetch(span, { oldest: '2026-09-01', newest: '2026-12-31' }, [])).toBeNull();
+    expect(owedFetch(span, { oldest: '2026-09-01', newest: '2026-12-31' }, [], true)).toBeNull();
   });
 
   it('owes exactly the grid span for a grid outside the stored window', () => {
-    expect(owedFetch(span, { oldest: '2027-01-01', newest: '2027-03-01' }, [])).toEqual(span);
+    expect(owedFetch(span, { oldest: '2027-01-01', newest: '2027-03-01' }, [], true)).toEqual(span);
   });
 
   it('owes the grid span for a grid the stored window covers only in part', () => {
-    expect(owedFetch(span, { oldest: '2026-10-01', newest: '2026-12-31' }, [])).toEqual(span);
+    expect(owedFetch(span, { oldest: '2026-10-01', newest: '2026-12-31' }, [], true)).toEqual(span);
   });
 
   it('owes the grid span when nothing is stored', () => {
-    expect(owedFetch(span, null, [])).toEqual(span);
+    expect(owedFetch(span, null, [], true)).toEqual(span);
   });
 
   it('owes nothing once a fetch has covered the grid, though it stored no event', () => {
-    expect(owedFetch(span, null, [{ oldest: '2026-09-01', newest: '2026-11-30' }])).toBeNull();
+    expect(
+      owedFetch(span, null, [{ oldest: '2026-09-01', newest: '2026-11-30' }], true)
+    ).toBeNull();
+  });
+
+  it('owes nothing when the library has no source that serves a plan', () => {
+    expect(owedFetch(span, null, [], false)).toBeNull();
+    expect(owedFetch(span, { oldest: '2027-01-01', newest: '2027-03-01' }, [], false)).toBeNull();
   });
 });
 
@@ -351,6 +358,7 @@ describe('the year view', () => {
       today: '2026-10-14',
       firstWeekday: 1,
       plannedWindow: null,
+      planSource: true,
       weeks,
       days: (events as { day: string }[]).map((e) => ({
         date: e.day,

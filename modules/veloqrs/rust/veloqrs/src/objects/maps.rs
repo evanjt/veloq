@@ -16,8 +16,6 @@ impl MapManager {
 
 #[uniffi::export]
 impl MapManager {
-    // The FFI signature, which takes each layer switch as its own argument.
-    #[allow(clippy::too_many_arguments)]
     /// Everything the map tab paints with: the engine total, the sport types
     /// the filter chips offer, and the activities inside the window.
     ///
@@ -26,34 +24,22 @@ impl MapManager {
     /// without its lines, so a filter change does not ship them again.
     fn get_screen_data(
         &self,
-        start_date: f64,
-        end_date: f64,
-        sport_types: Vec<String>,
-        distance_band: crate::MapDistanceBand,
-        is_metric: bool,
+        filter: crate::FfiMapFilter,
         route_lines: bool,
         sections: bool,
-        name_needle: String,
         held_route_lines: Option<f64>,
         held_sections: Option<f64>,
     ) -> Result<crate::FfiMapScreenData, VeloqError> {
-        let start_date = crate::ffi_types::int_from_wire(start_date);
-        let end_date = crate::ffi_types::int_from_wire(end_date);
         // Off the engine lock: the map tab is dragged, and this read needs
         // nothing the engine holds in memory.
         with_reader(|conn| {
             crate::persistence::screens::pooled::map_screen_data(
                 conn,
-                start_date,
-                end_date,
-                sport_types,
-                distance_band,
-                is_metric,
+                &filter,
                 crate::persistence::screens::pooled::MapLayers {
                     route_lines: route_lines.then_some(held_route_lines),
                     sections: sections.then_some(held_sections),
                 },
-                name_needle,
             )
         })
     }
@@ -199,14 +185,15 @@ mod tests {
 
         let screen = maps
             .get_screen_data(
-                1_600_000_000.0,
-                1_800_000_000.0,
-                vec!["Ride".into()],
-                crate::MapDistanceBand::All,
-                true,
+                crate::FfiMapFilter {
+                    oldest_ts: Some(1_600_000_000.0),
+                    newest_ts: Some(1_800_000_000.0),
+                    sport_types: vec!["Ride".into()],
+                    is_metric: true,
+                    ..Default::default()
+                },
                 false,
                 false,
-                String::new(),
                 None,
                 None,
             )
@@ -216,14 +203,14 @@ mod tests {
         assert_eq!(screen.activities.len(), 1);
         let outside = maps
             .get_screen_data(
-                1_800_000_000.0,
-                1_900_000_000.0,
-                vec![],
-                crate::MapDistanceBand::All,
-                true,
+                crate::FfiMapFilter {
+                    oldest_ts: Some(1_800_000_000.0),
+                    newest_ts: Some(1_900_000_000.0),
+                    is_metric: true,
+                    ..Default::default()
+                },
                 false,
                 false,
-                String::new(),
                 None,
                 None,
             )
@@ -271,14 +258,14 @@ mod tests {
 
         let screen = read_while_writer_holds(|| {
             maps.get_screen_data(
-                1_600_000_000.0,
-                1_800_000_000.0,
-                Vec::new(),
-                crate::MapDistanceBand::All,
-                true,
+                crate::FfiMapFilter {
+                    oldest_ts: Some(1_600_000_000.0),
+                    newest_ts: Some(1_800_000_000.0),
+                    is_metric: true,
+                    ..Default::default()
+                },
                 false,
                 false,
-                String::new(),
                 None,
                 None,
             )
@@ -478,14 +465,15 @@ mod tests {
         held_sections: Option<f64>,
     ) -> crate::FfiMapScreenData {
         maps.get_screen_data(
-            1_600_000_000.0,
-            1_800_000_000.0,
-            Vec::new(),
-            crate::MapDistanceBand::All,
+            crate::FfiMapFilter {
+                oldest_ts: Some(1_600_000_000.0),
+                newest_ts: Some(1_800_000_000.0),
+                is_metric: true,
+                name_needle: needle.into(),
+                ..Default::default()
+            },
             true,
             true,
-            true,
-            needle.into(),
             held_route_lines,
             held_sections,
         )

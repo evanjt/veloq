@@ -198,6 +198,7 @@ fn health_library() {
                 resting_hr: Some(48.0),
                 weight: Some(70.0),
                 sleep_secs: None,
+                steps: None,
             })
             .collect();
         engine

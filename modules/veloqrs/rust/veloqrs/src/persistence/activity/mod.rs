@@ -516,6 +516,69 @@ impl PersistentEngine {
         self.save_provisional_activity_inner(id, coords, body, false, Some(series))
     }
 
+    /// Put the figures a decoder measures from a ride's samples into the
+    /// stored body of `id` and its metrics row, in one transaction. Each of
+    /// `keys` takes its value in `measured`, a body the current decoder built,
+    /// or leaves the body when `measured` has none. Every other key of the
+    /// body stays as stored. False when the body already holds them, or the
+    /// ride has no body or no metrics row.
+    pub(crate) fn rewrite_measured_figures(
+        &mut self,
+        id: &str,
+        measured: &serde_json::Map<String, serde_json::Value>,
+        keys: &[&str],
+    ) -> SqlResult<bool> {
+        let Some(held) = self.get_activity_body(id) else {
+            return Ok(false);
+        };
+        let date: Option<i64> = self
+            .db
+            .query_row(
+                "SELECT date FROM activity_metrics WHERE activity_id = ?1",
+                params![id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let Some(date) = date else {
+            return Ok(false);
+        };
+        let invalid = |e: serde_json::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(e));
+        let mut raw: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&held).map_err(invalid)?;
+        let before = raw.clone();
+        for key in keys {
+            match measured.get(*key) {
+                Some(value) => raw.insert((*key).to_string(), value.clone()),
+                None => raw.remove(*key),
+            };
+        }
+        if raw == before {
+            return Ok(false);
+        }
+        let raw = serde_json::Value::Object(raw).to_string();
+        let metrics = metrics_from_body(&raw, date, id)?;
+        crate::persistence::begin_write_txn(&self.db)?;
+        let written = (|| {
+            self.db.execute(
+                "UPDATE activity_bodies SET raw = ?2, updated_at = strftime('%s', 'now')
+                 WHERE activity_id = ?1",
+                params![id, raw],
+            )?;
+            super::body_check::stamp(&self.db, id)?;
+            self.write_activity_metrics(&[&metrics], true).map(|_| ())
+        })();
+        match written {
+            Ok(()) => crate::persistence::commit_write_txn(&self.db)?,
+            Err(error) => {
+                crate::persistence::rollback_write_txn(&self.db);
+                return Err(error);
+            }
+        }
+        self.cache_metrics(metrics);
+        self.invalidate_perf_cache();
+        Ok(true)
+    }
+
     /// Whether a body and a metrics row are stored under `id`.
     pub(crate) fn has_stored_activity(&self, id: &str) -> bool {
         self.get_activity_body(id).is_some() && self.activity_metrics.contains_key(id)
@@ -1023,6 +1086,7 @@ impl PersistentEngine {
         let track_data = codec::serialize_track_points(received);
         // What was measured from the track being replaced no longer stands.
         super::sections::measures::clear_for_replaced_track(&self.db, id, &track_data)?;
+        crate::persistence::terrain_pose::clear_for_replaced_track(&self.db, id, &track_data)?;
         self.db.execute(
             "INSERT OR REPLACE INTO gps_tracks (activity_id, track_data, point_count)
              VALUES (?, ?, ?)",
@@ -2258,6 +2322,37 @@ mod tests {
             .map(Result::unwrap)
             .collect();
         assert_eq!(left, vec!["bb"]);
+    }
+
+    /// Scenario: a pace snapshot names the activity that moved it, and that
+    /// activity is removed.
+    ///
+    /// Expected behaviour: the snapshot stays, with no activity named.
+    #[test]
+    fn removing_an_activity_keeps_the_pace_snapshot_it_moved_and_names_nobody() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        engine
+            .db
+            .execute_batch(
+                "INSERT INTO pace_history (date, sport_type, critical_speed, window_days, activity_id)
+                 VALUES (86400, 'Run', 4.0, 42, 'src-file-1'), (172800, 'Run', 4.1, 42, 'src-file-2')",
+            )
+            .unwrap();
+
+        delete_activity_keyed_rows(&engine.db, "src-file-1", KeepAthleteRows::No).unwrap();
+
+        let held: Vec<(i64, Option<String>)> = engine
+            .db
+            .prepare("SELECT date, activity_id FROM pace_history ORDER BY date")
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            held,
+            vec![(86400, None), (172800, Some("src-file-2".into()))]
+        );
     }
 
     #[test]
@@ -3600,6 +3695,57 @@ mod tests {
         }
     }
 
+    /// Scenario: an activity with a stored 3D terrain pose is removed.
+    /// Expected behaviour: the pose goes with it.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn removing_an_activity_removes_its_terrain_pose() {
+        let mut engine = engine_with_activity_in_sections(0);
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_terrain_pose (activity_id, bearing, pitch, rule_version)
+                 VALUES ('a1', 90.0, 45.0, 1)",
+                [],
+            )
+            .unwrap();
+
+        engine.remove_activity("a1").unwrap();
+
+        let left: i64 = engine
+            .db
+            .query_row("SELECT count(*) FROM activity_terrain_pose", [], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        assert_eq!(left, 0);
+    }
+
+    /// Scenario: a critical speed snapshot names the activity that moved it.
+    /// Expected behaviour: removing that activity keeps the snapshot and stops
+    /// naming it.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn removing_an_activity_keeps_the_snapshot_it_was_named_on() {
+        let mut engine = engine_with_activity_in_sections(0);
+        engine
+            .db
+            .execute(
+                "INSERT INTO pace_history (date, sport_type, critical_speed, window_days, activity_id)
+                 VALUES (19700, 'Run', 4.0, 42, 'a1')",
+                [],
+            )
+            .unwrap();
+
+        engine.remove_activity("a1").unwrap();
+
+        let named: Option<String> = engine
+            .db
+            .query_row("SELECT activity_id FROM pace_history", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(named, None);
+    }
+
     /// The removal stays one commit with eleven more deletes inside it.
     #[test]
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
@@ -3652,6 +3798,9 @@ mod tests {
         // carries the labels the athlete put on it. `ride_uploads` is where a
         // ride was sent and what it is still owed, which the recording's own
         // files answer for, so it stays as the recording does.
+        // `pace_history` is the library's reading: a removal clears the
+        // activity it names and keeps the snapshot.
+        // `activity_terrain_pose` is reached by its foreign key cascade.
         let cascaded = [
             "gps_tracks",
             "signatures",
@@ -3668,6 +3817,8 @@ mod tests {
             "activity_labels",
             "import_entries",
             "ride_uploads",
+            "pace_history",
+            "activity_terrain_pose",
         ];
         let uncovered: Vec<&String> = tables
             .iter()

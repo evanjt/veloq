@@ -83,7 +83,6 @@ export {
   partsTable,
   seriesSummary,
   seriesTable,
-  stripSummary,
   withPeriod,
 } from './chartSummary';
 export type { ChartTable, SummaryDay, SummarySeries } from './chartSummary';

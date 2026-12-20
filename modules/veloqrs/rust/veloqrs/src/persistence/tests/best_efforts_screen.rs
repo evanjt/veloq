@@ -1216,6 +1216,18 @@ mod seen {
         }
     }
 
+    fn arrive(engine: &PersistentEngine, id: &str, at: i64) {
+        ride_sources::record(
+            &engine.db,
+            id,
+            crate::persistence::SourceKind::Intervals,
+            "",
+            id,
+            at,
+        )
+        .unwrap();
+    }
+
     fn judge(engine: &PersistentEngine) {
         engine.refresh_best_efforts_seen(clock_at(NOW)).unwrap();
     }
@@ -1250,13 +1262,15 @@ mod seen {
         let engine = PersistentEngine::in_memory().unwrap();
         store_power(&engine, &[SEASON, ALL_TIME], 300, "p4");
         judge(&engine);
+        engine.begin_best_efforts_visit(VISIT_1).unwrap();
+        arrive(&engine, "p9", VISIT_1 + 10);
         store_power(&engine, &[SEASON, ALL_TIME], 310, "p9");
         judge(&engine);
         assert!(has_new(&engine));
         // Judged, not yet shown.
         assert!(marked(&read(&engine, SEASON)).is_empty());
 
-        engine.begin_best_efforts_visit(VISIT_1).unwrap();
+        engine.begin_best_efforts_visit(VISIT_2).unwrap();
         assert!(!has_new(&engine));
         let season = read(&engine, SEASON);
         assert_eq!(marked(&season), vec![300.0]);
@@ -1264,7 +1278,7 @@ mod seen {
         assert_eq!(marked(&read(&engine, ALL_TIME)), vec![300.0]);
         assert!(marked(&read(&engine, 30)).is_empty());
 
-        engine.begin_best_efforts_visit(VISIT_2).unwrap();
+        engine.begin_best_efforts_visit(VISIT_2 + 100).unwrap();
         let again = read(&engine, SEASON);
         assert!(marked(&again).is_empty());
         assert!(again.new_periods.is_empty());
@@ -1284,12 +1298,14 @@ mod seen {
         assert!(!feed_says_new(&engine));
         assert!(!fitness_says_new(&engine));
 
+        engine.begin_best_efforts_visit(VISIT_1).unwrap();
+        arrive(&engine, "p9", VISIT_1 + 10);
         store_power(&engine, &[SEASON, ALL_TIME], 310, "p9");
         judge(&engine);
         assert!(feed_says_new(&engine));
         assert!(fitness_says_new(&engine));
 
-        engine.begin_best_efforts_visit(VISIT_1).unwrap();
+        engine.begin_best_efforts_visit(VISIT_2).unwrap();
         assert!(!feed_says_new(&engine));
         assert!(!fitness_says_new(&engine));
     }
@@ -1306,37 +1322,36 @@ mod seen {
     }
 
     #[test]
-    fn a_lower_figure_is_new_only_when_its_holder_reached_the_device_after_the_visit() {
+    fn a_better_figure_is_new_only_when_its_holder_reached_the_device_after_the_visit() {
         let engine = PersistentEngine::in_memory().unwrap();
         store_power(&engine, &[SEASON], 300, "p4");
         judge(&engine);
         engine.begin_best_efforts_visit(VISIT_1).unwrap();
 
-        ride_sources::record(
-            &engine.db,
-            "early",
-            crate::persistence::SourceKind::Intervals,
-            "",
-            "early",
-            VISIT_1 - 10,
-        )
-        .unwrap();
-        store_power(&engine, &[SEASON], 290, "early");
+        arrive(&engine, "early", VISIT_1 - 10);
+        store_power(&engine, &[SEASON], 310, "early");
         judge(&engine);
         assert!(!has_new(&engine));
 
-        ride_sources::record(
-            &engine.db,
-            "late",
-            crate::persistence::SourceKind::Intervals,
-            "",
-            "late",
-            VISIT_1 + 10,
-        )
-        .unwrap();
-        store_power(&engine, &[SEASON], 290, "late");
+        arrive(&engine, "late", VISIT_1 + 10);
+        store_power(&engine, &[SEASON], 320, "late");
         judge(&engine);
         assert!(has_new(&engine));
+    }
+
+    #[test]
+    fn the_same_stored_rides_judged_eight_days_later_report_nothing_new() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        store_power(&engine, &[7, SEASON, ALL_TIME], 300, "p4");
+        judge(&engine);
+        engine.begin_best_efforts_visit(VISIT_1).unwrap();
+        arrive(&engine, "p9", VISIT_1 + 10);
+        // The best aged out of the seven day window, a weaker later ride took it.
+        store_power(&engine, &[7], 250, "p9");
+        engine
+            .refresh_best_efforts_seen(clock_at(NOW + 8 * 86_400))
+            .unwrap();
+        assert!(!has_new(&engine));
     }
 
     #[test]
@@ -1354,20 +1369,24 @@ mod seen {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_lower_pace_time_is_new_and_a_higher_one_is_not() {
         let engine = PersistentEngine::in_memory().unwrap();
-        let body = |time: u32| {
-            format!(r#"{{"list":[{{"distance":[5000],"values":[{time}],"activity_id":["r1"]}}]}}"#)
+        let body = |time: u32, holder: &str| {
+            format!(
+                r#"{{"list":[{{"distance":[5000],"values":[{time}],"activity_id":["{holder}"]}}]}}"#
+            )
         };
         engine
-            .set_curve_body(CurveKind::Pace, "Run", SEASON, false, &body(1500))
+            .set_curve_body(CurveKind::Pace, "Run", SEASON, false, &body(1500, "r1"))
             .unwrap();
         judge(&engine);
+        engine.begin_best_efforts_visit(VISIT_1).unwrap();
+        arrive(&engine, "r2", VISIT_1 + 10);
         engine
-            .set_curve_body(CurveKind::Pace, "Run", SEASON, false, &body(1510))
+            .set_curve_body(CurveKind::Pace, "Run", SEASON, false, &body(1510, "r1"))
             .unwrap();
         judge(&engine);
         assert!(!has_new(&engine));
         engine
-            .set_curve_body(CurveKind::Pace, "Run", SEASON, false, &body(1490))
+            .set_curve_body(CurveKind::Pace, "Run", SEASON, false, &body(1490, "r2"))
             .unwrap();
         judge(&engine);
         assert!(has_new(&engine));
@@ -1390,6 +1409,7 @@ mod seen {
         engine.begin_best_efforts_visit(VISIT_1).unwrap();
         assert!(!fifteen_new(&read(&engine, ALL_TIME), "Run"));
 
+        arrive(&engine, "steeper", VISIT_1 + 10);
         climbed(&mut engine, "steeper", "Run", 20.0, 5);
         engine.begin_best_efforts_visit(VISIT_2).unwrap();
         let data = read(&engine, ALL_TIME);
@@ -1419,6 +1439,7 @@ mod seen {
         assert!(marked(&data).is_empty());
         assert!(data.new_periods.is_empty());
 
+        arrive(&engine, "p9", VISIT_2 + 10);
         store_power(&engine, &[ALL_TIME], 310, "p9");
         judge(&engine);
         engine.begin_best_efforts_visit(VISIT_2 + 100).unwrap();

@@ -82,6 +82,12 @@ jest.mock('expo-secure-store', () => ({
   ALWAYS_THIS_DEVICE_ONLY: 5,
 }));
 
+// expo-crypto registers a native module when it loads, and the light settings path reaches it
+// through the push release key. Suites that need other bytes mock it for themselves.
+jest.mock('expo-crypto', () => ({
+  getRandomBytes: (length) => new Uint8Array(length),
+}));
+
 // The engine binding registers a TurboModule the moment it is imported, which
 // throws outside a native runtime. A feature barrel re-exports every module the
 // outside tree takes from it, so any test that touches one consumer of a

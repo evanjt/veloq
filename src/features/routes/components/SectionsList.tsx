@@ -19,7 +19,9 @@ import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import { useTranslation } from 'react-i18next';
 import { colors, darkColors, opacity, spacing, themePalette, typography } from '@/theme';
 import {
+  DEFAULT_SECTION_HIDE_FLAGS,
   hidesBeyondDefault,
+  nearbyOptionLabel,
   rowProximity,
   type SectionHideFlags,
   type SectionsSortOption,
@@ -30,8 +32,14 @@ import { ListSkeleton, RowSkeleton } from '@/features/routes/components/RowSkele
 import { SectionRow } from './SectionRow';
 import { SectionSwipeAction, sectionSwipeAction, sectionSwipeKind } from './SectionSwipeAction';
 import { SectionsListHeader } from './SectionsListHeader';
-import { useListScrolled, type CatalogueWorkNotice, type SyncedSpan } from './CatalogueListHeader';
+import {
+  useListScrolled,
+  type CatalogueWorkNotice,
+  type NarrowingControl,
+  type SyncedSpan,
+} from './CatalogueListHeader';
 import { CatalogueEmptyState } from './CatalogueEmptyState';
+import { useNarrowingNames } from '@/features/routes/lib/useNarrowingNames';
 import { useSectionCommands } from '@/features/routes/hooks/useCustomSections';
 import { navigateTo } from '@/shared/app/navigation';
 import {
@@ -95,7 +103,8 @@ interface SectionsListProps {
   totalSectionCount?: number | undefined;
   /** Sections the search and filters leave, for the header beside the list. */
   shownSectionCount?: number | undefined;
-  /** User's current location for "Nearby" sort */
+  /** When the position behind the Nearby order was taken, epoch milliseconds; null without one */
+  positionAt?: number | null | undefined;
   /** Active sort option */
   sortOption: SectionsSortOption;
   /** Called when sort changes */
@@ -112,8 +121,12 @@ interface SectionsListProps {
   onSportChange?: (next: string | undefined) => void;
   /** Which kinds the engine is hiding */
   hiddenFilters: SectionHideFlags;
+  /** The narrowing controls and what they hold; absent offers none */
+  narrow?: NarrowingControl | undefined;
   /** Called when a filter chip is pressed */
   onHiddenFiltersChange: (next: SectionHideFlags) => void;
+  /** The days a record counts as recent over, which offers the recent record filter */
+  recentRecordDays?: number | undefined;
   /** Clears the search, the sport and the hide flags together, from a list they have emptied */
   onClearFilters?: (() => void) | undefined;
   /** Auto sections awaiting review, over the catalogue rather than the page */
@@ -265,6 +278,7 @@ export const SectionsList = memo(function SectionsList({
   totalSectionCount,
   shownSectionCount,
   sortOption,
+  positionAt,
   onSortChange,
   searchQuery,
   onSearchChange,
@@ -272,8 +286,10 @@ export const SectionsList = memo(function SectionsList({
   sportType,
   onSportChange,
   hiddenFilters,
+  narrow,
   onHiddenFiltersChange,
   onClearFilters,
+  recentRecordDays,
   unacceptedAutoCount,
   acceptedAutoCount,
   customSectionCount,
@@ -350,6 +366,11 @@ export const SectionsList = memo(function SectionsList({
     [hiddenFilters, onHiddenFiltersChange]
   );
 
+  const handleClearKinds = useCallback(
+    () => onHiddenFiltersChange({ ...DEFAULT_SECTION_HIDE_FLAGS }),
+    [onHiddenFiltersChange]
+  );
+
   useEffect(() => {
     if (!isLoading) completeFlowAfterFrame(FLOW_ADD_ONE);
   }, [isLoading, regularSections]);
@@ -401,8 +422,12 @@ export const SectionsList = memo(function SectionsList({
   // The catalogue's own count, not the page's: a page the filters emptied is
   // not a library with no sections.
   const catalogueCount = totalSectionCount ?? regularSections.length;
+  const narrowNames = useNarrowingNames(narrow, 'sections');
   const filtered =
-    searchQuery.trim().length > 0 || sportType !== undefined || hidesBeyondDefault(hiddenFilters);
+    searchQuery.trim().length > 0 ||
+    sportType !== undefined ||
+    hidesBeyondDefault(hiddenFilters) ||
+    narrowNames.length > 0;
 
   const renderEmpty = () => {
     if (loadError && onRetry) {
@@ -422,11 +447,10 @@ export const SectionsList = memo(function SectionsList({
     }
 
     if (filtered) {
-      const named = filterSummary(
-        t,
-        searchQuery,
-        sportType === undefined ? [] : [t(`activityTypes.${sportType}` as never, sportType)]
-      );
+      const named = filterSummary(t, searchQuery, [
+        ...(sportType === undefined ? [] : [t(`activityTypes.${sportType}` as never, sportType)]),
+        ...narrowNames,
+      ]);
       return (
         <EmptyState
           icon="filter-remove-outline"
@@ -448,14 +472,14 @@ export const SectionsList = memo(function SectionsList({
 
   const sortOptions: { value: SectionsSortOption; label: string }[] = useMemo(
     () => [
-      { value: 'nearby', label: t('routes.sortNearby' as never) as string },
+      { value: 'nearby', label: nearbyOptionLabel(positionAt) },
       { value: 'signature', label: t('routes.sortRelevance' as never) as string },
       { value: 'visits', label: t('routes.sortMostVisited' as never) as string },
       { value: 'recent', label: t('routes.sortRecent' as never) as string },
       { value: 'distance', label: t('routes.sortDistance' as never) as string },
       { value: 'name', label: t('routes.sortNameAZ' as never) as string },
     ],
-    [t]
+    [t, positionAt]
   );
 
   const displaySectionCount = catalogueCount;
@@ -612,6 +636,9 @@ export const SectionsList = memo(function SectionsList({
           removedCount={removedSectionCount}
           hiddenFilters={hiddenFilters}
           onFilterPress={handleFilterPress}
+          onClearKinds={handleClearKinds}
+          recentRecordDays={recentRecordDays}
+          narrow={narrow}
         />
       </View>
 

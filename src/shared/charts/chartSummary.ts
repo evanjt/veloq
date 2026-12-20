@@ -229,31 +229,6 @@ function dayRun(name: string, days: readonly SummaryDay[], t: TFunction): string
 }
 
 /**
- * A strip of days marked where any activity fell: the span, how many days hold one, and the
- * longest run of days between two that do.
- */
-export function stripSummary(name: string, days: readonly SummaryDay[], t: TFunction): string {
-  const run = dayRun(name, days, t);
-  if (days.length < 2) return run;
-  let longest = 0;
-  let current = 0;
-  let seen = false;
-  for (const day of days) {
-    if (day.count > 0) {
-      if (seen) longest = Math.max(longest, current);
-      seen = true;
-      current = 0;
-    } else {
-      current += 1;
-    }
-  }
-  if (longest === 0) return run;
-  return `${run} ${t('charts.summary.longestBreak', {
-    gap: t('charts.summary.dayCount', { count: longest }),
-  })}`;
-}
-
-/**
  * A calendar of days shaded by a figure: the span, how many days hold an activity, and the day
  * with the highest figure.
  */

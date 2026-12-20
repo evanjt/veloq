@@ -211,10 +211,15 @@ pub fn calendar_screen_data(
 
     let planned_window = crate::persistence::calendar::pooled::stored_span(conn)?
         .map(|(oldest, newest)| crate::FfiCalendarCoverage { oldest, newest });
+    let plan_source = crate::persistence::library::sources::is_enabled(
+        conn,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
+    )?;
     Ok(crate::FfiCalendarScreen {
         today: iso(today),
         first_weekday: FIRST_WEEKDAY,
         planned_window,
+        plan_source,
         days,
         weeks,
     })

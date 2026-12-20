@@ -182,6 +182,10 @@
     "trophy",
     "star"
   ],
+  "gold-trophy": [
+    "medium",
+    "small"
+  ],
   "workout-step-bar": [
     "intervals",
     "current-step"
@@ -332,6 +336,9 @@
     "system",
     "german",
     "unset"
+  ],
+  "library-actions": [
+    "signed-in"
   ],
   "tip-buttons": [
     "three-tips",
@@ -486,5 +493,16 @@
   ],
   "job-error-activities": [
     "activities"
+  ],
+  "strength-start": [
+    "history"
+  ],
+  "strength-live-workout": [
+    "mid-set",
+    "resting"
+  ],
+  "strength-focus": [
+    "set",
+    "rest"
   ]
 }

@@ -23,6 +23,9 @@ pub enum PushRunOutcome {
     NotificationsOff,
     AthleteMismatch,
     NothingWorthPosting,
+    /// The ride is stored, but it started longer ago than a ride is news, so
+    /// the push posts nothing for it.
+    NotNews,
     NoStringBundle,
     Failed,
     /// The run had an entry for a ride the tray already held one for, and
@@ -42,6 +45,7 @@ impl PushRunOutcome {
             PushRunOutcome::NotificationsOff => "notifications-off",
             PushRunOutcome::AthleteMismatch => "athlete-mismatch",
             PushRunOutcome::NothingWorthPosting => "nothing-worth-posting",
+            PushRunOutcome::NotNews => "not-news",
             PushRunOutcome::NoStringBundle => "no-string-bundle",
             PushRunOutcome::Failed => "failed",
             PushRunOutcome::Unchanged => "unchanged",
@@ -52,6 +56,8 @@ impl PushRunOutcome {
 
 /// How many runs are kept. Twenty is what the JavaScript task's ring holds,
 /// and a dashboard list longer than that is scrolled past rather than read.
+/// The newest posted entry of each ride is kept beyond this while the ride is
+/// news, since the next run for the ride is compared with it.
 const KEPT: i64 = 20;
 
 /// One run of `activity_push_json`, as the dashboard shows it.
@@ -65,6 +71,13 @@ pub struct FfiPushRun {
     /// The sentence behind a `failed`, or nothing for the outcomes that are
     /// their own explanation.
     pub detail: Option<String>,
+    /// The title and body the run put in the tray, `None` for a run that put
+    /// nothing there.
+    pub posted_title: Option<String>,
+    pub posted_body: Option<String>,
+    /// What the run's entry claimed and the figures behind it, `None` for a
+    /// run that settled no entry.
+    pub claim: Option<super::claims::FfiNotificationClaim>,
 }
 
 /// Record one run, and trim the table to the newest [`KEPT`].
@@ -89,25 +102,62 @@ pub fn record_for(install: u64, activity_id: &str, outcome: PushRunOutcome, deta
     });
 }
 
+/// The entry a run answered with, and the claim it makes.
+pub struct Posted<'a> {
+    pub title: &'a str,
+    pub body: &'a str,
+    pub path: super::claims::ClaimPath,
+    pub claim: &'a super::claims::Claim,
+}
+
 /// Record a run whose entry the handler posts unconditionally, with the title
-/// and body it was handed, so later readers of the tray see it as posted.
+/// and body it was handed, so later readers of the tray see it as posted, and
+/// the claim beside it.
 pub fn record_posted_for(
     install: u64,
     activity_id: &str,
     outcome: PushRunOutcome,
     detail: Option<&str>,
-    title: &str,
-    body: &str,
+    posted: &Posted<'_>,
 ) {
     writing(install, activity_id, |engine| {
-        engine.record_push_run(
+        record_settled(
+            engine,
             activity_id,
             outcome.as_str(),
             detail,
-            Some((title, body)),
-            KEPT,
+            Placement::Post,
+            posted,
         )
     });
+}
+
+/// One run and its claim, in one transaction.
+pub(super) fn record_settled(
+    engine: &mut crate::persistence::PersistentEngine,
+    activity_id: &str,
+    outcome: &str,
+    detail: Option<&str>,
+    placement: Placement,
+    posted: &Posted<'_>,
+) -> rusqlite::Result<()> {
+    let in_tray = (placement != Placement::Withhold).then_some((posted.title, posted.body));
+    let settled = super::claims::Settled {
+        activity_id,
+        path: posted.path,
+        outcome,
+        placement,
+        title: posted.title,
+        body: posted.body,
+    };
+    engine.record_push_run_claimed(
+        activity_id,
+        outcome,
+        detail,
+        in_tray,
+        KEPT,
+        Some((&settled, posted.claim)),
+    )
 }
 
 /// Write down the fitness step an entry announced, so no other activity
@@ -155,21 +205,20 @@ pub enum Placement {
     Replace,
 }
 
-/// Whether an entry is worth putting in the tray, given the newest entry a
-/// kept run already put there for the same ride.
+/// Whether an entry is worth putting in the tray, given the entry the platform
+/// last confirmed for the same ride.
 ///
-/// One alert per ride. intervals.icu sends an uploaded and an analysed event a
-/// minute apart and each is a run of its own, so the second run posts only
-/// when it has something the first did not: a highlight where the first had
-/// the plain entry, or a highlight that reads differently. A plain entry never
-/// follows another entry as a new alert, and an identical one is never posted
-/// twice, which would sound the phone again and bring back an entry the
-/// athlete dismissed. The one plain entry that does follow is the ladder
+/// One alert per ride, ever. intervals.icu sends an uploaded and an analysed
+/// event a minute apart and each is a run of its own. The first entry the
+/// platform confirms is the alert; every later run either replaces it, only
+/// while it is still in the tray and without a sound, or posts nothing. An
+/// identical entry is never posted twice, and a plain entry never follows
+/// another entry as a new alert. The one plain entry that does follow is the ladder
 /// finding nothing after a run posted a highlight: the highlight is a claim
 /// the event no longer supports, so the plain entry replaces it. A failed run
 /// or a missing string bundle knows nothing about the claim and withholds.
 ///
-/// `previous` is the outcome, title and body that run recorded, and `outcome`
+/// `previous` is the outcome, title and body of the confirmed entry, and `outcome`
 /// is how this run ended: [`PushRunOutcome::Posted`] for the ladder's
 /// sentence, anything else for the plain entry.
 pub fn posts_again(
@@ -181,6 +230,12 @@ pub fn posts_again(
     let Some((previous_outcome, posted_title, posted_body)) = previous else {
         return Placement::Post;
     };
+    // The tray already holds exactly this entry, whichever route recorded it.
+    // A confirmed announcement is recorded as posted whatever it said, so a
+    // plain entry equal to it is not a highlight to replace.
+    if posted_title == title && posted_body == body {
+        return Placement::Withhold;
+    }
     if outcome != PushRunOutcome::Posted {
         let withdraws = outcome == PushRunOutcome::NothingWorthPosting
             && previous_outcome == PushRunOutcome::Posted.as_str();
@@ -190,14 +245,11 @@ pub fn posts_again(
             Placement::Withhold
         };
     }
-    if previous_outcome != PushRunOutcome::Posted.as_str()
-        || posted_title != title
-        || posted_body != body
-    {
-        Placement::Post
-    } else {
-        Placement::Withhold
-    }
+    // The athlete has been alerted once for this ride. A highlight that reads
+    // differently, or follows the plain entry, takes the entry's place in the
+    // tray and stays silent: where the athlete dismissed the entry, nothing
+    // brings it back.
+    Placement::Replace
 }
 
 /// Record a run that answered with an entry, and say whether the handler
@@ -213,11 +265,10 @@ pub fn settle_for(
     activity_id: &str,
     outcome: PushRunOutcome,
     detail: Option<&str>,
-    title: &str,
-    body: &str,
+    posted: &Posted<'_>,
 ) -> Placement {
     writing(install, activity_id, |engine| {
-        settle_on(engine, activity_id, outcome, detail, title, body)
+        settle_on(engine, activity_id, outcome, detail, posted)
     })
     .unwrap_or(Placement::Post)
 }
@@ -229,72 +280,152 @@ pub fn settle_on(
     activity_id: &str,
     outcome: PushRunOutcome,
     detail: Option<&str>,
-    title: &str,
-    body: &str,
+    posted: &Posted<'_>,
 ) -> rusqlite::Result<Placement> {
-    // One alert per Garmin ride, whichever route reached the phone first: a
-    // ride announced under another of its rows is not announced again.
-    if engine.ride_announced_elsewhere(activity_id)? {
-        engine.record_push_run(
-            activity_id,
-            PushRunOutcome::Unchanged.as_str(),
-            detail,
-            None,
-            KEPT,
-        )?;
-        return Ok(Placement::Withhold);
-    }
-    let previous = engine.last_posted_push(activity_id)?;
-    let placement = posts_again(
-        previous
-            .as_ref()
-            .map(|(o, t, b)| (o.as_str(), t.as_str(), b.as_str())),
-        title,
-        body,
-        outcome,
-    );
+    // One alert per ride, whichever route reached the phone first: a ride
+    // announced under another id of its row, or another row of its Garmin
+    // ride, is not announced again.
+    let placement = if engine.ride_announced_elsewhere(activity_id)? {
+        Placement::Withhold
+    } else if let Some((title, body)) = owed_entry(&engine.db, activity_id)? {
+        // Put forward for the app to present and not yet confirmed: the same
+        // entry again adds nothing, and a different one takes its place.
+        if title == posted.title && body == posted.body {
+            Placement::Withhold
+        } else {
+            Placement::Post
+        }
+    } else {
+        let previous = engine.last_posted_push(activity_id)?;
+        posts_again(
+            previous
+                .as_ref()
+                .map(|(o, t, b)| (o.as_str(), t.as_str(), b.as_str())),
+            posted.title,
+            posted.body,
+            outcome,
+        )
+    };
+    let recorded = if placement == Placement::Withhold {
+        PushRunOutcome::Unchanged
+    } else {
+        outcome
+    };
+    record_settled(
+        engine,
+        activity_id,
+        recorded.as_str(),
+        detail,
+        placement,
+        posted,
+    )?;
+    Ok(placement)
+}
+
+/// The entry put forward for `activity_id` while nothing was listening, which
+/// the app has not yet confirmed presenting.
+fn owed_entry(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+) -> rusqlite::Result<Option<(String, String)>> {
+    use rusqlite::OptionalExtension;
+    conn.query_row(
+        "SELECT posted_title, COALESCE(posted_body, '') FROM push_runs
+         WHERE activity_id = ?1 AND outcome = ?2 AND posted_title IS NOT NULL
+         ORDER BY ts DESC, id DESC LIMIT 1",
+        rusqlite::params![activity_id, PushRunOutcome::Owed.as_str()],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .optional()
+}
+
+/// [`settle_for`] for a platform whose handler posts every entry it is handed,
+/// answering the placement and the title and body to hand it.
+///
+/// A platform that collapses entries by ride shows one entry per ride, so a
+/// run with nothing to add must hand back the entry the tray holds, not its
+/// own: the handler would otherwise overwrite the earlier sentence with the
+/// server's line.
+pub fn settle_delivering_for(
+    install: u64,
+    activity_id: &str,
+    outcome: PushRunOutcome,
+    detail: Option<&str>,
+    posted: &Posted<'_>,
+) -> (Placement, (String, String)) {
+    writing(install, activity_id, |engine| {
+        settle_delivering_on(engine, activity_id, outcome, detail, posted)
+    })
+    .unwrap_or_else(|| {
+        (
+            Placement::Post,
+            (posted.title.to_string(), posted.body.to_string()),
+        )
+    })
+}
+
+/// [`settle_delivering_for`] on one engine.
+pub fn settle_delivering_on(
+    engine: &mut crate::persistence::PersistentEngine,
+    activity_id: &str,
+    outcome: PushRunOutcome,
+    detail: Option<&str>,
+    posted: &Posted<'_>,
+) -> rusqlite::Result<(Placement, (String, String))> {
+    let held = engine.last_posted_push(activity_id)?;
+    let placement = settle_on(engine, activity_id, outcome, detail, posted)?;
     if placement != Placement::Withhold {
-        engine.record_push_run(
+        // The extension posts whatever it is handed, so the hand-over is the
+        // announcement: nothing reports back from it.
+        announce(
+            &engine.db,
             activity_id,
             outcome.as_str(),
-            detail,
-            Some((title, body)),
-            KEPT,
-        )?;
-    } else {
-        engine.record_push_run(
-            activity_id,
-            PushRunOutcome::Unchanged.as_str(),
-            detail,
-            None,
-            KEPT,
+            posted.title,
+            posted.body,
         )?;
     }
-    Ok(placement)
+    let entry = match (placement, held) {
+        (Placement::Withhold, Some((_, held_title, held_body))) => (held_title, held_body),
+        _ => (posted.title.to_string(), posted.body.to_string()),
+    };
+    Ok((placement, entry))
 }
 
 /// Mark the entry the newest run recorded for `activity_id` as owed: put
 /// forward while nothing was listening, so not yet announced.
 pub fn mark_owed(install: u64, activity_id: &str) {
     writing(install, activity_id, |engine| {
-        engine.db.execute(
+        let tx = crate::persistence::WriteTxn::begin(&engine.db)?;
+        tx.execute(
             "UPDATE push_runs SET outcome = ?2
              WHERE id = (SELECT id FROM push_runs
                          WHERE activity_id = ?1 AND posted_title IS NOT NULL
                          ORDER BY ts DESC, id DESC LIMIT 1)",
             rusqlite::params![activity_id, PushRunOutcome::Owed.as_str()],
-        )
+        )?;
+        super::claims::mark_undelivered(&tx, activity_id)?;
+        tx.commit()
     });
 }
 
 /// The rides with an owed entry, oldest first. They stay owed.
 pub fn owed_rides(install: u64) -> Vec<String> {
+    owed_rides_since(install, i64::MIN)
+}
+
+/// [`owed_rides`] whose entry was recorded at or after `oldest`, in unix seconds.
+pub fn owed_rides_since(install: u64, oldest: i64) -> Vec<String> {
     writing(install, "owed", |engine| {
         let mut stmt = engine.db.prepare(
-            "SELECT DISTINCT activity_id FROM push_runs WHERE outcome = ?1 ORDER BY ts, id",
+            "SELECT DISTINCT activity_id FROM push_runs WHERE outcome = ?1 AND ts >= ?2
+             ORDER BY ts, id",
         )?;
-        stmt.query_map([PushRunOutcome::Owed.as_str()], |row| row.get(0))?
-            .collect::<rusqlite::Result<Vec<String>>>()
+        stmt.query_map(
+            rusqlite::params![PushRunOutcome::Owed.as_str(), oldest],
+            |row| row.get(0),
+        )?
+        .collect::<rusqlite::Result<Vec<String>>>()
     })
     .unwrap_or_default()
 }
@@ -303,7 +434,8 @@ pub fn owed_rides(install: u64) -> Vec<String> {
 /// body the app presented.
 pub fn confirm_posted(install: u64, activity_id: &str, title: &str, body: &str) {
     writing(install, activity_id, |engine| {
-        engine.db.execute(
+        let tx = crate::persistence::WriteTxn::begin(&engine.db)?;
+        tx.execute(
             "UPDATE push_runs SET outcome = ?2, posted_title = ?3, posted_body = ?4
              WHERE activity_id = ?1 AND outcome = ?5",
             rusqlite::params![
@@ -313,8 +445,72 @@ pub fn confirm_posted(install: u64, activity_id: &str, title: &str, body: &str) 
                 body,
                 PushRunOutcome::Owed.as_str()
             ],
-        )
+        )?;
+        super::claims::mark_delivered(&tx, activity_id)?;
+        announce(
+            &tx,
+            activity_id,
+            PushRunOutcome::Posted.as_str(),
+            title,
+            body,
+        )?;
+        tx.commit()
     });
+}
+
+/// Record the entry the platform put in the tray for `activity_id`, the first
+/// time as the ride's one alert. Later confirmations record what a replacement
+/// left there.
+///
+/// The outcome is the one of the newest run that handed the platform this
+/// title and body. An entry no run handed it, the plain one the Android worker
+/// posts when the engine gave no answer, is recorded as a failed run's.
+pub fn confirm_push_posted(install: u64, activity_id: &str, title: &str, body: &str) {
+    writing(install, activity_id, |engine| {
+        confirm_announced_on(engine, activity_id, title, body)
+    });
+}
+
+/// [`confirm_push_posted`] on one engine.
+pub fn confirm_announced_on(
+    engine: &mut crate::persistence::PersistentEngine,
+    activity_id: &str,
+    title: &str,
+    body: &str,
+) -> rusqlite::Result<()> {
+    use rusqlite::OptionalExtension;
+    let tx = crate::persistence::WriteTxn::begin(&engine.db)?;
+    let outcome: Option<String> = tx
+        .query_row(
+            "SELECT outcome FROM push_runs
+             WHERE activity_id = ?1 AND posted_title = ?2 AND COALESCE(posted_body, '') = ?3
+             ORDER BY ts DESC, id DESC LIMIT 1",
+            rusqlite::params![activity_id, title, body],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let outcome = outcome.unwrap_or_else(|| PushRunOutcome::Failed.as_str().to_string());
+    announce(&tx, activity_id, &outcome, title, body)?;
+    tx.commit()
+}
+
+/// Write the entry the platform holds for `activity_id`, keeping the time of
+/// the first.
+fn announce(
+    conn: &rusqlite::Connection,
+    activity_id: &str,
+    outcome: &str,
+    title: &str,
+    body: &str,
+) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO push_announced (activity_id, first_posted_at, title, body, outcome)
+         VALUES (?1, strftime('%s', 'now'), ?2, ?3, ?4)
+         ON CONFLICT(activity_id) DO UPDATE SET
+             title = excluded.title, body = excluded.body, outcome = excluded.outcome",
+        rusqlite::params![activity_id, title, body, outcome],
+    )?;
+    Ok(())
 }
 
 /// The kept runs, newest first, for the dashboard.
@@ -331,23 +527,39 @@ pub fn recent() -> Vec<FfiPushRun> {
 pub fn read_from(conn: &rusqlite::Connection) -> Option<Vec<FfiPushRun>> {
     let mut stmt = conn
         .prepare(
-            "SELECT ts, activity_id, outcome, detail FROM push_runs
+            "SELECT ts, activity_id, outcome, detail, posted_title, posted_body FROM push_runs
              ORDER BY ts DESC, id DESC LIMIT ?",
         )
         .ok()?;
     let rows = stmt
         .query_map([KEPT], |row| {
-            Ok(FfiPushRun {
-                ts: row.get::<_, i64>(0)? as f64,
-                activity_id: row.get(1)?,
-                outcome: row.get(2)?,
-                detail: row.get(3)?,
-            })
+            Ok((
+                row.get::<_, i64>(0)?,
+                FfiPushRun {
+                    ts: row.get::<_, i64>(0)? as f64,
+                    activity_id: row.get(1)?,
+                    outcome: row.get(2)?,
+                    detail: row.get(3)?,
+                    posted_title: row.get(4)?,
+                    posted_body: row.get(5)?,
+                    claim: None,
+                },
+            ))
         })
         .ok()?
         .collect::<Result<Vec<_>, _>>()
         .ok()?;
-    Some(rows)
+    Some(
+        rows.into_iter()
+            .map(|(ts, mut run)| {
+                run.claim = super::claims::claim_of_run(conn, &run.activity_id, ts)
+                    .ok()
+                    .flatten()
+                    .map(Into::into);
+                run
+            })
+            .collect(),
+    )
 }
 
 #[cfg(test)]
@@ -383,6 +595,49 @@ mod tests {
         assert_eq!(runs[0].outcome, "failed");
         assert_eq!(runs[0].detail.as_deref(), Some("no network"));
         assert!(runs[0].ts > 0.0, "the row is stamped");
+    }
+
+    /// Scenario: a run posts an entry with a claim, a later run for another
+    /// ride posts a plain entry with none.
+    ///
+    /// Expected behaviour: each run reads back with the title and body it
+    /// posted, and the claim written beside it; the run with no claim reads
+    /// with none, never the other ride's.
+    #[test]
+    fn a_run_reads_back_with_its_posted_entry_and_its_claim() {
+        let (_tmp, mut engine) = engine();
+        let claim = super::super::claims::Claim {
+            rung: Some("section-pr"),
+            sentence: Some("A record on the Quarry Lap".to_string()),
+            settled: Some(true),
+            ..Default::default()
+        };
+        let posted = Posted {
+            title: "New record",
+            body: "A record on the Quarry Lap",
+            path: super::super::claims::ClaimPath::Webhook,
+            claim: &claim,
+        };
+        settle_on(&mut engine, "a1", PushRunOutcome::Posted, None, &posted).expect("the run");
+        engine
+            .record_push_run("a2", "failed", Some("no network"), None, KEPT)
+            .expect("the write");
+
+        let runs = read_from(&engine.db).expect("the read");
+
+        assert_eq!(runs[0].activity_id, "a2");
+        assert_eq!(runs[0].posted_title, None);
+        assert_eq!(runs[0].claim, None);
+        assert_eq!(runs[1].posted_title.as_deref(), Some("New record"));
+        assert_eq!(
+            runs[1].posted_body.as_deref(),
+            Some("A record on the Quarry Lap")
+        );
+        let read = runs[1].claim.as_ref().expect("the claim");
+        assert_eq!(read.rung, "section-pr");
+        assert_eq!(read.path, "webhook");
+        assert_eq!(read.settled, Some(true));
+        assert_eq!(read.sentence.as_deref(), Some("A record on the Quarry Lap"));
     }
 
     /// Expected behaviour: the silent outcomes are told apart, which is the
@@ -468,7 +723,33 @@ mod tests {
         title: &str,
         body: &str,
     ) -> Placement {
-        settle_on(engine, activity_id, outcome, None, title, body).expect("the write")
+        let placement = place_unconfirmed(engine, activity_id, outcome, title, body);
+        if placement != Placement::Withhold {
+            confirm_announced_on(engine, activity_id, title, body).expect("the confirm");
+        }
+        placement
+    }
+
+    /// A run whose entry the platform has not confirmed.
+    fn place_unconfirmed(
+        engine: &mut PersistentEngine,
+        activity_id: &str,
+        outcome: PushRunOutcome,
+        title: &str,
+        body: &str,
+    ) -> Placement {
+        settle_on(engine, activity_id, outcome, None, &posted(title, body)).expect("the write")
+    }
+
+    fn posted<'a>(title: &'a str, body: &'a str) -> Posted<'a> {
+        static NO_CLAIM: std::sync::LazyLock<crate::push::claims::Claim> =
+            std::sync::LazyLock::new(crate::push::claims::Claim::default);
+        Posted {
+            title,
+            body,
+            path: crate::push::claims::ClaimPath::Webhook,
+            claim: &NO_CLAIM,
+        }
     }
 
     /// Scenario: the uploaded event posts a highlight and the analysed event
@@ -507,7 +788,11 @@ mod tests {
             Placement::Withhold,
             "the tray holds the plain entry now"
         );
-        assert_eq!(highlight(&mut engine, "a1"), Placement::Post);
+        assert_eq!(
+            highlight(&mut engine, "a1"),
+            Placement::Replace,
+            "the ride was alerted once already"
+        );
 
         assert_eq!(highlight(&mut engine, "a2"), Placement::Post);
         for outcome in [PushRunOutcome::Failed, PushRunOutcome::NoStringBundle] {
@@ -517,6 +802,114 @@ mod tests {
                 "{outcome:?}"
             );
         }
+    }
+
+    /// Scenario: an activity's plain entry is confirmed in the tray, twenty-five
+    /// runs for other activities follow, and the analysed event then finds a
+    /// highlight for it.
+    ///
+    /// Expected behaviour: the ring has trimmed the activity's rows, but its
+    /// announcement stands, so the highlight replaces the entry silently and
+    /// never posts a second alert.
+    #[test]
+    fn an_announcement_outlives_the_run_ring() {
+        let (_tmp, mut engine) = engine();
+        place(
+            &mut engine,
+            "a1",
+            PushRunOutcome::NothingWorthPosting,
+            "Activity Recorded",
+            "Morning Run",
+        );
+        confirm_announced_on(&mut engine, "a1", "Activity Recorded", "Morning Run")
+            .expect("the confirm");
+        for n in 0..25 {
+            engine
+                .record_push_run(&format!("other{n}"), "unchanged", None, None, KEPT)
+                .expect("the run");
+        }
+
+        assert_eq!(
+            place(
+                &mut engine,
+                "a1",
+                PushRunOutcome::Posted,
+                "New PR",
+                "PR on Hill"
+            ),
+            Placement::Replace
+        );
+    }
+
+    /// Scenario: the platform never confirmed a post, because the app could not
+    /// post it.
+    ///
+    /// Expected behaviour: the run settled it, but nothing is announced, so a
+    /// later identical run still posts.
+    #[test]
+    fn a_post_the_platform_never_confirmed_is_not_an_announcement() {
+        let (_tmp, mut engine) = engine();
+        let first = place_unconfirmed(
+            &mut engine,
+            "a1",
+            PushRunOutcome::Posted,
+            "New PR",
+            "PR on Hill",
+        );
+        let second = place_unconfirmed(
+            &mut engine,
+            "a1",
+            PushRunOutcome::Posted,
+            "New PR",
+            "PR on Hill",
+        );
+
+        assert_eq!((first, second), (Placement::Post, Placement::Post));
+    }
+
+    /// Scenario: on a platform whose extension posts every entry it is handed,
+    /// a highlight is posted and a later run of the same ride has nothing to
+    /// add (it failed, or the same sentence came again).
+    ///
+    /// Expected behaviour: the answer carries the entry the tray already
+    /// holds, so the collapsed entry keeps the earlier sentence rather than
+    /// reverting to the server's line. A run with something new answers its
+    /// own entry.
+    #[test]
+    fn a_withheld_run_on_a_delivering_platform_answers_the_held_entry() {
+        let (_tmp, mut engine) = engine();
+        let answer = |engine: &mut PersistentEngine, outcome, title: &str, body: &str| {
+            settle_delivering_on(engine, "a1", outcome, None, &posted(title, body))
+                .expect("the write")
+        };
+
+        let (placement, entry) =
+            answer(&mut engine, PushRunOutcome::Posted, "New PR", "PR on Hill");
+        assert_eq!(placement, Placement::Post);
+        assert_eq!(entry, ("New PR".to_string(), "PR on Hill".to_string()));
+
+        let (placement, entry) = answer(
+            &mut engine,
+            PushRunOutcome::Failed,
+            "Activity Recorded",
+            "Ride",
+        );
+        assert_eq!(placement, Placement::Withhold);
+        assert_eq!(entry, ("New PR".to_string(), "PR on Hill".to_string()));
+
+        let (placement, entry) =
+            answer(&mut engine, PushRunOutcome::Posted, "New PR", "PR on Hill");
+        assert_eq!(placement, Placement::Withhold);
+        assert_eq!(entry, ("New PR".to_string(), "PR on Hill".to_string()));
+
+        let (placement, entry) = answer(
+            &mut engine,
+            PushRunOutcome::NothingWorthPosting,
+            "Activity Recorded",
+            "Ride",
+        );
+        assert_eq!(placement, Placement::Replace);
+        assert_eq!(entry, ("Activity Recorded".to_string(), "Ride".to_string()));
     }
 
     /// Scenario: the uploaded event posts a highlight, the athlete dismisses
@@ -719,8 +1112,7 @@ mod tests {
                 "a1",
                 PushRunOutcome::Failed,
                 Some("no network"),
-                "Activity Recorded",
-                ""
+                &posted("Activity Recorded", "")
             )
             .expect("the write"),
             Placement::Withhold
@@ -729,5 +1121,84 @@ mod tests {
         let runs = read_from(&engine.db).expect("the read");
         assert_eq!(runs[0].outcome, "unchanged");
         assert_eq!(runs[0].detail.as_deref(), Some("no network"));
+    }
+
+    /// Scenario: a ride is posted, and then twenty-five runs for other rides
+    /// are recorded, none of which posts anything. The same entry comes again
+    /// for the first ride.
+    ///
+    /// Expected behaviour: the tray still holds the entry, so the repeat is
+    /// withheld. A busy library does not forget a ride that is still news.
+    #[test]
+    fn a_posted_ride_is_remembered_past_runs_for_other_rides() {
+        let (_tmp, mut engine) = engine();
+        assert!(settle(
+            &mut engine,
+            "a1",
+            PushRunOutcome::Posted,
+            "New PR",
+            "PR on Hill"
+        ));
+        for i in 0..KEPT + 5 {
+            engine
+                .record_push_run(
+                    &format!("b{i}"),
+                    PushRunOutcome::Unchanged.as_str(),
+                    None,
+                    None,
+                    KEPT,
+                )
+                .expect("the write");
+        }
+
+        assert_eq!(
+            place(
+                &mut engine,
+                "a1",
+                PushRunOutcome::Posted,
+                "New PR",
+                "PR on Hill"
+            ),
+            Placement::Withhold
+        );
+    }
+
+    /// Scenario: a ride was posted three days ago, when it was news, and
+    /// twenty-five runs for other rides have been recorded since.
+    ///
+    /// Expected behaviour: the ride is no longer news, so its entry is trimmed
+    /// with the runs after it and the table holds the newest twenty.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_posted_entry_past_the_news_age_is_trimmed_with_the_runs_after_it() {
+        let (_tmp, mut engine) = engine();
+        assert!(settle(
+            &mut engine,
+            "a1",
+            PushRunOutcome::Posted,
+            "New PR",
+            "PR on Hill"
+        ));
+        engine
+            .db
+            .execute(
+                "UPDATE push_runs SET ts = ts - ?1 WHERE activity_id = 'a1'",
+                [3 * 86_400],
+            )
+            .expect("age the row");
+        for i in 0..KEPT + 5 {
+            engine
+                .record_push_run(
+                    &format!("b{i}"),
+                    PushRunOutcome::Unchanged.as_str(),
+                    None,
+                    None,
+                    KEPT,
+                )
+                .expect("the write");
+        }
+
+        assert!(engine.last_posted_push("a1").expect("the read").is_none());
+        assert_eq!(read_from(&engine.db).expect("the read").len() as i64, KEPT);
     }
 }

@@ -5,7 +5,7 @@ use super::progress::improvement_signal;
 
 /// A ranked section's median has to move by this fraction before the chip
 /// calls it improving or declining. Matches the feed card deadband.
-const TREND_DEADBAND: f64 = 0.02;
+pub(crate) const TREND_DEADBAND: f64 = 0.02;
 pub(crate) const SECTION_TREND_MAX_AGE_DAYS: u32 = 28;
 
 pub(crate) fn eligible_trend(trend: i8, days_since_last: u32, max_age_days: u32) -> Option<i8> {
@@ -419,7 +419,40 @@ pub(crate) fn range_cutoff(time_range_days: u32, now_wall: i64) -> i64 {
 /// UTC, so every comparison with them starts from this and never from the true
 /// UTC instant.
 pub(crate) fn wall_now() -> i64 {
+    #[cfg(test)]
+    if let Some(pinned) = pinned_wall::get() {
+        return pinned;
+    }
     crate::clock::Clock::now().now_wall_seconds
+}
+
+/// A wall clock a test holds still on its own thread, so a ranged read lands
+/// on the day a fixture was made rather than on today.
+#[cfg(test)]
+pub(crate) mod pinned_wall {
+    use std::cell::Cell;
+
+    thread_local! {
+        static PINNED: Cell<Option<i64>> = const { Cell::new(None) };
+    }
+
+    pub(crate) fn get() -> Option<i64> {
+        PINNED.with(Cell::get)
+    }
+
+    /// Hold the wall clock at `wall_seconds` until the guard drops.
+    pub(crate) fn pin(wall_seconds: i64) -> Guard {
+        PINNED.with(|p| p.set(Some(wall_seconds)));
+        Guard
+    }
+
+    pub(crate) struct Guard;
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            PINNED.with(|p| p.set(None));
+        }
+    }
 }
 
 /// The latest traversal date a section may have and still count as stale.
@@ -739,6 +772,8 @@ mod workout_trend_encoding_tests {
             match_percentage: None,
             is_record: false,
             estimated: false,
+            vam_m_per_h: None,
+            vertical_w_per_kg: None,
         };
         let mut perf = empty_performances();
         perf.records.push(crate::SectionPerformanceRecord {
@@ -792,6 +827,8 @@ mod workout_trend_encoding_tests {
             match_percentage: None,
             is_record: false,
             estimated: false,
+            vam_m_per_h: None,
+            vertical_w_per_kg: None,
         };
         let mut perf = empty_performances();
         perf.records.push(crate::SectionPerformanceRecord {
@@ -829,6 +866,8 @@ mod workout_trend_encoding_tests {
             match_percentage: None,
             is_record: false,
             estimated: false,
+            vam_m_per_h: None,
+            vertical_w_per_kg: None,
         };
         crate::SectionPerformanceRecord {
             laps: vec![lap],
@@ -1240,6 +1279,8 @@ mod workout_trend_encoding_tests {
                 match_percentage: None,
                 is_record: false,
                 estimated: false,
+                vam_m_per_h: None,
+                vertical_w_per_kg: None,
             }
         }
 
@@ -2169,7 +2210,7 @@ pub(crate) mod pooled {
         }
         let ids: std::collections::HashSet<&str> = section_ids.iter().copied().collect();
         let now = wall_now();
-        let mut chosen: HashMap<String, (u32, String, i8)> = HashMap::new();
+        let mut chosen: HashMap<String, (u32, String, i8, u32)> = HashMap::new();
         for chunk in section_ids.chunks(400) {
             let marks = crate::persistence::sql::question_marks(chunk.len());
             let sql = format!(
@@ -2215,12 +2256,19 @@ pub(crate) mod pooled {
         }
         chosen
             .into_iter()
-            .map(|(id, (_, _, trend))| (id, trend))
+            .filter_map(|(id, (_, _, trend, days))| {
+                super::eligible_trend(trend, days, super::SECTION_TREND_MAX_AGE_DAYS)
+                    .map(|trend| (id, trend))
+            })
             .collect()
     }
 
+    /// Keeps the sport a section is most used in, among the sports the
+    /// selection admits, and its trend and days since last. The eligibility
+    /// checks run after the choice, on that sport alone: a sport whose trend
+    /// is steady or stale does not hand the section to a lesser-used sport.
     fn keep_page_trend(
-        chosen: &mut HashMap<String, (u32, String, i8)>,
+        chosen: &mut HashMap<String, (u32, String, i8, u32)>,
         row: (String, String, u32, i64, i8),
         selected_sport: Option<&str>,
         now: i64,
@@ -2232,13 +2280,11 @@ pub(crate) mod pooled {
             return;
         }
         let days = crate::calendar_days_between(last_date, now);
-        let Some(trend) = super::eligible_trend(trend, days, super::SECTION_TREND_MAX_AGE_DAYS)
-        else {
-            return;
-        };
-        let entry = chosen.entry(id).or_insert((0, String::new(), trend));
-        if count > entry.0 || (count == entry.0 && sport < entry.1) {
-            *entry = (count, sport, trend);
+        let replaces = chosen.get(&id).is_none_or(|(best, best_sport, _, _)| {
+            count > *best || (count == *best && sport < *best_sport)
+        });
+        if replaces {
+            chosen.insert(id, (count, sport, trend, days));
         }
     }
 

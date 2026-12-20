@@ -205,6 +205,7 @@ const PLAIN_FILTERS = {
   disabled: true,
   unaccepted: false,
   wellnessLinks: false,
+  recentRecords: false,
 };
 
 const HIDE_ALL_FILTERS = {
@@ -213,6 +214,7 @@ const HIDE_ALL_FILTERS = {
   disabled: true,
   unaccepted: true,
   wellnessLinks: false,
+  recentRecords: false,
 };
 
 let mockCommands: { removeSection: jest.Mock } | undefined;
@@ -313,6 +315,7 @@ const BASE = {
     disabled: true,
     unaccepted: false,
     wellnessLinks: false,
+    recentRecords: false,
   },
   onFilterPress: jest.fn(),
 };
@@ -355,6 +358,7 @@ const BASESectionsElevationProgress = {
     disabled: true,
     unaccepted: false,
     wellnessLinks: false,
+    recentRecords: false,
   },
   onFilterPress: jest.fn(),
   detectionHold: null,
@@ -1380,6 +1384,10 @@ describe('SectionsList', () => {
     };
 
     const savedWindow = RN.Dimensions.get('window');
+    beforeAll(async () => {
+      useVariant('react-i18next', 0);
+      await initialiseI18n('en-AU');
+    });
     afterEach(() => RN.Dimensions.set({ window: savedWindow }));
 
     function renderHeader(sportOptions: string[], fontScale = 1) {
@@ -1421,8 +1429,10 @@ describe('SectionsList', () => {
 
     it('leaves sort the last select whether or not the sport menu shows', () => {
       const one = renderHeader(['Ride']);
-      const order = (tree: ReturnType<typeof render>) =>
-        ['sections-sport', 'sections-sort'].filter((id) => tree.queryByTestId(id));
+      const order = (tree: ReturnType<typeof render>) => {
+        fireEvent.press(tree.getByTestId('sections-filters'));
+        return ['sections-sport', 'sections-sort'].filter((id) => tree.queryByTestId(id));
+      };
       expect(order(one)).toEqual(['sections-sort']);
       one.unmount();
       const two = renderHeader(['Ride', 'Run']);
@@ -1459,6 +1469,61 @@ describe('SectionsList', () => {
         .getByTestId('sections-span')
         .findAll((n) => n.props.numberOfLines === 1);
       expect(spanLine.length).toBeGreaterThan(0);
+    });
+
+    it('keeps sport and sort out of the row, behind one filter button that counts what is set', () => {
+      RN.Dimensions.set({ window: { width: 360, height: 800, scale: 3, fontScale: 1 } });
+      const tree = render(
+        <CatalogueListHeader
+          kind="sections"
+          searchQuery=""
+          onSearchChange={jest.fn()}
+          searchPlaceholder="Search"
+          searchLabel="Search sections"
+          countLabel="12 sections"
+          sportOptions={['Ride', 'Run']}
+          sportType="Run"
+          onSportChange={jest.fn()}
+          sort={SORT}
+          kindsSet={1}
+          filterPanel={<RN.View testID="kinds-panel" />}
+          trailing={<RN.View testID="sections-overflow" />}
+        />
+      );
+
+      expect(tree.queryByTestId('sections-sport')).toBeNull();
+      expect(tree.queryByTestId('sections-sort')).toBeNull();
+      expect(tree.getByTestId('sections-overflow')).toBeTruthy();
+      expect(tree.getByText('Filters (2)')).toBeTruthy();
+
+      fireEvent.press(tree.getByTestId('sections-filters'));
+
+      expect(tree.getByTestId('sections-sport')).toBeTruthy();
+      expect(tree.getByTestId('sections-sort')).toBeTruthy();
+      expect(tree.getByTestId('kinds-panel')).toBeTruthy();
+    });
+
+    it('names the sport set while the panel is shut and clears it', () => {
+      RN.Dimensions.set({ window: { width: 360, height: 800, scale: 3, fontScale: 1 } });
+      const onSportChange = jest.fn();
+      const tree = render(
+        <CatalogueListHeader
+          kind="sections"
+          searchQuery=""
+          onSearchChange={jest.fn()}
+          searchPlaceholder="Search"
+          searchLabel="Search sections"
+          countLabel="12 sections"
+          sportOptions={['Ride', 'Run']}
+          sportType="Run"
+          onSportChange={onSportChange}
+          sort={SORT}
+        />
+      );
+
+      fireEvent.press(tree.getByTestId('sections-clear-sport'));
+
+      expect(onSportChange).toHaveBeenCalledWith(undefined);
     });
 
     it('stacks the count over the menus at a large font whatever the sport count', () => {

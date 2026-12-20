@@ -11,7 +11,9 @@
 # locale's captures land in artifacts/store/raw/ios/<play>/, or
 # artifacts/store/raw/ipad/<play>/ when the simulator is an iPad
 # (VELOQ_STORE_RAW overrides the root), where `npm run store:render` reads
-# them. The website's locale is captured again in the dark theme into a dark/
+# them. The checkout's own Xcode build output is removed when the run ends, pass or
+# fail, so repeated runs do not fill the Mac's disk; VELOQ_STORE_KEEP_BUILD=1 keeps
+# it. The website's locale is captured again in the dark theme into a dark/
 # folder beside its light shots. The App Store takes 1320x2868 iPhone and
 # 2064x2752 iPad shots, so the simulators are a 6.9-inch iPhone and a 13-inch
 # iPad.
@@ -72,6 +74,7 @@ release() {
     light | dark) xcrun simctl ui "$udid" appearance "$appearance" || true ;;
   esac
   rm -rf "$out"
+  [ -n "${VELOQ_STORE_KEEP_BUILD:-}" ] || "$here/../lib/ios-build-cleanup.sh" || true
 }
 
 trap release EXIT
@@ -92,9 +95,20 @@ pass() {
   find "$data" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
   # Maestro files a relative screenshot path under its output directory, so the
   # run gets its own and the shots are collected from it into $out.
-  # The track plays once, so each pass starts it again for its recording shot.
-  # shellcheck disable=SC2086
-  [ -z "$track" ] || xcrun simctl location "$udid" start --speed=12 $track
+  # The track is about two minutes long and the recording step is reached later
+  # than that, so it is started again every few seconds for as long as the pass
+  # runs, which keeps the ride moving whenever the recording step comes.
+  replay=
+  if [ -n "$track" ]; then
+    (
+      while :; do
+        # shellcheck disable=SC2086
+        xcrun simctl location "$udid" start --speed=12 $track || true
+        sleep "${VELOQ_STORE_TRACK_REPLAY:-30}"
+      done
+    ) &
+    replay=$!
+  fi
   tests=$(mktemp -d)
   status=0
   "$maestro_run" --device "$udid" test --test-output-dir "$tests" -e "APP_ID=$bundle_id" -e "STORE_LANGUAGE=$app" -e "STORE_THEME=$1" -e "STORE_SHOT_PORT=0" .maestro/store-capture.yaml || status=$?
@@ -102,6 +116,10 @@ pass() {
     find "$tests" -path '*/takeScreenshot/*' -name '*.png' -exec mv {} "$out"/ \;
   fi
   rm -rf "$tests"
+  if [ -n "$replay" ]; then
+    kill "$replay" 2>/dev/null || true
+    wait "$replay" 2>/dev/null || true
+  fi
   return "$status"
 }
 

@@ -1,4 +1,4 @@
-import { visibleMapInset } from '@/features/maps/lib/activityCamera';
+import { fitInsetOptions, visibleMapInset } from '@/features/maps/lib/activityCamera';
 import {
   focusFitInset,
   selectionCameraSpec,
@@ -10,6 +10,8 @@ import {
   mapSheetCoveredHeight,
 } from '@/shared/app/mapSheetStop';
 import {
+  AUTOMATIC_FIT_MAX_ZOOM,
+  chooseFitInset,
   fitZoom,
   openingCamera,
   paddedFit,
@@ -61,18 +63,47 @@ describe('camera padding', () => {
   describe('terrain opening camera', () => {
     const saved = { center: [6.95, 46.225] as [number, number], zoom: 13, bearing: 20, pitch: 60 };
 
-    it('opens a saved camera that holds the track as it was, padded to the visible frame', () => {
+    it('keeps a pinned camera as it was, padded to the visible frame, and carries its subject', () => {
       const fits = { ...saved, zoom: fitZoom(bounds, page, covered, 20) - 0.5 };
-      expect(terrainOpeningCamera(fits, covered, { bounds, ...page })).toEqual({
+      expect(terrainOpeningCamera(fits, covered, { bounds, ...page }, true)).toEqual({
         ...fits,
+        padding: covered,
+        padCamera: true,
+        subjectBounds: bounds,
+      });
+    });
+
+    it('fits a computed camera that is two zooms too loose', () => {
+      const loose = { ...saved, zoom: fitZoom(bounds, page, covered, 20) - 2 };
+      expect(terrainOpeningCamera(loose, covered, { bounds, ...page }, false)).toEqual({
+        bounds,
+        bearing: 20,
+        pitch: 60,
         padding: covered,
         padCamera: true,
       });
     });
 
-    it('fits the track to the visible frame at the saved bearing and pitch when it no longer holds', () => {
+    it('fits a computed camera that holds the track, so the opening carries bounds', () => {
+      const fits = { ...saved, zoom: fitZoom(bounds, page, covered, 20) - 0.5 };
+      const spec = terrainOpeningCamera(fits, covered, { bounds, ...page }, false);
+      expect(spec.bounds).toEqual(bounds);
+    });
+
+    it('fits a computed camera that is too close', () => {
       const tooClose = { ...saved, zoom: fitZoom(bounds, page, covered, 20) + 1 };
-      expect(terrainOpeningCamera(tooClose, covered, { bounds, ...page })).toEqual({
+      expect(terrainOpeningCamera(tooClose, covered, { bounds, ...page }, false)).toEqual({
+        bounds,
+        bearing: 20,
+        pitch: 60,
+        padding: covered,
+        padCamera: true,
+      });
+    });
+
+    it('fits a pinned camera that no longer holds the track', () => {
+      const tooClose = { ...saved, zoom: fitZoom(bounds, page, covered, 20) + 1 };
+      expect(terrainOpeningCamera(tooClose, covered, { bounds, ...page }, true)).toEqual({
         bounds,
         bearing: 20,
         pitch: 60,
@@ -113,6 +144,65 @@ describe('camera padding', () => {
         settleCameraAction({ previous: covered, next: { ...covered }, athleteMoved: true })
       ).toEqual({ kind: 'none' });
     });
+  });
+});
+
+describe('automatic fit between the controls', () => {
+  const size = { width: 400, height: 800 };
+  const options = fitInsetOptions({
+    ...size,
+    statusBarTop: 40,
+    controlsBottom: 300,
+    sideLeft: 56,
+    sideRight: 56,
+    coveredBottom: 300,
+  });
+  const [belowControls, betweenControls] = options;
+  const tall = { sw: [6.9, 46.2] as [number, number], ne: [6.91, 46.25] as [number, number] };
+  const wide = { sw: [6.9, 46.2] as [number, number], ne: [7.0, 46.205] as [number, number] };
+
+  it('offers a rectangle below the controls at full width and one between them up to the status bar', () => {
+    expect(belowControls.top).toBeGreaterThanOrEqual(300);
+    expect(belowControls.left).toBeLessThan(betweenControls.left);
+    expect(betweenControls.top).toBeLessThan(belowControls.top);
+    expect(betweenControls.left).toBeGreaterThanOrEqual(56);
+    expect(betweenControls.right).toBeGreaterThanOrEqual(56);
+  });
+
+  it('takes the rectangle between the controls for a tall route', () => {
+    expect(chooseFitInset(options, tall, size)).toBe(betweenControls);
+  });
+
+  it('takes the rectangle below the controls for a wide route', () => {
+    expect(chooseFitInset(options, wide, size)).toBe(belowControls);
+  });
+
+  it('takes the first rectangle on a tie, and the same one every call', () => {
+    expect(chooseFitInset([belowControls, { ...belowControls }], tall, size)).toBe(belowControls);
+    expect(chooseFitInset(options, tall, size)).toBe(chooseFitInset(options, tall, size));
+  });
+
+  it('keeps a fitted route clear of every control', () => {
+    for (const b of [tall, wide]) {
+      const inset = chooseFitInset(options, b, size);
+      expect(inset.top).toBeGreaterThanOrEqual(40);
+      if (inset === betweenControls) {
+        expect(inset.left).toBeGreaterThanOrEqual(56);
+        expect(inset.right).toBeGreaterThanOrEqual(56);
+      } else {
+        expect(inset.top).toBeGreaterThanOrEqual(300);
+      }
+    }
+  });
+
+  it('stops an automatic fit at zoom 16 so a 100 m route keeps its streets', () => {
+    const short = {
+      sw: [6.9, 46.2] as [number, number],
+      ne: [6.9013, 46.2009] as [number, number],
+    };
+    expect(AUTOMATIC_FIT_MAX_ZOOM).toBe(16);
+    expect(fitZoom(short, size, belowControls)).toBeGreaterThan(16);
+    expect(paddedFit(short, belowControls, AUTOMATIC_FIT_MAX_ZOOM).maxZoom).toBe(16);
   });
 });
 

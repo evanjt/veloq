@@ -42,6 +42,10 @@ export interface SectionLap {
   isRecord: boolean;
   /** The time was projected to a gate over ground the recording did not cover. */
   estimated: boolean;
+  /** Climb rate in metres per hour from the recorded elevation; null where the engine gives none. */
+  vamMPerH: number | null;
+  /** Vertical power per kilogram at that climb rate. */
+  verticalWPerKg: number | null;
 }
 
 /**
@@ -121,6 +125,8 @@ export function toPerformanceRecord(
       excluded: l.excluded,
       isRecord: l.isRecord,
       estimated: l.estimated,
+      vamMPerH: l.vamMPerH ?? null,
+      verticalWPerKg: l.verticalWPerKg ?? null,
     })),
     lapCount: r.lapCount,
     bestTime: r.bestTime,

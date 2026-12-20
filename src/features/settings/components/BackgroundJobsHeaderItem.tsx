@@ -235,6 +235,7 @@ export function BackgroundJobsHeaderItem() {
         testID="background-jobs-header-item"
         accessibilityLabel={mark.label}
         onPress={mark.bar.toggle}
+        ripple="none"
       >
         <BackgroundJobsMarkGlyph mark={mark} testIDPrefix="background-jobs-header" />
       </IconButton>

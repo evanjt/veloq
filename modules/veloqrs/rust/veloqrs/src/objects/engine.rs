@@ -16,6 +16,8 @@ use std::sync::Arc;
 pub struct FfiDashboardData {
     /// What each recent native push run did, newest first.
     pub push_runs: Vec<crate::push::FfiPushRun>,
+    /// What each recent background Garmin check did, newest first.
+    pub garmin_checks: Vec<crate::net::garmin::checks::FfiGarminCheck>,
     /// The request budget, or `None` where the governor only paces.
     pub request_budget: Option<crate::net::governor::FfiRequestBudget>,
 }
@@ -774,6 +776,7 @@ impl VeloqEngine {
     fn dashboard_data(&self) -> FfiDashboardData {
         FfiDashboardData {
             push_runs: crate::push::runs::recent(),
+            garmin_checks: crate::net::garmin::checks::recent(),
             request_budget: crate::net::governor::request_budget(),
         }
     }

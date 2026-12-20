@@ -32,6 +32,10 @@ pub struct FfiGroupWithPolyline {
     /// position or without bounds.
     /// Unit: metre.
     pub nearby_distance_meters: Option<f64>,
+    /// The median moving time of the route's counted attempts in the chosen
+    /// sport families, `None` when none counts.
+    /// Unit: second.
+    pub usual_time_s: Option<f64>,
 }
 
 /// A section as the regional map draws it: a line, a colour key and a label.
@@ -174,6 +178,14 @@ pub struct FfiSectionWithPolyline {
     /// Unit: percent.
     pub max_grade_percent: Option<f64>,
     pub klass: Option<String>,
+    /// The vertical the row prints, chosen once by
+    /// `sections::shown_elevation`: the loss for a descent, the gain for a
+    /// climb, the larger side otherwise, and none under 10 m. The climb bound
+    /// reads this figure.
+    /// Unit: metre.
+    pub elevation_m: Option<f64>,
+    /// Whether `elevation_m` is the loss rather than the gain.
+    pub elevation_is_loss: bool,
     pub is_lift: bool,
     /// Unit: point.
     pub rank_score: Option<f64>,
@@ -301,6 +313,131 @@ pub struct FfiSectionFilters {
     /// Marks each row with what its wellness card can say, without narrowing
     /// the list.
     pub mark_wellness_links: bool,
+    /// Keeps only the sections whose arrow points one way: `1` the ones getting
+    /// faster, `-1` the ones getting slower, `0` every section. The verdict is
+    /// the one the row's arrow shows, so a section with no arrow matches
+    /// neither.
+    /// Unit: code.
+    pub trend_filter: i8,
+    /// Least distance from the athlete to the section's start, inclusive. Read
+    /// as the row's distance is read, and ignored while the athlete has no
+    /// position.
+    /// Unit: metre.
+    pub min_away_m: Option<f64>,
+    /// Most distance from the athlete to the section's start, inclusive. Ignored
+    /// while the athlete has no position.
+    /// Unit: metre.
+    pub max_away_m: Option<f64>,
+    /// Shortest section kept, inclusive.
+    /// Unit: metre.
+    pub min_length_m: Option<f64>,
+    /// Longest section kept, inclusive.
+    /// Unit: metre.
+    pub max_length_m: Option<f64>,
+    /// Keeps only the sections last done at most this many days ago, in the
+    /// chosen sport when one is chosen. A section never done is dropped.
+    /// Unit: day.
+    pub max_days_since_last: Option<u32>,
+    /// Least climb kept, inclusive, on the figure the row prints
+    /// (`FfiSectionWithPolyline::elevation_m`). A section with none fails.
+    /// Unit: metre.
+    pub min_climb_m: Option<f64>,
+    /// Most climb kept, inclusive.
+    /// Unit: metre.
+    pub max_climb_m: Option<f64>,
+    /// Least average grade kept, inclusive, signed: below 0 is a descent. A
+    /// section with no grade fails.
+    /// Unit: percent.
+    pub min_grade_percent: Option<f64>,
+    /// Most average grade kept, inclusive, signed.
+    /// Unit: percent.
+    pub max_grade_percent: Option<f64>,
+}
+
+impl FfiSectionFilters {
+    /// Whether any narrowing past the hidden kinds and the recent-record window
+    /// is set, which a list read in a stored order cannot apply.
+    pub fn narrows_by_range(&self) -> bool {
+        self.trend_filter != 0
+            || self.min_away_m.is_some()
+            || self.max_away_m.is_some()
+            || self.min_length_m.is_some()
+            || self.max_length_m.is_some()
+            || self.max_days_since_last.is_some()
+            || self.min_climb_m.is_some()
+            || self.max_climb_m.is_some()
+            || self.min_grade_percent.is_some()
+            || self.max_grade_percent.is_some()
+    }
+}
+
+/// What narrows the routes list past the search and the minimum, all optional
+/// and applied over the whole library before the page is cut. A range keeps
+/// both ends. The sport families and the months are judged on the same
+/// attempt: a route matches Run with January only when one counted attempt is
+/// a run in January. An excluded attempt and an attempt with no moving time
+/// are not counted.
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FfiRouteFilters {
+    /// Least distance from the athlete to the route's start, inclusive.
+    /// Ignored while the athlete has no position.
+    /// Unit: metre.
+    pub min_away_m: Option<f64>,
+    /// Most distance from the athlete to the route's start, inclusive.
+    /// Ignored while the athlete has no position.
+    /// Unit: metre.
+    pub max_away_m: Option<f64>,
+    /// Shortest route kept, by the representative's distance, inclusive.
+    /// Unit: metre.
+    pub min_length_m: Option<f64>,
+    /// Longest route kept, inclusive.
+    /// Unit: metre.
+    pub max_length_m: Option<f64>,
+    /// Least usual time, inclusive. A route with no usual time is dropped.
+    /// Unit: second.
+    pub min_usual_time_s: Option<f64>,
+    /// Most usual time, inclusive.
+    /// Unit: second.
+    pub max_usual_time_s: Option<f64>,
+    /// The months of the year, `1` to `12`, in any year. Empty is every month.
+    /// Unit: month.
+    pub months: Vec<u32>,
+    /// The sport families kept. Empty is every family.
+    pub sport_families: Vec<crate::FfiSportFamily>,
+    /// Least climb of the representative activity, inclusive, by the feed's
+    /// climb rule. A route with no climb fails.
+    /// Unit: metre.
+    pub min_climb_m: Option<f64>,
+    /// Most climb of the representative activity, inclusive.
+    /// Unit: metre.
+    pub max_climb_m: Option<f64>,
+    /// Least climb per kilometre of the representative, inclusive. A route
+    /// with no climb, or under a kilometre long, fails.
+    /// Unit: metre_per_kilometre.
+    pub min_climb_per_km: Option<f64>,
+    /// Most climb per kilometre of the representative, inclusive.
+    /// Unit: metre_per_kilometre.
+    pub max_climb_per_km: Option<f64>,
+}
+
+impl FfiRouteFilters {
+    /// Whether any narrowing is set, which a list read in a stored order
+    /// cannot apply.
+    pub fn narrows(&self) -> bool {
+        self.min_away_m.is_some()
+            || self.max_away_m.is_some()
+            || self.min_length_m.is_some()
+            || self.max_length_m.is_some()
+            || self.min_usual_time_s.is_some()
+            || self.max_usual_time_s.is_some()
+            || !self.months.is_empty()
+            || !self.sport_families.is_empty()
+            || self.min_climb_m.is_some()
+            || self.max_climb_m.is_some()
+            || self.min_climb_per_km.is_some()
+            || self.max_climb_per_km.is_some()
+    }
 }
 
 /// Everything the Routes screen asks for in one call. The order, the search and
@@ -335,6 +472,7 @@ pub struct FfiRoutesScreenQuery {
     /// Case-insensitive substring of the section name. Empty matches everything.
     pub section_search: String,
     pub section_filters: FfiSectionFilters,
+    pub route_filters: FfiRouteFilters,
     /// Keeps the groups whose members include this sport. A group is in every
     /// sport any member was recorded in, so a mixed route shows under each.
     pub group_sport_type: Option<String>,
@@ -406,7 +544,9 @@ impl Default for FfiRoutesScreenQuery {
                 recent_record_min_outings: 0,
                 only_wellness_links: false,
                 mark_wellness_links: false,
+                ..Default::default()
             },
+            route_filters: FfiRouteFilters::default(),
             group_sport_type: None,
             section_sport_type: None,
             user_lat: f64::NAN,
@@ -456,6 +596,26 @@ pub struct FfiRoutesScreenData {
     /// How many sections the search and the hidden filters leave.
     /// Unit: count.
     pub filtered_section_count: u32,
+    /// The shortest and longest section in the library, which the length
+    /// range is drawn over. `None` for an empty library.
+    /// Unit: metre.
+    pub section_length_min_m: Option<f64>,
+    /// Unit: metre.
+    pub section_length_max_m: Option<f64>,
+    /// The shortest and longest route the minimum leaves, which the length
+    /// range is drawn over. `None` for an empty list.
+    /// Unit: metre.
+    pub route_length_min_m: Option<f64>,
+    /// Unit: metre.
+    pub route_length_max_m: Option<f64>,
+    /// The least and greatest usual time over the routes the minimum leaves,
+    /// whatever the sport, search or filters. `None` when no route has one.
+    /// Unit: second.
+    pub route_usual_time_min_s: Option<f64>,
+    /// Unit: second.
+    pub route_usual_time_max_s: Option<f64>,
+    /// The families that have a route the minimum leaves, in stack order.
+    pub route_sport_families: Vec<crate::FfiSportFamily>,
     /// Auto sections the athlete has not accepted, over the whole catalogue and
     /// not the page, because this is the "N to review" figure.
     /// Unit: count.

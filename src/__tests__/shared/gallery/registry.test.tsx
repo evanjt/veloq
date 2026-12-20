@@ -36,7 +36,13 @@ jest.mock('veloqrs', () =>
   ])
 );
 
-jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysWithValues());
+jest.mock('react-i18next', () => {
+  const { t } = require('@/__tests__/__shared__/i18nMock').keysWithValues().useTranslation();
+  return {
+    ...jest.requireActual('react-i18next'),
+    useTranslation: () => ({ t, i18n: { language: 'en' } }),
+  };
+});
 
 jest.mock('@/shared/native/engine', () => ({
   isEngineReady: () => true,
@@ -110,6 +116,69 @@ describe('backgroundJobsGallery', () => {
       expect(tree.getAllByTestId(/^job-error-activity-/)).toHaveLength(3);
       tree.unmount();
     });
+  });
+});
+
+describe('strength gallery entries', () => {
+  // Scenario: the docs show the strength start screen, the live workout and the focus view.
+  // Expected behaviour: each variant draws from its own props, with no live engine.
+  beforeAll(() => {
+    useVariant('veloqrs', 0);
+    useVariant('@/shared/app/NetworkContext', 1);
+  });
+
+  const drawn = (entry: string, variant: string) => {
+    const found = findVariant(entry, variant);
+    expect(found).toBeDefined();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={client}>
+        <TopSafeAreaProvider>{found!.entry.render(found!.variant.props)}</TopSafeAreaProvider>
+      </QueryClientProvider>
+    );
+  };
+
+  it('draws the start screen with earlier sessions and saved workouts', () => {
+    const tree = drawn('strength-start', 'history');
+    expect(tree.getByTestId('strength-start-group-0')).toBeTruthy();
+    expect(tree.getByTestId('strength-start-workout-0')).toBeTruthy();
+    tree.unmount();
+  });
+
+  it('draws the live workout with its sets and the bar for the set in hand', () => {
+    const tree = drawn('strength-live-workout', 'mid-set');
+    expect(tree.getByTestId('strength-exercise-0')).toBeTruthy();
+    expect(tree.getByTestId('strength-now-bar')).toBeTruthy();
+    tree.unmount();
+  });
+
+  it.each(['set', 'rest'])('draws the focus view in the %s phase', (variant) => {
+    const tree = drawn('strength-focus', variant);
+    expect(tree.getByTestId('strength-focus-exercise')).toBeTruthy();
+    tree.unmount();
+  });
+});
+
+describe('library actions gallery entry', () => {
+  // Scenario: the docs show the Sign out and Delete library rows, which a demo library hides.
+  // Expected behaviour: the entry draws both rows with no signed-in session behind it.
+  beforeAll(() => {
+    useVariant('veloqrs', 0);
+    useVariant('@/shared/app/NetworkContext', 1);
+  });
+
+  it('draws both rows although the app is in demo mode', () => {
+    const found = findVariant('library-actions', 'signed-in');
+    expect(found).toBeDefined();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const tree = render(
+      <QueryClientProvider client={client}>
+        {found!.entry.render(found!.variant.props)}
+      </QueryClientProvider>
+    );
+    expect(tree.getByTestId('settings-logout-button')).toBeTruthy();
+    expect(tree.getByTestId('settings-logout-clear-button')).toBeTruthy();
+    tree.unmount();
   });
 });
 

@@ -35,6 +35,7 @@ class ActivityPushEventTest {
   fun a_flat_activity_event_names_its_activity() {
     val data = mapOf("event_type" to "ACTIVITY_ANALYZED", "athlete_id" to "i1", "activity_id" to "i123")
     assertEquals("i123", ActivityPushEvent.activityOf(data)?.activityId)
+    assertEquals("ACTIVITY_ANALYZED", ActivityPushEvent.activityOf(data)?.eventType)
   }
 
   @Test

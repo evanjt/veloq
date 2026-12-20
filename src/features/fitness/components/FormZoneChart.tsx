@@ -41,7 +41,7 @@ import {
   type FormZone,
 } from '@/features/fitness/lib/fitness';
 import { formDomain } from '@/features/fitness/lib/formDomain';
-import { useLinkedDateSelection } from '@/features/fitness/hooks/useLinkedDateSelection';
+import { useLinkedDateSelection } from '@/shared/charts/useLinkedDateSelection';
 import { zoneLabelSpots, type ZoneBandPx } from '@/features/fitness/lib/zoneLabelSpots';
 import { formatShortDate } from '@/shared/format/format';
 import type { WellnessData } from '@/types';

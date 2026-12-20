@@ -8,6 +8,8 @@ claims:
     proof: src/features/fitness/screens/FitnessScreen.tsx
   - says: One range picker serves the Fitness, Performance and Trends pages, and the sport chips sit on Performance and Trends.
     proof: src/features/fitness/components/SportToggleSelector.tsx
+  - says: On the Fitness page the range picker sits over a strip of the year's days, and pressing or dragging on it selects a day that the fitness and wellness charts read until it is cleared.
+    proof: src/features/stats/components/PeriodDayBar.tsx
   - says: The cards on a page can be hidden or reordered from the screen's edit sheet.
     proof: src/features/fitness/lib/fitnessLayout.ts
   - says: Where intervals.icu serves a day its figure stands, and Veloq adds its own share for the activities intervals.icu does not hold.
@@ -27,7 +29,7 @@ Swipe sideways, or tap the name at the top.
 - **{{label fitnessScreen.places.performance}}** is your power or pace curve. [Curves and best efforts](../curves-and-best-efforts/) covers it.
 - **{{label fitnessScreen.places.trends}}** is training zones, estimated FTP, threshold and aerobic decoupling.
 
-One range picker (a week up to a year) sets the span for Fitness, Performance and Trends together. The Calendar page has none, and its week card has its own week, month and longer picker. The sport chips (cycling, running, swimming) appear on Performance and Trends. Until you pick one, Veloq takes whichever of the three you have done most lately, or you can set **{{label settings.primarySport}}** in Settings.
+One range picker (a week up to a year) sets the span for Fitness, Performance and Trends together. On the Fitness page the picker sits over a strip of the year's days, one block for each, shaded by how long you moved, with the chosen range tinted behind them. Press or drag on the strip to pick a day: the fitness and wellness charts read that day, and **{{label fitnessScreen.clearDay}}** puts them back. The Calendar page has none, and its week card has its own week, month and longer picker. The sport chips (cycling, running, swimming) appear on Performance and Trends. Until you pick one, Veloq takes whichever of the three you have done most lately, or you can set **{{label settings.primarySport}}** in Settings.
 
 Pull down to ask for a sync.
 

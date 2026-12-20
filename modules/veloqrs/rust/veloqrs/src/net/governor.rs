@@ -58,6 +58,35 @@ pub(crate) fn garmin_hold(refusals: u32, retry_after_secs: Option<u64>) -> Durat
     wait.min(GARMIN_HOLD_MAX)
 }
 
+/// Where the end of the Garmin lane's hold outlives the process: read before
+/// every Garmin request, so a hold an earlier process took is honoured by a
+/// background check in a process of its own, and written on every refusal.
+pub trait GarminHoldStore: Send + Sync {
+    fn load(&self) -> Option<DateTime<Utc>>;
+    fn save(&self, until: DateTime<Utc>);
+}
+
+/// What the Garmin lane's newest refusal carried and set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GarminRefusalNote {
+    /// The seconds Garmin's `Retry-After` named, when it sent one.
+    pub retry_after_secs: Option<u64>,
+    /// When the hold the refusal set lifts.
+    pub until: DateTime<Utc>,
+}
+
+/// The Garmin lane's running totals, read before and after a run to tell what
+/// the run sent and met.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct GarminTally {
+    /// Requests dispatched since the process started.
+    pub sent: u64,
+    /// Refusals since the process started.
+    pub refused: u64,
+    /// The newest refusal, if any.
+    pub last_refusal: Option<GarminRefusalNote>,
+}
+
 /// What the Garmin lane has done since the process started.
 #[derive(Default)]
 struct GarminLane {
@@ -69,6 +98,13 @@ struct GarminLane {
     refusals: u32,
     /// Requests dispatched since the last refusal.
     requests: u64,
+    /// Requests dispatched since the process started, which a refusal does
+    /// not reset.
+    sent: u64,
+    /// Refusals since the process started.
+    refused: u64,
+    /// The newest refusal's `Retry-After` and the end of the hold it set.
+    last_refusal: Option<GarminRefusalNote>,
     /// Every slot handed out, for a test to read the spacing off.
     #[cfg(test)]
     slots: Vec<Instant>,
@@ -1298,6 +1334,9 @@ pub struct Governor {
     /// intervals.icu budget, and its refusals hold none of it.
     garmin: std::sync::Mutex<GarminLane>,
     garmin_gap: Duration,
+    /// Where the lane's hold is kept across processes, or `None` to keep it
+    /// in memory only.
+    garmin_hold: Option<Arc<dyn GarminHoldStore>>,
     /// The source of every jitter draw. Zero unless a budget is installed, so
     /// a pacing-only governor waits exactly what it is asked to.
     jitter: fn() -> f64,
@@ -1333,6 +1372,7 @@ impl Governor {
             store: None,
             garmin: std::sync::Mutex::new(GarminLane::default()),
             garmin_gap: GARMIN_MIN_GAP,
+            garmin_hold: None,
             jitter: no_jitter,
             clock: Utc::now,
             count_notice: CountNotice::new(COUNT_NOTICE_WINDOW, announce_count_moved),
@@ -1429,13 +1469,35 @@ impl Governor {
         self
     }
 
+    /// Keep the Garmin lane's hold in `store`, so it outlives the process.
+    pub fn with_garmin_hold(mut self, store: Arc<dyn GarminHoldStore>) -> Self {
+        self.garmin_hold = Some(store);
+        self
+    }
+
     fn garmin_state<R>(&self, f: impl FnOnce(&mut GarminLane) -> R) -> R {
         f(&mut self.garmin.lock_recover())
     }
 
-    /// Until when the Garmin lane is held at `now`, or `None`.
+    /// Until when the Garmin lane is held at `now`, or `None`: the later of
+    /// this process's hold and the one kept for every process. A kept hold is
+    /// never read as longer than [`GARMIN_HOLD_MAX`] from `now`, so a clock
+    /// that was wrong when it was written cannot hold the lane for good.
     pub fn garmin_deferred_until(&self, now: DateTime<Utc>) -> Option<DateTime<Utc>> {
-        self.garmin_state(|lane| lane.hold_until.filter(|until| *until > now))
+        let longest = now + TimeDelta::from_std(GARMIN_HOLD_MAX).unwrap_or(TimeDelta::hours(6));
+        let kept = self
+            .garmin_hold
+            .as_ref()
+            .and_then(|store| store.load())
+            .map(|kept| kept.min(longest));
+        self.garmin_state(|lane| {
+            if let Some(kept) = kept
+                && lane.hold_until.is_none_or(|held| held < kept)
+            {
+                lane.hold_until = Some(kept);
+            }
+            lane.hold_until.filter(|until| *until > now)
+        })
     }
 
     /// Record a Garmin 429 and hold the lane: for its `Retry-After` when it
@@ -1447,7 +1509,7 @@ impl Governor {
         retry_after_secs: Option<u64>,
         now: DateTime<Utc>,
     ) -> DateTime<Utc> {
-        self.garmin_state(|lane| {
+        let until = self.garmin_state(|lane| {
             lane.refusals = lane.refusals.saturating_add(1);
             let wait = garmin_hold(lane.refusals, retry_after_secs);
             let until = now + TimeDelta::from_std(wait).unwrap_or(TimeDelta::hours(6));
@@ -1464,13 +1526,31 @@ impl Governor {
                 wait.as_secs()
             );
             lane.requests = 0;
+            lane.refused += 1;
+            lane.last_refusal = Some(GarminRefusalNote {
+                retry_after_secs,
+                until,
+            });
             until
-        })
+        });
+        if let Some(store) = &self.garmin_hold {
+            store.save(until);
+        }
+        until
     }
 
     /// A Garmin request was answered: the doubling starts over.
     pub fn note_garmin_success(&self) {
         self.garmin_state(|lane| lane.refusals = 0);
+    }
+
+    /// The lane's totals since the process started.
+    pub fn garmin_tally(&self) -> GarminTally {
+        self.garmin_state(|lane| GarminTally {
+            sent: lane.sent,
+            refused: lane.refused,
+            last_refusal: lane.last_refusal,
+        })
     }
 
     /// Garmin requests dispatched since the last refusal.
@@ -1491,6 +1571,7 @@ impl Governor {
             let slot = garmin_slot(lane.last, Instant::now(), self.garmin_gap);
             lane.last = Some(slot);
             lane.requests += 1;
+            lane.sent += 1;
             #[cfg(test)]
             lane.slots.push(slot);
             slot
@@ -1780,11 +1861,13 @@ const MAX_DISPATCH_PER_SEC: u32 = 8;
 pub static GOVERNOR: LazyLock<Arc<Governor>> = LazyLock::new(|| {
     let governor = Governor::new(MAX_DISPATCH_PER_SEC, Box::new(YieldBackfillPolicy::new()));
     #[cfg(not(test))]
-    let governor = governor.with_budget(
-        Budget::new(day_offset_secs(random_unit())),
-        Some(Arc::new(crate::persistence::settings::RequestBudgetRows)),
-        random_unit,
-    );
+    let governor = governor
+        .with_budget(
+            Budget::new(day_offset_secs(random_unit())),
+            Some(Arc::new(crate::persistence::settings::RequestBudgetRows)),
+            random_unit,
+        )
+        .with_garmin_hold(Arc::new(crate::persistence::settings::GarminHoldRow));
     #[cfg(test)]
     let governor = {
         let governor = governor.with_budget(Budget::new(0), None, random_unit);

@@ -67,7 +67,7 @@ describeWithChromium('the map page at 1920 by 1080', () => {
       await connect.until(`document.querySelectorAll('#map-list tbody tr').length > 1`, 30_000);
       const before = await connect.evaluate<Box>(boxOf('#map-list'));
       await connect.evaluate(`document.querySelector('#map-list tbody tr').click()`);
-      await connect.until(`document.getElementById('map-selection') !== null`, TIMEOUT_MS);
+      await connect.until(`document.getElementById('map-selection') !== null`);
       const list = await connect.evaluate<Box | null>(boxOf('#map-list'));
       const selection = await connect.evaluate<Box>(boxOf('#map-selection'));
       expect(list).not.toBeNull();
@@ -85,7 +85,7 @@ describeWithChromium('the map page at 1920 by 1080', () => {
     'gives %s a list pane of 28.5 rem beside a map that fills the rest',
     async (hash, list, map) => {
       await connect.evaluate(`location.hash = ${JSON.stringify(hash)}`);
-      await connect.until(`document.querySelector(${JSON.stringify(map)}) !== null`, TIMEOUT_MS);
+      await connect.until(`document.querySelector(${JSON.stringify(map)}) !== null`);
       const pane = await connect.evaluate<Box>(
         `document.querySelector(${JSON.stringify(list)}).closest('[data-kit=split-pane]').getBoundingClientRect().width`
           .replace(/^/, '({ width: ')
@@ -104,7 +104,7 @@ describeWithChromium('the map page at 1920 by 1080', () => {
   it(
     'gives the map page the same list pane width as the routes page',
     async () => {
-      await connect.until(`document.querySelector('#map-list') !== null`, TIMEOUT_MS);
+      await connect.until(`document.querySelector('#map-list') !== null`);
       const map = await connect.evaluate<number>(
         `document.querySelector('#map-list').closest('[data-kit=split-pane]').getBoundingClientRect().width`
       );
@@ -130,7 +130,7 @@ describeWithChromium('the map page at 1920 by 1080', () => {
       await connect.evaluate(
         `location.hash = '#/${page}?selected=' + encodeURIComponent(${JSON.stringify(id)})`
       );
-      await connect.until(`document.querySelector('${panel}') !== null`, TIMEOUT_MS);
+      await connect.until(`document.querySelector('${panel}') !== null`);
       const listBox = await connect.evaluate<Box>(boxOf(list));
       const panelBox = await connect.evaluate<Box>(boxOf(panel));
       expect(listBox.width).toBeGreaterThan(0);
@@ -218,7 +218,7 @@ describeWithChromium('the map page at 1920 by 1080', () => {
           const group = document.querySelector(${JSON.stringify(`${host} #map-layers [data-group="base"]`)});
           Array.from(group.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Satellite').click();
         })()`);
-        await connect.until(`${credit} !== ${JSON.stringify(before)}`, TIMEOUT_MS);
+        await connect.until(`${credit} !== ${JSON.stringify(before)}`);
         expect(await connect.evaluate<string>(credit)).not.toBe(before);
       },
       TIMEOUT_MS
@@ -240,10 +240,10 @@ describeWithChromium('the map page at 1920 by 1080', () => {
           TIMEOUT_MS
         );
         const zoom = `Number(document.querySelector(${JSON.stringify(`${host} .map-pane`)}).dataset.zoom)`;
-        await connect.until(`${zoom} >= 0`, TIMEOUT_MS);
+        await connect.until(`${zoom} >= 0`);
         const before = await connect.evaluate<number>(zoom);
         await connect.evaluate(`document.querySelector(${control('zoom-in')}).click()`);
-        await connect.until(`${zoom} > ${before}`, TIMEOUT_MS);
+        await connect.until(`${zoom} > ${before}`);
       },
       TIMEOUT_MS
     );
@@ -330,11 +330,15 @@ describeWithChromium('the map page at 1920 by 1080', () => {
         expect(await connect.evaluate(`document.querySelector('#map-colour-key') === null`)).toBe(
           true
         );
+        await connect.until(
+          `document.querySelector('#activity-map #map-layers [data-group="colour"]') !== null`,
+          TIMEOUT_MS
+        );
         await connect.evaluate(`(() => {
           const group = document.querySelector('#activity-map #map-layers [data-group="colour"]');
           Array.from(group.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Grade').click();
         })()`);
-        await connect.until(`document.querySelector('#map-colour-key li') !== null`, TIMEOUT_MS);
+        await connect.until(`document.querySelector('#map-colour-key li') !== null`);
         const items = await connect.evaluate<string[]>(
           `Array.from(document.querySelectorAll('#map-colour-key li')).map((li) => li.textContent.trim())`
         );

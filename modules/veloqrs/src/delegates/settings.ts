@@ -27,7 +27,6 @@ import type {
   FfiHistoryRangeEstimate,
   FfiExperimentalExamples,
   FfiRecordScreenData,
-  FfiBackgroundJobsData,
   FfiJobsListData,
   BackgroundJob,
   FfiJobControl,
@@ -50,6 +49,9 @@ import type {
   FfiSourceAdd,
   FfiSourceScheme,
   SummaryPrefs,
+  NotificationPreferences,
+  FfiNotificationType,
+  Preset,
 } from '../generated/veloqrs';
 
 export function setNameTranslations(
@@ -375,15 +377,6 @@ export function getExperimentalExamples(host: DelegateHost): FfiExperimentalExam
 }
 
 /**
- * Each background job's last run and what the jobs still owe. Read when a job
- * settles or activities land, never on the progress poll.
- */
-export function getBackgroundJobsData(host: DelegateHost): FfiBackgroundJobsData | undefined {
-  if (!host.ready) return undefined;
-  return host.timed('getBackgroundJobsData', () => host.engine.settings().backgroundJobsData());
-}
-
-/**
  * Every engine job as one row, with the day's request share and the newest
  * past runs. Read when a job settles or activities land, never on the
  * progress poll.
@@ -661,6 +654,63 @@ export function getSummaryCardSupportingMax(host: DelegateHost): number | null {
 /** Store what the summary card shows. The engine holds it to what the card can draw. */
 export function setSummaryCardChoice(host: DelegateHost, choice: SummaryPrefs): void {
   host.write('setSummaryCardChoice', () => host.engine.settings().setSummaryCardChoice(choice));
+}
+
+/**
+ * The athlete's notification choices as the engine reads the stored row: a row
+ * a released build wrote reads with every kind it did not name on. Null before
+ * the engine opens and when no row is stored.
+ */
+export function getNotificationPreferences(host: DelegateHost): NotificationPreferences | null {
+  if (!host.ready) return null;
+  return (
+    host.timed('getNotificationPreferences', () =>
+      host.engine.settings().notificationPreferences()
+    ) ?? null
+  );
+}
+
+/**
+ * Store the athlete's notification choices and answer what was stored. Before
+ * the engine opens the write is held and replayed once it does, and the answer
+ * is null; a write the open engine refuses throws.
+ */
+export function setNotificationPreferences(
+  host: DelegateHost,
+  preferences: NotificationPreferences
+): NotificationPreferences | null {
+  if (!host.ready) {
+    host.write('setNotificationPreferences', () => {
+      host.engine.settings().setNotificationPreferences(preferences);
+    });
+    return null;
+  }
+  return host.timed('setNotificationPreferences', () =>
+    host.engine.settings().setNotificationPreferences(preferences)
+  );
+}
+
+/**
+ * Set the type switches a preset names, leaving the rest of the row as it is,
+ * and answer what was stored. Null before the engine opens.
+ */
+export function applyNotificationPreset(
+  host: DelegateHost,
+  preset: Preset
+): NotificationPreferences | null {
+  if (!host.ready) return null;
+  return host.timed('applyNotificationPreset', () =>
+    host.engine.settings().applyNotificationPreset(preset)
+  );
+}
+
+/**
+ * Every kind of entry the athlete can turn off on its own, in the order the
+ * settings screen lists them. Empty before the engine opens.
+ */
+export function notificationTypes(host: DelegateHost): FfiNotificationType[] {
+  if (!host.ready) return [];
+  return host.timed('notificationTypes', () => host.engine.settings().notificationTypes()) ?? [];
 }
 
 /**

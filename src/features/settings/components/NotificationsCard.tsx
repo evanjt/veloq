@@ -10,12 +10,22 @@
 import React, { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useAuthStore } from '@/shared/app/AuthStore';
+import { sourceFor } from '@/shared/app/source';
+import { useCanNotify } from '@/shared/app/source/sessionNotify';
 import { openExternal } from '@/shared/app/openExternal';
 import { VELOQ_PRIVACY_URL } from '@/shared/app/supportLinks';
 import { PermissionNotice, TextLink } from '@/shared/ui';
 import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
 
 import { useNotificationsEligible } from '../hooks/useFeedAsk';
+import { useNotifyTiming } from '../hooks/useNotifyTiming';
+import {
+  NOTIFICATION_LINE_KEY,
+  notificationLine,
+  timingFor,
+  type NotificationLine,
+} from '../lib/notifications/notificationAvailability';
 import { requestNotificationPermission } from '../lib/notifications/notificationService';
 import { useNotificationPreferences } from '../stores/NotificationPreferencesStore';
 import { useNotificationPrompt } from '../stores/NotificationPromptStore';
@@ -26,6 +36,15 @@ export function NotificationsCard() {
   const dismiss = useNotificationPrompt((s) => s.dismiss);
   const [enabling, setEnabling] = useState(false);
   const [blocked, setBlocked] = useState(false);
+  const authMethod = useAuthStore((s) => s.authMethod);
+  const isDemoMode = useAuthStore((s) => s.isDemoMode);
+  const source = sourceFor({ authMethod, isDemoMode });
+  const canNotify = useCanNotify(source);
+  const line = notificationLine({
+    source,
+    canNotify,
+    timing: timingFor(source, useNotifyTiming()),
+  });
 
   const eligible = useNotificationsEligible();
 
@@ -53,6 +72,7 @@ export function NotificationsCard() {
       dismiss={dismiss}
       enabling={enabling}
       blocked={blocked}
+      line={line}
     />
   );
 }
@@ -62,9 +82,11 @@ interface ViewProps {
   dismiss: () => void;
   enabling: boolean;
   blocked: boolean;
+  /** How the athlete will hear of a ride, once the card can announce one. */
+  line?: NotificationLine;
 }
 
-export function NotificationsCardView({ enable, dismiss, enabling, blocked }: ViewProps) {
+export function NotificationsCardView({ enable, dismiss, enabling, blocked, line }: ViewProps) {
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   return (
@@ -87,6 +109,7 @@ export function NotificationsCardView({ enable, dismiss, enabling, blocked }: Vi
       ]}
     >
       <OfferLine>{t('feed.notificationsBody')}</OfferLine>
+      {line ? <OfferLine>{t(NOTIFICATION_LINE_KEY[line])}</OfferLine> : null}
       {expanded ? (
         <>
           <OfferLine>{t('notifications.privacy.brief')}</OfferLine>

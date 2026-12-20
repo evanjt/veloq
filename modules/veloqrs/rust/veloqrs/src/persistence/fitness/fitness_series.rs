@@ -12,9 +12,11 @@
 //! does not serve is the share every read adds to the server's figures.
 
 use chrono::{Duration, NaiveDate};
-use rusqlite::{Connection, OptionalExtension, Result as SqlResult};
+use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
 use crate::persistence::Origin;
+use crate::persistence::screens::pooled::FITNESS_FTP_LOOKBACK_DAYS;
+use crate::persistence::settings::settings_keys::FITNESS_SOURCE_CHANGE;
 use crate::persistence::wellness_store::{self, Computed};
 use std::collections::HashMap;
 
@@ -138,17 +140,20 @@ const ALL_FROM_WHERE: &str = concat!(
 );
 
 /// The rides intervals.icu does not serve whose load Veloq worked out: a ride
-/// Veloq scored that no connected intervals.icu holder names. A served ride
-/// is in the server's figures and never here.
+/// Veloq scored that no connected intervals.icu holder names. A ride a holder
+/// names is in the server's figures and never here, even when the holder holds
+/// it back as a stub: whether a stub's load is in the server's day is not known.
 fn unserved_from_where() -> String {
     format!(
         "FROM activity_metrics m
      WHERE {} AND m.training_load >= 0
        AND {}
-       AND {}",
+       AND {}
+       AND NOT {}",
         super::ride_metrics::veloq_scored_sql("m.activity_id"),
         stored_ride_sql!("m.activity_id"),
         crate::persistence::ride_sources::unserved_sql!("m.activity_id"),
+        crate::persistence::ride_sources::named_upstream_exists_sql!("m.activity_id"),
     )
 }
 
@@ -297,7 +302,12 @@ fn fold_around_served(
 /// figure on the days after its last served day and before its first. A day
 /// whose figures are already what the series gives is not written again. The
 /// day shows the series only where no source ahead of Veloq gives a load.
+/// A day a source ahead of Veloq newly serves, within the days the fitness
+/// chart draws before `today`, is recorded as a fitness change for the read.
 pub(crate) fn refresh(conn: &Connection, today: &str) -> SqlResult<usize> {
+    let recent_from = NaiveDate::parse_from_str(today, "%Y-%m-%d")
+        .ok()
+        .map(|today| today - Duration::days(FITNESS_FTP_LOOKBACK_DAYS));
     let loads = daily_loads(conn, ALL_FROM_WHERE)?;
     if loads.is_empty() {
         return Ok(0);
@@ -326,11 +336,15 @@ pub(crate) fn refresh(conn: &Connection, today: &str) -> SqlResult<usize> {
     let held = wellness_store::computed_load(conn, &first.to_string(), &last.to_string())?;
     let mut owed: Vec<(String, Computed)> = Vec::new();
     let mut now_served: Vec<String> = Vec::new();
+    let mut moved: Vec<NaiveDate> = Vec::new();
     for (date, day, served) in &days {
         let key = date.to_string();
         let stored = held.get(&key);
         if *served {
             if stored.is_some_and(|(ctl, atl, ramp)| ctl.or(*atl).or(*ramp).is_some()) {
+                if recent_from.is_some_and(|from| *date >= from) {
+                    moved.push(*date);
+                }
                 now_served.push(key);
             }
         } else if !stored.is_some_and(|(ctl, atl, ramp)| {
@@ -348,7 +362,52 @@ pub(crate) fn refresh(conn: &Connection, today: &str) -> SqlResult<usize> {
     }
     wellness_store::write_computed_days(conn, &owed)?;
     wellness_store::clear_computed_load(conn, &now_served)?;
+    record_source_change(conn, &moved)?;
     Ok(owed.len() + now_served.len())
+}
+
+/// The fitness change a read carries: the first and last day of the recent
+/// fitness that moved from Veloq's figures to intervals.icu's, until the
+/// athlete acknowledges it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct SourceChange {
+    pub(crate) first: String,
+    pub(crate) last: String,
+}
+
+/// The change not yet acknowledged, if any.
+pub(crate) fn source_change(conn: &Connection) -> SqlResult<Option<SourceChange>> {
+    let stored = crate::persistence::settings::setting_from(conn, FITNESS_SOURCE_CHANGE)?;
+    Ok(stored.and_then(|value| {
+        let (first, last) = value.split_once(' ')?;
+        Some(SourceChange {
+            first: first.to_owned(),
+            last: last.to_owned(),
+        })
+    }))
+}
+
+/// Record the days that just moved, widening a change the athlete has not
+/// acknowledged yet, so the read carries one window until it is cleared.
+fn record_source_change(conn: &Connection, days: &[NaiveDate]) -> SqlResult<()> {
+    let (Some(first), Some(last)) = (days.iter().min(), days.iter().max()) else {
+        return Ok(());
+    };
+    let (first, last) = match source_change(conn)? {
+        Some(carried) => (
+            carried.first.min(first.to_string()),
+            carried.last.max(last.to_string()),
+        ),
+        None => (first.to_string(), last.to_string()),
+    };
+    conn.execute(
+        "INSERT INTO settings (key, value, updated_at)
+         VALUES (?1, ?2, strftime('%s', 'now'))
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+                                        updated_at = excluded.updated_at",
+        params![FITNESS_SOURCE_CHANGE, format!("{first} {last}")],
+    )?;
+    Ok(())
 }
 
 /// The fitness, fatigue and ramp rate of the imported rides intervals.icu does
@@ -443,6 +502,16 @@ impl UnservedShare {
         }
         added
     }
+}
+
+/// Clear the carried fitness change: the athlete has seen it. A change that
+/// moves later is recorded again.
+pub(crate) fn acknowledge_source_change(conn: &Connection) -> SqlResult<()> {
+    conn.execute(
+        "DELETE FROM settings WHERE key = ?1",
+        params![FITNESS_SOURCE_CHANGE],
+    )?;
+    Ok(())
 }
 
 /// How many rides the unserved share holds: zero while no day is served,

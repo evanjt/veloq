@@ -35,7 +35,7 @@ const PAINTED_AT_HEADER = `(() => {
   const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
   return {
     inHeader: hit.closest('th') !== null,
-    inBackdrop: hit.closest('[data-kit=dialog-backdrop]') !== null,
+    inBackdrop: hit.closest('.mantine-Modal-overlay, .mantine-Modal-content') !== null,
   };
 })()`;
 
@@ -84,7 +84,7 @@ describeWithChromium('the connect page paint order in a headless Chromium', () =
       await connect.evaluate(
         `document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))`
       );
-      await connect.until(`document.querySelector('[data-kit=dialog-backdrop]') !== null`);
+      await connect.until(`document.querySelector('.mantine-Modal-content') !== null`);
 
       expect(await connect.evaluate(PAINTED_AT_HEADER)).toEqual({
         inHeader: false,

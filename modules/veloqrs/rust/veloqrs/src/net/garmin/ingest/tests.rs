@@ -182,6 +182,44 @@ fn a_garmin_original_with_no_temperature_stores_neither_series_nor_average() {
     );
 }
 
+/// Scenario: a head unit writes a session peak power of 912 W, and intervals.icu
+/// has served no pMax for the ride.
+///
+/// Expected behaviour: the body keeps the device's peak under
+/// `device_max_power` and writes no `icu_pm_p_max`, and the feed card shows the
+/// device's peak.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_garmin_original_keeps_its_session_peak_power_as_the_device_peak() {
+    let (_dir, mut engine) = engine();
+    let mut ride = outdoor_ride();
+    ride.totals.max_power = Some(912);
+    let key = garmin_source_key(GARMIN_ID);
+
+    ingest_into(&mut engine, true, &listed(GARMIN_ID), &ride.to_fit()).expect("stored");
+
+    let body = body_of_row(&engine, &key);
+    assert_eq!(body["device_max_power"], 912.0);
+    assert!(body.get("icu_pm_p_max").is_none());
+    let query = crate::FfiActivityBodiesQuery {
+        filters: Default::default(),
+        oldest_ts: None,
+        newest_ts: None,
+        needle: String::new(),
+        sport_families: Vec::new(),
+        offset: 0,
+        limit: None,
+        min_distance: None,
+        max_distance: None,
+        min_moving_time: None,
+        max_moving_time: None,
+        sort: None,
+    };
+    let cards = engine.feed_cards(&query).expect("feed").cards;
+    let card = cards.iter().find(|c| c.id == key).expect("the ride's card");
+    assert_eq!(card.max_power, Some(912.0));
+}
+
 /// Scenario: intervals.icu's Garmin import is left on, the default, so Garmin
 /// holds the original and nothing is uploaded from the phone.
 ///

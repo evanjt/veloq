@@ -1645,6 +1645,7 @@ describe('a choice the engine refuses', () => {
       jest.spyOn(settings, 'getSetting').mockReturnValue(undefined),
       jest.spyOn(settings, 'setSettings').mockImplementation(refuse),
       jest.spyOn(settings, 'setSetting').mockImplementation(refuse),
+      jest.spyOn(settings, 'setNotificationPreferences').mockImplementation(refuse),
     ];
   });
 

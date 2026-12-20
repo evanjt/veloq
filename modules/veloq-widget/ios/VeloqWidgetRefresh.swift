@@ -10,9 +10,11 @@ import WidgetKit
 /// of the last foreground sync. The system grants this task on its own
 /// schedule, so it is a request, never a guarantee. When it runs, the engine
 /// opens on the App Group library, pulls the last fortnight of wellness and
-/// composes the snapshot (`widget_refresh.rs`). Where the pull cannot land the
-/// engine still composes from the stored rows and marks the snapshot as being
-/// from the last sync, so the widget does not read as current.
+/// composes the snapshot (`widget_refresh.rs`), after the background Garmin
+/// check where the athlete wants one (`VeloqGarminCheck`). Where the pull
+/// cannot land the engine still composes from the stored rows and marks the
+/// snapshot as being from the last sync, so the widget does not read as
+/// current.
 ///
 /// Nothing is decided here: the engine says what to write, and this file only
 /// reads the credential, calls it, writes the file and asks WidgetKit to redraw.
@@ -87,6 +89,10 @@ enum VeloqWidgetRefreshTask {
     // Off the main thread, because every engine call blocks for its whole
     // duration and the pull is a network round trip.
     DispatchQueue.global(qos: .utility).async {
+      if let database = WidgetSnapshotFile.databasePath {
+        VeloqGarminCheck.run(databasePath: database)
+      }
+      guard !finish.isClaimed else { return }
       let snapshot = refreshedSnapshot()
       guard finish.claim() else { return }
       let written = snapshot.map { WidgetSnapshotFile.write($0) } ?? false
@@ -156,6 +162,12 @@ enum VeloqWidgetRefreshTask {
 private final class OneShot {
   private let lock = NSLock()
   private var claimed = false
+
+  var isClaimed: Bool {
+    lock.lock()
+    defer { lock.unlock() }
+    return claimed
+  }
 
   func claim() -> Bool {
     lock.lock()

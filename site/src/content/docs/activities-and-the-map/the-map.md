@@ -6,7 +6,7 @@ sidebar:
 claims:
   - says: The Map tab draws a dot per activity in the sport's colour, clusters dots when they are close, fades them over a year, and draws tracks from zoom 11.
     proof: src/features/maps/lib/regionalMapLayerSpecs.ts
-  - says: The map's filters are sport chips, a period, a distance band and a name search that lists five at most.
+  - says: The map's filters are sport chips, a period, date, distance, duration and climb sliders, and a name search that lists five at most.
     proof: src/features/maps/lib/mapPeriod.ts
   - says: Map layers turns on 3D, Activities, Sections, Heatmap and Routes, and holds fit all activities.
     proof: src/features/maps/components/MapLayersMenu.tsx
@@ -28,10 +28,12 @@ Each activity is a dot in its sport's colour, so a loop of runs and a loop of ri
 
 ## Filters
 
-The sheet at the bottom has two heights. Lowered, it shows sport chips with counts, the period, and a count line. Raised, with **{{label mapScreen.showFilters}}**, it adds a name search and a distance band.
+The sheet at the bottom has two heights. Lowered, it shows sport chips with counts, the period, and a count line. Raised, with **{{label mapScreen.showFilters}}**, it adds a name search and sliders for date, distance, duration and climb. A slider moves the filter once you let go of a handle.
 
 - **Period:** all time, this year, six months, three months, a month, a week.
-- **Distance:** any, under 5 km, 5 to 10, 10 to 50, or 50 and over. The bands are in miles on an imperial setting. <!-- figure: the distance bands in maps/lib/mapDistanceBand.ts -->
+- **Date:** a custom range of days, which the period button then names. Choosing a period again replaces it.
+- **Distance and duration:** a low and a high end, spanning the shortest and longest of the sports chosen. Distance is in miles on an imperial setting.
+- **Climb:** the Climb button offers Total and Per km (Per mile on imperial units) over one bar, as the feed does, and the two combine. An activity with no climb, or under a kilometre for Per km, is left out while the bar is set. The lowered sheet names a set climb and clears it with the other hidden filters. The button is absent when no activity has a climb.
 - **Name:** at most five matches. Choose one and the map moves to it and opens its popup.
 
 The count line reads like "40 activities · 38 on the map". Tap it to see how many have no GPS and how many are still downloading. <!-- figure: an example of the count line, not a stored figure -->

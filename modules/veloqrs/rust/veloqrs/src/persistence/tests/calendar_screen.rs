@@ -388,6 +388,22 @@ fn a_planned_workout_and_the_activity_that_answered_it_name_each_other() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_library_with_no_intervals_source_has_no_plan_source() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let screen = read(&engine, &ask(FIRST, LAST, FfiCalendarGrain::Days));
+    assert!(!screen.plan_source);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_signed_in_library_serves_its_plan() {
+    let engine = library(0);
+    let screen = read(&engine, &ask(FIRST, LAST, FfiCalendarGrain::Days));
+    assert!(screen.plan_source);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_day_with_no_activity_and_no_event_is_present_and_empty() {
     let engine = library(0);
     let screen = read(&engine, &ask(FIRST, LAST, FfiCalendarGrain::Days));

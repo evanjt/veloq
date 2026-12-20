@@ -291,6 +291,32 @@
     ],
     "route": "insights"
   },
+  "backup-export-home": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "group": "settings-group-keeps",
+        "label": "settings.groupKeeps"
+      },
+      {
+        "tap": "settings-nav-backup",
+        "label": "backup.title"
+      },
+      {
+        "tap": "backup-export-row",
+        "label": "backup.sectionExport"
+      },
+      {
+        "sheet": "export-privacy-nav",
+        "label": "settings.exportPrivacyTitle"
+      }
+    ],
+    "route": "sheets/home-privacy",
+    "crop": "export-privacy-row"
+  },
   "section-best-efforts": {
     "steps": [
       {

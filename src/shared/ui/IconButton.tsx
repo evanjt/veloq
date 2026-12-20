@@ -64,6 +64,12 @@ export interface IconButtonProps {
   ground?: string;
   /** The glyph ink on `ground`, where white would not read: a chip of the theme's raised surface. */
   ink?: string;
+  /**
+   * `none` draws no Android ripple, for a control whose press is answered by something else
+   * on screen, such as a mark that unfolds into a bar: the ripple would stay under the bar's
+   * window and show as a square past its edge.
+   */
+  ripple?: 'under' | 'none';
   style?: StyleProp<ViewStyle>;
   testID?: string | undefined;
 }
@@ -148,6 +154,7 @@ export function IconButton({
   round,
   ground,
   ink,
+  ripple = 'under',
   style,
   testID,
 }: IconButtonProps) {
@@ -178,6 +185,7 @@ export function IconButton({
       }
       disabled={disabled}
       fade={false}
+      ripple={ripple}
       onPress={onPress}
       onPressIn={onPressIn}
       style={({ pressed }) => [

@@ -18,6 +18,7 @@ import { FfiSyncStep } from 'veloqrs';
 
 import { FeedFirstSyncStandby } from '@/features/home/components/FeedFirstSyncStandby';
 import type { GarminOffer } from '@/features/settings/lib/garmin/garminOffer';
+import { useAuthStore } from '@/shared/app/AuthStore';
 
 const en = resolvedLocale('en-AU');
 
@@ -44,7 +45,12 @@ jest.mock('@/features/settings', () => ({
 }));
 
 const LOCALES = path.join(__dirname, '../../../../i18n/locales');
-const KEYS = ['feed.firstSyncTitle', 'feed.firstSyncBody'];
+const KEYS = [
+  'feed.firstSyncTitle',
+  'feed.firstSyncBody',
+  'feed.firstSyncFromIntervals',
+  'feed.firstSyncFromGarmin',
+];
 
 function lookup(bundle: Record<string, unknown>, key: string): unknown {
   return key.split('.').reduce<unknown>((acc, part) => {
@@ -84,6 +90,37 @@ describe('the first-sync standby', () => {
     await render(<FeedFirstSyncStandby />);
 
     expect(screen.getByRole('header', { name: 'feed.firstSyncTitle' })).toBeTruthy();
+  });
+
+  describe('the source being read', () => {
+    afterEach(() => {
+      useAuthStore.setState({ authMethod: null, athleteId: null });
+    });
+
+    it('names intervals.icu after an intervals.icu sign-in', async () => {
+      useAuthStore.setState({ authMethod: 'oauth', athleteId: 'i1' });
+      await render(<FeedFirstSyncStandby />);
+
+      expect(screen.getByTestId('feed-first-sync-source').props.children).toBe(
+        'feed.firstSyncFromIntervals'
+      );
+    });
+
+    it('names Garmin in a Garmin session', async () => {
+      useAuthStore.setState({ authMethod: 'garmin', athleteId: 'garmin:8841' });
+      await render(<FeedFirstSyncStandby />);
+
+      expect(screen.getByTestId('feed-first-sync-source').props.children).toBe(
+        'feed.firstSyncFromGarmin'
+      );
+    });
+
+    it('names no source in a files library, which reads no account', async () => {
+      useAuthStore.setState({ authMethod: 'files', athleteId: null });
+      await render(<FeedFirstSyncStandby />);
+
+      expect(screen.queryByTestId('feed-first-sync-source')).toBeNull();
+    });
   });
 
   vaultIt('draws no step line before the engine reports a step', async () => {

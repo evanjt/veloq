@@ -278,6 +278,7 @@ const WELLNESS_TYPES = [
   'HeartRateVariabilityRmssd',
   'SleepSession',
   'Weight',
+  'Steps',
 ] as const;
 
 /** A night, or a reading, can start this long before the local day it lands on. */
@@ -364,7 +365,7 @@ async function readWellness(
 ): Promise<WellnessReadings> {
   const fromUnix = sinceDate === null ? 0 : unixOf(`${sinceDate}T00:00:00Z`) - LOOKBACK_SECS;
   const from = new Date(fromUnix * 1000).toISOString(); // true-instant: a Health Connect query bound is a real instant
-  const [restingHr, hrv, sleep, weight] = await Promise.all(
+  const [restingHr, hrv, sleep, weight, steps] = await Promise.all(
     WELLNESS_TYPES.map((type) =>
       granted.has(type) ? readAll(api, type, from) : Promise.resolve([])
     )
@@ -383,6 +384,15 @@ async function readWellness(
       (r) => r.weight?.inKilograms
     ),
     sleep: ((sleep ?? []) as SleepSession[]).flatMap(asleep),
+    steps: (steps ?? []).map((r) => {
+      const record = r as { startTime: string; startZoneOffset?: Offset; count?: number };
+      const unix = unixOf(record.startTime);
+      return {
+        unix,
+        utcOffsetSecs: offsetOf(record.startZoneOffset, unix),
+        value: record.count ?? Number.NaN,
+      };
+    }),
   };
 }
 

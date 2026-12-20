@@ -96,6 +96,28 @@ class ActivityPushGateTest {
   }
 
   @Test
+  fun an_unreadable_store_posts_nothing_when_the_stored_switch_reads_off() {
+    val off = { ActivityPushResponse.Switch.Off }
+    assertEquals(ActivityPushResponse.Gate.Silent, ActivityPushResponse.gate(PushCredential.Stored.Unreadable, "i1", off))
+    assertEquals(ActivityPushResponse.Gate.Unreadable, ActivityPushResponse.gate(PushCredential.Stored.Unreadable, "i1") { ActivityPushResponse.Switch.On })
+    assertEquals(ActivityPushResponse.Gate.Unreadable, ActivityPushResponse.gate(PushCredential.Stored.Unreadable, "i1") { ActivityPushResponse.Switch.Unknown })
+  }
+
+  @Test
+  fun a_switch_is_read_only_for_an_unreadable_store() {
+    val unread = { throw AssertionError("the switch was read") }
+    assertEquals(ActivityPushResponse.Gate.Silent, ActivityPushResponse.gate(PushCredential.Stored.SignedOut, "i1", unread))
+    assertEquals(ActivityPushResponse.Gate.Ready(PushCredential("oauth", "tok", "i2")), ActivityPushResponse.gate(ready, "i2", unread))
+  }
+
+  @Test
+  fun a_refused_engine_keeps_the_fallback_unless_the_switch_reads_off() {
+    assertTrue(ActivityPushResponse.fallbackAllowed(ActivityPushResponse.Switch.On))
+    assertTrue(ActivityPushResponse.fallbackAllowed(ActivityPushResponse.Switch.Unknown))
+    assertFalse(ActivityPushResponse.fallbackAllowed(ActivityPushResponse.Switch.Off))
+  }
+
+  @Test
   fun the_same_athlete_is_ready() {
     assertEquals(ActivityPushResponse.Gate.Ready(PushCredential("oauth", "tok", "i2")), ActivityPushResponse.gate(ready, "i2"))
   }

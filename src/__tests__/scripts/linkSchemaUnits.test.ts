@@ -112,6 +112,15 @@ it('leaves a field unitless when the engine no longer declares its unit', () => 
   expect(undeclared.unitless).toContain('FfiFeedCard.distance');
 });
 
+vaultIt('refuses a unit line written as prose rather than leaving the field unitless', () => {
+  const bindings = readFileSync(join(REPO, BINDINGS), 'utf8');
+  const start = bindings.indexOf('export type FfiFeedCard = {');
+  const at = bindings.indexOf('Unit: metre.', start);
+  const prose =
+    bindings.slice(0, at) + 'Unit: metre per lap.' + bindings.slice(at + 'Unit: metre.'.length);
+  expect(() => generateFrom(prose)).toThrow(/does not name a unit/);
+});
+
 it('lists the numeric fields with no unit as the committed figure', () => {
   expect(committed.unitless).toHaveLength(UNITLESS_FIGURE);
 });

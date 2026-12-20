@@ -293,7 +293,7 @@ ${tileHostWarmScript()}
       if (_maxZoom !== null) options.maxZoom = _maxZoom;
       if (_bounds) {
         options.bounds = [_bounds.sw, _bounds.ne];
-        options.fitBoundsOptions = { padding: _fitPadding };
+        options.fitBoundsOptions = { padding: _fitPadding, bearing: ${jsNumber(camera.bearing, 0)}, pitch: ${jsNumber(camera.pitch, 0)} };
       } else if (_center) {
         options.center = _center;
         options.zoom = ${jsNumber(camera.zoom, 12)};
@@ -448,15 +448,24 @@ export function buildSetCameraScript(camera: MapCameraSpec, duration = 0): strin
       camera.fitPoints && camera.fitPoints.length > 2
         ? camera.fitPoints
         : [camera.bounds.sw, camera.bounds.ne];
+    const bearing = camera.bearing !== undefined && Number.isFinite(camera.bearing);
+    const pitch = camera.pitch !== undefined && Number.isFinite(camera.pitch);
+    const fitExtras = [
+      bearing ? `bearing: ${camera.bearing},` : '',
+      pitch ? `pitch: ${camera.pitch},` : '',
+    ].join(' ');
+    const setPitch = pitch ? `window.map.jumpTo({ pitch: ${camera.pitch} });` : '';
     return `
     if (window.map) {
+      window._routeBounds = ${JSON.stringify(fitPoints)};
       if (window._veloqPadCamera) {
-        window._routeBounds = ${JSON.stringify(fitPoints)};
-        window._veloqFitInset(window._routeBounds, ${jsPadding(camera.padding, 40)}, ${motionDurationExpression(duration)}, { ${maxZoom} });
+        ${setPitch}
+        window._veloqFitInset(window._routeBounds, ${jsPadding(camera.padding, 40)}, ${motionDurationExpression(duration)}, { ${maxZoom} ${bearing ? `bearing: ${camera.bearing}` : ''} });
       } else {
         window.map.fitBounds(${JSON.stringify([camera.bounds.sw, camera.bounds.ne])}, {
           padding: ${jsPadding(camera.padding, 40)},
           ${maxZoom}
+          ${fitExtras}
           duration: ${motionDurationExpression(duration)},
         });
       }
@@ -470,9 +479,13 @@ export function buildSetCameraScript(camera: MapCameraSpec, duration = 0): strin
   if (camera.bearing !== undefined) options.bearing = camera.bearing;
   if (camera.pitch !== undefined) options.pitch = camera.pitch;
   const optionsJSON = JSON.stringify(options);
+  const subject = camera.subjectBounds
+    ? JSON.stringify([camera.subjectBounds.sw, camera.subjectBounds.ne])
+    : 'null';
   if (!(duration > 0)) {
     return `
     if (window.map) {
+      window._routeBounds = ${subject};
       window.map.jumpTo(${optionsJSON});
     }
     true;
@@ -481,8 +494,10 @@ export function buildSetCameraScript(camera: MapCameraSpec, duration = 0): strin
   return `
     (function() {
       if (!window.map) return;
+      window._routeBounds = ${subject};
       var options = ${optionsJSON};
       var duration = ${motionDurationExpression(duration)};
+      options.freezeElevation = true;
       if (duration > 0) {
         options.duration = duration;
         window.map.easeTo(options);
@@ -518,7 +533,7 @@ export function buildFitBoundsScript(
 export function buildResetOrientationScript(duration: number = cameraMove.move): string {
   return `
     if (window.map) {
-      window.map.easeTo({ bearing: 0, pitch: 0, duration: ${motionDurationExpression(duration)} });
+      window.map.easeTo({ bearing: 0, pitch: 0, freezeElevation: true, duration: ${motionDurationExpression(duration)} });
     }
     true;
   `;

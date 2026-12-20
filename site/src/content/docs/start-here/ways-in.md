@@ -4,8 +4,10 @@ description: Every way to get your activities into Veloq, and what each one give
 sidebar:
   order: 2
 claims:
-  - says: The sign-in screen offers intervals.icu, starting without an account, importing from a computer, the demo, and under "Other ways to sign in" a restore, an API key and a Garmin key.
+  - says: The sign-in screen offers intervals.icu, a Garmin key, setting up both, starting without an account, importing from a computer, the demo, and under "Other ways to sign in" a restore and an API key.
     proof: src/features/auth/screens/LoginScreen.tsx
+  - says: Setting up both signs in with intervals.icu first and then opens a sheet for the Garmin key, which can be skipped, and the key is added beside the intervals.icu sign-in.
+    proof: src/features/auth/components/GarminSetupHost.tsx
   - says: Starting without an account opens a library filled from files, and wipes nothing already on the phone.
     proof: src/shared/app/AuthStore.ts#enterFilesMode
   - says: An API key is checked with intervals.icu before it is kept.
@@ -20,13 +22,26 @@ claims:
 
 The first screen offers several doors. They all end up in the same place, a library on your phone, and they differ in what keeps it topped up. You can add more sources later, so the first choice is not a marriage.
 
-## The two starts
+## The starts
 
 **{{label login.loginWithIntervals}}** is the one with the most in it. New activities arrive by themselves, with your wellness figures, the planned calendar and intervals.icu's own numbers. Veloq asks for read access to your activities, wellness, calendar and settings, and asks again for write access only when the first recording wants to upload. The code exchange goes through `auth.veloq.fit`, a small relay that holds the app's secret and none of your data. It needs a network. No account yet? **{{label login.createAccount}}** opens intervals.icu's sign-up page.
 
 **{{label login.startWithoutAccount}}** is the one with nothing to sign up to. It opens an empty library and takes you to the file import, so you can bring in what you already have. Everything on your phone works from there: sections, routes, fitness, backups and recording. What you give up is the automatic arrival of new activities, since nothing is feeding the library.
 
-The screen puts the two side by side, **{{label login.compareIntervalsTitle}}** and **{{label login.compareLocalTitle}}**, so you can choose with the trade-off in front of you.
+**{{label login.startGarmin}}** opens a sheet that takes you to Garmin's key page, then takes the key you paste. It needs no intervals.icu account: Garmin sends your activities and wellness, and Veloq checks for new ones when the app opens.
+
+The screen lists what each start brings, **{{label login.compareIntervalsTitle}}**, **{{label login.compareGarminTitle}}** and **{{label login.compareLocalTitle}}**, and the health store your phone has, so you can choose with the trade-off in front of you. The lists come from the same table the Sources page reads.
+
+## Garmin and intervals.icu together
+
+**{{label login.startBoth}}** signs in with intervals.icu, then opens the Garmin key sheet. The key is added beside the intervals.icu sign-in and never replaces it, so intervals.icu's push alerts and calendar stay on. **{{label login.garminSheetSkip}}** leaves Garmin for later, and the Garmin connector under Sources adds it whenever you want.
+
+| Data | intervals.icu | Garmin key | Both |
+| --- | --- | --- | --- |
+| Activities | {{label login.compareKindActivities}} | {{label login.compareKindActivities}} | {{label login.compareKindActivities}} |
+| Wellness | {{label login.compareKindWellness}} | {{label login.compareKindWellness}} | {{label login.compareKindWellness}} |
+| Calendar | {{label login.compareKindCalendar}} | none | {{label login.compareKindCalendar}} |
+| Alerts | {{label login.compareNotifyPush}} | {{label login.compareNotifyOnOpen}} | {{label login.compareNotifyPush}} |
 
 ## Bringing files in
 
@@ -44,13 +59,12 @@ It takes FIT, GPX and TCX files, each also gzipped, singly, as an archive or as 
 
 ## Other ways to sign in
 
-Under **{{label login.otherWays}}** sit three more:
+Under **{{label login.otherWays}}** sit two more:
 
 {{walk sign-in-other-ways}}
 
 - **{{label backup.restoreFromBackup}}** brings back a library from a Veloq backup. See [backup and privacy](../../data/).
 - **{{label login.useApiKey}}** signs in to intervals.icu with a key you copy from its developer settings. Veloq checks it with intervals.icu before keeping it. It is the way in when OAuth will not work, with one cost: no push notifications.
-- **{{label login.useGarminOnly}}** takes a key you make in Garmin Connect, and brings in your Garmin activities with no intervals.icu account.
 
 Health Connect on Android and Apple Health on iPhone are not on the sign-in screen. Add them afterwards from **{{label settings.account}}**.
 

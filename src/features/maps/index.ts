@@ -83,6 +83,7 @@ export {
   calculateTerrainCamera,
   resolveTerrain3D,
   SMART_3D_MIN_RELIEF_M,
+  SMART_3D_RELIEF_PARTS,
   type TerrainCamera,
 } from './lib/cameraAngle';
 export { mapDataLicenceEntries } from './lib/mapSourceCredits';
@@ -137,12 +138,12 @@ export { registerMapSurfaceReclaimer } from './lib/mapMemoryReclaimer';
 export {
   DEFAULT_MAP_PERIOD,
   getPeriodStart,
+  mapRangeDates,
   type MapPeriod,
   PERIOD_OPTIONS,
   periodSelectLabelKey,
 } from './lib/mapPeriod';
-export { sportChipOrder } from './lib/sportChipOrder';
-export { mapDistanceBandOf, mapDistanceOptions, mapDistanceValue } from './lib/mapDistanceBand';
+export { sportFamilyRowOrder } from './lib/sportFamilyRowOrder';
 export { mapStatusLine } from './lib/mapStatusLine';
 export { drawnMapStyle } from './lib/drawnMapStyle';
 export { recycleDrawnSurfaces } from './lib/mapSurfaceRegistry';
@@ -157,6 +158,7 @@ export {
   deleteTerrainPreviewsForActivity,
   getTerrainPreviewCacheSize,
   getTerrainPreviewUri,
+  getTerrainPreviewPose,
   hasTerrainPreview,
   initTerrainPreviewCache,
   isTerrainCacheInitialised,

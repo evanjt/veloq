@@ -207,10 +207,12 @@ export function registerTileListenerResume(): () => void {
  * The heatmap is drawn by Rust from local GPS rather than fetched, so there is
  * no upstream template to hand over: the interceptor reads the file the pass
  * wrote, in the base's own heat steps, and answers a tile it has not drawn yet
- * with a 404.
+ * with a 404. `token` is the one the Map tab's screen read answers for its
+ * filter, and the engine draws that source from the filter it holds now.
  */
-export function nativeHeatmapTileUrl(base: MapBase): string {
-  return `${nativeTilePrefix()}/heatmap-${base}/{z}/{x}/{y}.png`;
+export function nativeHeatmapTileUrl(base: MapBase, token?: string): string {
+  const name = token ? `heatmap-${base}-${token}` : `heatmap-${base}`;
+  return `${nativeTilePrefix()}/${name}/{z}/{x}/{y}.png`;
 }
 
 /**

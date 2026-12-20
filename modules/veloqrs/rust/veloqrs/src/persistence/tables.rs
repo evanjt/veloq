@@ -480,9 +480,19 @@ static TABLES: &[Table] = &[
         "the fault the last sync met readying an activity, which the next clean readying clears",
     ).feeds_none(),
     t(
+        "activity_terrain_pose",
+        Derived,
+        "the 3D bearing and pitch chosen for each activity from its track and the elevation tiles, chosen again on the next ask",
+    ).feeds_none(),
+    t(
         "activity_held_back",
         Derived,
         "the activities intervals.icu holds but answers as an empty stub, rebuilt by the next list page that carries one",
+    ).feeds_none(),
+    t(
+        "garmin_checks",
+        Derived,
+        "the newest background Garmin checks and how each ended; losing it costs the record of past checks",
     ).feeds_none(),
     t(
         "garmin_link_unresolved",
@@ -520,9 +530,19 @@ static TABLES: &[Table] = &[
         "which activities a detect has already seen",
     ).feeds_none(),
     t(
+        "push_announced",
+        Derived,
+        "the entry the platform last put in the tray for each activity; losing it lets a later event alert for an activity already announced",
+    ).feeds_none(),
+    t(
+        "push_claims",
+        Derived,
+        "what each post-activity entry claimed and the figures it was judged on; losing it costs the explanation of entries already posted",
+    ).feeds_none(),
+    t(
         "push_runs",
         Derived,
-        "the last twenty native push runs and why each posted what it did",
+        "the last twenty native push runs and how each ended",
     ).feeds_none(),
     t(
         "retired_ground_lines",

@@ -43,6 +43,7 @@ fn window() -> RouteInsightWindow {
         recent_since: NOW - 14 * DAY,
         active_window_days: 28,
         history_limit: 20,
+        trend_deadband: 0.02,
     }
 }
 
@@ -362,4 +363,20 @@ fn the_bucket_record_is_the_one_the_route_page_names_best() {
         rows[0].best_time,
         f64::from(page.best.expect("best").moving_time)
     );
+}
+
+/// Scenario: the recent median is 3 % quicker than the previous one.
+///
+/// Expected behaviour: the route screen's trend is faster at a 2 % deadband
+/// and steady at the 5 % the athlete may set.
+#[test]
+fn the_trend_deadband_is_the_one_the_window_carries() {
+    let attempts = series(&[1000, 1000, 1000, 970, 970, 970], 1);
+
+    assert_eq!(read(&attempts, &[], &window())[0].trend, 1);
+    let strict = RouteInsightWindow {
+        trend_deadband: 0.05,
+        ..window()
+    };
+    assert!(read(&attempts, &[], &strict).is_empty());
 }

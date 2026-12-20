@@ -213,14 +213,12 @@ fn reads(small: Ids, large: Ids) -> Vec<(&'static str, Read)> {
             "map_screen_data",
             Box::new(|_, e| {
                 consume(e.map_screen_data(
-                    NOW - 365 * DAY,
-                    NOW,
-                    vec![],
-                    crate::MapDistanceBand::All,
-                    true,
+                    &crate::FfiMapFilter {
+                        is_metric: true,
+                        ..crate::FfiMapFilter::window(NOW - 365 * DAY, NOW)
+                    },
                     false,
                     false,
-                    String::new(),
                 ))
             }),
         ),
@@ -228,14 +226,12 @@ fn reads(small: Ids, large: Ids) -> Vec<(&'static str, Read)> {
             "map_screen_data_with_route_lines",
             Box::new(|_, e| {
                 consume(e.map_screen_data(
-                    NOW - 365 * DAY,
-                    NOW,
-                    vec![],
-                    crate::MapDistanceBand::All,
-                    true,
+                    &crate::FfiMapFilter {
+                        is_metric: true,
+                        ..crate::FfiMapFilter::window(NOW - 365 * DAY, NOW)
+                    },
                     true,
                     false,
-                    String::new(),
                 ))
             }),
         ),
@@ -243,14 +239,12 @@ fn reads(small: Ids, large: Ids) -> Vec<(&'static str, Read)> {
             "map_screen_data_with_sections",
             Box::new(|_, e| {
                 consume(e.map_screen_data(
-                    NOW - 365 * DAY,
-                    NOW,
-                    vec![],
-                    crate::MapDistanceBand::All,
-                    true,
+                    &crate::FfiMapFilter {
+                        is_metric: true,
+                        ..crate::FfiMapFilter::window(NOW - 365 * DAY, NOW)
+                    },
                     false,
                     true,
-                    String::new(),
                 ))
             }),
         ),
@@ -598,14 +592,12 @@ fn map_screen_data_draws_no_routes_with_matching_off() {
     engine.set_detection_enabled(false).expect("switch");
 
     let data = engine.map_screen_data(
-        NOW - 365 * DAY,
-        NOW,
-        vec![],
-        crate::MapDistanceBand::All,
-        true,
+        &crate::FfiMapFilter {
+            is_metric: true,
+            ..crate::FfiMapFilter::window(NOW - 365 * DAY, NOW)
+        },
         true,
         false,
-        String::new(),
     );
 
     assert_eq!(data.route_count, 0);
@@ -624,27 +616,23 @@ fn map_screen_data_carries_the_route_count_and_the_lines_only_when_asked() {
     assert!(routes > 0, "the seed has no route a map would draw");
 
     let plain = engine.map_screen_data(
-        NOW - 365 * DAY,
-        NOW,
-        vec![],
-        crate::MapDistanceBand::All,
-        true,
+        &crate::FfiMapFilter {
+            is_metric: true,
+            ..crate::FfiMapFilter::window(NOW - 365 * DAY, NOW)
+        },
         false,
         false,
-        String::new(),
     );
     assert_eq!(plain.route_count, routes);
     assert!(plain.route_lines.is_none());
 
     let with_lines = engine.map_screen_data(
-        NOW - 365 * DAY,
-        NOW,
-        vec![],
-        crate::MapDistanceBand::All,
-        true,
+        &crate::FfiMapFilter {
+            is_metric: true,
+            ..crate::FfiMapFilter::window(NOW - 365 * DAY, NOW)
+        },
         true,
         false,
-        String::new(),
     );
     assert_eq!(with_lines.route_count, routes);
     let layer = with_lines.route_lines.expect("the layer is on");
@@ -668,14 +656,12 @@ fn map_screen_data_names_each_route_line_and_counts_its_activities() {
     let read = |engine: &mut PersistentEngine| {
         engine
             .map_screen_data(
-                NOW - 365 * DAY,
-                NOW,
-                vec![],
-                crate::MapDistanceBand::All,
-                true,
+                &crate::FfiMapFilter {
+                    is_metric: true,
+                    ..crate::FfiMapFilter::window(NOW - 365 * DAY, NOW)
+                },
                 true,
                 false,
-                String::new(),
             )
             .route_lines
             .expect("the layer is on")
@@ -727,14 +713,12 @@ fn map_screen_data_gives_each_route_line_the_route_list_distance() {
 
     let lines = engine
         .map_screen_data(
-            NOW - 365 * DAY,
-            NOW,
-            vec![],
-            crate::MapDistanceBand::All,
-            true,
+            &crate::FfiMapFilter {
+                is_metric: true,
+                ..crate::FfiMapFilter::window(NOW - 365 * DAY, NOW)
+            },
             true,
             false,
-            String::new(),
         )
         .route_lines
         .expect("the layer is on")
@@ -756,27 +740,23 @@ fn test_map_screen_data_section_overlay_gate() {
     assert!(count > 0);
 
     let plain = engine.map_screen_data(
-        NOW - 365 * DAY,
-        NOW,
-        vec![],
-        crate::MapDistanceBand::All,
-        true,
+        &crate::FfiMapFilter {
+            is_metric: true,
+            ..crate::FfiMapFilter::window(NOW - 365 * DAY, NOW)
+        },
         false,
         false,
-        String::new(),
     );
     assert_eq!(plain.section_count, count);
     assert!(plain.sections.is_none());
 
     let with_sections = engine.map_screen_data(
-        NOW - 365 * DAY,
-        NOW,
-        vec![],
-        crate::MapDistanceBand::All,
-        true,
+        &crate::FfiMapFilter {
+            is_metric: true,
+            ..crate::FfiMapFilter::window(NOW - 365 * DAY, NOW)
+        },
         false,
         true,
-        String::new(),
     );
     assert_eq!(with_sections.section_count, count);
     let overlay = with_sections.sections.expect("sections on");

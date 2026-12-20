@@ -204,6 +204,7 @@ export const NO_FILTERS: FeedFilters = {
 /** Every stored figure the engine narrows by, in the order the builder lists them. */
 export const FEED_FIGURES: readonly FeedFigure[] = [
   'climb',
+  'climbPerKm',
   'load',
   'intensity',
   'averageHeartRate',

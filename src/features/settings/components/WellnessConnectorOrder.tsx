@@ -63,7 +63,7 @@ export function WellnessConnectorOrder() {
   );
 
   if (!held || held.order.length < 2) return null;
-  const { order, exclusive } = held;
+  const { order, exclusive, intervalsPullsGarmin } = held;
 
   const move = (index: number, by: -1 | 1) => {
     const next = [...order];
@@ -76,6 +76,11 @@ export function WellnessConnectorOrder() {
     <View testID="wellness-order">
       <Text style={[styles.heading, { color: ink }]}>{t('sources.wellnessOrder.title')}</Text>
       <Text style={[styles.detail, { color: muted }]}>{t('sources.wellnessOrder.rule')}</Text>
+      {intervalsPullsGarmin ? (
+        <Text style={[styles.detail, { color: muted }]} testID="wellness-order-intervals-garmin">
+          {t('sources.wellnessOrder.intervalsPullsGarmin')}
+        </Text>
+      ) : null}
       {failed ? (
         <InlineNotice
           testID="wellness-order-error"

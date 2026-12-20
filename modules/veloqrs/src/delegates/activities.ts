@@ -582,23 +582,22 @@ export function replaceCalendarEvents(
  * What one activity was worth: the title and body a lock screen shows, and the
  * same finding whole for a screen.
  *
+ * The engine reads the kinds the athlete has on from the stored choices; the
+ * master switch is the caller's, which has already decided to post.
+ *
  * Null before the engine opens, and on an install where no templates have
  * been pushed yet, which is a body of raw keys avoided rather than a failure.
  */
 export function activityNotification(
   host: DelegateHost,
   activityId: string,
-  activityName: string,
-  announcePrs: boolean,
-  announceMilestones: boolean
+  activityName: string
 ): FfiActivityNotification | null {
   if (!host.ready) return null;
   validateId(activityId, 'activity ID');
   return (
     host.timed('activityNotification', () =>
-      host.engine
-        .activities()
-        .activityNotification(activityId, activityName, announcePrs, announceMilestones)
+      host.engine.activities().activityNotification(activityId, activityName)
     ) ?? null
   );
 }

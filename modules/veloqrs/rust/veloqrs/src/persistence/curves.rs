@@ -173,6 +173,9 @@ struct RawPaceModel {
     #[serde(rename = "dPrime")]
     d_prime: Option<f64>,
     r2: Option<f64>,
+    /// The curve points the fit was drawn through, by index.
+    #[serde(rename = "inputPointIndexes")]
+    input_point_indexes: Option<Vec<usize>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -379,6 +382,29 @@ pub fn parse_pace_curve(body: &str, sport: &str, fetched_at: i64) -> Option<FfiP
         source: parsed.source.unwrap_or_else(|| SERVER_SOURCE.to_string()),
         local_points: parsed.local_points.unwrap_or(0),
     })
+}
+
+/// The activities holding the points a pace curve's critical speed fit was
+/// drawn through, by the ids the body names them with. Empty when the body
+/// lists no fit points.
+pub(crate) fn critical_speed_fit_activities(body: &str) -> Vec<String> {
+    let Ok(parsed) = serde_json::from_str::<RawPaceCurve>(body) else {
+        return Vec::new();
+    };
+    let Some(window) = parsed.list.unwrap_or_default().into_iter().next() else {
+        return Vec::new();
+    };
+    let owners = window.activity_id.unwrap_or_default();
+    window
+        .pace_models
+        .unwrap_or_default()
+        .into_iter()
+        .find(|m| m.kind.as_deref() == Some("CS"))
+        .and_then(|m| m.input_point_indexes)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|index| owners.get(index).cloned())
+        .collect()
 }
 
 pub(crate) mod pooled {

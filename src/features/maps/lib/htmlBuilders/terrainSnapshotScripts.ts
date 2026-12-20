@@ -201,6 +201,7 @@ export function snapshotRenderScript(): string {
               var gapBackground = request.gapBackground;
               // The pitch the frame is drawn at, which a turned camera changes.
               var drawnPitch = camera.pitch;
+              var drawnBearing = camera.bearing;
               // A camera the athlete saved is theirs and is drawn as given. Every
               // other render with a route is fitted to the frame less this inset.
               var fitInset = request.fitInset;
@@ -345,6 +346,10 @@ export function snapshotRenderScript(): string {
                     mapStyle: mapStyle,
                     gen: myGen,
                     base64: base64,
+                    // The angle the frame was drawn at: a turned camera
+                    // differs from the request.
+                    bearing: drawnBearing,
+                    pitch: drawnPitch,
                     tileErrors: window._tileFailures(),
                     tileThrottles: window._tileThrottleCount,
                     // The host cannot tell a camera jump over a mounted style
@@ -404,6 +409,7 @@ export function snapshotRenderScript(): string {
                 fitRoute();
                 camera = readCamera();
                 drawnPitch = camera.pitch;
+                drawnBearing = camera.bearing;
               }
 
               // A candidate camera as fitted, the map left where it was.
@@ -437,6 +443,7 @@ export function snapshotRenderScript(): string {
                   }
                 }
                 drawnPitch = picked.pitch;
+                drawnBearing = picked.bearing;
                 if (picked === camera) {
                   requestAnimationFrame(function() { setTimeout(captureSnapshot, 50); });
                   return;

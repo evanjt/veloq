@@ -78,7 +78,7 @@ describeWithChromium('the chart plots at 2560 by 1440', () => {
 
   const open = async (hash: string, ready: string) => {
     await connect.evaluate(`location.hash = ${JSON.stringify(hash)}`);
-    await connect.until(ready, TIMEOUT_MS);
+    await connect.until(ready);
   };
 
   const expectShaped = (plots: Plot[]) => {
@@ -137,12 +137,12 @@ describeWithChromium('the chart plots at 2560 by 1440', () => {
 
       expect(await connect.evaluate<boolean>(lanesCrosshair)).toBe(false);
       await hover('pointermove', 0.5);
-      await connect.until(lanesCrosshair, TIMEOUT_MS);
+      await connect.until(lanesCrosshair);
       const chartDate = await dateOf('#fitness-page figure.chart:not(.lanes) .readout');
       expect(chartDate).not.toBe('');
       expect(await dateOf('#fitness-page figure.chart.lanes .readout')).toBe(chartDate);
       await hover('pointerout', 0.5);
-      await connect.until(`!(${lanesCrosshair})`, TIMEOUT_MS);
+      await connect.until(`!(${lanesCrosshair})`);
     },
     TIMEOUT_MS
   );

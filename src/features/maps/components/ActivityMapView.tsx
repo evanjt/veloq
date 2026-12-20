@@ -6,6 +6,7 @@
 import React, { useMemo, useState, useRef, useCallback, useEffect, memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View, StatusBar, Image, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FullscreenSurface } from '@/shared/ui/FullscreenSurface';
 
 import { LatLng, placeablePoints } from '@/shared/geo/polyline';
@@ -36,8 +37,13 @@ import {
   pointFeature,
 } from '@/features/maps/lib/coordinates';
 import { HIGHLIGHT_THROTTLE_MS, REGION_SETTLE_DEBOUNCE_MS } from '@/features/maps/lib/mapBudgets';
-import { TRACK_FIT_PADDING, visibleMapInset } from '@/features/maps/lib/activityCamera';
-import { paddedFit, terrainOpeningCamera } from '@/features/maps/lib/cameraPadding';
+import { fitInsetOptions, visibleMapInset } from '@/features/maps/lib/activityCamera';
+import {
+  AUTOMATIC_FIT_MAX_ZOOM,
+  chooseFitInset,
+  paddedFit,
+  terrainOpeningCamera,
+} from '@/features/maps/lib/cameraPadding';
 import { restoredCamera } from '@/features/maps/lib/settledCamera';
 import type { MapSideCover } from '@/features/maps/lib/selectionFrame';
 import { useSettleCamera } from '@/features/maps/hooks/useSettleCamera';
@@ -66,6 +72,7 @@ import { activityKeyRows } from '../lib/activityMapKey';
 import { withContextLayers } from '../lib/contextLayerSpecs';
 import { useDetailLayers } from './DetailMapLayers';
 import { activityMapControlCount, useMapControlColumn } from '../lib/mapControlColumnLayout';
+import { MAP_CONTROL_EDGE, MAP_CONTROL_GAP, MAP_CONTROL_SIZE } from './MapControlButton';
 import { mapTapTarget, type MapTapTarget } from '../lib/mapTapTarget';
 import {
   ACTIVITY_MAP_IMAGES,
@@ -202,6 +209,16 @@ interface ActivityMapViewProps {
     bearing: number;
     pitch: number;
   } | null;
+  /**
+   * The camera 3D opens at when the athlete turns it on by hand over a flat verdict. It
+   * never turns 3D on by itself: only `initial3DCamera` does.
+   */
+  manual3DCamera?: {
+    center: [number, number];
+    zoom: number;
+    bearing: number;
+    pitch: number;
+  } | null;
   /** The initial 3D camera is the athlete's own, and is never turned off a hiding ridge */
   initial3DCameraPinned?: boolean;
   /** Activity streams - required to compute per-point gradient coloring */
@@ -246,6 +263,7 @@ export const ActivityMapView = memo(function ActivityMapView({
   onContextPress,
   onCameraCapture,
   initial3DCamera,
+  manual3DCamera,
   initial3DCameraPinned,
   streams,
 }: ActivityMapViewProps) {
@@ -588,7 +606,8 @@ export const ActivityMapView = memo(function ActivityMapView({
   // and rotate gestures while it is on. A page with no elevation tiles says so and the map lies
   // flat again. A camera the athlete chose is never turned off a ridge that hides the line.
   const terrainOn = is3DMode && hasRoute;
-  const terrainPitch = initial3DCamera?.pitch ?? TERRAIN_3D_CONFIG.defaultPitch;
+  const openingCamera = initial3DCamera ?? manual3DCamera ?? null;
+  const terrainPitch = openingCamera?.pitch ?? TERRAIN_3D_CONFIG.defaultPitch;
   const terrainPinned = !!initial3DCamera && initial3DCameraPinned === true;
   const terrain = useMemo((): MapTerrainSpec | null => {
     if (!terrainOn) return null;
@@ -608,7 +627,11 @@ export const ActivityMapView = memo(function ActivityMapView({
     compassShown,
   });
   // The key sits opposite the control column, at the same height.
-  const { top: keyTop, footprint: controlFootprint } = useMapControlColumn(height, controlCount);
+  const {
+    top: keyTop,
+    footprint: controlFootprint,
+    columns: controlColumns,
+  } = useMapControlColumn(height, controlCount);
   // The track is fitted to what the header, the column and the hero's overlay leave visible.
   const { width: mapWidth } = useWindowDimensions();
   const sideCover = useMemo(
@@ -619,17 +642,42 @@ export const ActivityMapView = memo(function ActivityMapView({
     }),
     [keyTop, coveredLeft, coveredRight, controlFootprint]
   );
+  // The route is fitted into whichever clear rectangle draws it larger: below the controls at full
+  // width, or between the side controls up to the status bar.
+  const statusBarTop = useSafeAreaInsets().top;
+  const fitOptions = useMemo(() => {
+    const rows = controlColumns > 0 ? Math.ceil(controlCount / controlColumns) : 0;
+    const step = MAP_CONTROL_SIZE + MAP_CONTROL_GAP;
+    const headerButton = MAP_CONTROL_EDGE + MAP_CONTROL_SIZE;
+    return fitInsetOptions({
+      width: mapWidth,
+      height,
+      statusBarTop,
+      controlsBottom: rows > 0 ? keyTop + rows * step - MAP_CONTROL_GAP : keyTop,
+      sideLeft: Math.max(headerButton, controlFootprint),
+      sideRight: Math.max(headerButton, controlFootprint),
+      coveredBottom,
+      coveredLeft: sideCover.left,
+      coveredRight,
+    });
+  }, [
+    mapWidth,
+    height,
+    statusBarTop,
+    keyTop,
+    controlColumns,
+    controlCount,
+    controlFootprint,
+    coveredBottom,
+    coveredRight,
+    sideCover.left,
+  ]);
   const fitPadding = useMemo(
     () =>
-      visibleMapInset({
-        width: mapWidth,
-        height,
-        coveredTop: sideCover.top,
-        coveredBottom,
-        coveredLeft: sideCover.left,
-        coveredRight: sideCover.right,
-      }),
-    [mapWidth, height, coveredBottom, sideCover]
+      bounds
+        ? chooseFitInset(fitOptions, { sw: bounds.sw, ne: bounds.ne }, { width: mapWidth, height })
+        : fitOptions[0],
+    [bounds, fitOptions, mapWidth, height]
   );
 
   // A sheet settle moves whichever surface is showing to the new frame.
@@ -639,25 +687,30 @@ export const ActivityMapView = memo(function ActivityMapView({
   }, [markAthleteMoved]);
   // The card's snapshot is drawn in the part the sheet leaves, where the surface will put the track.
   const posterFrame = useMemo(
-    () => ({
-      top: Math.max(0, fitPadding.top - TRACK_FIT_PADDING),
-      right: Math.max(0, fitPadding.right - TRACK_FIT_PADDING),
-      bottom: Math.max(0, fitPadding.bottom - TRACK_FIT_PADDING),
-      left: Math.max(0, fitPadding.left - TRACK_FIT_PADDING),
-    }),
-    [fitPadding]
+    () =>
+      visibleMapInset({
+        width: mapWidth,
+        height,
+        coveredTop: sideCover.top,
+        coveredBottom,
+        coveredLeft: sideCover.left,
+        coveredRight: sideCover.right,
+        margin: 0,
+      }),
+    [mapWidth, height, coveredBottom, sideCover]
   );
 
   // The camera the page opens with, and the one a remount opens with after fullscreen: the
   // athlete's or the smart 3D camera in 3D, else where the surface was left, else the track fitted.
   const terrainCamera = useMemo((): MapCameraSpec | null => {
-    if (!bounds || !initial3DCamera) return null;
-    return terrainOpeningCamera(initial3DCamera, fitPadding, {
-      bounds: { sw: bounds.sw, ne: bounds.ne },
-      width: mapWidth,
-      height,
-    });
-  }, [bounds, initial3DCamera, fitPadding, mapWidth, height]);
+    if (!bounds || !openingCamera) return null;
+    return terrainOpeningCamera(
+      openingCamera,
+      fitPadding,
+      { bounds: { sw: bounds.sw, ne: bounds.ne }, width: mapWidth, height },
+      terrainPinned
+    );
+  }, [bounds, openingCamera, terrainPinned, fitPadding, mapWidth, height]);
   const initialCamera = useMemo((): MapCameraSpec => {
     // With no track the view draws its placeholder and no surface.
     if (!bounds) return { center: [0, 0], zoom: 2 };
@@ -668,7 +721,7 @@ export const ActivityMapView = memo(function ActivityMapView({
       });
     }
     if (terrainOn && terrainCamera) return terrainCamera;
-    return paddedFit({ sw: bounds.sw, ne: bounds.ne }, fitPadding);
+    return paddedFit({ sw: bounds.sw, ne: bounds.ne }, fitPadding, AUTOMATIC_FIT_MAX_ZOOM);
   }, [bounds, camera2DOnHide, terrainOn, terrainCamera, fitPadding]);
 
   // Turning 3D on over a surface that is already up flies to the angle that was kept, as the

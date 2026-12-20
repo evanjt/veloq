@@ -15,8 +15,8 @@ struct SleepInterval {
   let utcOffsetSecs: Int
 }
 
-/// The vitals Apple Health holds: resting heart rate, SDNN, body mass and the
-/// asleep stages of sleep. The wellness types are asked for in a sheet of
+/// The vitals Apple Health holds: resting heart rate, SDNN, body mass, the
+/// asleep stages of sleep and the day's step count. The wellness types are asked for in a sheet of
 /// their own, only when the athlete turns wellness on for the source.
 final class HealthWellnessReader {
   private let store: HKHealthStore
@@ -29,9 +29,10 @@ final class HealthWellnessReader {
   static let heartRateVariability = HKQuantityType(.heartRateVariabilitySDNN)
   static let bodyMass = HKQuantityType(.bodyMass)
   static let sleep = HKCategoryType(.sleepAnalysis)
+  static let stepCount = HKQuantityType(.stepCount)
 
   static var readTypes: Set<HKObjectType> {
-    [restingHeartRate, heartRateVariability, bodyMass, sleep]
+    [restingHeartRate, heartRateVariability, bodyMass, sleep, stepCount]
   }
 
   /// The sleep values that count as asleep. In bed and awake are not.
@@ -68,7 +69,7 @@ final class HealthWellnessReader {
   /// not cut; the caller drops what falls before the day.
   func read(
     sinceDate: String?,
-    _ done: @escaping (Result<(resting: [WellnessReading], sdnn: [WellnessReading], mass: [WellnessReading], sleep: [SleepInterval]), Error>) -> Void
+    _ done: @escaping (Result<(resting: [WellnessReading], sdnn: [WellnessReading], mass: [WellnessReading], sleep: [SleepInterval], steps: [WellnessReading]), Error>) -> Void
   ) {
     let start = Self.start(of: sinceDate)
     let predicate = start.map { HKQuery.predicateForSamples(withStart: $0, end: nil, options: []) }
@@ -79,6 +80,7 @@ final class HealthWellnessReader {
     var sdnn: [WellnessReading] = []
     var mass: [WellnessReading] = []
     var sleep: [SleepInterval] = []
+    var steps: [WellnessReading] = []
 
     func quantity(
       _ type: HKQuantityType, _ unit: HKUnit, _ into: @escaping ([WellnessReading]) -> Void
@@ -107,6 +109,17 @@ final class HealthWellnessReader {
     quantity(Self.bodyMass, .gramUnit(with: .kilo)) { mass = $0 }
 
     group.enter()
+    dailySteps(from: start) { result in
+      lock.lock()
+      switch result {
+      case let .success(found): steps = found
+      case let .failure(error): failure = failure ?? error
+      }
+      lock.unlock()
+      group.leave()
+    }
+
+    group.enter()
     samples(of: Self.sleep, predicate) { result in
       lock.lock()
       switch result {
@@ -128,8 +141,42 @@ final class HealthWellnessReader {
 
     group.notify(queue: .global(qos: .utility)) {
       if let failure { return done(.failure(failure)) }
-      done(.success((resting, sdnn, mass, sleep)))
+      done(.success((resting, sdnn, mass, sleep, steps)))
     }
+  }
+
+  /// One reading per local day, the day's step total. The store's own sum
+  /// counts steps two sources recorded once, which adding samples would not.
+  private func dailySteps(
+    from start: Date?,
+    _ done: @escaping (Result<[WellnessReading], Error>) -> Void
+  ) {
+    let calendar = Calendar.current
+    let anchor = calendar.startOfDay(for: start ?? Date(timeIntervalSince1970: 0))
+    let query = HKStatisticsCollectionQuery(
+      quantityType: Self.stepCount,
+      quantitySamplePredicate: nil,
+      options: .cumulativeSum,
+      anchorDate: anchor,
+      intervalComponents: DateComponents(day: 1)
+    )
+    query.initialResultsHandler = { _, collection, error in
+      if let error { return done(.failure(error)) }
+      var found: [WellnessReading] = []
+      collection?.enumerateStatistics(from: anchor, to: Date()) { stats, _ in
+        guard let sum = stats.sumQuantity() else { return }
+        let noon = stats.startDate.addingTimeInterval(12 * 3600)
+        found.append(
+          WellnessReading(
+            unix: noon.timeIntervalSince1970,
+            value: sum.doubleValue(for: .count()),
+            utcOffsetSecs: calendar.timeZone.secondsFromGMT(for: noon)
+          )
+        )
+      }
+      done(.success(found))
+    }
+    store.execute(query)
   }
 
   private func samples(

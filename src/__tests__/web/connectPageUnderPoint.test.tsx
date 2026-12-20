@@ -196,6 +196,7 @@ const MAP_SCREEN: Methods['map.screen']['result'] = {
     sections: null,
     emptyReason: null,
     unmapped: { withoutGps: 0, downloading: 0 },
+    heatmapToken: null,
   },
   routeGeneration: 1,
   sectionStamp: 1,

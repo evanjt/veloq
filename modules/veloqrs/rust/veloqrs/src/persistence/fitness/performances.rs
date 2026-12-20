@@ -118,6 +118,9 @@ pub(crate) mod laps {
         /// timed between both.
         pub projected_m: Option<f64>,
         pub excluded: bool,
+        /// Climb rate over the traversal in metres per hour, set by [`portions`]
+        /// for a section's portion and `None` for a route's.
+        pub climb_rate: Option<f64>,
         /// Outside a route's distance band; false for a section's portion.
         pub outside_distance_band: bool,
         /// A route attempt's match; `None` for a section's portion.
@@ -189,6 +192,7 @@ pub(crate) mod laps {
                     coverage: row.get(9)?,
                     projected_m: row.get(11)?,
                     excluded: row.get::<_, i64>(10)? != 0,
+                    climb_rate: None,
                     outside_distance_band: false,
                     match_percentage: None,
                 })
@@ -215,7 +219,7 @@ pub(crate) mod laps {
                         sa.coverage, sa.excluded, sa.projected_m";
         let excluded = rows.clause();
         let activity_sport = crate::persistence::records::activity_sport_sql();
-        match sport_type_filter {
+        let mut portions = match sport_type_filter {
             Some(sport) => read(
                 &format!(
                     "SELECT {COLUMNS}
@@ -236,6 +240,36 @@ pub(crate) mod laps {
                 ),
                 &[&section_id],
             ),
+        };
+        fill_climb_rates(conn, section_id, &mut portions);
+        portions
+    }
+
+    /// Sets each timed portion's climb rate, reading each activity's track
+    /// and clock once. A lift, and a portion of an activity with no recorded
+    /// elevation, keeps `None`.
+    fn fill_climb_rates(conn: &Connection, section_id: &str, portions: &mut [Portion]) {
+        use crate::persistence::sections::lap_climb;
+        if portions.iter().all(|p| p.lap_time.is_none()) || lap_climb::is_lift(conn, section_id) {
+            return;
+        }
+        let mut series: std::collections::HashMap<String, Option<lap_climb::ClimbSeries>> =
+            std::collections::HashMap::new();
+        for portion in portions.iter_mut() {
+            let Some(lap_time) = portion.lap_time.filter(|t| *t > 0.0) else {
+                continue;
+            };
+            let found = series
+                .entry(portion.activity_id.clone())
+                .or_insert_with(|| lap_climb::series_of(conn, &portion.activity_id));
+            portion.climb_rate = found.as_ref().and_then(|s| {
+                s.rate(
+                    portion.start_index,
+                    portion.end_index,
+                    lap_time,
+                    crate::persistence::sections::lap_timing::is_estimated(portion.projected_m),
+                )
+            });
         }
     }
 
@@ -396,6 +430,10 @@ pub(crate) mod laps {
                             estimated: crate::persistence::sections::lap_timing::is_estimated(
                                 portion.projected_m,
                             ),
+                            vam_m_per_h: portion.climb_rate,
+                            vertical_w_per_kg: portion
+                                .climb_rate
+                                .map(crate::metrics::vertical_power::watts_per_kg_of_vam),
                         })
                     })
                     .collect();
@@ -486,6 +524,8 @@ pub(crate) mod laps {
                 match_percentage: None,
                 is_record: false,
                 estimated: false,
+                vam_m_per_h: None,
+                vertical_w_per_kg: None,
             };
             match by_activity
                 .iter_mut()
@@ -939,7 +979,7 @@ impl PersistentEngine {
             }
         };
         let mut populated = 0u32;
-        let mut timer = super::super::sections::lap_timing::PassTimer::new(
+        let mut timer = crate::persistence::sections::lap_timing::PassTimer::new(
             self,
             null_portions.iter().map(|p| p.0.as_str()),
         );
@@ -949,7 +989,7 @@ impl PersistentEngine {
                 times,
                 section_id,
                 activity_id,
-                &super::super::sections::lap_timing::PassSpan {
+                &crate::persistence::sections::lap_timing::PassSpan {
                     direction,
                     start_index: *start_idx,
                     end_index: *end_idx,
@@ -1467,6 +1507,7 @@ pub(crate) fn route_attempts(
             coverage: Some(1.0),
             projected_m: None,
             excluded: rows == laps::Rows::Excluded,
+            climb_rate: None,
             outside_distance_band: p.outside_distance_band,
             match_percentage: p.match_percentage,
         })

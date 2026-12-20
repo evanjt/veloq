@@ -69,6 +69,7 @@ import {
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { goBack } from '@/shared/app/navigation';
 import { confirmAction, inform } from '@/shared/ui/dialog';
+import { NO_ROUTE_FILTERS } from '@/features/routes/lib/routesScreenQuery';
 
 /**
  * The most routes one read returns. The preview judges every route against the
@@ -118,7 +119,9 @@ function readRoutes(): RoutesRead {
         recentRecordMinOutings: 0,
         onlyWellnessLinks: false,
         markWellnessLinks: false,
+        trendFilter: 0,
       },
+      routeFilters: NO_ROUTE_FILTERS,
       userLat: Number.NaN,
       userLng: Number.NaN,
     })

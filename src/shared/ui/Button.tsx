@@ -417,6 +417,11 @@ export interface ToggleButtonProps {
    * segmented bar that has to read as a live control rather than a row of quiet filters.
    */
   strongLabel?: boolean;
+  /**
+   * The chip opens and closes content in place: a disclosure chevron follows the label and the
+   * state is reported as expanded or collapsed.
+   */
+  expanded?: boolean;
   /** What a tap does, when the label alone does not say it. Defaults to the label. */
   accessibilityLabel?: string;
   style?: StyleProp<ViewStyle>;
@@ -452,6 +457,7 @@ export function ToggleButton({
   count,
   outlined = false,
   strongLabel = false,
+  expanded,
   accessibilityLabel,
   style,
   testID,
@@ -475,7 +481,7 @@ export function ToggleButton({
     ? onPress
       ? { checked: lineKey.drawn, disabled }
       : { disabled }
-    : { selected, disabled };
+    : { selected, disabled, ...(expanded !== undefined && { expanded }) };
 
   return (
     <PressTarget
@@ -564,6 +570,9 @@ export function ToggleButton({
             </Text>
           )}
         </FitText>
+        {expanded !== undefined ? (
+          <DisclosureChevron expanded={expanded} size={GLYPH_SIZE[size]} color={labelInk} />
+        ) : null}
       </Stack>
     </PressTarget>
   );

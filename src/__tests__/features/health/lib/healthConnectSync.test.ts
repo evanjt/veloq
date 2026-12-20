@@ -381,6 +381,12 @@ const RECORDS: Record<string, unknown[]> = {
   ],
   RestingHeartRate: [{ time: at('11T06:00'), zoneOffset: UTC, beatsPerMinute: 48 }],
   Weight: [{ time: at('10T07:00'), zoneOffset: UTC, weight: { inKilograms: 70.5 } }],
+  // Two intervals of one day; a third on the next.
+  Steps: [
+    { startTime: at('10T08:00'), endTime: at('10T09:00'), startZoneOffset: UTC, count: 3000 },
+    { startTime: at('10T17:00'), endTime: at('10T18:00'), startZoneOffset: UTC, count: 4500 },
+    { startTime: at('11T08:00'), endTime: at('11T09:00'), startZoneOffset: UTC, count: 1200 },
+  ],
 };
 
 function wellnessFixture(granted = Object.keys(RECORDS), since: string | null = null) {
@@ -418,8 +424,9 @@ describe('syncHealthConnectWellness', () => {
           hrvMethod: 'rmssd',
           weight: 70.5,
           sleepSecs: 7 * 3600,
+          steps: 7500,
         },
-        { date: '2026-03-11', restingHr: 48, sleepSecs: 7 * 3600 },
+        { date: '2026-03-11', restingHr: 48, sleepSecs: 7 * 3600, steps: 1200 },
       ],
     ]);
     expect(f.cursor()).toBe('2026-03-12');

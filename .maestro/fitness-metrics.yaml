@@ -1,7 +1,7 @@
 # Fitness Metrics Tests
 # The fitness page: CTL/ATL values, the time range selector across its ranges
-# with no NaN or undefined values, the form zone and activity dots charts, and
-# the wellness trends chart.
+# with no NaN or undefined values, the day grid under it, the form zone chart,
+# and the wellness trends chart.
 
 appId: ${APP_ID}
 tags:
@@ -85,12 +85,11 @@ tags:
     id: "fitness-form-zone-chart"
     optional: true
 
-# Verify activity dots chart rendered
+# Verify the day grid stays pinned under the period
 - assertVisible:
-    id: "fitness-activity-dots"
-    optional: true
+    id: "fitness-range-grid"
 
-- takeScreenshot: "screenshots/fitness-form-zone-and-dots"
+- takeScreenshot: "screenshots/fitness-form-zone-and-day-grid"
 
 # Scroll to the wellness trends chart
 - scrollUntilVisible:

@@ -78,6 +78,7 @@ const DENSE_SURFACES = [
   'src/shared/ui/ChangeChip.tsx',
   'src/features/settings/components/AccountInitials.tsx',
   'src/shared/ui/SegmentedSwitch.tsx',
+  'src/shared/ui/SportIconRow.tsx',
 ];
 
 jest.mock('expo-haptics', () => ({

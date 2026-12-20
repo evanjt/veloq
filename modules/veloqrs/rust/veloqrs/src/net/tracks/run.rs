@@ -1034,6 +1034,9 @@ fn start_fetch_and_store_run_ending(
                         .collect(),
                 );
                 engine.start_tile_pass();
+                // The tracks brought their rides' curves with them, so the
+                // daily eFTP and pace history are fitted from them now.
+                crate::persistence::fitness::curves_local::fold_stored(&engine.db);
             });
             crate::persistence::new_ground::start_pass();
         }
@@ -1138,7 +1141,7 @@ pub(crate) fn take_fetch_run_result(run: u64) -> Option<FetchAndStoreResult> {
 pub(crate) fn fetch_and_index_activity(
     activity_id: String,
     sport_type: String,
-) -> Result<crate::FfiIndexActivitySummary, crate::VeloqError> {
+) -> Result<Option<crate::FfiIndexActivitySummary>, crate::VeloqError> {
     fetch_and_index_activity_for(
         crate::persistence::engine_install(),
         &activity_id,
@@ -1148,11 +1151,15 @@ pub(crate) fn fetch_and_index_activity(
 
 /// [`fetch_and_index_activity`] against the library a caller started in: a
 /// store or index after the install has moved is refused.
+///
+/// `Ok(None)` is a ride with no usable track, one recorded without GPS, which
+/// has nothing to store or index. Only a failed fetch or a failed store is an
+/// error.
 pub(crate) fn fetch_and_index_activity_for(
     install: u64,
     activity_id: &str,
     sport_type: String,
-) -> Result<crate::FfiIndexActivitySummary, crate::VeloqError> {
+) -> Result<Option<crate::FfiIndexActivitySummary>, crate::VeloqError> {
     init_logging();
     let started = Instant::now();
     let activity_id = activity_id.to_string();
@@ -1194,15 +1201,15 @@ pub(crate) fn fetch_and_index_activity_for(
         return Err(crate::VeloqError::NotInitialized);
     }
 
-    // Every refusal is the same answer to the caller, there is no track to
-    // index, and the message is which of the four it was.
-    let coords = usable_track(&result).map_err(|refusal| crate::VeloqError::NotFound {
-        msg: match refusal {
-            TrackRefusal::Fetch(e) => e,
-            TrackRefusal::NoTrack => "no track".to_string(),
-            TrackRefusal::TooShort => "track too short".to_string(),
-        },
-    })?;
+    let coords = match usable_track(&result) {
+        Ok(coords) => coords,
+        Err(TrackRefusal::Fetch(e)) => {
+            return Err(crate::VeloqError::NotFound { msg: e });
+        }
+        // A ride with no usable track has nothing to index. The caller reads
+        // what it has without one, as the Android path does.
+        Err(TrackRefusal::NoTrack | TrackRefusal::TooShort) => return Ok(None),
+    };
 
     let point_count = coords.len();
     let (stored, _attached, _install) = store_track(
@@ -1233,7 +1240,7 @@ pub(crate) fn fetch_and_index_activity_for(
         point_count,
         crate::elapsed_ms(started)
     );
-    Ok(crate::FfiIndexActivitySummary::from(summary))
+    Ok(Some(crate::FfiIndexActivitySummary::from(summary)))
 }
 
 /// Index one stored track against the catalogue, in the library a caller

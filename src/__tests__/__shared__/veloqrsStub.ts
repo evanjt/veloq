@@ -46,6 +46,20 @@ export enum FfiUploadOutcome {
   NotStarted = 9,
 }
 
+/** `PrSource` as generated, held to the source by the same test. */
+export enum PrSource {
+  Both = 1,
+  Sections = 2,
+  Routes = 3,
+}
+
+/** `Preset` as generated: the engine's named sets of notification switches. */
+export enum Preset {
+  Everything,
+  BigNewsOnly,
+  Custom,
+}
+
 /** `FfiSwapState` as generated, held to the source by the same test. */
 export enum FfiSwapState {
   Hidden = 1,
@@ -198,6 +212,15 @@ export enum FfiAvailability {
   Absent = 2,
 }
 
+/** `FfiStart` as generated. */
+export enum FfiStart {
+  Intervals = 0,
+  Garmin = 1,
+  Both = 2,
+  Files = 3,
+  PlatformStore = 4,
+}
+
 /** `FfiSkylineBasis` as generated, held to the source by the same test. */
 export enum FfiSkylineBasis {
   Power = 1,
@@ -287,6 +310,25 @@ export enum FfiSportFamily {
   Foot = 4,
   Strength = 5,
   Other = 6,
+}
+
+/** `FfiFeedFigure` as generated, the stored figures a feed filter bounds. */
+export enum FfiFeedFigure {
+  Climb = 0,
+  Load = 1,
+  AverageHeartRate = 2,
+  MaxHeartRate = 3,
+  AveragePower = 4,
+  NormalisedPower = 5,
+  Intensity = 6,
+  AverageSpeed = 7,
+  Cadence = 8,
+  Calories = 9,
+  Temperature = 10,
+  ElapsedTime = 11,
+  Effort = 12,
+  Feel = 13,
+  ClimbPerKm = 14,
 }
 
 /** `FfiIntervalKind` as generated, what intervals.icu calls a lap. */
@@ -935,8 +977,51 @@ export const fetchCalls = {
 /** The engine's pounds per kilogram, for the three weight conversions of the client. */
 const POUNDS_PER_KILOGRAM = 2.204622621848776;
 
+/** One start's answer: the kinds it supplies, and when it alerts. */
+function startSet(supplied: FfiDataKind[], notify: FfiNotifyTiming) {
+  return {
+    rows: Object.values(FfiDataKind)
+      .filter((kind): kind is FfiDataKind => typeof kind === 'number')
+      .map((kind) => ({
+        kind,
+        availability: supplied.includes(kind) ? FfiAvailability.Supplied : FfiAvailability.Absent,
+      })),
+    notify,
+  };
+}
+
+const INTERVALS_KINDS = [
+  FfiDataKind.Activities,
+  FfiDataKind.Wellness,
+  FfiDataKind.Calendar,
+  FfiDataKind.WriteBack,
+  FfiDataKind.SelfReport,
+  FfiDataKind.ActivityExtras,
+];
+
+/** What the engine's start comparison answers, in the order it answers it. */
+export function compareStartsAnswer(platformStore: FfiSourceKind | undefined) {
+  const starts = [
+    { start: FfiStart.Intervals, set: startSet(INTERVALS_KINDS, FfiNotifyTiming.Push) },
+    {
+      start: FfiStart.Garmin,
+      set: startSet([FfiDataKind.Activities, FfiDataKind.Wellness], FfiNotifyTiming.OnOpen),
+    },
+    { start: FfiStart.Both, set: startSet(INTERVALS_KINDS, FfiNotifyTiming.Push) },
+    { start: FfiStart.Files, set: startSet([FfiDataKind.Activities], FfiNotifyTiming.None) },
+  ];
+  if (platformStore !== undefined) {
+    starts.push({
+      start: FfiStart.PlatformStore,
+      set: startSet([FfiDataKind.Activities, FfiDataKind.Wellness], FfiNotifyTiming.None),
+    });
+  }
+  return starts;
+}
+
 export const engine = {
   ready: false,
+  compareStarts: (platformStore: FfiSourceKind | undefined) => compareStartsAnswer(platformStore),
   weightInDisplayUnit: (kg: number, isMetric: boolean): number =>
     isMetric ? kg : kg * POUNDS_PER_KILOGRAM,
   weightToKilograms: (entered: number, isMetric: boolean): number =>
@@ -981,7 +1066,6 @@ export const settings = {
   hrZoneFor: jest.fn(),
   getBackupScreenData: jest.fn(),
   getCacheScreenData: jest.fn(),
-  getBackgroundJobsData: jest.fn(),
   getJobsListData: jest.fn(),
   jobCommand: jest.fn(),
   getJobDetailData: jest.fn(),
@@ -1000,6 +1084,41 @@ export const settings = {
   getSummaryCardChoice: jest.fn(() => null),
   getSummaryCardSupportingMax: jest.fn(() => 4),
   setSummaryCardChoice: jest.fn(),
+  getNotificationPreferences: jest.fn(() => null),
+  setNotificationPreferences: jest.fn(() => null),
+  applyNotificationPreset: jest.fn(() => null),
+  notificationTypes: jest.fn(() => [
+    {
+      id: 'sectionPr',
+      labelKey: 'notifications.settings.sectionPr',
+      descriptionKey: 'notifications.settings.sectionPrDescription',
+      defaultOn: true,
+    },
+    {
+      id: 'fasterThanUsual',
+      labelKey: 'notifications.settings.fasterThanUsual',
+      descriptionKey: 'notifications.settings.fasterThanUsualDescription',
+      defaultOn: true,
+    },
+    {
+      id: 'fitnessMilestone',
+      labelKey: 'notifications.settings.fitnessMilestone',
+      descriptionKey: 'notifications.settings.fitnessMilestoneDescription',
+      defaultOn: true,
+    },
+    {
+      id: 'slowerThanUsual',
+      labelKey: 'notifications.settings.slowerThanUsual',
+      descriptionKey: 'notifications.settings.slowerThanUsualDescription',
+      defaultOn: true,
+    },
+    {
+      id: 'strengthSession',
+      labelKey: 'notifications.settings.strengthSession',
+      descriptionKey: 'notifications.settings.strengthSessionDescription',
+      defaultOn: true,
+    },
+  ]),
   setNotificationTemplates: jest.fn(),
   deleteSetting: jest.fn(),
   getRecordScreenData: jest.fn(() => undefined),
@@ -1011,7 +1130,7 @@ export const settings = {
   getLibraryState: jest.fn(() => undefined),
   beginSourceRead: jest.fn(),
   getWellnessSource: jest.fn(() => undefined),
-  wellnessConnectors: jest.fn(() => ({ order: [] })),
+  wellnessConnectors: jest.fn(() => ({ order: [], intervalsPullsGarmin: false })),
   setWellnessConnectors: jest.fn(async () => undefined),
   addLibrarySource: jest.fn(() => FfiSourceAdd.Unchanged.new()),
   stampSource: jest.fn(),
@@ -1431,6 +1550,8 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiCallKind,
     FfiUploadOutcome,
     FfiSwapState,
+    PrSource,
+    Preset,
     FfiSourceAdd,
     FfiSourceKind,
     FfiHealthSessionOutcome_Tags,
@@ -1440,6 +1561,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiDataKind,
     FfiAvailability,
     FfiNotifyTiming,
+    FfiStart,
     FfiSourceRun,
     FfiProviderState,
     FfiProviderState_Tags,
@@ -1456,6 +1578,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     RecordScope,
     FfiGroupSort,
     FfiSportFamily,
+    FfiFeedFigure,
     FfiIntervalKind,
     MapDistanceBand,
     EfficiencyDirection,

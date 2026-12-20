@@ -156,6 +156,34 @@ export async function setSetting(key: string, value: string): Promise<boolean> {
 }
 
 /**
+ * Write a setting through an engine command that settles the value and stores
+ * it, then mirror what was stored to AsyncStorage, as `setSetting` does, for a
+ * start with no engine. `store` answers the stored value as the row holds it,
+ * or null when no engine is open yet, and then the value as given is mirrored.
+ *
+ * Resolves false when the engine refused the write. The AsyncStorage copy is
+ * then left as it was, so both sides still hold the earlier value.
+ */
+export async function setSettingThroughEngine(
+  key: string,
+  value: string,
+  store: () => string | null
+): Promise<boolean> {
+  const removedBefore = removals.get(key) ?? 0;
+  // A plain write queued for this tick would otherwise land over this one.
+  pending.delete(key);
+  let stored: string | null;
+  try {
+    stored = store();
+  } catch {
+    reportRefusal();
+    return false;
+  }
+  if ((removals.get(key) ?? 0) === removedBefore) await AsyncStorage.setItem(key, stored ?? value);
+  return true;
+}
+
+/**
  * Commit whatever this tick has queued. Resolves false when the engine refused the batch and still holds the
  * earlier values.
  */

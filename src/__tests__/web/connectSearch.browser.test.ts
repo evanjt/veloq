@@ -63,7 +63,7 @@ const ADDRESSES: Record<PageKey, string> = {
 
 const press = (init: string, target = 'document.body') =>
   `${target}.dispatchEvent(new KeyboardEvent('keydown', { ${init}, bubbles: true }))`;
-const PALETTE_OPEN = `document.querySelector('[data-kit=dialog-backdrop] #palette-input') !== null`;
+const PALETTE_OPEN = `document.querySelector('.mantine-Modal-content #palette-input') !== null`;
 const closePalette = `document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`;
 
 const chromium = findChromium();
@@ -131,17 +131,20 @@ describeWithChromium('the connect page search in a headless Chromium', () => {
   );
 
   it(
-    'sits at the right of the bar beside the link chip, 280 to 360 px wide',
+    'sits at the right of the bar beside the link chip, 17.5 to 22.5 rem wide',
     async () => {
-      const box = await connect.evaluate<{ width: number; gap: number }>(`(() => {
+      const box = await connect.evaluate<{ width: number; gap: number; chip: number }>(`(() => {
+        const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
         const search = document.querySelector('#topbar-search').getBoundingClientRect();
         const chip = document.querySelector('#topbar .connection').getBoundingClientRect();
-        return { width: search.width, gap: chip.left - search.right };
+        const next = document.querySelector('#topbar-search').nextElementSibling.getBoundingClientRect();
+        return { width: search.width / rem, gap: next.left - search.right, chip: chip.left - search.right };
       })()`);
-      expect(box.width).toBeGreaterThanOrEqual(280);
-      expect(box.width).toBeLessThanOrEqual(360);
+      expect(box.width).toBeGreaterThanOrEqual(17.5);
+      expect(box.width).toBeLessThanOrEqual(22.5);
       expect(box.gap).toBeGreaterThanOrEqual(0);
       expect(box.gap).toBeLessThanOrEqual(16);
+      expect(box.chip).toBeGreaterThanOrEqual(0);
     },
     TIMEOUT_MS
   );
@@ -175,12 +178,15 @@ describeWithChromium('the connect page search in a headless Chromium', () => {
     'opens the keyboard help as a dialog that names every page digit and chord',
     async () => {
       await connect.evaluate(press(`key: '?'`));
-      await connect.until(`document.querySelector('[data-kit=dialog] #keys') !== null`);
-      expect(
-        await connect.evaluate(
-          `[...document.querySelectorAll('#keys-pages .key-row')].map((row) => row.textContent)`
-        )
-      ).toHaveLength(10);
+      await connect.until(`document.querySelector('.mantine-Modal-content #keys') !== null`);
+      const sheet = await connect.evaluate<{ rows: string[]; pages: number }>(`({
+        rows: [...document.querySelectorAll('#keys-pages .key-row')].map((row) => row.textContent),
+        pages: document.querySelectorAll('#rail ul li').length,
+      })`);
+      expect(sheet.pages).toBeGreaterThan(10);
+      expect(sheet.rows).toHaveLength(sheet.pages);
+      expect(sheet.rows.slice(0, 10).map((row) => row[0])).toEqual('1234567890'.split(''));
+      sheet.rows.slice(10).forEach((row) => expect(row).toMatch(/^[^0-9]/));
     },
     TIMEOUT_MS
   );
@@ -196,7 +202,7 @@ describeWithChromium('the connect page search in a headless Chromium', () => {
       await new Promise((done) => setTimeout(done, 300));
       expect(await connect.evaluate(PALETTE_OPEN)).toBe(false);
       expect(
-        await connect.evaluate(`document.querySelector('[data-kit=dialog] #keys') !== null`)
+        await connect.evaluate(`document.querySelector('.mantine-Modal-content #keys') !== null`)
       ).toBe(false);
       await connect.evaluate(press(`key: 'k', ctrlKey: true`));
       await connect.until(PALETTE_OPEN);

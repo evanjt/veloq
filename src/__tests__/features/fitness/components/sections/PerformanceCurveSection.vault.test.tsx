@@ -127,8 +127,6 @@ function Card() {
       timeRange="1m"
       wellness={DAYS}
       wellnessCoverage={RangeCoverage.Loaded}
-      loadDots={[]}
-      dailyLoads={[]}
       eftpChanges={[]}
       selectedDate={null}
       sharedSelectedIdx={shared}

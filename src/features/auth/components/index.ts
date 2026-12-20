@@ -2,4 +2,5 @@ export { LanguagePicker } from './LanguagePicker';
 export { OAuthLoginForm } from './OAuthLoginForm';
 export { ApiKeyLoginForm } from './ApiKeyLoginForm';
 export { SessionExpiredNotice } from './SessionExpiredNotice';
-export { GarminLoginForm } from './GarminLoginForm';
+export { GarminKeySheet } from './GarminKeySheet';
+export { GarminSetupHost } from './GarminSetupHost';

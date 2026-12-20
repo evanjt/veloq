@@ -43,6 +43,8 @@ export interface Script {
   delayMs?: number;
   /** Methods the phone takes and never answers, so the page waits on them where it stands. */
   silent?: string[];
+  /** Methods the phone refuses the first time they are asked and answers after that. */
+  refuseFirst?: string[];
   /** The protocol the phone's hello names; the page's newest when absent. */
   protocol?: number;
   /** The rows the browser's own `getStats()` report holds for the open connection. */
@@ -471,7 +473,7 @@ export function instrument(script: Script): string {
   var script = ${JSON.stringify(served)};
   var framed = ${framed};
   var inviteRoom = ${JSON.stringify(INVITE_ROOM)};
-  var fake = window.__fake = { sockets: [], peers: [], statuses: [], violations: [], statusPolls: 0 };
+  var fake = window.__fake = { sockets: [], peers: [], statuses: [], violations: [], statusPolls: 0, refused: {} };
 
   var getRandomValues = crypto.getRandomValues.bind(crypto);
   crypto.getRandomValues = function(bytes) {
@@ -519,10 +521,13 @@ export function instrument(script: Script): string {
     var ask = JSON.parse(text);
     this.sent.push(ask);
     if ((script.silent || []).indexOf(ask.method) !== -1) return;
+    var refuse = (script.refuseFirst || []).indexOf(ask.method) !== -1 && !fake.refused[ask.method];
+    if (refuse) fake.refused[ask.method] = true;
     var channel = this;
     setTimeout(function() {
       var answer;
-      if (ask.method === 'pair.prove') answer = { result: { phoneProof: script.phoneProof, phone: script.invite && script.invite.fingerprint } };
+      if (refuse) answer = { error: 'refused ' + ask.method };
+      else if (ask.method === 'pair.prove') answer = { result: { phoneProof: script.phoneProof, phone: script.invite && script.invite.fingerprint } };
       else if (ask.method === 'pair.status') answer = { result: ++fake.statusPolls < 2 ? 'waiting' : 'confirmed' };
       else if (ask.method === 'heatmap.tile') {
         var key = ask.params.z + '/' + ask.params.x + '/' + ask.params.y;
@@ -603,6 +608,9 @@ export function instrument(script: Script): string {
     var socket = this;
     var room = url.slice(url.lastIndexOf('/') + 1);
     var phone = room === inviteRoom ? script.invite : script.linked;
+    // A test that changes the phone behind a kept link, across a reload, names its fingerprint here.
+    var swapped = room === inviteRoom ? null : window.localStorage.getItem('__fakeLinkedFingerprint');
+    if (swapped && phone) phone = { fingerprint: swapped };
     this.phone = phone;
     if (phone) setTimeout(function() { socket.receive({ type: 'peer' }); }, 0);
   }

@@ -205,7 +205,7 @@ export const DEFAULT_FITNESS_BLOCKS = [
   'season',
   'performance',
   'trends',
-].map((id) => ({ id, shown: true, anchor: id === 'chart' }));
+].map((id) => ({ id, shown: true, anchor: id === 'chart', sportFamilies: [] }));
 
 /** The parts the calendar cards do not paint, with nothing in them. */
 export const NO_FITNESS_PARTS = {

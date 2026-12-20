@@ -14,6 +14,18 @@ export type StatStream = 'power' | 'heartrate' | 'speed' | 'pace' | 'cadence';
 type StatKind =
   'load' | 'newGround' | 'speed' | 'heartrate' | 'cadence' | 'energy' | 'conditions' | 'power';
 
+/** One labelled figure on the stat sheet. */
+export interface StatRow {
+  label: string;
+  value: string;
+  /**
+   * The figure is missing because only intervals.icu supplies it. The row is
+   * pressable while the library is not connected to intervals.icu, and the press
+   * opens what intervals.icu would add.
+   */
+  needsIntervals?: true | undefined;
+}
+
 export interface StatDetail {
   kind?: StatKind | undefined;
   title: string;
@@ -27,9 +39,9 @@ export interface StatDetail {
    */
   stream?: StatStream | undefined;
   context?: string | undefined;
-  details?: { label: string; value: string }[] | undefined;
+  details?: StatRow[] | undefined;
   /** Rows under a labelled header each; a stat draws these or its flat `details`. */
-  groups?: { title: string; rows: { label: string; value: string }[] }[] | undefined;
+  groups?: { title: string; rows: StatRow[] }[] | undefined;
   explanation?: string | undefined;
   /** Who worked the number out, when Veloq did and the source did not. */
   provenance?: string | undefined;

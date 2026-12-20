@@ -992,6 +992,7 @@ mod tests {
             let next = Recorder::new();
             set_observer(Some(next.clone()));
             notify(Announcement::SyncSettled);
+            next.wait_for("sync_settled", 1);
             let heard_next = next.events();
             set_observer(None);
             flush();

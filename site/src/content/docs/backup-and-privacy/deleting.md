@@ -16,6 +16,8 @@ claims:
 
 There are two ways out, and they are not close to each other.
 
+{{gallery library-actions signed-in}}
+
 ## {{label settings.signOut}}
 
 Signs you out and keeps the library. Your rides, sections and settings stay on the phone, so signing back in to the same account is quick and works with no network.

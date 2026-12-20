@@ -19,7 +19,7 @@ import { queryKeys } from '@/shared/query/queryKeys';
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
 
-type Held = { order: FfiSourceKind[]; exclusive?: FfiSourceKind };
+type Held = { order: FfiSourceKind[]; exclusive?: FfiSourceKind; intervalsPullsGarmin: boolean };
 let held: Held;
 
 function renderOrder() {
@@ -35,10 +35,10 @@ function renderOrder() {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  held = { order: [FfiSourceKind.Intervals, FfiSourceKind.Garmin] };
+  held = { order: [FfiSourceKind.Intervals, FfiSourceKind.Garmin], intervalsPullsGarmin: false };
   jest.mocked(settings.wellnessConnectors).mockImplementation(() => ({ ...held }));
   jest.mocked(settings.setWellnessConnectors).mockImplementation(async (order, exclusive) => {
-    held = { order: [...order], ...(exclusive === undefined ? {} : { exclusive }) };
+    held = { ...held, order: [...order], ...(exclusive === undefined ? {} : { exclusive }) };
   });
 });
 
@@ -108,7 +108,18 @@ it('shows the error and keeps the held order when the write is refused', async (
 });
 
 it('lists nothing to order when fewer than two connectors serve wellness', () => {
-  held = { order: [FfiSourceKind.Intervals] };
+  held = { order: [FfiSourceKind.Intervals], intervalsPullsGarmin: false };
   renderOrder();
   expect(screen.queryByTestId('wellness-order')).toBeNull();
+});
+
+vaultIt('says intervals.icu gets Garmin wellness too, when its profile says it pulls it', () => {
+  held = { ...held, intervalsPullsGarmin: true };
+  renderOrder();
+  expect(screen.getByTestId('wellness-order-intervals-garmin')).toBeTruthy();
+});
+
+vaultIt('leaves that line out when intervals.icu does not pull Garmin wellness', () => {
+  renderOrder();
+  expect(screen.queryByTestId('wellness-order-intervals-garmin')).toBeNull();
 });

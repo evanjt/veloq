@@ -22,8 +22,10 @@ import {
   type PowerZoneBand,
   settings,
   type FfiActivityHeldBack,
+  type NotificationClaim,
   FfiLayoutBlock,
 } from 'veloqrs';
+import { ActivityNotificationClaim } from '@/features/activity/components/ActivityNotificationClaim';
 import { activityRecord } from '@/__tests__/__shared__/activityRecord';
 import { ActivityZonesContent } from '@/features/activity/components/ActivityZonesCard';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -550,7 +552,12 @@ const streams = {
   cadence: [80, 85, 90],
 } as unknown as ActivityStreams;
 
-const block = (id: string, shown = true, anchor = false): FfiLayoutBlock => ({ id, shown, anchor });
+const block = (id: string, shown = true, anchor = false): FfiLayoutBlock => ({
+  id,
+  shown,
+  anchor,
+  sportFamilies: [],
+});
 
 const LAYOUT = [
   block('chart', true, true),
@@ -2259,5 +2266,58 @@ vaultDescribe('ActivityChartsSection', () => {
         expect(screen.queryByTestId('power-zones-chart')).toBeNull();
       });
     });
+  });
+});
+
+describe('ActivityChartsSection.notificationClaim', () => {
+  const claim = (facts: unknown, over: Partial<NotificationClaim> = {}): NotificationClaim => ({
+    ts: 1_758_000_000,
+    title: 'New record',
+    body: 'A record on the Quarry Lap',
+    rung: 'section_pr',
+    path: 'webhook',
+    placement: 'post',
+    sportType: 'Run',
+    sentence: 'A record on the Quarry Lap',
+    settled: true,
+    facts: JSON.stringify(facts),
+    ...over,
+  });
+
+  it('shows nothing when the activity produced no notification', () => {
+    render(<ActivityNotificationClaim claim={undefined} />);
+
+    expect(screen.queryByTestId('activity-notification-claim')).toBeNull();
+  });
+
+  it('shows the entry and the lap times a section record was judged on', () => {
+    render(
+      <ActivityNotificationClaim claim={claim({ sections: [{ lapTime: 95, rivalTime: 101 }] })} />
+    );
+
+    expect(screen.getByText('activity.notificationClaim.title')).toBeTruthy();
+    expect(screen.getByText('New record')).toBeTruthy();
+    expect(screen.getByText('A record on the Quarry Lap')).toBeTruthy();
+    expect(screen.getByText('activity.notificationClaim.section')).toBeTruthy();
+  });
+
+  it('shows the threshold step, and the unsettled note whatever the facts hold', () => {
+    render(
+      <ActivityNotificationClaim
+        claim={claim(
+          { milestone: { kind: 'ftp', beforeWatts: 250, afterWatts: 256 } },
+          { settled: false }
+        )}
+      />
+    );
+
+    expect(screen.getByText('activity.notificationClaim.ftp')).toBeTruthy();
+    expect(screen.getByText('activity.notificationClaim.unsettled')).toBeTruthy();
+  });
+
+  it('shows the entry when the facts do not parse', () => {
+    render(<ActivityNotificationClaim claim={claim('not json')} />);
+
+    expect(screen.getByText('New record')).toBeTruthy();
   });
 });

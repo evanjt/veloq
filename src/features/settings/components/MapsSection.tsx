@@ -5,7 +5,11 @@ import { useMetricSystem, useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { useTranslation } from 'react-i18next';
 import { useMapPreferences } from '../stores/MapPreferencesContext';
-import { clearTerrainPreviews, SMART_3D_MIN_RELIEF_M } from '@/features/maps';
+import {
+  clearTerrainPreviews,
+  SMART_3D_MIN_RELIEF_M,
+  SMART_3D_RELIEF_PARTS,
+} from '@/features/maps';
 import { formatElevation } from '@/shared/format/format';
 import { MapStylePreviewPicker } from './MapStylePreviewPicker';
 import { colors, darkColors, spacing, typography } from '@/theme';
@@ -86,6 +90,7 @@ export function MapsSection() {
       >
         {t('settings.terrain3DSmartHint', {
           height: formatElevation(SMART_3D_MIN_RELIEF_M, isMetric),
+          parts: SMART_3D_RELIEF_PARTS,
         })}
       </Text>
       <Txt role="bodySmallBold" style={styles.styleLabel}>

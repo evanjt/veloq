@@ -15,7 +15,6 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 
 import { useTheme } from '@/shared/app';
-import { stepTrimBound, type TrimBound } from '@/shared/math/trimRange';
 import {
   colors,
   darkColors,
@@ -27,6 +26,15 @@ import {
   sizes,
 } from '@/theme';
 import * as haptics from './haptics';
+import {
+  RANGE_BAR_STEPS,
+  rangeMinGapSteps,
+  rangeStepToValue,
+  rangeValueToStep,
+  stepTrimBound,
+  type RangeScale,
+  type TrimBound,
+} from '@/shared/math/trimRange';
 import { useGestureCallback } from './useGestureCallback';
 
 const HANDLE_SIZE = 28;
@@ -34,8 +42,6 @@ const HANDLE_INNER = 22;
 const HANDLE_HIT_SLOP = { top: 15, bottom: 15, left: 15, right: 15 };
 const TRACK_HEIGHT = 4;
 const STEP_ACTIONS = [{ name: 'increment' }, { name: 'decrement' }];
-/** The span is cut into this many steps. */
-const RANGE_BAR_STEPS = 1000;
 /** A screen reader or keyboard step moves a bound by this many steps. */
 const ACTION_STEP = 20;
 
@@ -53,18 +59,9 @@ interface RangeBarProps {
   formatValue: (value: number) => string;
   lowLabel: string;
   highLabel: string;
+  /** Linear by default; logarithmic leaves room for a short range inside a long span. */
+  scale?: RangeScale;
 }
-
-const toStep = (value: number, min: number, max: number) =>
-  max > min
-    ? Math.max(
-        0,
-        Math.min(RANGE_BAR_STEPS, Math.round(((value - min) / (max - min)) * RANGE_BAR_STEPS))
-      )
-    : 0;
-
-const toValue = (step: number, min: number, max: number) =>
-  step <= 0 ? min : step >= RANGE_BAR_STEPS ? max : min + (step / RANGE_BAR_STEPS) * (max - min);
 
 export function RangeBar({
   testID,
@@ -77,6 +74,7 @@ export function RangeBar({
   formatValue,
   lowLabel,
   highLabel,
+  scale = 'linear',
 }: RangeBarProps) {
   const { isDark } = useTheme();
   const palette = themePalette(isDark);
@@ -84,12 +82,12 @@ export function RangeBar({
   const [lastMoved, setLastMoved] = useState<TrimBound>('end');
   const [draft, setDraft] = useState<{ start: number; end: number } | null>(null);
 
-  const start = draft?.start ?? toStep(low, min, max);
-  const end = draft?.end ?? toStep(high, min, max);
+  const start = draft?.start ?? rangeValueToStep(low, min, max, scale);
+  const end = draft?.end ?? rangeValueToStep(high, min, max, scale);
   const startFraction = start / RANGE_BAR_STEPS;
   const endFraction = end / RANGE_BAR_STEPS;
-  // Two handles never cover each other: a step is at least one handle wide.
-  const minGap = trackWidth > 0 ? Math.ceil((RANGE_BAR_STEPS * HANDLE_SIZE) / trackWidth) : 1;
+  // Two handles stay a few dp apart, so each keeps a touch area. The one moved last draws on top.
+  const minGap = rangeMinGapSteps(trackWidth);
 
   const startX = useSharedValue(0);
   const endX = useSharedValue(0);
@@ -98,17 +96,23 @@ export function RangeBar({
   const move = useCallback(
     (nextStart: number, nextEnd: number) => {
       setDraft({ start: nextStart, end: nextEnd });
-      onChange?.(toValue(nextStart, min, max), toValue(nextEnd, min, max));
+      onChange?.(
+        rangeStepToValue(nextStart, min, max, scale),
+        rangeStepToValue(nextEnd, min, max, scale)
+      );
     },
-    [min, max, onChange]
+    [min, max, scale, onChange]
   );
 
   const commit = useCallback(
     (nextStart: number, nextEnd: number) => {
       setDraft(null);
-      onCommit(toValue(nextStart, min, max), toValue(nextEnd, min, max));
+      onCommit(
+        rangeStepToValue(nextStart, min, max, scale),
+        rangeStepToValue(nextEnd, min, max, scale)
+      );
     },
-    [min, max, onCommit]
+    [min, max, scale, onCommit]
   );
 
   const step = useCallback(
@@ -259,10 +263,22 @@ export function RangeBar({
         />
       ) : null}
       {trackWidth > 0
-        ? handle('start', startGesture, startHandleStyle, lowLabel, toValue(start, min, max))
+        ? handle(
+            'start',
+            startGesture,
+            startHandleStyle,
+            lowLabel,
+            rangeStepToValue(start, min, max, scale)
+          )
         : null}
       {trackWidth > 0
-        ? handle('end', endGesture, endHandleStyle, highLabel, toValue(end, min, max))
+        ? handle(
+            'end',
+            endGesture,
+            endHandleStyle,
+            highLabel,
+            rangeStepToValue(end, min, max, scale)
+          )
         : null}
     </View>
   );

@@ -2,7 +2,7 @@
 //! the data tiles, the stats row, the notification, the split banner and the
 //! spoken split.
 
-use crate::units::{format_pace_compact, format_swim_pace, pace_seconds};
+use crate::units::{format_pace_compact, format_swim_pace, pace_seconds, pace_unit_label};
 
 /// A speed as the pace its sport reads, with the seconds behind it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
@@ -24,7 +24,7 @@ pub fn live_pace(
     is_metric: bool,
 ) -> FfiLivePace {
     if activity_type.is_some_and(crate::sport::is_swimming) {
-        let unit = if is_metric { "/100m" } else { "/100yd" };
+        let unit = pace_unit_label(true, is_metric);
         let value = format_swim_pace(meters_per_second, is_metric);
         let text = if value == NO_PACE {
             value
@@ -41,7 +41,7 @@ pub fn live_pace(
         Some(_) => format!(
             "{} {}",
             format_pace_compact(meters_per_second, is_metric),
-            if is_metric { "/km" } else { "/mi" }
+            pace_unit_label(false, is_metric)
         ),
         None => NO_PACE.to_string(),
     };

@@ -124,9 +124,9 @@ describe('the ask', () => {
     expect(ask.bucket).toBe('year');
   });
 
-  it('reads all time from the first second to the end of today', () => {
+  it('reads all time from the first activity of the library to the end of today', () => {
     const ask = volumeAsk(choices({ period: preset('allTime') }), NOON);
-    expect(ask.startTs).toBe(0);
+    expect(ask.startTs).toBeNull();
     expect(ask.endTs).toBe(Date.UTC(2026, 11, 11, 23, 59, 59) / 1000);
   });
 });
@@ -158,6 +158,14 @@ describe('a bucket opened', () => {
     expect(bucketRange('2026-12-01', 'month', ask)).toEqual({
       from: '2026-12-01',
       to: '2026-12-11',
+    });
+  });
+
+  it('keeps the whole bucket when the read is all time', () => {
+    const allTime = { startTs: null, endTs: Date.UTC(2026, 11, 11, 23, 59, 59) / 1000 };
+    expect(bucketRange('2026-02-01', 'month', allTime)).toEqual({
+      from: '2026-02-01',
+      to: '2026-02-28',
     });
   });
 

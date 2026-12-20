@@ -721,6 +721,12 @@ impl SyncManager {
     /// starting a job nobody can wait on. No credential, no network and a
     /// refused credential all resolve false: the bodies stay owed and the next
     /// sync asks for them.
+    ///
+    /// Once the track is indexed, the activity's section detection is started
+    /// and not waited for. The iOS notification service extension cannot hold
+    /// a detection run, so this is where a ride pushed there gets its
+    /// sections, and the screens hear of them when the run applies. A ride the
+    /// Android push already detected starts nothing.
     pub async fn ready_activity_bodies(&self, activity_id: String) -> bool {
         let Ok(session) = SYNC_SERVICE.build_session() else {
             return false;
@@ -735,7 +741,17 @@ impl SyncManager {
                     return false;
                 }
                 match ready_owed_activity(install, &session, &activity_id).await {
-                    Ok(ready) => ready,
+                    Ok(ready) => {
+                        let started = crate::runtime::ASYNC_RUNTIME
+                            .spawn_blocking(move || {
+                                crate::objects::detection::start_for_activity(install, &activity_id)
+                            })
+                            .await;
+                        if let Err(e) = started {
+                            log::warn!("[Sync] no detection start after readying: {e}");
+                        }
+                        ready
+                    }
                     Err(NetError::Unauthorized) => {
                         park_auth_expired(&session).await;
                         false

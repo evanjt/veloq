@@ -4,7 +4,7 @@
 
 import type { ParseKeys } from 'i18next';
 
-import type { FfiLibraryRow, FfiSourceKind, FfiSyncErrorReason } from './schema';
+import type { FfiLibraryRow, FfiSourceKind, FfiSyncErrorReason, Methods } from './schema';
 
 /** The Activities list narrowed to the whole of one calendar year. */
 export const yearHref = (year: number): string => {
@@ -69,3 +69,38 @@ export const stepKey = (step: string) => named('step', STEPS, step);
 export const jobKey = (job: string) => named('job', JOBS, job);
 export const outcomeKey = (outcome: string) => named('outcome', OUTCOMES, outcome);
 export const holdKey = (cause: string) => named('hold', HOLDS, cause);
+
+type JobRow = Methods['status.jobsList']['result']['rows'][number];
+export type JobRun = NonNullable<JobRow['lastRun']>;
+
+/** The last run of each job that has run, in the list's order. */
+export const lastRuns = (rows: readonly JobRow[]): JobRun[] =>
+  rows.flatMap((row) => (row.lastRun ? [row.lastRun] : []));
+
+/** What detection still owes, or null while the list has no detection row. */
+export const detectionOwed = (rows: readonly JobRow[]): number | null =>
+  rows.find((row) => row.job === 'detection')?.owed ?? null;
+
+const HOLD_OF_WAIT: Partial<Record<string, 'upstream' | 'pool' | 'budget'>> = {
+  upstream: 'upstream',
+  sharedPool: 'pool',
+  dailyShare: 'budget',
+};
+
+/**
+ * Who holds the downloads and until when, read off the elevation and stream rows: the latest end
+ * among the rows that wait on a refusal, the shared pool or the day's share. Null when none does.
+ */
+export function downloadsHold(
+  rows: readonly JobRow[]
+): { untilMs: number; cause: 'upstream' | 'pool' | 'budget' } | null {
+  let hold: { untilMs: number; cause: 'upstream' | 'pool' | 'budget' } | null = null;
+  for (const row of rows) {
+    if (row.job !== 'elevationBackfill' && row.job !== 'streamBackfill') continue;
+    const cause = typeof row.waitsOn === 'string' ? HOLD_OF_WAIT[row.waitsOn] : undefined;
+    if (!cause || row.untilMs == null) continue;
+    const untilMs = row.untilMs;
+    if (hold === null || untilMs > hold.untilMs) hold = { untilMs, cause };
+  }
+  return hold;
+}

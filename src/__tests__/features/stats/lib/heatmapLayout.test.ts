@@ -243,6 +243,20 @@ describe('heatmapLayout', () => {
       );
     });
 
+    it('answers the same days at a smaller block as at the default', () => {
+      const cell = 5;
+      const pitch = cell + HEATMAP_CELL_GAP;
+      const standard = positionsOf(layout);
+      const small = positionsOf(layout, cell);
+
+      expect([...small.keys()]).toEqual([...standard.keys()]);
+      for (const [date, at] of small) {
+        expect(at.x / pitch).toBe((standard.get(date)?.x ?? NaN) / PITCH);
+        expect(dateAt(layout, at.x + 1, at.y + 1, cell)).toBe(date);
+        expect(dateAt(layout, at.x + pitch - 0.5, at.y + pitch - 0.5, cell)).toBe(date);
+      }
+    });
+
     vaultIt('answers null outside the grid and on the undrawn days after today', () => {
       expect(dateAt(layout, -1, 5)).toBeNull();
       expect(dateAt(layout, 5, -1)).toBeNull();

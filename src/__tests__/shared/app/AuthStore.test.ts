@@ -697,7 +697,7 @@ describe('authStore', () => {
           });
           afterEach(() => alertSpy.mockRestore());
 
-          it('sends no unregister with the credential the server just rejected', async () => {
+          it('sends the unregister without the credential the server just rejected', async () => {
             useNotificationPreferences.setState({ enabled: true, privacyAccepted: true });
             useAuthStore.setState({
               accessToken: 'dead',
@@ -705,9 +705,23 @@ describe('authStore', () => {
               authMethod: 'oauth',
             });
             await useAuthStore.getState().handleSessionExpired();
-            expect(unregisterPushToken).not.toHaveBeenCalled();
+            expect(unregisterPushToken).toHaveBeenCalledTimes(1);
+            expect(unregisterPushToken).toHaveBeenCalledWith('i12345', { credential: false });
           });
-          it('clears a pending unregister that nothing can retry', async () => {
+          it('keeps the request for the launch retry when the install holds a release key', async () => {
+            (unregisterPushToken as jest.Mock).mockResolvedValueOnce(false);
+            keychain({ veloq_push_release_key: 'kiln-release-key' });
+            useNotificationPreferences.setState({ enabled: true, privacyAccepted: true });
+            useAuthStore.setState({
+              accessToken: 'dead',
+              athleteId: 'i12345',
+              authMethod: 'oauth',
+            });
+            await useAuthStore.getState().handleSessionExpired();
+            expect(useNotificationPreferences.getState().pendingUnregisterAthleteId).toBe('i12345');
+            expect(alertSpy).not.toHaveBeenCalled();
+          });
+          it('clears a pending unregister that lands with the release key', async () => {
             useNotificationPreferences.setState({
               enabled: false,
               privacyAccepted: true,
@@ -724,7 +738,9 @@ describe('authStore', () => {
             expect(prefs.pendingUnregister).toBe(false);
             expect(prefs.pendingUnregisterAthleteId).toBeNull();
           });
-          it('tells the athlete once that notifications may continue', async () => {
+          it('tells the athlete once that notifications may continue when nothing can retry', async () => {
+            (unregisterPushToken as jest.Mock).mockResolvedValueOnce(false);
+            keychain({});
             useNotificationPreferences.setState({ enabled: true, privacyAccepted: true });
             useAuthStore.setState({
               accessToken: 'dead',

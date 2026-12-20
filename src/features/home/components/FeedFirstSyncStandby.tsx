@@ -31,6 +31,7 @@ import { useTheme } from '@/shared/app';
 import { formatSyncProgressParts } from '@/shared/format/syncProgress';
 import { useSyncStatus } from '@/shared/native/useSyncStatus';
 import { useGarminOffer } from '@/features/settings';
+import { useSource } from '@/shared/app/source/useSource';
 import type { SyncStatus } from 'veloqrs';
 import { progressValue } from '@/shared/ui/ProgressRow';
 import { SectionTitle } from '@/shared/ui/SectionTitle';
@@ -40,6 +41,12 @@ import { colors, darkColors, spacing, typography } from '@/theme';
 
 /** The least time between two changes of the counts. */
 const FIRST_SYNC_COUNT_PACE_MS = 1000;
+
+/** The line that names the source the first sync is reading from, by the signed-in source. */
+const SOURCE_LINE_KEY = {
+  intervals: 'feed.firstSyncFromIntervals',
+  garmin: 'feed.firstSyncFromGarmin',
+} as const;
 
 /**
  * The status with its counts held to `FIRST_SYNC_COUNT_PACE_MS`. The step is
@@ -64,6 +71,9 @@ export function FeedFirstSyncStandby() {
   useAnnounceOnAppear(line?.label ?? null);
 
   const { offer: garminOffer } = useGarminOffer();
+  const source = useSource();
+  const sourceLineKey =
+    source?.id === 'intervals' || source?.id === 'garmin' ? SOURCE_LINE_KEY[source.id] : null;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   return (
@@ -79,6 +89,11 @@ export function FeedFirstSyncStandby() {
       <Text style={[styles.body, { color: textSecondary }]} testID="feed-first-sync-body">
         {t('feed.firstSyncBody')}
       </Text>
+      {sourceLineKey ? (
+        <Text style={[styles.body, { color: textSecondary }]} testID="feed-first-sync-source">
+          {t(sourceLineKey)}
+        </Text>
+      ) : null}
       {garminOffer?.kind === 'usesGarmin' ? (
         <Text style={[styles.body, { color: textSecondary }]} testID="feed-first-sync-garmin">
           {t('garmin.standbyBody')}

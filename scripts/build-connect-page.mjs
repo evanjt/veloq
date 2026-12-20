@@ -319,7 +319,7 @@ function withSheetNames(page, names) {
  */
 /**
  * The page reads the method manifest for what each read it keeps declares: its
- * hold, the arguments that carry the present and the item it is about. The
+ * hold, the arguments that carry the present, the domains it depends on and the item it is about. The
  * manifest also carries every method's documentation and every live read and
  * write, which the page's copy never keeps, so the page bundles the
  * declarations of the held and stored reads and nothing else.
@@ -332,7 +332,7 @@ function methodDeclarations() {
         const { methods, ...rest } = JSON.parse(readFileSync(args.path, 'utf8'));
         const declared = methods
           .filter(({ hold }) => hold === 'held' || hold === 'stored')
-          .map(({ name, hold, clock, item }) => ({ name, hold, clock, item }));
+          .map(({ name, hold, clock, reads, item }) => ({ name, hold, clock, reads, item }));
         return { contents: JSON.stringify({ ...rest, methods: declared }), loader: 'json' };
       });
     },

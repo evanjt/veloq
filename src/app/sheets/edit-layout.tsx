@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { goBack } from '@/shared/app/navigation';
+import { goBack, navigateTo } from '@/shared/app/navigation';
+import { layoutBlockPage, layoutOpensPages } from '@/shared/app/layoutBlockLabels';
 import { resetScreenLayout, saveScreenLayout } from '@/shared/app/layoutSheet';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import {
@@ -63,6 +64,14 @@ function EditLayoutSheetContent() {
         items={items}
         onChange={setDraft}
         reorder={input.reorder ?? true}
+        onOpen={
+          layoutOpensPages(input.screen)
+            ? (id) => {
+                const page = layoutBlockPage(input.screen, id);
+                if (page) navigateTo(page);
+              }
+            : undefined
+        }
       />
       <Button
         testID="edit-layout-reset"

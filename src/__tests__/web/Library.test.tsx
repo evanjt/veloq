@@ -156,8 +156,8 @@ function answer(method: string, backup: object = NEVER_BACKUP) {
         },
       };
     }
-    case 'status.backgroundJobs':
-      return { runs: [], detectionAwaiting: null };
+    case 'status.jobsList':
+      return { rows: [], dailyLimit: null, history: [], stagedHistory: null };
     case 'garmin.state':
       return { status: 'keyNeeded', account: null, pull: null };
     case 'status.linkedDevices':
@@ -579,23 +579,45 @@ describe('connectPageLibrary', () => {
         tracks: null,
         heldBackInLastDownload: 0,
       };
+      const jobRow = (job: string, over: object = {}) => ({
+        job,
+        state: 'resting',
+        done: 0,
+        total: 0,
+        owed: 0,
+        waitsOn: 'none',
+        untilMs: null,
+        lastRun: null,
+        controls: [],
+        notStoppable: false,
+        failedActivities: 0,
+        ...over,
+      });
       const jobs = {
-        runs: [
-          {
-            job: 'detection',
-            finishedAt: 1_800_000_000_000,
-            outcome: 'complete',
-            handled: 9,
-            added: 4,
-            changed: 0,
-            retired: 0,
-            failed: 1,
-          },
+        rows: [
+          jobRow('detection', {
+            owed: 2,
+            lastRun: {
+              job: 'detection',
+              finishedAt: 1_800_000_000_000,
+              outcome: 'complete',
+              handled: 9,
+              added: 4,
+              changed: 0,
+              retired: 0,
+              failed: 1,
+            },
+          }),
+          jobRow('streamBackfill', {
+            state: 'waiting',
+            waitsOn: 'upstream',
+            untilMs: 1_800_000_600_000,
+          }),
+          jobRow('elevationBackfill'),
         ],
-        detectionAwaiting: 2,
-        streamDaysToFinish: 3,
-        downloadsHeldUntilMs: null,
-        downloadsHeldCause: null,
+        dailyLimit: null,
+        history: [],
+        stagedHistory: null,
       };
       const statusAnswer = (method: string) => {
         switch (method) {
@@ -603,7 +625,7 @@ describe('connectPageLibrary', () => {
             return library;
           case 'status.sync':
             return failing;
-          case 'status.backgroundJobs':
+          case 'status.jobsList':
             return jobs;
           default:
             return answer(method);
@@ -638,11 +660,21 @@ describe('connectPageLibrary', () => {
       it('draws the last run of each background job', async () => {
         const root = await render('status', [], statusAnswer);
         expect(has(root, 'job-row-detection')).toBe(true);
+        expect(has(root, 'job-row-elevationBackfill')).toBe(false);
+        root.unmount();
+      });
+
+      it('shows what detection owes and when a hold on the downloads ends, and why', async () => {
+        const root = await render('status', [], statusAnswer);
+        const facts = textOf(root.root.findByProps({ id: 'settings-status' }));
+        expect(facts).toContain('connectPage.libraryStatus.detectionAwaiting');
+        expect(facts).toContain('2');
+        expect(facts).toContain('connectPage.libraryStatus.hold.upstream');
         root.unmount();
       });
 
       it('keeps the totals and shows the one-line update notice on a phone without the table', async () => {
-        const methods = ['status.sync', 'status.coverage', 'status.cache', 'status.backgroundJobs'];
+        const methods = ['status.sync', 'status.coverage', 'status.cache', 'status.jobsList'];
         const root = await render('status', [], statusAnswer, methods);
         expect(has(root, 'settings-status')).toBe(true);
         expect(has(root, 'library-total')).toBe(false);

@@ -129,6 +129,7 @@ fn performances(laps_in: &[Lap]) -> SectionPerformanceResult {
             coverage: Some(lap.coverage),
             projected_m: None,
             excluded: false,
+            climb_rate: None,
             outside_distance_band: false,
             match_percentage: None,
         })

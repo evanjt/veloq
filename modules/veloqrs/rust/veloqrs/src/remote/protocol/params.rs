@@ -689,7 +689,52 @@ pub struct FfiLinkMapAsk {
     pub is_metric: bool,
     #[serde(default)]
     pub name_needle: String,
+    /// An empty list keeps every sport; otherwise any listed family keeps it.
+    #[serde(default)]
+    pub sport_families: Vec<crate::FfiSportFamily>,
+    /// Inclusive lower bound on distance. None is unbounded.
+    /// Unit: metre.
+    #[serde(default)]
+    pub min_distance: Option<f64>,
+    /// Inclusive upper bound on distance. None is unbounded.
+    /// Unit: metre.
+    #[serde(default)]
+    pub max_distance: Option<f64>,
+    /// Inclusive lower bound on moving time. None is unbounded.
+    /// Unit: second.
+    #[serde(default)]
+    pub min_moving_time: Option<f64>,
+    /// Inclusive upper bound on moving time. None is unbounded.
+    /// Unit: second.
+    #[serde(default)]
+    pub max_moving_time: Option<f64>,
 }
+
+macro_rules! map_ask_filter {
+    ($ask:ty) => {
+        impl $ask {
+            /// The one filter the map reads through, as this ask states it.
+            pub fn filter(&self) -> crate::FfiMapFilter {
+                crate::FfiMapFilter {
+                    oldest_ts: Some(self.start_date),
+                    newest_ts: Some(self.end_date),
+                    sport_families: self.sport_families.clone(),
+                    sport_types: self.sport_types.clone(),
+                    distance_band: self.distance_band,
+                    is_metric: self.is_metric,
+                    min_distance: self.min_distance,
+                    max_distance: self.max_distance,
+                    min_moving_time: self.min_moving_time,
+                    max_moving_time: self.max_moving_time,
+                    name_needle: self.name_needle.clone(),
+                    ..Default::default()
+                }
+            }
+        }
+    };
+}
+map_ask_filter!(FfiLinkMapAsk);
+map_ask_filter!(FfiLinkGeoTracksAsk);
 
 /// What `geo.tracks` is asked: the map's filters, as `map.screen` takes them, and how
 /// many of the newest activities to draw.
@@ -707,6 +752,25 @@ pub struct FfiLinkGeoTracksAsk {
     pub is_metric: bool,
     #[serde(default)]
     pub name_needle: String,
+    /// An empty list keeps every sport; otherwise any listed family keeps it.
+    #[serde(default)]
+    pub sport_families: Vec<crate::FfiSportFamily>,
+    /// Inclusive lower bound on distance. None is unbounded.
+    /// Unit: metre.
+    #[serde(default)]
+    pub min_distance: Option<f64>,
+    /// Inclusive upper bound on distance. None is unbounded.
+    /// Unit: metre.
+    #[serde(default)]
+    pub max_distance: Option<f64>,
+    /// Inclusive lower bound on moving time. None is unbounded.
+    /// Unit: second.
+    #[serde(default)]
+    pub min_moving_time: Option<f64>,
+    /// Inclusive upper bound on moving time. None is unbounded.
+    /// Unit: second.
+    #[serde(default)]
+    pub max_moving_time: Option<f64>,
     /// The most lines to draw, the newest first. The engine draws no more than
     /// its own ceiling whatever this says.
     /// Unit: count.
@@ -2082,12 +2146,14 @@ pub enum FfiTotalsBucket {
 
 /// What `fitness.totals` is asked: an inclusive window of wall-clock seconds,
 /// the bucket to group it in and the sport families to count. No families
-/// counts them all.
+/// counts them all. No start is all time: the window opens at the library's
+/// first activity.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkTotalsAsk {
+    /// The window's first second, or none for all time.
     /// Unit: epoch_second.
-    pub start_ts: f64,
+    pub start_ts: Option<f64>,
     /// Unit: epoch_second.
     pub end_ts: f64,
     pub bucket: FfiTotalsBucket,

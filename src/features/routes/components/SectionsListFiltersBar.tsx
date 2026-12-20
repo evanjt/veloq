@@ -10,6 +10,7 @@ type HiddenFilters = {
   disabled: boolean;
   unaccepted: boolean;
   wellnessLinks: boolean;
+  recentRecords: boolean;
 };
 
 interface SectionsListFiltersBarProps {
@@ -21,6 +22,8 @@ interface SectionsListFiltersBarProps {
   acceptedAutoCount: number;
   /** Whether the wellness link chip shows: only while the correlation card does. */
   wellnessLinksOffered?: boolean | undefined;
+  /** The days a record counts as recent over, which the chip names. Absent draws no chip. */
+  recentRecordDays?: number | undefined;
 }
 
 /**
@@ -35,11 +38,21 @@ export function SectionsListFiltersBar({
   unacceptedAutoCount,
   acceptedAutoCount,
   wellnessLinksOffered = false,
+  recentRecordDays,
 }: SectionsListFiltersBarProps) {
   const { t } = useTranslation();
 
   return (
     <View style={styles.row} testID="sections-filter-panel">
+      {recentRecordDays ? (
+        <ToggleButton
+          testID="sections-filter-recent-records"
+          icon="trophy-outline"
+          label={t('sections.recentRecords', { days: recentRecordDays })}
+          selected={hiddenFilters.recentRecords}
+          onPress={() => onFilterPress('recentRecords')}
+        />
+      ) : null}
       {customCount > 0 && (
         <ToggleButton
           icon="account"

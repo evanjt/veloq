@@ -30,7 +30,9 @@
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use veloqrs::{FfiGroupSort, FfiRoutesScreenQuery, PersistentEngine};
+use veloqrs::{
+    FfiGroupSort, FfiRouteFilters, FfiRoutesScreenQuery, FfiSportFamily, PersistentEngine,
+};
 
 /// Samples per figure, the handset budget table's method, so the numbers compare.
 const SAMPLES: usize = 7;
@@ -97,6 +99,21 @@ fn screen_query() -> FfiRoutesScreenQuery {
     }
 }
 
+/// The same read narrowed by every route filter, which walks the library and
+/// reads each route's attempts.
+fn filtered_query() -> FfiRoutesScreenQuery {
+    FfiRoutesScreenQuery {
+        route_filters: FfiRouteFilters {
+            min_usual_time_s: Some(600.0),
+            max_usual_time_s: Some(7_200.0),
+            months: vec![1, 2, 3, 4, 5, 6],
+            sport_families: vec![FfiSportFamily::Ride, FfiSportFamily::Run],
+            ..Default::default()
+        },
+        ..screen_query()
+    }
+}
+
 fn main() {
     let Some((_dir, path)) = corpus() else { return };
 
@@ -125,11 +142,16 @@ fn main() {
     );
 
     let whole = time(|| engine.get_routes_screen_data(screen_query()));
+    let filtered = time(|| engine.get_routes_screen_data(filtered_query()));
     let sections = time(|| engine.get_section_summaries());
     let groups = time(|| engine.get_group_summaries());
 
     println!("median of {SAMPLES}, warm");
     println!("  {:<34} {:>10.2?}", "routes_screen_data, whole", whole);
+    println!(
+        "  {:<34} {:>10.2?}",
+        "routes_screen_data, filtered", filtered
+    );
     println!("  {:<34} {:>10.2?}", "get_section_summaries", sections);
     println!("  {:<34} {:>10.2?}", "get_group_summaries", groups);
     println!("\n  {:<34} {:>10.2?}", "routes_screen_data, cold", cold);

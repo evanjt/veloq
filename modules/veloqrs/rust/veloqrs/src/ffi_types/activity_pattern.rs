@@ -225,10 +225,13 @@ pub enum FfiFeedFigure {
     /// The effort the athlete rated.
     Effort,
     Feel,
+    /// Metres climbed per kilometre travelled. An activity under a kilometre,
+    /// or with no distance or no climb, has none.
+    ClimbPerKm,
 }
 
 impl FfiFeedFigure {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Climb,
         Self::Load,
         Self::AverageHeartRate,
@@ -243,12 +246,13 @@ impl FfiFeedFigure {
         Self::ElapsedTime,
         Self::Effort,
         Self::Feel,
+        Self::ClimbPerKm,
     ];
 
     /// The body keys that hold the figure, the first present one winning.
     pub(crate) fn body_keys(self) -> &'static [&'static str] {
         match self {
-            Self::Climb => &["total_elevation_gain"],
+            Self::Climb | Self::ClimbPerKm => &["total_elevation_gain"],
             Self::Load => &["icu_training_load"],
             Self::AverageHeartRate => &["average_heartrate"],
             Self::MaxHeartRate => &["max_heartrate"],
@@ -717,6 +721,9 @@ pub struct FfiFeedCard {
     /// Whether Veloq worked the load and the other scored figures out on the
     /// phone from the activity's streams.
     pub computed_here: bool,
+    /// The bearing and pitch the activity's 3D picture is drawn at, once the
+    /// engine has chosen them. None until then, and after the track changes.
+    pub terrain_pose: Option<crate::persistence::terrain_pose::FfiTerrainPose>,
 }
 
 /// One page of feed cards, newest first, with the count of everything the
@@ -820,6 +827,37 @@ pub struct FfiWellnessDay {
     pub hrv_method: Option<String>,
     /// Whether the day's load is Veloq's own, folded from its activities.
     pub load_computed: bool,
+    /// Unit: count.
+    pub steps: Option<f64>,
+    pub steps_source: Option<crate::persistence::library_sources::FfiSourceKind>,
+    /// Millilitres of oxygen a kilogram a minute.
+    /// Unit: varies.
+    pub vo2max: Option<f64>,
+    pub vo2max_source: Option<crate::persistence::library_sources::FfiSourceKind>,
+    /// Unit: percent.
+    pub body_fat: Option<f64>,
+    /// What Garmin measured of the day, shown whenever Garmin is among the
+    /// athlete's connectors and holds any of it. Apart from `stress`, which
+    /// is the athlete's own how-you-felt score.
+    pub garmin: Option<FfiGarminFigures>,
+}
+
+/// The figures only Garmin's key serves, read from its stored daily summary.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiGarminFigures {
+    /// Average stress of the day, 0 to 100.
+    /// Unit: point.
+    pub stress: Option<f64>,
+    /// The day's highest Body Battery, 0 to 100.
+    /// Unit: point.
+    pub body_battery: Option<f64>,
+    /// Average waking respiration, in breaths a minute.
+    /// Unit: varies.
+    pub respiration: Option<f64>,
+    /// Average blood oxygen saturation.
+    /// Unit: percent.
+    pub pulse_ox: Option<f64>,
 }
 
 /// The stored wellness days of a window and whether the window was pulled.

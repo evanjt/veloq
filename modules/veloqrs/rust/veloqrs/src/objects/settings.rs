@@ -422,12 +422,6 @@ impl SettingsManager {
         with_reader(crate::persistence::screens::experimental_examples)
     }
 
-    /// Each background job's last run and what the jobs still owe, read when a
-    /// job settles or activities land rather than on the progress poll.
-    fn background_jobs_data(&self) -> Result<crate::FfiBackgroundJobsData, VeloqError> {
-        with_reader(crate::persistence::screens::background_jobs_data)?
-    }
-
     /// Every engine job as one row: what it is doing, what it owes, what it
     /// waits on and its last run, with the day's request share and the newest
     /// past runs. Read when a job settles or activities land rather than on
@@ -604,6 +598,14 @@ impl SettingsManager {
         })
     }
 
+    /// Clear the fitness change the fitness read carries, once the athlete has
+    /// seen it. A change recorded later is carried again.
+    fn acknowledge_fitness_source_change(&self) -> Result<(), VeloqError> {
+        with_settings_writer(|conn| {
+            crate::persistence::fitness::fitness_series::acknowledge_source_change(conn)
+        })
+    }
+
     /// Store the blocks a screen draws and their order, as the athlete arranged
     /// them. The engine settles the list before it is stored: an id the screen
     /// does not have is dropped, a block the list lacks takes its default
@@ -679,6 +681,41 @@ impl SettingsManager {
         choice: crate::widget_snapshot::SummaryPrefs,
     ) -> Result<crate::widget_snapshot::SummaryPrefs, VeloqError> {
         with_settings_writer(|conn| crate::persistence::summary_card_choice::write(conn, choice))
+    }
+
+    /// The athlete's notification choices: the switch, the consent and
+    /// unregister bookkeeping, and one flag per kind of entry. A row a
+    /// released build wrote reads with every kind it did not name on. `None`
+    /// when no row is stored.
+    fn notification_preferences(
+        &self,
+    ) -> Result<Option<crate::notifications::preferences::NotificationPreferences>, VeloqError>
+    {
+        with_reader_try(crate::notifications::preferences::read)
+    }
+
+    /// Store the athlete's notification choices, and answer what was stored.
+    fn set_notification_preferences(
+        &self,
+        preferences: crate::notifications::preferences::NotificationPreferences,
+    ) -> Result<crate::notifications::preferences::NotificationPreferences, VeloqError> {
+        with_settings_writer(|conn| crate::notifications::preferences::write(conn, &preferences))
+    }
+
+    /// Set the type switches a preset names, leaving the rest of the row as it
+    /// is, and answer what was stored. `Custom` names no switches.
+    fn apply_notification_preset(
+        &self,
+        preset: crate::notifications::preferences::Preset,
+    ) -> Result<crate::notifications::preferences::NotificationPreferences, VeloqError> {
+        with_settings_writer(|conn| crate::notifications::preferences::write_preset(conn, preset))
+    }
+
+    /// Every kind of entry the athlete can turn off on its own, in the order
+    /// the settings screen lists them, with the keys of its title and its
+    /// description.
+    fn notification_types(&self) -> Vec<crate::notifications::preferences::FfiNotificationType> {
+        crate::notifications::preferences::notification_types()
     }
 
     /// Return a screen to the layout of the purpose in force.

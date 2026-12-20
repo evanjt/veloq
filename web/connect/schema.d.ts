@@ -241,6 +241,17 @@ export type FfiActivityDetailDataItem = {
    */
   fitnessImpact: FfiActivityFitnessImpact | null;
   /**
+   * The eFTP step this ride caused, the figures the push states. None for
+   * anything but a ride that moved the accepted eFTP.
+   */
+  fitnessStep: FfiActivityFitnessStep | null;
+  /**
+   * What the notification this activity produced claimed and the figures
+   * behind it, as the run recorded them. None when no entry reached the
+   * tray for it.
+   */
+  notificationClaim: FfiNotificationClaim | null;
+  /**
    * Whether the engine holds this activity's track. The map then draws the
    * line from the engine's `veloq-geo` URL rather than receiving it as text;
    * without one it is sent inline from the streams.
@@ -434,6 +445,11 @@ export type FfiActivityDetailDataItem = {
    */
   imagerySharp: boolean | null;
   /**
+   * The bearing and pitch the activity's 3D picture is drawn at, the one the
+   * feed card carries. None until the engine has chosen them.
+   */
+  terrainPose: FfiTerrainPose | null;
+  /**
    * The screen's cards and chart lanes in the order the athlete's layout
    * draws them, hidden ones included. A `lane_` block is shown when the
    * athlete chose that lane; with none shown the screen draws the sport's
@@ -527,6 +543,26 @@ export type FfiActivityFitnessImpact = {
    * Unit: day.
    */
   fatigueDays: number;
+};
+
+/**
+ * What one activity did to the accepted fitness figure: the value before it,
+ * the value after, and the unit both are in.
+ */
+export type FfiActivityFitnessStep = {
+  /**
+   * Unit: watt.
+   */
+  before: number;
+  /**
+   * Unit: watt.
+   */
+  after: number;
+  /**
+   * `"W"` for a ride's eFTP, `"m/s"` for a run's critical speed or a
+   * swim's CSS.
+   */
+  unit: string;
 };
 
 /**
@@ -1031,6 +1067,21 @@ export type FfiActivityRouteHighlight = {
    */
   trendSeconds: number | null;
   /**
+   * How much quicker this activity's moving time is than the median of the
+   * three counted attempts before it, in this sport and direction. None
+   * unless it is quicker by at least the trend deadband and a second, so
+   * "faster than usual" is only ever said of a time that was faster.
+   * Unit: second.
+   */
+  usualGapSeconds: number | null;
+  /**
+   * How much slower this activity's moving time is than that same usual.
+   * None unless it is slower by at least the trend deadband and a second,
+   * so "slower than usual" is only ever said of a time that was slower.
+   * Unit: second.
+   */
+  usualLossSeconds: number | null;
+  /**
    * Seconds between this activity's moving time and the route PR's moving
    * time. Negative = ahead of PR, positive = behind PR. None when there is
    * no PR comparison available (e.g. first attempt).
@@ -1252,80 +1303,6 @@ export type FfiAttemptHistograms = {
  * Who answers a data kind in a library.
  */
 export type FfiAvailability = 'supplied' | 'computed' | 'absent';
-
-/**
- * What the background jobs have done, run now and still owe, read once each
- * time a job settles or activities land. `running` is what is in flight at
- * the read; the progress of each item stays on the routes status poll, which
- * ticks.
- */
-export type FfiBackgroundJobsData = {
-  /**
-   * The last run of each job that has run on this install, sync included.
-   */
-  runs: FfiJobRun[];
-  /**
-   * Every job and sync in flight at the read, sync first.
-   */
-  running: FfiRunningJob[];
-  /**
-   * The newest past runs, newest first, sync included.
-   */
-  history: FfiJobRunEntry[];
-  /**
-   * Stored activities no detect has seen. `None` when it cannot be counted,
-   * which must not read as nothing left to do.
-   * Unit: count.
-   */
-  detectionAwaiting: number | null;
-  /**
-   * Whether a section rebuild is still owed.
-   */
-  cutoverOwed: boolean;
-  /**
-   * Whole days the stream backfill's daily allowance takes to draw what it
-   * owes, when that is more than one day. `None` when the queue fits in a
-   * day, is empty, or cannot be counted.
-   * Unit: day.
-   */
-  streamDaysToFinish: number | null;
-  /**
-   * The activities the backfill draws in one budget day, the figure
-   * `stream_days_to_finish` counts against. `None` when it has no daily cap.
-   * Unit: count.
-   */
-  backfillDayShare: number | null;
-  /**
-   * The Garmin pull, `None` while no Garmin key is held.
-   */
-  garminPull: FfiGarminPull | null;
-  /**
-   * When the elevation and stream downloads may next be asked again, in
-   * epoch milliseconds, while a refusal's cooldown or the request budget
-   * holds them. `None` when nothing holds them.
-   * Unit: epoch_millisecond.
-   */
-  downloadsHeldUntilMs: number | null;
-  /**
-   * Who asked for that wait. `None` when nothing holds them.
-   */
-  downloadsHeldCause: FfiHoldCause | null;
-  /**
-   * What the backfill has drawn of today's allowance and when it resets.
-   * `None` where the governor only paces.
-   */
-  dailyLimit: FfiDailyLimit | null;
-  /**
-   * Whether the one-time pass recount is running on its own thread now.
-   */
-  passRecountRunning: boolean;
-  /**
-   * How much of the library at the staged cut has its elevation decided,
-   * while older activities are still joining. `None` once the counts are
-   * written, and for a library that never staged.
-   */
-  stagedHistory: FfiStagedHistory | null;
-};
 
 /**
  * When one backup destination last took a backup, and how much of the library
@@ -1752,6 +1729,12 @@ export type FfiCalendarScreen = {
    * trusts an empty plan there. Absent when no event is stored.
    */
   plannedWindow: FfiCalendarCoverage | null;
+  /**
+   * Whether the library has a source that serves a planned workout, which
+   * is intervals.icu alone. False when none does: the page owes no fetch of
+   * plan and draws no plan state.
+   */
+  planSource: boolean;
   /**
    * One per day of the window, in order.
    */
@@ -2989,6 +2972,11 @@ export type FfiFeedCard = {
    * phone from the activity's streams.
    */
   computedHere: boolean;
+  /**
+   * The bearing and pitch the activity's 3D picture is drawn at, once the
+   * engine has chosen them. None until then, and after the track changes.
+   */
+  terrainPose: FfiTerrainPose | null;
 };
 
 /**
@@ -3020,7 +3008,8 @@ export type FfiFeedFigure =
   | 'temperature'
   | 'elapsedTime'
   | 'effort'
-  | 'feel';
+  | 'feel'
+  | 'climbPerKm';
 
 /**
  * The lowest and highest value one figure takes across the library.
@@ -3344,7 +3333,8 @@ export type FfiFitnessScreenData = {
   /**
    * The calendar's first drawn day, `YYYY-MM-DD`: the Monday of the latest
    * of the held window's oldest day and the account's oldest activity, and
-   * never before the window's first day, which is the calendar's cap.
+   * never before the window's first day, which is the calendar's cap. It
+   * is no later than the Monday of the oldest activity the device holds.
    */
   calendarFirstDay: string;
   /**
@@ -3392,6 +3382,13 @@ export type FfiFitnessScreenData = {
    */
   figuresWithheld: boolean;
   /**
+   * The window of recent days whose fitness moved from Veloq's own figures
+   * to intervals.icu's when the library first held its figures, carried on
+   * every read until the athlete acknowledges it. `None` when there is no
+   * such change to show.
+   */
+  fitnessSourceChange: FfiFitnessSourceChange | null;
+  /**
    * The tab's cards in the order the athlete's layout draws them, hidden
    * ones included. Each page draws the cards that belong to it, in this order.
    */
@@ -3431,6 +3428,21 @@ export type FfiFitnessScreenWindows = {
    * Unit: epoch_second.
    */
   nowWallSeconds: number;
+};
+
+/**
+ * The first and last day of a window of fitness that moved from Veloq's own
+ * figures to intervals.icu's. Both are `YYYY-MM-DD`.
+ */
+export type FfiFitnessSourceChange = {
+  /**
+   * The earliest day that moved.
+   */
+  first: string;
+  /**
+   * The latest day that moved.
+   */
+  last: string;
 };
 
 export type FfiFixedKind = 'dumbbell' | 'kettlebell';
@@ -3758,6 +3770,32 @@ export type FfiFtpTrend = {
 };
 
 /**
+ * The figures only Garmin's key serves, read from its stored daily summary.
+ */
+export type FfiGarminFigures = {
+  /**
+   * Average stress of the day, 0 to 100.
+   * Unit: point.
+   */
+  stress: number | null;
+  /**
+   * The day's highest Body Battery, 0 to 100.
+   * Unit: point.
+   */
+  bodyBattery: number | null;
+  /**
+   * Average waking respiration, in breaths a minute.
+   * Unit: varies.
+   */
+  respiration: number | null;
+  /**
+   * Average blood oxygen saturation.
+   * Unit: percent.
+   */
+  pulseOx: number | null;
+};
+
+/**
  * Why a Garmin pass stopped.
  */
 export type FfiGarminHalt = 'keyRejected' | 'unreachable' | 'unstorable';
@@ -3917,6 +3955,12 @@ export type FfiGroupWithPolyline = {
    * Unit: metre.
    */
   nearbyDistanceMeters: number | null;
+  /**
+   * The median moving time of the route's counted attempts in the chosen
+   * sport families, `None` when none counts.
+   * Unit: second.
+   */
+  usualTimeS: number | null;
 };
 
 /**
@@ -5261,6 +5305,12 @@ export type FfiLayoutBlock = {
    * An anchor is always shown and its toggle is not offered.
    */
   anchor: boolean;
+  /**
+   * The sport families an Insights category's rows fall in, of those the library holds, in
+   * the engine's family order. Each says whether the category keeps the family. Empty for a
+   * category with no sport and for every other screen.
+   */
+  sportFamilies: FfiSportFamilyChoice[];
 };
 
 /**
@@ -7098,6 +7148,30 @@ export type FfiLinkGeoTracksAsk = {
   isMetric: boolean;
   nameNeedle: string;
   /**
+   * An empty list keeps every sport; otherwise any listed family keeps it.
+   */
+  sportFamilies: FfiSportFamily[];
+  /**
+   * Inclusive lower bound on distance. None is unbounded.
+   * Unit: metre.
+   */
+  minDistance: number | null;
+  /**
+   * Inclusive upper bound on distance. None is unbounded.
+   * Unit: metre.
+   */
+  maxDistance: number | null;
+  /**
+   * Inclusive lower bound on moving time. None is unbounded.
+   * Unit: second.
+   */
+  minMovingTime: number | null;
+  /**
+   * Inclusive upper bound on moving time. None is unbounded.
+   * Unit: second.
+   */
+  maxMovingTime: number | null;
+  /**
    * The most lines to draw, the newest first. The engine draws no more than
    * its own ceiling whatever this says.
    * Unit: count.
@@ -7788,6 +7862,30 @@ export type FfiLinkMapAsk = {
   distanceBand: MapDistanceBand;
   isMetric: boolean;
   nameNeedle: string;
+  /**
+   * An empty list keeps every sport; otherwise any listed family keeps it.
+   */
+  sportFamilies: FfiSportFamily[];
+  /**
+   * Inclusive lower bound on distance. None is unbounded.
+   * Unit: metre.
+   */
+  minDistance: number | null;
+  /**
+   * Inclusive upper bound on distance. None is unbounded.
+   * Unit: metre.
+   */
+  maxDistance: number | null;
+  /**
+   * Inclusive lower bound on moving time. None is unbounded.
+   * Unit: second.
+   */
+  minMovingTime: number | null;
+  /**
+   * Inclusive upper bound on moving time. None is unbounded.
+   * Unit: second.
+   */
+  maxMovingTime: number | null;
 };
 
 /**
@@ -9096,13 +9194,15 @@ export type FfiLinkTotals = {
 /**
  * What `fitness.totals` is asked: an inclusive window of wall-clock seconds,
  * the bucket to group it in and the sport families to count. No families
- * counts them all.
+ * counts them all. No start is all time: the window opens at the library's
+ * first activity.
  */
 export type FfiLinkTotalsAsk = {
   /**
+   * The window's first second, or none for all time.
    * Unit: epoch_second.
    */
-  startTs: number;
+  startTs: number | null;
   /**
    * Unit: epoch_second.
    */
@@ -9931,6 +10031,13 @@ export type FfiMapScreenData = {
    * every activity in the period the filters keep.
    */
   unmapped: FfiMapUnmapped;
+  /**
+   * Names the activities `activities` keeps in the heatmap's tile source,
+   * so a filter draws its own heat. `None` while the filter keeps every
+   * activity the heatmap draws: the whole library's tiles are the answer.
+   * Two filters keeping the same activities share a token.
+   */
+  heatmapToken: string | null;
 };
 
 /**
@@ -10289,6 +10396,45 @@ export type FfiNearbyPlace = {
    * Unit: varies.
    */
   packedLine: number[] | null;
+};
+
+/**
+ * A claim as a screen reads it: what the entry said, and what it was judged
+ * on.
+ */
+export type FfiNotificationClaim = {
+  /**
+   * Seconds since the epoch.
+   * Unit: epoch_second.
+   */
+  ts: number;
+  title: string;
+  body: string;
+  /**
+   * The ladder's rung, `none` for a plain entry.
+   */
+  rung: string;
+  /**
+   * `webhook`, `ios-extension`, `garmin-pull` or `health-read`.
+   */
+  path: string;
+  /**
+   * `post`, `withhold` or `replace`.
+   */
+  placement: string;
+  sportType: string | null;
+  /**
+   * The finding whole, when the ladder ran.
+   */
+  sentence: string | null;
+  /**
+   * Whether the route membership had settled when the ladder read.
+   */
+  settled: boolean | null;
+  /**
+   * The figures the finding was judged on, as JSON.
+   */
+  facts: string;
 };
 
 /**
@@ -11587,6 +11733,80 @@ export type FfiRouteDetailDataItem = {
 };
 
 /**
+ * What narrows the routes list past the search and the minimum, all optional
+ * and applied over the whole library before the page is cut. A range keeps
+ * both ends. The sport families and the months are judged on the same
+ * attempt: a route matches Run with January only when one counted attempt is
+ * a run in January. An excluded attempt and an attempt with no moving time
+ * are not counted.
+ */
+export type FfiRouteFilters = {
+  /**
+   * Least distance from the athlete to the route's start, inclusive.
+   * Ignored while the athlete has no position.
+   * Unit: metre.
+   */
+  minAwayM: number | null;
+  /**
+   * Most distance from the athlete to the route's start, inclusive.
+   * Ignored while the athlete has no position.
+   * Unit: metre.
+   */
+  maxAwayM: number | null;
+  /**
+   * Shortest route kept, by the representative's distance, inclusive.
+   * Unit: metre.
+   */
+  minLengthM: number | null;
+  /**
+   * Longest route kept, inclusive.
+   * Unit: metre.
+   */
+  maxLengthM: number | null;
+  /**
+   * Least usual time, inclusive. A route with no usual time is dropped.
+   * Unit: second.
+   */
+  minUsualTimeS: number | null;
+  /**
+   * Most usual time, inclusive.
+   * Unit: second.
+   */
+  maxUsualTimeS: number | null;
+  /**
+   * The months of the year, `1` to `12`, in any year. Empty is every month.
+   * Unit: month.
+   */
+  months: number[];
+  /**
+   * The sport families kept. Empty is every family.
+   */
+  sportFamilies: FfiSportFamily[];
+  /**
+   * Least climb of the representative activity, inclusive, by the feed's
+   * climb rule. A route with no climb fails.
+   * Unit: metre.
+   */
+  minClimbM: number | null;
+  /**
+   * Most climb of the representative activity, inclusive.
+   * Unit: metre.
+   */
+  maxClimbM: number | null;
+  /**
+   * Least climb per kilometre of the representative, inclusive. A route
+   * with no climb, or under a kilometre long, fails.
+   * Unit: metre_per_kilometre.
+   */
+  minClimbPerKm: number | null;
+  /**
+   * Most climb per kilometre of the representative, inclusive.
+   * Unit: metre_per_kilometre.
+   */
+  maxClimbPerKm: number | null;
+};
+
+/**
  * Route group for FFI
  */
 export type FfiRouteGroup = {
@@ -11950,6 +12170,40 @@ export type FfiRoutesScreenData = {
    */
   filteredSectionCount: number;
   /**
+   * The shortest and longest section in the library, which the length
+   * range is drawn over. `None` for an empty library.
+   * Unit: metre.
+   */
+  sectionLengthMinM: number | null;
+  /**
+   * Unit: metre.
+   */
+  sectionLengthMaxM: number | null;
+  /**
+   * The shortest and longest route the minimum leaves, which the length
+   * range is drawn over. `None` for an empty list.
+   * Unit: metre.
+   */
+  routeLengthMinM: number | null;
+  /**
+   * Unit: metre.
+   */
+  routeLengthMaxM: number | null;
+  /**
+   * The least and greatest usual time over the routes the minimum leaves,
+   * whatever the sport, search or filters. `None` when no route has one.
+   * Unit: second.
+   */
+  routeUsualTimeMinS: number | null;
+  /**
+   * Unit: second.
+   */
+  routeUsualTimeMaxS: number | null;
+  /**
+   * The families that have a route the minimum leaves, in stack order.
+   */
+  routeSportFamilies: FfiSportFamily[];
+  /**
    * Auto sections the athlete has not accepted, over the whole catalogue and
    * not the page, because this is the "N to review" figure.
    * Unit: count.
@@ -12058,6 +12312,7 @@ export type FfiRoutesScreenQuery = {
    */
   sectionSearch: string;
   sectionFilters: FfiSectionFilters;
+  routeFilters: FfiRouteFilters;
   /**
    * Keeps the groups whose members include this sport. A group is in every
    * sport any member was recorded in, so a mixed route shows under each.
@@ -12076,36 +12331,6 @@ export type FfiRoutesScreenQuery = {
    * Unit: degree.
    */
   userLng: number;
-};
-
-/**
- * A job or sync in flight, with what it reports of itself.
- */
-export type FfiRunningJob = {
-  job: BackgroundJob;
-  /**
-   * The phase or step the job is on, by its token, or `None` for a job
-   * that names none.
-   */
-  phase: string | null;
-  /**
-   * What the run has done of `total`.
-   * Unit: count.
-   */
-  done: number;
-  /**
-   * What the run set out to do, zero when it does not say.
-   * Unit: count.
-   */
-  total: number;
-  /**
-   * What started a sync. `None` for every other job.
-   */
-  cause: SyncCause | null;
-  /**
-   * When the run started, in epoch milliseconds, when the job says.
-   */
-  startedAt: WholeNumber | null;
 };
 
 /**
@@ -12823,6 +13048,65 @@ export type FfiSectionFilters = {
    * the list.
    */
   markWellnessLinks: boolean;
+  /**
+   * Keeps only the sections whose arrow points one way: `1` the ones getting
+   * faster, `-1` the ones getting slower, `0` every section. The verdict is
+   * the one the row's arrow shows, so a section with no arrow matches
+   * neither.
+   * Unit: code.
+   */
+  trendFilter: number;
+  /**
+   * Least distance from the athlete to the section's start, inclusive. Read
+   * as the row's distance is read, and ignored while the athlete has no
+   * position.
+   * Unit: metre.
+   */
+  minAwayM: number | null;
+  /**
+   * Most distance from the athlete to the section's start, inclusive. Ignored
+   * while the athlete has no position.
+   * Unit: metre.
+   */
+  maxAwayM: number | null;
+  /**
+   * Shortest section kept, inclusive.
+   * Unit: metre.
+   */
+  minLengthM: number | null;
+  /**
+   * Longest section kept, inclusive.
+   * Unit: metre.
+   */
+  maxLengthM: number | null;
+  /**
+   * Keeps only the sections last done at most this many days ago, in the
+   * chosen sport when one is chosen. A section never done is dropped.
+   * Unit: day.
+   */
+  maxDaysSinceLast: number | null;
+  /**
+   * Least climb kept, inclusive, on the figure the row prints
+   * (`FfiSectionWithPolyline::elevation_m`). A section with none fails.
+   * Unit: metre.
+   */
+  minClimbM: number | null;
+  /**
+   * Most climb kept, inclusive.
+   * Unit: metre.
+   */
+  maxClimbM: number | null;
+  /**
+   * Least average grade kept, inclusive, signed: below 0 is a descent. A
+   * section with no grade fails.
+   * Unit: percent.
+   */
+  minGradePercent: number | null;
+  /**
+   * Most average grade kept, inclusive, signed.
+   * Unit: percent.
+   */
+  maxGradePercent: number | null;
 };
 
 /**
@@ -13040,6 +13324,19 @@ export type FfiSectionLap = {
    * and never the record while a lap timed on the ground stands.
    */
   estimated: boolean;
+  /**
+   * Climb rate over the lap, from the elevation the device or phone
+   * recorded: net gain over the lap's index range per hour of its time.
+   * `None` on a flat or descending lap, an estimated lap, a lift, a track
+   * without recorded elevation, and a range the best windows would refuse.
+   * Unit: metre_per_hour.
+   */
+  vamMPerH: number | null;
+  /**
+   * Vertical power per kilogram at that climb rate, present with it.
+   * Unit: watt_per_kilogram.
+   */
+  verticalWPerKg: number | null;
 };
 
 /**
@@ -13475,6 +13772,18 @@ export type FfiSectionWithPolyline = {
    */
   maxGradePercent: number | null;
   klass: string | null;
+  /**
+   * The vertical the row prints, chosen once by
+   * `sections::shown_elevation`: the loss for a descent, the gain for a
+   * climb, the larger side otherwise, and none under 10 m. The climb bound
+   * reads this figure.
+   * Unit: metre.
+   */
+  elevationM: number | null;
+  /**
+   * Whether `elevation_m` is the loss rather than the gain.
+   */
+  elevationIsLoss: boolean;
   isLift: boolean;
   /**
    * Unit: point.
@@ -13575,6 +13884,18 @@ export type FfiSectionWithPolylineItem = {
    */
   maxGradePercent: number | null;
   klass: string | null;
+  /**
+   * The vertical the row prints, chosen once by
+   * `sections::shown_elevation`: the loss for a descent, the gain for a
+   * climb, the larger side otherwise, and none under 10 m. The climb bound
+   * reads this figure.
+   * Unit: metre.
+   */
+  elevationM: number | null;
+  /**
+   * Whether `elevation_m` is the loss rather than the gain.
+   */
+  elevationIsLoss: boolean;
   isLift: boolean;
   /**
    * The section's record was set on its most recent outing. The feed card
@@ -13781,6 +14102,14 @@ export type FfiSplitSummary = {
  * sport no family lists, so a sport nobody listed still answers to a chip.
  */
 export type FfiSportFamily = 'ride' | 'winter' | 'run' | 'water' | 'foot' | 'strength' | 'other';
+
+/**
+ * A sport family a category's rows fall in, and whether the category keeps it.
+ */
+export type FfiSportFamilyChoice = {
+  family: FfiSportFamily;
+  on: boolean;
+};
 
 /**
  * One sport's contribution to a day's load, as intervals.icu's `sportInfo`
@@ -14535,6 +14864,22 @@ export type FfiSyncStep =
 export type FfiTargetMetric = 'power' | 'heartRate' | 'pace';
 
 /**
+ * The bearing and pitch an activity's 3D picture is drawn at.
+ */
+export type FfiTerrainPose = {
+  /**
+   * Clockwise from north, the direction the camera faces.
+   * Unit: degree.
+   */
+  bearing: number;
+  /**
+   * From looking straight down.
+   * Unit: degree.
+   */
+  pitch: number;
+};
+
+/**
  * One value of a threshold figure that differs from the one before it.
  */
 export type FfiThresholdChange = {
@@ -15111,6 +15456,27 @@ export type FfiWellnessDay = {
    * Whether the day's load is Veloq's own, folded from its activities.
    */
   loadComputed: boolean;
+  /**
+   * Unit: count.
+   */
+  steps: number | null;
+  stepsSource: FfiSourceKind | null;
+  /**
+   * Millilitres of oxygen a kilogram a minute.
+   * Unit: varies.
+   */
+  vo2max: number | null;
+  vo2maxSource: FfiSourceKind | null;
+  /**
+   * Unit: percent.
+   */
+  bodyFat: number | null;
+  /**
+   * What Garmin measured of the day, shown whenever Garmin is among the
+   * athlete's connectors and holds any of it. Apart from `stress`, which
+   * is the athlete's own how-you-felt score.
+   */
+  garmin: FfiGarminFigures | null;
 };
 
 /**
@@ -16465,14 +16831,6 @@ export type Methods = {
     item: null;
     clock: never;
     hold: 'held';
-  };
-  'status.backgroundJobs': {
-    params: FfiLinkNoAsk;
-    result: FfiBackgroundJobsData;
-    reads: never;
-    item: null;
-    clock: never;
-    hold: 'live';
   };
   'status.jobsList': {
     params: FfiLinkNoAsk;

@@ -542,6 +542,7 @@ fn platform_read(engine: &mut PersistentEngine) {
                 resting_hr: Some(47.0),
                 weight: None,
                 sleep_secs: Some(crate::WholeNumber(26_100)),
+                steps: None,
             }],
         )
         .unwrap();
@@ -669,26 +670,6 @@ const GONE_WITH_THE_RIDES: &[Allowed] = &[
         "route_group_sizes",
         ROWS,
         "the count of routes of one ride, which only the rides intervals.icu does not hold formed",
-    ),
-    (
-        "pace_history",
-        ROWS,
-        "a threshold pace reading the phone fitted for a day whose only run intervals.icu does not hold",
-    ),
-    (
-        "wellness_computed",
-        "eftp",
-        "an eFTP the phone fitted for a day whose only ride intervals.icu does not hold",
-    ),
-    (
-        "wellness",
-        "eftp_from",
-        "the source of that eFTP on the shown day",
-    ),
-    (
-        "wellness",
-        "raw",
-        "the entry that eFTP adds to the shown day's body",
     ),
 ];
 

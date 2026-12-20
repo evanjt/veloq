@@ -21,11 +21,13 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock, TryLockError};
 use std::time::{Duration, Instant};
 use tracematch::{Bounds, GpsPoint};
 
+mod kept;
 mod markers;
 mod on_request;
 mod pass;
 mod test_hooks;
 
+pub use self::kept::*;
 pub(crate) use self::markers::*;
 pub use self::on_request::*;
 pub use self::pass::*;
@@ -99,8 +101,8 @@ impl FirstBandDrawn {
 
 /// Every activity's track, placed on the map, plus the ones whose stored blob
 /// did not decode.
-struct LoadedTracks {
-    tracks: LoadedTracksById,
+struct LoadedTracks<T = crate::heatmap::raster::ProjectedTrack> {
+    tracks: HashMap<String, Arc<T>>,
     corrupt: Vec<(String, String)>,
 }
 
@@ -139,10 +141,11 @@ pub(super) struct HeatmapSource {
 
 pub(super) fn publish_heatmap_source(source: Option<HeatmapSource>) {
     let source = source.map(Arc::new);
-    match HEATMAP_SOURCE.write() {
-        Ok(mut held) => *held = source,
-        Err(poisoned) => *poisoned.into_inner() = source,
-    }
+    let mut held = HEATMAP_SOURCE.write_recover();
+    *held = source.clone();
+    // Under the same lock, so what is held in memory never answers for one
+    // catalogue while the reader is handed another.
+    kept::follow(source);
 }
 
 /// Serve the tiles under `dir` as the heatmap source, or none, for a test in
@@ -1031,15 +1034,26 @@ fn background_generate_tiles(
 /// mapped to an empty one: the map must not claim to hold a track it could
 /// not read.
 fn bulk_load_tracks(conn: &Connection, activities: &[(String, Bounds)]) -> Option<LoadedTracks> {
-    load_tracks_in_chunks(conn, activities, IN_LIST_CHUNK)
+    load_tracks_in_chunks(
+        conn,
+        activities,
+        IN_LIST_CHUNK,
+        FailedChunk::Skip,
+        crate::heatmap::raster::ProjectedTrack::new,
+    )
 }
 
-fn load_tracks_in_chunks(
+/// [`bulk_load_tracks`] a chunk of `chunk_len` at a time, each track held as
+/// `place` makes it. `None` when the read was refused, or failed under
+/// [`FailedChunk::Abort`].
+fn load_tracks_in_chunks<T: Send + Sync>(
     conn: &Connection,
     activities: &[(String, Bounds)],
     chunk_len: usize,
-) -> Option<LoadedTracks> {
-    let mut tracks = LoadedTracksById::with_capacity(activities.len());
+    failure: FailedChunk,
+    place: impl Fn(&[GpsPoint]) -> T + Sync,
+) -> Option<LoadedTracks<T>> {
+    let mut tracks: HashMap<String, Arc<T>> = HashMap::with_capacity(activities.len());
     let mut corrupt: Vec<(String, String)> = Vec::new();
     let mut decoded: Vec<(String, Vec<GpsPoint>)> = Vec::with_capacity(chunk_len);
     let ids: Vec<&str> = activities.iter().map(|(id, _)| id.as_str()).collect();
@@ -1048,7 +1062,7 @@ fn load_tracks_in_chunks(
         conn,
         &ids,
         chunk_len,
-        FailedChunk::Skip,
+        failure,
         "heatmap",
         // One hold per chunk: the statement's read mark ends with the chunk,
         // so a suspension waits for one chunk and the next waits for the
@@ -1073,12 +1087,11 @@ fn load_tracks_in_chunks(
                     // Placed on the map once here, so neither the plan nor the
                     // draw projects a point again. The decoded points are
                     // dropped as each track is placed.
-                    tracks.par_extend(chunk.into_par_iter().map(|(id, track)| {
-                        (
-                            id,
-                            Arc::new(crate::heatmap::raster::ProjectedTrack::new(&track)),
-                        )
-                    }));
+                    tracks.par_extend(
+                        chunk
+                            .into_par_iter()
+                            .map(|(id, track)| (id, Arc::new(place(&track)))),
+                    );
                 }
             }
             Ok(())

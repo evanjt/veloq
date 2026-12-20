@@ -6,7 +6,8 @@
  * the day it ends, and what was slept is summed, with time two sources both
  * recorded counted once. HRV is the day's mean, stored with the method the
  * store measures by, so RMSSD and SDNN are never compared. Resting heart rate
- * is the day's last reading, body mass the day's last weighing.
+ * is the day's last reading, body mass the day's last weighing, and steps
+ * are the day's counts summed.
  *
  * The watermark keeps a settled day from being read again: it moves to the day
  * after the last one handed over, and never past today, which can still gain
@@ -29,6 +30,8 @@ export interface WellnessReadings {
   hrv: WellnessReading[];
   bodyMass: WellnessReading[];
   sleep: SleepInterval[];
+  /** Step counts; the counts of one local day are summed. */
+  steps?: WellnessReading[];
 }
 
 /** One day as the engine's platform wellness write takes it. */
@@ -39,6 +42,7 @@ export interface PlatformWellnessDay {
   restingHr?: number;
   weight?: number;
   sleepSecs?: number;
+  steps?: number;
 }
 
 export interface PlatformWellnessEngine {
@@ -128,6 +132,9 @@ function wellnessDays(
     const day = dayOf(days, date);
     day.hrv = group.reduce((sum, r) => sum + r.value, 0) / group.length;
     day.hrvMethod = hrvMethod;
+  }
+  for (const [date, group] of readings(data.steps ?? [])) {
+    dayOf(days, date).steps = group.reduce((sum, r) => sum + r.value, 0);
   }
   const slept = new Map<string, number>();
   for (const block of sleepBlocks(data.sleep)) {

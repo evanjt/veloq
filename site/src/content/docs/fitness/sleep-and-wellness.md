@@ -1,11 +1,15 @@
 ---
 title: Sleep and wellness
-description: Where your HRV, resting heart rate, sleep and weight come from, how the trend lines are smoothed, and how to choose a source.
+description: Where your HRV, resting heart rate, sleep, weight, steps and Garmin figures come from, how the trend lines are smoothed, and how to choose a source.
 sidebar:
   order: 5
 claims:
   - says: The wellness card charts five measures, HRV, resting heart rate, sleep, sleep score and weight.
     proof: src/features/wellness/components/WellnessTrendsChart.tsx
+  - says: The card also draws steps, VO2max, body fat, Body Battery, Garmin stress, respiration and pulse ox, each only when a day holds it.
+    proof: src/features/wellness/components/WellnessTrendsChart.tsx#EXTRA_FIGURES
+  - says: A day selected on the activity calendar lists the same extra figures after the logged values.
+    proof: src/features/fitness/lib/calendarDayReadout.ts#LOGGED_ORDER
   - says: The card is absent when no source gives wellness.
     proof: src/features/wellness/hooks/useHasWellnessSource.ts
   - says: The wellness order screen offers each connector Up and Down, and a way to take wellness from one only.
@@ -32,12 +36,16 @@ By default the order is intervals.icu, Garmin, Health Connect, Apple Health. Wit
 
 What each can give:
 
-- **Garmin** (needs your Garmin key): resting heart rate, HRV as last night's average, sleep, sleep score, weight, body fat, VO2max and steps.
-- **Health Connect** (Android): resting heart rate, HRV, sleep and weight.
-- **Apple Health** (iPhone and iPad): resting heart rate, HRV, sleep and weight.
+- **Garmin** (needs your Garmin key): resting heart rate, HRV as last night's average, sleep, sleep score, weight, body fat, VO2max and steps. Garmin alone also gives Body Battery, its own stress, respiration and pulse ox.
+- **Health Connect** (Android): resting heart rate, HRV, sleep, weight and steps.
+- **Apple Health** (iPhone and iPad): resting heart rate, HRV, sleep, weight and steps.
 - **intervals.icu** is the only source of soreness, fatigue, stress, mood and motivation.
 
-Veloq stores steps, VO2max and body fat, but does not chart them yet.
+## Steps and Garmin's figures
+
+Below the five measures the card adds a row for each of these that your days hold: **{{label wellness.steps}}**, **{{label wellness.vo2max}}**, **{{label wellness.bodyFat}}**, **{{label wellness.bodyBattery}}**, **{{label wellness.garminStress}}**, **{{label wellness.respiration}}** and **{{label wellness.pulseOx}}**. A row with no figure in the range is left out. Drag to a day and the card names where that day's steps and VO2max came from, and says which figures are Garmin's.
+
+**{{label wellness.garminStress}}** is what the watch measured. It is not the stress score you log yourself on intervals.icu, and the two never share a row. The same figures appear when you select a day on the activity calendar.
 
 ## HRV is not one number
 

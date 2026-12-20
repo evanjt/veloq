@@ -195,6 +195,17 @@ impl ActivityManager {
         crate::persistence::recordings::provisional_activity_id(&recording_id)
     }
 
+    /// The bearing and pitch an activity's 3D picture is drawn at: the stored
+    /// pose, or one chosen now on the elevation tiles around its track and
+    /// stored. None when it has no track or a tile cannot be had, and then a
+    /// second ask soon after is answered none without trying again.
+    async fn resolve_terrain_pose(
+        &self,
+        activity_id: String,
+    ) -> Result<Option<crate::persistence::terrain_pose::FfiTerrainPose>, VeloqError> {
+        crate::terrain_pose::resolve(activity_id).await
+    }
+
     fn get_ids(&self) -> Result<Vec<String>, VeloqError> {
         with_reader_try(crate::persistence::activities::pooled::activity_ids)
     }
@@ -483,24 +494,27 @@ impl ActivityManager {
     /// and the same finding whole for a screen.
     ///
     /// `None` when no templates have been pushed yet, which is a body of raw
-    /// keys avoided rather than a failure. `announce_milestones` is the
-    /// athlete's fitness milestone switch; the engine finds the step itself.
+    /// keys avoided rather than a failure. The engine reads the kinds the
+    /// athlete has on from the stored choices, and finds the step itself. The
+    /// master switch is the caller's: it has already decided to post.
     fn activity_notification(
         &self,
         activity_id: String,
         activity_name: String,
-        announce_prs: bool,
-        announce_milestones: bool,
     ) -> Result<Option<crate::FfiActivityNotification>, VeloqError> {
         // Off the engine lock: every read behind the ladder is committed rows,
         // and a push lands as often as not while a sync page is committing.
         with_reader(|conn| {
+            let gate = crate::notifications::preferences::read(conn)
+                .ok()
+                .flatten()
+                .unwrap_or_default()
+                .types_gate();
             crate::notifications::build_notification_pooled(
                 conn,
                 &activity_id,
                 &activity_name,
-                announce_prs,
-                announce_milestones,
+                &gate,
             )
         })
     }
@@ -1066,12 +1080,7 @@ mod tests {
 
             let built = read_while_writer_holds(|| {
                 ActivityManager::new()
-                    .activity_notification(
-                        "a1".to_string(),
-                        "Morning Ride".to_string(),
-                        true,
-                        false,
-                    )
+                    .activity_notification("a1".to_string(), "Morning Ride".to_string())
                     .expect("the ladder reads while a writer holds the engine")
             });
             assert!(
@@ -1087,8 +1096,12 @@ mod tests {
             let _dir = init_global_engine("notification_json_under_a_writer.db");
 
             let outcome = read_while_writer_holds(|| {
-                crate::push::activity_notification_outcome("a1", "Morning Ride", true, false)
-                    .expect("the native path reads while a writer holds the engine")
+                crate::push::activity_notification_outcome(
+                    "a1",
+                    "Morning Ride",
+                    &crate::notifications::preferences::NotificationGate::default(),
+                )
+                .expect("the native path reads while a writer holds the engine")
             });
             assert_eq!(
                 outcome,

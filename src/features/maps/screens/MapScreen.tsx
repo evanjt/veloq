@@ -23,9 +23,7 @@ import {
   filterSheetStops,
   getPeriodStart,
   MapEmptyState,
-  mapDistanceBandOf,
-  mapDistanceOptions,
-  mapDistanceValue,
+  mapRangeDates,
   MapNameSearch,
   type MapPeriod,
   PERIOD_OPTIONS,
@@ -36,7 +34,7 @@ import {
   SHEET_HANDLE_HEIGHT,
   SHEET_HANDLE_ROW_HEIGHT,
   SHEET_HANDLE_ROW_PADDING,
-  sportChipOrder,
+  sportFamilyRowOrder,
   SyncProgressBanner,
   useEngineMapActivities,
   useHeatmapPreference,
@@ -54,15 +52,22 @@ import {
   TextLink,
   PressTarget,
 } from '@/shared/ui';
-import { Stack } from '@/shared/ui/Stack';
 import { useFootCover } from '@/shared/ui/bottomPills';
 import { useInScreenSheet } from '@/shared/ui/InScreenSheet';
 import { MapSheetCreditLine } from '@/shared/ui/MapSheetCreditLine';
 import { useMapSheetCreditStore } from '@/shared/app/mapSheetCredit';
 import { logScreenRender } from '@/shared/debug/renderTimer';
-import { useActivityBoundsCache } from '@/features/activity';
+import {
+  FilterSliders,
+  useActivityBoundsCache,
+  useFeedFilterBounds,
+  clampNumericRange,
+  climbBoundsOf,
+  type FeedRange,
+  type FilterSliderKind,
+  type NumericRange,
+} from '@/features/activity';
 import { useTheme, useMetricSystem } from '@/shared/app';
-import { MapDistanceBand } from 'veloqrs';
 import {
   colors,
   colorWithOpacity,
@@ -75,17 +80,24 @@ import {
   opacity,
   SHEET_CORNER_RADIUS,
 } from '@/theme';
-import { SportChipRow } from '@/shared/ui/SportChipRow';
+import { SportIconRow } from '@/shared/ui/SportIconRow';
 import {
   groupTypesByCategory,
   isSportFamily,
   SPORT_FAMILY_LABELS,
-  SPORT_FAMILY_MEMBERS,
   type SportFamily,
 } from '@/shared/activity/sportCategories';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { StagedPage } from '@/shared/ui/StagedPage';
-import { formatMonthYear } from '@/shared/format/format';
+import {
+  formatDateSpan,
+  formatDistance,
+  formatDuration,
+  formatElevation,
+  formatClimbRate,
+  climbRateValue,
+  formatMonthYear,
+} from '@/shared/format/format';
 import { openHistoryRange, useHistoryRangeOffered } from '@/shared/app/historyRange';
 import { Txt } from '@/shared/ui/Txt';
 
@@ -94,6 +106,26 @@ import { Txt } from '@/shared/ui/Txt';
 const ALL_TIME_END = new Date('2099-12-31');
 
 const MAX_SEARCH_RESULTS = 5;
+
+/** The sliders' filters, which the map reads together once a handle is released. */
+interface MapSliderFilter {
+  range: FeedRange | null;
+  distance: NumericRange | null;
+  duration: NumericRange | null;
+  climb: NumericRange | null;
+  climbPerKm: NumericRange | null;
+}
+
+const NO_SLIDERS: MapSliderFilter = {
+  range: null,
+  distance: null,
+  duration: null,
+  climb: null,
+  climbPerKm: null,
+};
+
+/** The period list's value for a custom date range, which is no period of its own. */
+const CUSTOM_PERIOD = 'custom';
 
 /**
  * The frame the map page mounts on. The first visit commits the screen and its
@@ -182,7 +214,11 @@ function MapScreenContent({
   // Filter state. The chosen sports keep the order they were chosen in, which their chips lead with.
   const [selectedCategories, setSelectedCategories] = useState<SportFamily[]>([]);
   const [period, setPeriod] = useState<MapPeriod>(DEFAULT_MAP_PERIOD);
-  const [distanceFilter, setDistanceFilter] = useState<MapDistanceBand>(MapDistanceBand.All);
+  // The date, distance and duration sliders are one object, so a release moves all three
+  // together and the map reads once, in a render deferred behind the handle that was let go.
+  const [sliders, setSliders] = useState<MapSliderFilter>(NO_SLIDERS);
+  const slidersApplied = useDeferredValue(sliders);
+  const [openSlider, setOpenSlider] = useState<FilterSliderKind | null>(null);
   const [nameNeedle, setNameNeedle] = useState('');
   // The field shows each keystroke at once. The map reads the needle in a render React
   // defers behind it, and a keystroke that lands first replaces that render.
@@ -237,15 +273,27 @@ function MapScreenContent({
 
   // Memoize period start date to keep reference stable across renders
   const periodStart = useMemo(() => getPeriodStart(period), [period]);
+  const customDates = useMemo(
+    () => (slidersApplied.range ? mapRangeDates(slidersApplied.range) : null),
+    [slidersApplied.range]
+  );
 
   const showRoutes = useHeatmapPreference((s) => s.routesVisible);
   const showSections = useHeatmapPreference((s) => s.sectionsVisible);
 
-  const selectedTypes = useMemo(
-    () => new Set(selectedCategories.flatMap((category) => SPORT_FAMILY_MEMBERS[category])),
-    [selectedCategories]
-  );
   const selectedCategorySet = useMemo(() => new Set(selectedCategories), [selectedCategories]);
+  const sliderSpan = useFeedFilterBounds(selectedCategorySet).data;
+  // Choosing a sport narrows the climb bars to it, and a range set over the whole library is
+  // fitted to them.
+  const climbSpan = useMemo(() => climbBoundsOf(sliderSpan?.figures), [sliderSpan]);
+  const climbRange = useMemo(
+    () => clampNumericRange(slidersApplied.climb, climbSpan.climb),
+    [slidersApplied.climb, climbSpan]
+  );
+  const climbPerKmRange = useMemo(
+    () => clampNumericRange(slidersApplied.climbPerKm, climbSpan.climbPerKm),
+    [slidersApplied.climbPerKm, climbSpan]
+  );
 
   const {
     activities: displayActivities,
@@ -259,14 +307,18 @@ function MapScreenContent({
     sections,
     sectionsGeoJSON,
     emptyReason,
+    heatmapToken,
     isError: isMapReadError,
     error: mapReadError,
     refetch: refetchMapRead,
   } = useEngineMapActivities({
-    startDate: periodStart,
-    endDate: ALL_TIME_END,
-    selectedTypes,
-    distanceBand: distanceFilter,
+    startDate: customDates?.start ?? periodStart,
+    endDate: customDates?.end ?? ALL_TIME_END,
+    selectedFamilies: selectedCategorySet,
+    distanceRange: slidersApplied.distance,
+    durationRange: slidersApplied.duration,
+    climbRange,
+    climbPerKmRange,
     isMetric,
     nameNeedle: searchedNeedle,
     showRoutes,
@@ -307,7 +359,7 @@ function MapScreenContent({
   const categorySorted = useMemo(() => {
     const groups = groupTypesByCategory(availableTypes);
     const counts = new Map(categoryCounts.map(({ category, count }) => [category, count]));
-    return sportChipOrder(
+    return sportFamilyRowOrder(
       Array.from(groups.keys()).map((category) => ({
         category,
         count: counts.get(category) ?? 0,
@@ -344,28 +396,54 @@ function MapScreenContent({
 
   const results = resultsOpen ? displayActivities.slice(0, MAX_SEARCH_RESULTS) : [];
 
-  // The distance band chosen, named as its list draws it.
-  const distanceOptions = mapDistanceOptions(isMetric, t);
-  const distanceFilterNames = distanceOptions
-    .filter(
-      ({ value }) =>
-        distanceFilter !== MapDistanceBand.All && value === mapDistanceValue(distanceFilter)
-    )
-    .map(({ label }) => label);
   // The lowered sheet shows the sport chips and the period, so it names the distance and the
-  // typed name it hides.
+  // duration and the typed name it hides.
   const typedNeedle = nameNeedle.trim();
-  const hiddenFilterNames = typedNeedle
-    ? [...distanceFilterNames, typedNeedle]
-    : distanceFilterNames;
+  const hiddenFilterNames = [
+    ...(sliders.distance
+      ? [
+          `${formatDistance(sliders.distance.low, isMetric)}–${formatDistance(sliders.distance.high, isMetric)}`,
+        ]
+      : []),
+    ...(sliders.duration
+      ? [`${formatDuration(sliders.duration.low)}–${formatDuration(sliders.duration.high)}`]
+      : []),
+    ...(sliders.climb
+      ? [
+          t('feed.filter.climbChip', {
+            range: `${formatElevation(sliders.climb.low, isMetric)}–${formatElevation(sliders.climb.high, isMetric)}`,
+          }),
+        ]
+      : []),
+    ...(sliders.climbPerKm
+      ? [
+          `${climbRateValue(sliders.climbPerKm.low, isMetric)}–${formatClimbRate(sliders.climbPerKm.high, isMetric)}`,
+        ]
+      : []),
+    ...(typedNeedle ? [typedNeedle] : []),
+  ];
 
   const clearHiddenFilters = () => {
-    setDistanceFilter(MapDistanceBand.All);
+    setSliders((current) => ({
+      ...current,
+      distance: null,
+      duration: null,
+      climb: null,
+      climbPerKm: null,
+    }));
     changeNeedle('');
+  };
+
+  // Picking a period replaces a custom date range, which the list names while one is set.
+  const choosePeriod = (value: string) => {
+    if (value === CUSTOM_PERIOD) return;
+    setSliders((current) => ({ ...current, range: null }));
+    setPeriod(value as MapPeriod);
   };
 
   const clearFilters = () => {
     setSelectedCategories([]);
+    setSliders(NO_SLIDERS);
     clearHiddenFilters();
   };
 
@@ -444,6 +522,7 @@ function MapScreenContent({
                 useActivityPreview={useActivityPreview}
                 useJobsMark={useJobsMark}
                 activities={displayActivities}
+                heatmapToken={heatmapToken}
                 routeCount={routeCount}
                 routeLines={routeLines}
                 sectionCount={sectionCount}
@@ -535,32 +614,43 @@ function MapScreenContent({
               >
                 {mapReadFailure}
 
-                {/* Sport chips taking the free width, the period pinned at the row's end */}
-                <Stack testID="map-filter-controls" row gap="sm">
-                  <SportChipRow
-                    chips={categorySorted.map(({ category, count }) => ({
-                      key: category,
+                {/* One glyph per sport family across the sheet, the period on the line below */}
+                <View testID="map-filter-controls">
+                  <SportIconRow
+                    cells={categorySorted.map(({ category, count }) => ({
+                      family: category,
                       label: SPORT_FAMILY_LABELS[category],
                       count,
                       testID: `map-sport-${category}`,
                     }))}
                     selected={selectedCategorySet}
                     onToggle={toggleCategory}
-                    style={styles.sportChips}
                   />
-                  <SelectButton
-                    testID="map-period-select"
-                    size="compact"
-                    style={styles.periodSelect}
-                    accessibilityLabel={t('settings.dateRange')}
-                    options={PERIOD_OPTIONS.map(({ id }) => ({
-                      value: id,
-                      label: t(periodSelectLabelKey(id) as never),
-                    }))}
-                    value={period}
-                    onChange={setPeriod}
-                  />
-                </Stack>
+                  <View style={styles.periodRow}>
+                    <SelectButton
+                      testID="map-period-select"
+                      size="compact"
+                      style={styles.periodSelect}
+                      accessibilityLabel={t('settings.dateRange')}
+                      options={[
+                        ...(sliders.range
+                          ? [
+                              {
+                                value: CUSTOM_PERIOD,
+                                label: formatDateSpan(sliders.range.oldest, sliders.range.newest),
+                              },
+                            ]
+                          : []),
+                        ...PERIOD_OPTIONS.map(({ id }) => ({
+                          value: id as string,
+                          label: t(periodSelectLabelKey(id) as never),
+                        })),
+                      ]}
+                      value={sliders.range ? CUSTOM_PERIOD : period}
+                      onChange={choosePeriod}
+                    />
+                  </View>
+                </View>
 
                 {!sheetExpanded && hiddenFilterNames.length > 0 ? (
                   <View style={styles.infoRow}>
@@ -593,23 +683,32 @@ function MapScreenContent({
                 accessibilityElementsHidden={!sheetExpanded}
                 importantForAccessibility={sheetExpanded ? 'auto' : 'no-hide-descendants'}
               >
-                {/* The name search with the distance on the field's line */}
+                {/* The name search, then the date, distance and duration sliders */}
                 <View style={styles.searchControls}>
                   <MapNameSearch
                     needle={nameNeedle}
                     onChangeNeedle={changeNeedle}
                     results={results}
                     onChoose={chooseResult}
-                    fieldAccessory={
-                      <View style={styles.distanceSelect}>
-                        <SelectButton
-                          testID="map-distance-select"
-                          accessibilityLabel={t('mapScreen.distanceFilter')}
-                          options={distanceOptions}
-                          value={mapDistanceValue(distanceFilter)}
-                          onChange={(value) => setDistanceFilter(mapDistanceBandOf(value))}
-                        />
-                      </View>
+                  />
+                </View>
+                <View style={styles.sliderControls}>
+                  <FilterSliders
+                    testIDPrefix="map-filter"
+                    span={sliderSpan}
+                    range={sliders.range}
+                    distance={sliders.distance}
+                    duration={sliders.duration}
+                    climb={sliders.climb}
+                    climbPerKm={sliders.climbPerKm}
+                    open={openSlider}
+                    onOpenChange={setOpenSlider}
+                    onRange={(range) => setSliders((current) => ({ ...current, range }))}
+                    onDistance={(distance) => setSliders((current) => ({ ...current, distance }))}
+                    onDuration={(duration) => setSliders((current) => ({ ...current, duration }))}
+                    onClimb={(climb) => setSliders((current) => ({ ...current, climb }))}
+                    onClimbPerKm={(climbPerKm) =>
+                      setSliders((current) => ({ ...current, climbPerKm }))
                     }
                   />
                 </View>
@@ -748,10 +847,9 @@ const styles = StyleSheet.create({
   infoBarDark: {
     backgroundColor: colorWithOpacity(darkColors.surfaceInput, opacity.solid),
   },
-  // The scroller's own style holds it at its content's width, so the grow is stated in full.
-  sportChips: {
-    flexGrow: 1,
-    flexShrink: 1,
+  periodRow: {
+    flexDirection: 'row',
+    paddingTop: spacing.sm,
   },
   periodSelect: {
     flexShrink: 0,
@@ -760,10 +858,8 @@ const styles = StyleSheet.create({
   searchControls: {
     paddingBottom: spacing.md,
   },
-  // A fixed share of the field's line, so a longer band does not narrow the field. The button's
-  // own style lands inside its menu's anchor, so this wrapper holds the share.
-  distanceSelect: {
-    flex: 2,
+  sliderControls: {
+    paddingBottom: spacing.md,
   },
   infoRow: {
     flexDirection: 'row',

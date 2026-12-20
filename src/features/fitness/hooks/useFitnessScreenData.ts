@@ -5,10 +5,8 @@ import {
   type TimeRange,
 } from '@/features/wellness';
 import { usePaceCurve } from '@/features/stats';
-import { useAuthStore } from '@/shared/app/AuthStore';
 import { type PrimarySport } from '@/features/fitness/stores';
 import { useZoneDistribution } from './useZoneDistribution';
-import { useDailyActivityLoads } from './useDailyActivityLoads';
 import { useFitnessScreenRead } from './useFitnessScreenRead';
 import { useRangeCoverage } from '@/shared/native/useRangeCoverage';
 import type { FitnessPlace } from '@/shared/app/fitnessEntry';
@@ -29,8 +27,6 @@ interface UseFitnessScreenDataArgs {
  * byte-identical to the pre-refactor screen.
  */
 export function useFitnessScreenData({ timeRange, sportMode, place }: UseFitnessScreenDataArgs) {
-  const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
-
   const days = timeRangeToDays(timeRange);
 
   const {
@@ -43,8 +39,6 @@ export function useFitnessScreenData({ timeRange, sportMode, place }: UseFitness
     refetch,
   } = useWellness(timeRange);
   const wellnessCoverage = useWellnessCoverage(timeRange);
-
-  const dailyLoads = useDailyActivityLoads(days, isAuthenticated);
 
   // The zone cards and their census are the Trends page's, and the threshold
   // pace curves are the Performance and Trends pages'. Those pages stay
@@ -112,7 +106,6 @@ export function useFitnessScreenData({ timeRange, sportMode, place }: UseFitness
     uncountedImports,
     figuresWithheld,
     hasNewBestEfforts,
-    dailyLoads,
     powerZones,
     hrZones,
     periodCoverage,

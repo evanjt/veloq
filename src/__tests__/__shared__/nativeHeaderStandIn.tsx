@@ -13,7 +13,7 @@
  */
 
 import React, { useImperativeHandle, useState } from 'react';
-import { Text, TextInput, View } from 'react-native';
+import { Pressable, Text, TextInput, View } from 'react-native';
 import type { SearchBarCommands } from 'react-native-screens';
 
 interface StandInOptions {
@@ -28,6 +28,9 @@ interface SearchOptions {
   placement?: string;
   onChangeText?: (event: { nativeEvent: { text: string } }) => void;
   onFocus?: () => void;
+  onSearchButtonPress?: (event: { nativeEvent: { text: string } }) => void;
+  onCancelButtonPress?: () => void;
+  onClose?: () => void;
 }
 
 /**
@@ -45,17 +48,28 @@ function SearchField({ search }: { search: SearchOptions }) {
     cancelSearch: () => setText(''),
   }));
   return (
-    <TextInput
-      testID="native-header-search"
-      placeholder={search.placeholder}
-      accessibilityHint={search.placement}
-      value={text}
-      onFocus={() => search.onFocus?.()}
-      onChangeText={(next) => {
-        setText(next);
-        search.onChangeText?.({ nativeEvent: { text: next } });
-      }}
-    />
+    <>
+      <TextInput
+        testID="native-header-search"
+        placeholder={search.placeholder}
+        accessibilityHint={search.placement}
+        value={text}
+        onFocus={() => search.onFocus?.()}
+        onSubmitEditing={() => search.onSearchButtonPress?.({ nativeEvent: { text } })}
+        onChangeText={(next) => {
+          setText(next);
+          search.onChangeText?.({ nativeEvent: { text: next } });
+        }}
+      />
+      <Pressable
+        testID="native-header-search-close"
+        onPress={() => {
+          setText('');
+          search.onCancelButtonPress?.();
+          search.onClose?.();
+        }}
+      />
+    </>
   );
 }
 

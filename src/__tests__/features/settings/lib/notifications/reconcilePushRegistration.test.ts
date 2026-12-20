@@ -1,4 +1,7 @@
-import { reconcilePushRegistrationOnForeground } from '@/features/settings/lib/notifications/reconcilePushRegistration';
+import {
+  reconcilePushRegistrationAfterRestore,
+  reconcilePushRegistrationOnForeground,
+} from '@/features/settings/lib/notifications/reconcilePushRegistration';
 import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -31,6 +34,7 @@ jest.mock('@/features/settings/stores/NotificationPreferencesStore', () =>
         resolvePendingUnregisterAthleteId: () => mockPendingFor(),
         retryPendingUnregister: (id: string) => mockRetry(id),
         initialiseNotificationPreferences: jest.fn(),
+        useNotificationPreferences: { getState: () => ({ markPendingUnregister: mockMark }) },
       }),
       () => jest.requireActual('@/features/settings/stores/NotificationPreferencesStore'),
     ]
@@ -65,6 +69,8 @@ const mockPrefs = jest.fn();
 const mockPendingFor = jest.fn();
 
 const mockRetry = jest.fn();
+
+const mockMark = jest.fn();
 
 const mockAuth = jest.fn();
 
@@ -147,6 +153,62 @@ describe('reconcilePushRegistration', () => {
       reconcilePushRegistrationOnLaunch();
       expect(mockEnsure).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('reconcilePushRegistrationAfterRestore', () => {
+  beforeAll(() => {
+    useVariant('@/features/settings/lib/notifications/pushTokenRegistration', 0);
+    useVariant('@/features/settings/stores/NotificationPreferencesStore', 0);
+  });
+
+  // Scenario: a restore brings back a switch that reads off while this device's
+  // token is still registered. Expected behaviour: the token is unregistered, and
+  // a failed request is recorded for the launch retry.
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockPendingFor.mockReturnValue(null);
+    mockRetry.mockResolvedValue(undefined);
+  });
+
+  it('unregisters when the restored switch is off for a signed-in athlete', async () => {
+    mockPrefs.mockReturnValue({ enabled: false });
+    mockAuth.mockReturnValue({ athleteId: 'i1', isDemoMode: false });
+
+    await reconcilePushRegistrationAfterRestore();
+
+    expect(mockMark).toHaveBeenCalledWith('i1');
+    expect(mockRetry).toHaveBeenCalledWith('i1');
+  });
+
+  it('leaves a restored switch that is on to the launch registration', async () => {
+    mockPrefs.mockReturnValue({ enabled: true });
+    mockAuth.mockReturnValue({ athleteId: 'i1', isDemoMode: false });
+
+    await reconcilePushRegistrationAfterRestore();
+
+    expect(mockMark).not.toHaveBeenCalled();
+    expect(mockRetry).not.toHaveBeenCalled();
+  });
+
+  it('does nothing without a signed-in athlete', async () => {
+    mockPrefs.mockReturnValue({ enabled: false });
+    mockAuth.mockReturnValue({ athleteId: null, isDemoMode: false });
+
+    await reconcilePushRegistrationAfterRestore();
+
+    expect(mockMark).not.toHaveBeenCalled();
+    expect(mockRetry).not.toHaveBeenCalled();
+  });
+
+  it('does nothing for a session that registers no token', async () => {
+    mockPrefs.mockReturnValue({ enabled: false });
+    mockAuth.mockReturnValue({ athleteId: 'i1', isDemoMode: true });
+
+    await reconcilePushRegistrationAfterRestore();
+
+    expect(mockRetry).not.toHaveBeenCalled();
   });
 });
 

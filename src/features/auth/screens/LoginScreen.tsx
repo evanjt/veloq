@@ -25,12 +25,13 @@ import { openExternal } from '@/shared/app/openExternal';
 import { takeLoginEntrySection } from '@/shared/app/loginEntrySection';
 import type { RoutePath } from '@/shared/app/navigation';
 import { setPostEntryRoute } from '@/shared/app/postEntryRoute';
+import { setPendingGarminSetup } from '@/shared/app/pendingGarminSetup';
 import { VELOQ_PRIVACY_URL } from '@/shared/app/supportLinks';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { useTheme } from '@/shared/app';
 import { clearAccountData } from '@/shared/storage';
-import { GarminAccountOnly, GARMIN_KEY_PAGE, RestoreChooser } from '@/features/settings';
+import { GARMIN_KEY_PAGE, RestoreChooser } from '@/features/settings';
 import {
   useAuthStore,
   INTERVALS_URLS,
@@ -44,9 +45,10 @@ import {
   LanguagePicker,
   OAuthLoginForm,
   ApiKeyLoginForm,
-  GarminLoginForm,
+  GarminKeySheet,
   SessionExpiredNotice,
 } from '@/features/auth';
+import { readStartRows } from '@/features/auth/lib/startComparison';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 function LoginScreenContent() {
@@ -58,11 +60,13 @@ function LoginScreenContent() {
   const queryClient = useQueryClient();
   const resetSyncDateRange = useSyncDateRange((state) => state.reset);
   const [showRestore, setShowRestore] = useState(false);
-  // A section a row or a sign-out named opens with the other ways shown; the
-  // Garmin key form starts open only when it is the one named.
+  // A section a row or a sign-out named opens with the other ways shown, and
+  // the Garmin key sheet opens when it is the one named.
   const [entrySection] = useState(() => takeLoginEntrySection());
-  const startWithGarmin = entrySection === 'garmin';
-  const [otherWaysOpen, setOtherWaysOpen] = useState(entrySection !== null);
+  const [garminSheetOpen, setGarminSheetOpen] = useState(entrySection === 'garmin');
+  const [otherWaysOpen, setOtherWaysOpen] = useState(entrySection === 'apiKey');
+  // What each start brings, from the engine's comparison.
+  const [startRows] = useState(readStartRows);
 
   // A card-level error (OAuth, demo, a failed start) sits at the top of the card.
   // A refused key or Garmin key sits beside its own field instead.
@@ -92,7 +96,11 @@ function LoginScreenContent() {
 
   const reportError = useCallback(
     (message: string | null) => {
-      if (message) dismissSessionNotice();
+      if (message) {
+        dismissSessionNotice();
+        // A sign-in that failed has not set anything up, so no key sheet is owed.
+        void setPendingGarminSetup(false);
+      }
       setError(message);
     },
     [dismissSessionNotice]
@@ -181,6 +189,15 @@ function LoginScreenContent() {
     void openExternal(INTERVALS_URLS.developerSettings);
   }, []);
 
+  // Plain intervals.icu sign-in owes no Garmin key sheet; the combined start does.
+  const handleIntervalsStart = useCallback(() => {
+    void setPendingGarminSetup(false).then(handleOAuthLogin);
+  }, [handleOAuthLogin]);
+
+  const handleSetUpBoth = useCallback(() => {
+    void setPendingGarminSetup(true).then(handleOAuthLogin);
+  }, [handleOAuthLogin]);
+
   const handleOpenGarminKeyPage = useCallback(() => {
     void openExternal(GARMIN_KEY_PAGE);
   }, []);
@@ -235,7 +252,25 @@ function LoginScreenContent() {
               />
             ) : null}
 
-            <OAuthLoginForm onLogin={handleOAuthLogin} isLoading={isLoading} />
+            <OAuthLoginForm onLogin={handleIntervalsStart} isLoading={isLoading} />
+            <Button
+              testID="login-garmin-start-button"
+              label={t('login.startGarmin')}
+              variant="secondary"
+              onPress={() => setGarminSheetOpen(true)}
+              disabled={isLoading || isApiKeyLoading || isGarminLoading}
+              icon="key-outline"
+              style={styles.importButton}
+            />
+            <Button
+              testID="login-both-button"
+              label={t('login.startBoth')}
+              variant="secondary"
+              onPress={handleSetUpBoth}
+              disabled={isLoading || isApiKeyLoading || isGarminLoading}
+              icon="link-variant"
+              style={styles.importButton}
+            />
             <Button
               testID="login-start-without-account-button"
               label={t('login.startWithoutAccount')}
@@ -259,18 +294,23 @@ function LoginScreenContent() {
 
             {/* What each start brings, so the choice is made with the trade-off in view */}
             <Stack gap="sm" style={styles.compare}>
-              <View testID="login-compare-intervals">
-                <Txt role="label">{t('login.compareIntervalsTitle')}</Txt>
-                <Txt role="bodySmall" tone="secondary">
-                  {t('login.compareIntervalsBody')}
-                </Txt>
-              </View>
-              <View testID="login-compare-local">
-                <Txt role="label">{t('login.compareLocalTitle')}</Txt>
-                <Txt role="bodySmall" tone="secondary">
-                  {t('login.compareLocalBody')}
-                </Txt>
-              </View>
+              {startRows.map((row) => (
+                <View key={row.start} testID={`login-compare-${row.id}`}>
+                  <Txt role="label">
+                    {row.storeKey
+                      ? t('login.compareStoreTitle', { store: t(row.storeKey) })
+                      : t(row.titleKey as Exclude<typeof row.titleKey, 'login.compareStoreTitle'>)}
+                  </Txt>
+                  <Txt role="bodySmall" tone="secondary">
+                    {t('login.compareBrings', {
+                      kinds: row.kindKeys.map((key) => t(key)).join(', '),
+                    })}
+                  </Txt>
+                  <Txt role="bodySmall" tone="secondary">
+                    {t(row.notifyKey)}
+                  </Txt>
+                </View>
+              ))}
             </Stack>
             <Button
               testID="login-create-account-button"
@@ -340,18 +380,6 @@ function LoginScreenContent() {
                 prefillApiKey={prefillApiKey}
                 error={apiKeyError}
               />
-
-              {/* Garmin key only */}
-              <GarminAccountOnly>
-                <GarminLoginForm
-                  onLogin={handleGarminLogin}
-                  isLoading={isGarminLoading}
-                  disabled={isLoading || isApiKeyLoading}
-                  onOpenKeyPage={handleOpenGarminKeyPage}
-                  startOpen={startWithGarmin}
-                  error={garminError}
-                />
-              </GarminAccountOnly>
             </CollapsibleSection>
           </Card>
         </View>
@@ -402,6 +430,21 @@ function LoginScreenContent() {
 
         <View style={styles.centringSpace} />
       </ScreenScrollView>
+      <GarminKeySheet
+        visible={garminSheetOpen}
+        title={t('login.useGarminOnly')}
+        description={t('login.garminOnlyDescription')}
+        busy={isGarminLoading}
+        error={garminError}
+        onSubmit={(key) => void handleGarminLogin(key)}
+        onDismiss={() => {
+          setGarminSheetOpen(false);
+          setGarminError(null);
+        }}
+        dismissLabel={t('common.cancel')}
+        submitLabel={t('login.garminOnlyConnect')}
+        onOpenKeyPage={handleOpenGarminKeyPage}
+      />
     </ScreenSafeAreaView>
   );
 }

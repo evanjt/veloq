@@ -314,7 +314,7 @@ tags:
 - scrollUntilVisible:
     element:
       id: "settings-nav-maps"
-    direction: DOWN
+    direction: UP
 - tapOn:
     id: "settings-nav-maps"
 - extendedWaitUntil:

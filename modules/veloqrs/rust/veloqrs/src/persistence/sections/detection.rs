@@ -792,6 +792,7 @@ impl<S> Drop for DetectionEnded<S> {
             slot.mark_worker_finished();
         }
         crate::observer::notify(Announcement::DetectionApplied);
+        crate::push::repost_after_detection(crate::persistence::engine_install());
     }
 }
 
@@ -1088,6 +1089,14 @@ impl PersistentEngine {
             .map(|(id, m)| (id.clone(), m.sport_type.clone()))
             .collect();
         let activity_ids = self.detect_pool_ids();
+        let held_out_at_spawn: HashSet<String> = {
+            let pooled: HashSet<&String> = activity_ids.iter().collect();
+            self.activity_metadata
+                .keys()
+                .filter(|id| !pooled.contains(id))
+                .cloned()
+                .collect()
+        };
 
         // Activity start times for the occasion support floor: ground
         // visited only within one stay is a trip, not repetition. Dates
@@ -1513,6 +1522,7 @@ impl PersistentEngine {
                         cache: cache.checkpoint(),
                         folded_ids: folded_after.clone(),
                         pool: HashSet::new(),
+                        held_out: HashSet::new(),
                         checkpoint: true,
                         boundaries: Vec::new(),
                     });
@@ -1570,6 +1580,7 @@ impl PersistentEngine {
                     cache,
                     folded_ids: folded_after,
                     pool: activity_ids.iter().cloned().collect(),
+                    held_out: held_out_at_spawn,
                     checkpoint: false,
                     boundaries: fold.boundaries,
                 };
@@ -1884,8 +1895,10 @@ impl PersistentEngine {
             .map(|u| u.boundaries.clone())
             .unwrap_or_default();
         self.apply_pool = update.as_ref().map(|u| u.pool.clone());
+        self.apply_held_out = update.as_ref().map(|u| u.held_out.clone());
         let saved = self.apply_sections_save_ranked(sections, rank, prepared);
         self.apply_pool = None;
+        self.apply_held_out = None;
         self.boundary_records.clear();
         match saved {
             Ok(counts) => {
@@ -2576,6 +2589,7 @@ mod tests {
                 cache: SectionEvidenceCache::new(),
                 folded_ids: HashSet::from([format!("a{i}")]),
                 pool: HashSet::new(),
+                held_out: HashSet::new(),
                 checkpoint: true,
                 boundaries: Vec::new(),
             });

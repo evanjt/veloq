@@ -44,6 +44,19 @@ describe('android push carries no placeholder', () => {
       expect(sent[1]._contentAvailable).toBe(true);
     });
 
+    it('gives the iOS visible push of one activity the same collapse id for every event', () => {
+      const visibleFor = (activityId: string) =>
+        buildPushMessages(TOKEN, { activity_id: activityId, event_type: 'x' }, VISIBLE, 'ios')[0];
+      expect(visibleFor('a-1').collapseId).toBe('activity-a-1');
+      expect(visibleFor('a-1').threadId).toBe('activity-a-1');
+      expect(visibleFor('a-2').collapseId).not.toBe(visibleFor('a-1').collapseId);
+    });
+
+    it('sets no collapse id on iOS when the event names no activity', () => {
+      const visible = buildPushMessages(TOKEN, {}, VISIBLE, 'ios')[0];
+      expect(visible.collapseId).toBeUndefined();
+    });
+
     vaultIt('keeps the silent push identical on Android to what it was', () => {
       const silent = messages('android')[0];
       expect(silent).toEqual({

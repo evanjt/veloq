@@ -1185,15 +1185,6 @@ const READS: &[Method] = &[
         run: Run::Read(settings_threshold_history),
     },
     Method {
-        name: "status.backgroundJobs",
-        doc: "The background jobs the phone is running and their progress.",
-        params: "FfiLinkNoAsk",
-        result: "FfiBackgroundJobsData",
-        read: Some(Reading::LIVE),
-        scope: Scope::Read,
-        run: Run::Read(status_background_jobs),
-    },
-    Method {
         name: "status.jobsList",
         doc: "Every background job the phone runs as one row: its state, counts, what it owes, what it waits on, its last run and the controls it offers, with the day's request share and the newest past runs.",
         params: "FfiLinkNoAsk",

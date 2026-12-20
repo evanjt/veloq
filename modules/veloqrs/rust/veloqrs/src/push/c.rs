@@ -3,7 +3,7 @@
 //! An extension is a second process with no JavaScript and no JSI, and iOS has
 //! no JNI, so the shortest path from `didReceive` to the engine is a plain C
 //! symbol in the static library: the twin of `jni.rs` and the same shape as
-//! `basemap/c.rs`. All three block, which is what the extension wants, since
+//! `basemap/c.rs`. Every entry blocks, which is what the extension wants, since
 //! it does the work off its main thread and answers `contentHandler` once the
 //! sentence is in hand.
 //!
@@ -102,6 +102,31 @@ pub unsafe extern "C" fn veloq_push_prepare(
     })
 }
 
+/// Open the engine at `db_path` with no credential, for the background task's
+/// Garmin check, which needs none from intervals.icu. An engine already open
+/// is left as it is. False when it will not open.
+///
+/// # Safety
+///
+/// `db_path` is a NUL-terminated string or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn veloq_engine_open(db_path: *const c_char) -> bool {
+    crate::ffi_refuse_on_panic("engine open", false, || {
+        // SAFETY: the caller's contract above.
+        let Some(db_path) = (unsafe { read(db_path) }) else {
+            log::warn!("[push] open was handed no database path");
+            return false;
+        };
+        match super::open_native_engine(db_path) {
+            Ok(()) => true,
+            Err(e) => {
+                log::warn!("[push] open refused: {e}");
+                false
+            }
+        }
+    })
+}
+
 /// Hold the Garmin key the extension read out of the shared keychain for the
 /// push it is about to run, null when the item was absent.
 ///
@@ -138,11 +163,13 @@ pub unsafe extern "C" fn veloq_push_hold_garmin_key(garmin_key: *const c_char) {
 ///
 /// # Safety
 ///
-/// Both arguments are NUL-terminated strings or null.
+/// Every argument is a NUL-terminated string or null. A null `event_type` is a
+/// push that carried none; a null id is refused.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn veloq_push_activity(
     activity_id: *const c_char,
     athlete_id: *const c_char,
+    event_type: *const c_char,
 ) -> *mut c_char {
     crate::ffi_refuse_on_panic("push activity", std::ptr::null_mut(), || {
         // SAFETY: the caller's contract above.
@@ -153,7 +180,9 @@ pub unsafe extern "C" fn veloq_push_activity(
             return std::ptr::null_mut();
         };
 
-        match super::activity_push_json(activity_id, athlete_id) {
+        // SAFETY: the caller's contract above.
+        let event_type = unsafe { read(event_type) };
+        match super::activity_push_json(activity_id, athlete_id, event_type) {
             Ok(Some(json)) => hand_over(json),
             Ok(None) => hand_over(super::SKIP_MARKER.to_string()),
             Err(e) => {
@@ -254,7 +283,8 @@ pub unsafe extern "C" fn veloq_push_record_refusal(
 ///
 /// # Safety
 ///
-/// Both arguments are NUL-terminated strings or null.
+/// Every argument is a NUL-terminated string or null. A null `event_type` is a
+/// push that carried none; a null id is refused.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn veloq_push_payload_reason(
     top_level_keys: *const c_char,
@@ -319,7 +349,58 @@ pub unsafe extern "C" fn veloq_widget_refresh(
     })
 }
 
-/// Give back what either of the two above handed out. Null is a no-op, which
+/// The background Garmin check: the light check of what is new within
+/// `deadline_ms`, then every entry still owed, as one JSON object (see
+/// `garmin_check::check_json`). Called after [`veloq_push_prepare`] or an
+/// engine open and [`veloq_push_hold_garmin_key`]. `kept_token` is the token
+/// the keychain kept from an earlier check, null for none; the answer names
+/// the token to keep when it differs.
+///
+/// Never null except when the answer will not fit in a C string. The caller
+/// hands it back to [`veloq_push_string_free`].
+///
+/// # Safety
+///
+/// `kept_token` is a NUL-terminated string or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn veloq_garmin_check(
+    kept_token: *const c_char,
+    deadline_ms: u32,
+) -> *mut c_char {
+    crate::ffi_refuse_on_panic("garmin check", std::ptr::null_mut(), || {
+        // SAFETY: the caller's contract above.
+        let kept_token = unsafe { read(kept_token) };
+        hand_over(super::garmin_check::check_json(
+            kept_token,
+            std::time::Duration::from_millis(u64::from(deadline_ms)),
+        ))
+    })
+}
+
+/// Record that the caller posted the owed entry for `key`, with the title and
+/// body it showed, so it is not posted again.
+///
+/// # Safety
+///
+/// Every argument is a NUL-terminated string or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn veloq_garmin_confirm_posted(
+    key: *const c_char,
+    title: *const c_char,
+    body: *const c_char,
+) {
+    crate::ffi_refuse_on_panic("garmin confirm posted", (), || {
+        // SAFETY: the caller's contract above.
+        let (key, title, body) = unsafe { (read(key), read(title), read(body)) };
+        let (Some(key), Some(title)) = (key, title) else {
+            log::warn!("[push] a posted entry was confirmed without its key or title");
+            return;
+        };
+        super::garmin_check::confirm_posted(key, title, body.unwrap_or_default());
+    })
+}
+
+/// Give back a string an entry above handed out. Null is a no-op, which
 /// is the answer the extension sees most.
 ///
 /// # Safety

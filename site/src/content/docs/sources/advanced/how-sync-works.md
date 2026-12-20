@@ -24,6 +24,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/net/garmin/pull.rs#CURSOR
   - says: Garmin wellness is taken from the trailing week every pass, then a year further back each pass until two years in a row answer empty or the oldest activity's day is reached.
     proof: modules/veloqrs/rust/veloqrs/src/net/garmin/pull.rs#WELLNESS_EMPTY_YEARS_TO_STOP
+  - says: A background check lists only Garmin's last local days, downloads and announces the rides the library lacks, and moves no watermark, cursor or failure count.
+    proof: modules/veloqrs/rust/veloqrs/src/net/garmin/pull.rs#LIGHT_CHECK_DAYS
   - says: A Garmin pass stops after five downloads in a row fail.
     proof: modules/veloqrs/rust/veloqrs/src/net/garmin/pull.rs#FAILURES_TO_STOP
   - says: Garmin's own pace and refusals are kept by one lane, and a refusal makes the pass wait the hold out and go on.
@@ -58,6 +60,8 @@ A Garmin key pulls activities onto the phone in passes. A pass asks for the acti
 The first pass lists {{fact garmin.firstWindowDays}} days. Behind it a backfill walks back a month at a time to your oldest activity. It keeps the month it has finished, so if the app is stopped the next pass starts at the next month, and a month that was part way is listed again with its stored activities skipped.
 
 A pass stops when five downloads in a row fail, since Garmin is then answering errors. An activity whose original never downloads or never decodes is tried again on later passes and given up after {{fact garmin.skipsToGiveUp}}. When Garmin refuses a request, the pass waits out the hold and goes on.
+
+With **{{label experimental.garminBackgroundCheck.title}}** on, notifications on and a Garmin key held, a background wake runs a lighter check instead of a pass. It lists only Garmin's last local days, downloads the original of each ride the library lacks that is still news, stores it and announces it. It walks no backfill, asks for no wellness, and moves neither the watermark, the backfill's cursor nor a ride's count of failed passes, so the next full pass finds the same rides held and goes on from where it was. A check that meets Garmin's hold sends nothing.
 
 Wellness comes from Garmin whatever other source serves the library. Every pass asks for the trailing {{fact garmin.wellnessTrailingDays}} days again, because Garmin fills a night's HRV and sleep the morning after it. Each pass also goes a year further back, until two years in a row answer empty or the day of your oldest activity is reached. Which source a day shows is decided separately, in [which figure wins](../which-figure-wins/).
 

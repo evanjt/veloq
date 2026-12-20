@@ -49,7 +49,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OpenFlags};
-use veloqrs::{MapDistanceBand, PersistentEngine};
+use veloqrs::{FfiMapFilter, PersistentEngine};
 
 /// Samples per figure, the handset budget table's method, so the numbers compare.
 const SAMPLES: usize = 7;
@@ -298,14 +298,12 @@ fn main() {
             "map_screen_data",
             time(|| {
                 engine.map_screen_data(
-                    i64::MIN,
-                    i64::MAX,
-                    Vec::new(),
-                    MapDistanceBand::All,
-                    true,
+                    &FfiMapFilter {
+                        is_metric: true,
+                        ..FfiMapFilter::window(i64::MIN, i64::MAX)
+                    },
                     false,
                     false,
-                    String::new(),
                 )
             }),
         ),

@@ -176,6 +176,10 @@ export const GROUP_KINDS: Record<string, GroupSpec> = {
     kind: 'series',
     reason: 'five activity steps per mode, read as a ramp against the step beside it',
   },
+  contributionTint: {
+    kind: 'series',
+    reason: 'the ground behind the activity steps of the chosen period, told from each step',
+  },
   bodyDiagram: {
     kind: 'mark',
     reason:

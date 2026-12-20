@@ -695,6 +695,11 @@ class EngineClient implements DelegateHost {
     return this.timed('weightToKilograms', () => generated.weightToKilograms(entered, isMetric));
   }
 
+  /** What each start on the first screen brings. Needs no open library. */
+  compareStarts(platformStore: generated.FfiSourceKind | undefined): generated.FfiStartSet[] {
+    return this.timed('compareStarts', () => generated.compareStarts(platformStore));
+  }
+
   /** The symbol beside a weight in the athlete's unit. */
   weightUnitSymbol(isMetric: boolean): string {
     return this.timed('weightUnitSymbol', () => generated.weightUnitSymbol(isMetric));

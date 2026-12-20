@@ -34,6 +34,9 @@ pub mod settings_keys {
     /// Which Insights categories the athlete hides, in the same shape as
     /// [`LAYOUT_SECTION`]. The engine ranks the cards whatever this holds.
     pub const LAYOUT_INSIGHTS: &str = "veloq-layout-insights";
+    /// The sport families switched off for each Insights category that carries
+    /// a sport, as JSON. Read through `insights_sport_filter`.
+    pub const INSIGHTS_SPORT_FILTER: &str = "veloq-insights-sport-filter";
     /// What the feed's summary card shows: its hero, its sparkline and its
     /// supporting metrics, as JSON. Read through `summary_card_choice`.
     pub const SUMMARY_CARD: &str = "veloq-summary-card";
@@ -48,8 +51,8 @@ pub mod settings_keys {
     /// to intervals.icu (`"true"`). Off unless the athlete switched it on.
     pub const GARMIN_UPLOAD: &str = "veloq-garmin-upload";
     /// The experimental choices the athlete made, as JSON written by the
-    /// front end. Read through `garmin_writes_chosen`, which holds the rule for
-    /// what a Garmin write to intervals.icu needs from it.
+    /// front end. Read through `experimental_chosen`, which holds the rule for
+    /// what a choice needs from it.
     pub const EXPERIMENTAL: &str = "veloq-experimental";
     /// Whether a strength session's upload carries a plain-text summary of its
     /// sets in the description. On unless `"0"`.
@@ -63,6 +66,11 @@ pub mod settings_keys {
     /// JSON owned by `fitness::bests_seen`. Device-local: a backup does not
     /// carry it and `clear` removes it.
     pub const BEST_EFFORTS_SEEN: &str = "__best_efforts_seen";
+    /// The first and last day, `YYYY-MM-DD`, of the recent fitness that moved
+    /// from Veloq's own figures to intervals.icu's, written as `<first> <last>`
+    /// and carried by every fitness read until the athlete acknowledges it.
+    /// Device-local: a backup does not carry it and `clear` removes it.
+    pub const FITNESS_SOURCE_CHANGE: &str = "__fitness_source_change";
     /// Prefix of one key per sport family (`cycling`, `run`, `swim`), valued
     /// `<day the step began>|<activity that announced it>`. A fitness
     /// milestone is announced once; the step stays pending until an activity
@@ -262,6 +270,12 @@ pub mod settings_keys {
     /// Whether the athlete asked an upgrade's catch-up to draw at the install's
     /// own daily share (`1`, else `0` or empty).
     pub const REQUEST_BUDGET_CATCH_UP_FASTER: &str = "__request_budget_catch_up_faster";
+
+    /// Until when Garmin's lane is held after a refusal (an RFC 3339 instant).
+    /// It describes this device's use of Garmin rather than the library, so a
+    /// clear leaves it and no backup carries it, and a background check in a
+    /// process of its own reads it before it sends anything.
+    pub const GARMIN_HOLD_UNTIL: &str = "__garmin_hold_until";
 }
 
 /// The request budget the settings rows hold, from any connection. `None`
@@ -384,6 +398,52 @@ impl crate::net::governor::BudgetStore for RequestBudgetRows {
     }
 }
 
+/// Until when Garmin's lane is held, as the settings row keeps it. `None` when
+/// no refusal has been kept or the row will not parse.
+pub fn garmin_hold_from(
+    conn: &rusqlite::Connection,
+) -> SqlResult<Option<chrono::DateTime<chrono::Utc>>> {
+    Ok(setting_from(conn, settings_keys::GARMIN_HOLD_UNTIL)?
+        .and_then(|raw| chrono::DateTime::parse_from_rfc3339(&raw).ok())
+        .map(|at| at.with_timezone(&chrono::Utc)))
+}
+
+/// Keep the end of Garmin's hold in the settings row.
+pub fn set_garmin_hold_on(
+    conn: &rusqlite::Connection,
+    until: chrono::DateTime<chrono::Utc>,
+) -> SqlResult<usize> {
+    set_settings_on(
+        conn,
+        &[(
+            settings_keys::GARMIN_HOLD_UNTIL.to_string(),
+            until.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+        )],
+    )
+}
+
+/// Garmin's hold kept in its settings row, through the settings write
+/// connection, the way [`RequestBudgetRows`] keeps the request budget. With no
+/// library open it holds nothing, and the lane runs on its hold in memory.
+pub struct GarminHoldRow;
+
+impl crate::net::governor::GarminHoldStore for GarminHoldRow {
+    fn load(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        super::settings_conn::with_settings_conn(garmin_hold_from)?.unwrap_or_else(|e| {
+            log::warn!("veloqrs: [garmin] could not read the lane's hold: {e}");
+            None
+        })
+    }
+
+    fn save(&self, until: chrono::DateTime<chrono::Utc>) {
+        if let Some(Err(e)) =
+            super::settings_conn::with_settings_conn(|conn| set_garmin_hold_on(conn, until))
+        {
+            log::warn!("veloqrs: [garmin] could not keep the lane's hold: {e}");
+        }
+    }
+}
+
 /// What a push handler needs to write a sentence: the resolved templates for
 /// one locale, keyed by their i18next path, and the tag they were resolved
 /// for.
@@ -428,6 +488,30 @@ pub fn setting_from(conn: &rusqlite::Connection, key: &str) -> SqlResult<Option<
         |row| row.get(0),
     )
     .optional()
+}
+
+/// Whether the athlete chose the experimental `feature` in the
+/// [`settings_keys::EXPERIMENTAL`] row.
+///
+/// A row written under a master switch holds `enabled` beside the choices, and
+/// a choice made while that master was off never showed anything, so the row
+/// counts only when `enabled` is `true` or absent. The front end folds the same
+/// row in `experimentalFromStored`, and the contract test runs both readers on
+/// one set of rows.
+pub(crate) fn experimental_chosen(setting: Option<&str>, feature: &str) -> bool {
+    let Some(row) = setting.and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+    else {
+        return false;
+    };
+    if row
+        .get("enabled")
+        .is_some_and(|master| !matches!(master, serde_json::Value::Bool(true)))
+    {
+        return false;
+    }
+    row.get("features")
+        .and_then(|features| features.get(feature))
+        == Some(&serde_json::Value::Bool(true))
 }
 
 /// Whether section detection is switched on, from a connection that holds no
@@ -877,10 +961,14 @@ impl PersistentEngine {
                 "notification templates: an empty bundle".to_string(),
             ));
         }
-        let held = NotificationTemplates {
+        let mut held = NotificationTemplates {
             locale: locale.to_string(),
             templates: templates.iter().cloned().collect(),
         };
+        held.templates.insert(
+            crate::notifications::RELEASE_KEY.to_string(),
+            env!("CARGO_PKG_VERSION").to_string(),
+        );
         let json = serde_json::to_string(&held)
             .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
         let before = self.get_setting(settings_keys::NOTIFICATION_TEMPLATES)?;
@@ -1019,6 +1107,31 @@ mod tests {
         };
         assert_eq!(set_request_budget_on(&reopened.db, &cleared).unwrap(), 5);
         assert_eq!(request_budget_from(&reopened.db).unwrap(), Some(cleared));
+    }
+
+    /// Scenario: Garmin refuses a request and holds its lane, and the library
+    /// is opened again by another process.
+    ///
+    /// Expected behaviour: the hold's end reads back to the second, and a row
+    /// that will not parse reads as no hold.
+    #[test]
+    fn the_garmin_hold_outlives_the_process_that_wrote_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("garmin-hold.db");
+        let engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+        assert_eq!(garmin_hold_from(&engine.db).unwrap(), None);
+        let until = chrono::DateTime::parse_from_rfc3339("2026-10-25T13:00:00Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        set_garmin_hold_on(&engine.db, until).unwrap();
+        drop(engine);
+
+        let reopened = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+        assert_eq!(garmin_hold_from(&reopened.db).unwrap(), Some(until));
+        reopened
+            .set_setting(settings_keys::GARMIN_HOLD_UNTIL, "later")
+            .unwrap();
+        assert_eq!(garmin_hold_from(&reopened.db).unwrap(), None);
     }
 
     #[test]

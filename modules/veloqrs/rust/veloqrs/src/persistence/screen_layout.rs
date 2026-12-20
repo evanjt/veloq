@@ -13,6 +13,7 @@
 
 use crate::FfiLayoutBlock;
 use crate::FfiLayoutChoice;
+use crate::persistence::insights_sport_filter;
 use rusqlite::Connection;
 
 /// A screen whose blocks the athlete arranges.
@@ -218,6 +219,7 @@ pub fn resolve(screen: Screen, stored: Option<&str>) -> Vec<FfiLayoutBlock> {
             id: entry.id,
             shown: entry.shown || anchor,
             anchor,
+            sport_families: Vec::new(),
         });
     }
 
@@ -237,6 +239,7 @@ pub fn resolve(screen: Screen, stored: Option<&str>) -> Vec<FfiLayoutBlock> {
                 id: spec.id.to_string(),
                 shown: !spec.hidden_by_default,
                 anchor: spec.anchor,
+                sport_families: Vec::new(),
             },
         );
     }
@@ -479,9 +482,32 @@ pub fn reset_layout(conn: &Connection, screen: Screen) -> rusqlite::Result<()> {
 /// The layout for `screen`: the athlete's stored one, else the preset of the
 /// purpose in force. An inferred purpose only ever fills a screen with nothing stored.
 pub fn read(conn: &Connection, screen: Screen) -> Vec<FfiLayoutBlock> {
-    match stored_layout(conn, screen) {
+    let mut layout = match stored_layout(conn, screen) {
         Some(stored) => resolve(screen, Some(&stored)),
         None => preset_layout(purpose_state(conn).purpose, screen),
+    };
+    if screen == Screen::Insights {
+        attach_sport_families(conn, &mut layout);
+    }
+    layout
+}
+
+/// Give each category that carries a sport the families the library holds, each with whether
+/// the category keeps it. The filter is read here, so the page draws what it is handed.
+fn attach_sport_families(conn: &Connection, layout: &mut [FfiLayoutBlock]) {
+    let held = insights_sport_filter::library_families(conn);
+    let filter = insights_sport_filter::read(conn);
+    for block in layout
+        .iter_mut()
+        .filter(|block| insights_sport_filter::CATEGORIES.contains(&block.id.as_str()))
+    {
+        block.sport_families = held
+            .iter()
+            .map(|&family| crate::FfiSportFamilyChoice {
+                family,
+                on: filter.keeps_family(&block.id, family),
+            })
+            .collect();
     }
 }
 
@@ -783,6 +809,43 @@ mod tests {
         let layout = read(&conn, Screen::Section);
         assert_eq!(ids(&layout), ["performance", "efforts", "efficiency"]);
         assert!(!layout.iter().find(|b| b.id == "efforts").unwrap().shown);
+    }
+
+    /// Scenario: the library holds rides and runs, and the athlete has switched runs off for
+    /// section trends.
+    ///
+    /// Expected behaviour: the section trend lists the ride on and the run off, in the engine's
+    /// family order and no others, and the period comparison, which has no sport, lists none.
+    #[test]
+    fn the_insights_read_lists_the_families_the_library_holds_and_which_are_on() {
+        let conn = library();
+        seed(&conn, "Ride", 2, 40_000.0, 5_400, false);
+        seed(&conn, "Run", 2, 10_000.0, 3_000, false);
+        crate::persistence::insights_sport_filter::write(
+            &conn,
+            crate::persistence::insights_sport_filter::SECTION_TREND,
+            &[crate::FfiSportFamily::Run],
+        )
+        .unwrap();
+
+        let layout = read(&conn, Screen::Insights);
+
+        let trend = layout.iter().find(|b| b.id == "section_trend").unwrap();
+        assert_eq!(
+            trend.sport_families,
+            [
+                crate::FfiSportFamilyChoice {
+                    family: crate::FfiSportFamily::Ride,
+                    on: true,
+                },
+                crate::FfiSportFamilyChoice {
+                    family: crate::FfiSportFamily::Run,
+                    on: false,
+                },
+            ]
+        );
+        let comparison = layout.iter().find(|b| b.id == "period_comparison").unwrap();
+        assert!(comparison.sport_families.is_empty());
     }
 
     /// Scenario: the athlete hides the climb from the feed card and puts the

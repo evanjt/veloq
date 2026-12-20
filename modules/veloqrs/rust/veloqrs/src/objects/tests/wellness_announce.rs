@@ -18,6 +18,7 @@ fn night(hrv: f64) -> Vec<HealthPlatformDay> {
         resting_hr: None,
         weight: None,
         sleep_secs: None,
+        steps: None,
     }]
 }
 

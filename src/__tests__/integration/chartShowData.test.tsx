@@ -14,7 +14,6 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react-n
 import ChartDataSheet from '@/app/sheets/chart-data';
 import { ActivityStreams } from '@/features/activity/components/ActivityStreams';
 import { CHART_CONFIGS } from '@/features/activity/lib/chartConfig';
-import { ActivityDotsChart } from '@/features/fitness/components/ActivityDotsChart';
 import { FitnessChart } from '@/features/fitness/components/FitnessChart';
 import { StrengthBodyDiagram } from '@/features/strength/components/StrengthBodyDiagram';
 import { WellnessTrendsChart } from '@/features/wellness/components/WellnessTrendsChart';
@@ -25,8 +24,7 @@ import { showDataPlacement } from '@/shared/charts/showDataPlacement';
 import { ChartCard } from '@/shared/ui/ChartCard';
 import * as formatModule from '@/shared/format/format';
 import { initialiseI18n } from '@/i18n';
-import type { FeedCard, ActivityStreams as StreamsData, MuscleVolume, WellnessData } from '@/types';
-import { dayActivityRow } from '@/__tests__/__shared__/dayActivityRow';
+import type { ActivityStreams as StreamsData, MuscleVolume, WellnessData } from '@/types';
 
 const mockPush = jest.fn();
 let mockParams: { request?: string } = {};
@@ -78,20 +76,6 @@ jest.mock('@/theme', () => {
     loupeChrome: real.loupeChrome,
   };
 });
-
-// Five days, two of them with a session and a two-day break between.
-const STRIP_DAYS = [
-  { id: '2026-05-01', ctl: 30, atl: 30 },
-  { id: '2026-05-02', ctl: 30, atl: 30 },
-  { id: '2026-05-03', ctl: 30, atl: 30 },
-  { id: '2026-05-04', ctl: 30, atl: 30 },
-  { id: '2026-05-05', ctl: 30, atl: 30 },
-] as WellnessData[];
-const STRIP_ACTIVITIES = [
-  { id: 'g1', name: 'Glaze run', sportType: 'Run', startDateLocal: '2026-05-01T07:00:00' },
-  { id: 'g2', name: 'Kiln ride', sportType: 'Ride', startDateLocal: '2026-05-04T07:00:00' },
-  { id: 'g3', name: 'Clay swim', sportType: 'Swim', startDateLocal: '2026-05-04T18:00:00' },
-] as FeedCard[];
 
 const volume = (slug: string, weightedSets: number): MuscleVolume => ({
   slug,
@@ -265,19 +249,6 @@ describe('a chart can be read without seeing it', () => {
     expect(screen.queryByTestId('activity-lane-power-max')).toBeNull();
     expect(screen.queryByText('245')).toBeNull();
   });
-
-  vaultIt(
-    'speaks the days trained with its longest break and draws no Show data link',
-    async () => {
-      await render(
-        <ActivityDotsChart data={STRIP_DAYS} activities={STRIP_ACTIVITIES.map(dayActivityRow)} />
-      );
-      expect((await plot()).props.accessibilityLabel).toBe(
-        'Days trained, May 1 to May 5: active on 2 of 5 days. Longest break 2 days'
-      );
-      expect(screen.queryByTestId('activity-dots-plot-show-data')).toBeNull();
-    }
-  );
 
   vaultIt('speaks each trained muscle and opens one row per muscle', async () => {
     await render(

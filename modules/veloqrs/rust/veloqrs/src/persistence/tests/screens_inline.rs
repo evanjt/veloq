@@ -31,6 +31,8 @@ pub(super) fn lap_record(age_days: i64, time: f64) -> crate::SectionPerformanceR
             match_percentage: None,
             is_record: false,
             estimated: false,
+            vam_m_per_h: None,
+            vertical_w_per_kg: None,
         }],
         lap_count: 1,
         best_time: time,
@@ -2140,8 +2142,9 @@ fn params_a_fortnight_after_the_record() -> crate::FfiInsightsParams {
 fn test_recent_pr_counts_are_not_capped_by_a_ranked_list() {
     // Scenario: seven Ride sections and one Run section each hold a record set inside the window.
     // Expected behaviour: the count per sport is every section, past the five the workout list holds.
+    let ids: Vec<String> = (0..8).map(|n| format!("s{n}")).collect();
     let sports = ["Ride"; 7].into_iter().chain(["Run"]);
-    let counts = super::recent_pr_counts(sports);
+    let counts = super::recent_pr_counts(ids.iter().map(String::as_str).zip(sports));
     let count_of = |sport: &str| {
         counts
             .iter()
@@ -2151,6 +2154,29 @@ fn test_recent_pr_counts_are_not_capped_by_a_ranked_list() {
     assert_eq!(count_of("Ride"), Some(7));
     assert_eq!(count_of("Run"), Some(1));
     assert_eq!(count_of("Swim"), None);
+}
+
+#[test]
+fn test_recent_pr_counts_group_by_sport_family_and_count_a_section_once() {
+    // Scenario: section `a` holds a Ride record and a VirtualRide record, `b` a VirtualRide
+    // record, and `c` a Run record.
+    // Expected behaviour: a Ride workout counts `a` once and `b`, as the list narrowed to the
+    // cycling family lists them; the Run count is `c` alone.
+    let counts = super::recent_pr_counts([
+        ("a", "Ride"),
+        ("a", "VirtualRide"),
+        ("b", "VirtualRide"),
+        ("c", "Run"),
+    ]);
+    let count_of = |sport: &str| {
+        counts
+            .iter()
+            .find(|c| c.sport_type == sport)
+            .map(|c| c.count)
+    };
+    assert_eq!(count_of("Ride"), Some(2));
+    assert_eq!(count_of("VirtualRide"), Some(2));
+    assert_eq!(count_of("Run"), Some(1));
 }
 
 #[test]
@@ -2246,6 +2272,142 @@ fn test_insights_ranks_sports_without_pattern_detection() {
             .map(|b| &b.sport_type)
             .collect::<Vec<_>>()
     );
+}
+
+fn set_insights_sport_filter(
+    engine: &crate::persistence::PersistentEngine,
+    category: &str,
+    families: &[crate::FfiSportFamily],
+) {
+    crate::persistence::insights_sport_filter::write(&engine.db, category, families)
+        .expect("store the filter");
+}
+
+/// Ranking ages a section against the wall clock, so the outings are placed
+/// from it: the newest is ten days old, the oldest thirty.
+fn outing_date(i: i32) -> i64 {
+    chrono::Utc::now().timestamp() - (30 - i64::from(i) * 4) * 86_400
+}
+
+/// Insights params whose window ends now.
+fn params_ending_now(record_window_days: u32) -> crate::FfiInsightsParams {
+    let mut params = coverage_params();
+    let then = chrono::Utc::now().timestamp();
+    params.current_end = then as f64;
+    params.current_start = (then - 7 * 86_400) as f64;
+    params.prev_end = params.current_start;
+    params.prev_start = (then - 14 * 86_400) as f64;
+    params.chronic_start = (then - 35 * 86_400) as f64;
+    params.today_start = (then - 86_400) as f64;
+    params.recent_pr_window_days = record_window_days;
+    params
+}
+
+/// The section ridden and run, six outings each and each sport getting faster,
+/// the newest ten days before the window's end.
+fn ridden_and_run_section(dir: &tempfile::TempDir) -> crate::persistence::PersistentEngine {
+    let mut engine =
+        engine_with_a_traversed_section(dir.path().join("sport_filter.db").to_str().unwrap());
+    for (sport, base) in [("Ride", 300.0f64), ("Run", 420.0)] {
+        for i in 0..6 {
+            let id = format!("{sport}-{i}");
+            let date = outing_date(i);
+            let lap_time = base - f64::from(i) * 20.0;
+            engine
+                .add_activity(id.clone(), track(60), sport.into())
+                .expect("add");
+            engine
+                .set_activity_metrics(vec![crate::types::ActivityMetrics {
+                    activity_id: id.clone(),
+                    name: format!("Fixture {id}"),
+                    date,
+                    distance: 1000.0,
+                    moving_time: 400,
+                    elapsed_time: 400,
+                    elevation_gain: 0.0,
+                    avg_hr: None,
+                    avg_power: None,
+                    sport_type: sport.into(),
+                    training_load: None,
+                    ftp: None,
+                    power_zone_times: None,
+                    hr_zone_times: None,
+                }])
+                .expect("metrics");
+            engine
+                .db
+                .execute(
+                    "INSERT INTO section_activities (section_id, activity_id, direction,
+                         start_index, end_index, distance_meters, lap_time, lap_pace, excluded)
+                     VALUES ('auto1', ?1, 'same', 0, 40, 800.0, ?2, ?3, 0)",
+                    rusqlite::params![id, lap_time, 800.0 / lap_time],
+                )
+                .expect("traversal");
+        }
+    }
+    engine
+}
+
+#[test]
+fn test_insights_sport_filter_narrows_a_category_and_its_counts() {
+    // Scenario: one section ridden and run, both trending faster.
+    // Expected behaviour: Run off for section trends drops the run's trend and its count, and
+    // leaves the run's record card; nothing stored reads as before.
+    let _serial = crate::test_globals::serial_global_state();
+    crate::persistence::read_cache::clear();
+    let dir = tempfile::TempDir::new().expect("directory");
+    let engine = ridden_and_run_section(&dir);
+    let params = params_ending_now(7);
+
+    let unfiltered = pooled_insights_data(&engine, &params);
+    assert_eq!(unfiltered.trend_faster_count, 2, "both sports trend faster");
+
+    set_insights_sport_filter(&engine, "section_trend", &[crate::FfiSportFamily::Run]);
+    let filtered = pooled_insights_data(&engine, &params);
+    assert_eq!(filtered.trend_faster_count, 1);
+    let trend_sports: Vec<_> = filtered
+        .trend_sections
+        .iter()
+        .map(|b| b.sport_type.as_str())
+        .collect();
+    assert_eq!(trend_sports, ["Ride"]);
+
+    let with_records = pooled_insights_data(&engine, &params_ending_now(30));
+    assert!(
+        with_records
+            .recent_prs
+            .iter()
+            .any(|pr| pr.sport_type == "Run")
+    );
+
+    set_insights_sport_filter(&engine, "section_trend", &[]);
+    let cleared = pooled_insights_data(&engine, &params);
+    assert_eq!(format!("{cleared:?}"), format!("{unfiltered:?}"));
+}
+
+#[test]
+fn test_insights_sport_filter_hides_a_record_without_raising_a_stale_card() {
+    // Scenario: Run off for section records, on a section whose run record is in the window.
+    // Expected behaviour: the run's record card is gone and the stale-record exclusion still
+    // holds the pair, so the same section is not offered as stale.
+    let _serial = crate::test_globals::serial_global_state();
+    crate::persistence::read_cache::clear();
+    let dir = tempfile::TempDir::new().expect("directory");
+    let engine = ridden_and_run_section(&dir);
+    let params = params_ending_now(30);
+    let before = pooled_insights_data(&engine, &params);
+    assert!(before.recent_prs.iter().any(|pr| pr.sport_type == "Run"));
+
+    set_insights_sport_filter(&engine, "section_pr", &[crate::FfiSportFamily::Run]);
+    let after = pooled_insights_data(&engine, &params);
+    assert!(after.recent_prs.iter().all(|pr| pr.sport_type != "Run"));
+    assert!(
+        after
+            .stale_pr_opportunities
+            .iter()
+            .all(|o| o.sport_type != "Run")
+    );
+    assert_eq!(after.trend_faster_count, before.trend_faster_count);
 }
 
 #[test]
@@ -5526,6 +5688,124 @@ fn the_screen_reads_carry_the_id_a_web_link_may_name() {
     }
 }
 
+/// Scenario: a ride moved the accepted eFTP to 262 W by 6 W, another ride
+/// moved nothing, and a run has a recorded eFTP step and a critical speed
+/// snapshot naming it as the run that raised it.
+///
+/// Expected behaviour: the ride's detail read carries the recorded step
+/// (256 W before, 262 W after); the ride with no step and the run carry none,
+/// since the power card states only a ride's eFTP step.
+#[test]
+fn activity_detail_reads_the_fitness_step_the_push_states() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let path = dir.path().join("activity_step.db");
+    let mut engine =
+        crate::persistence::PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+    let mut run = widget_metric("run", 1_700_000_000, 600);
+    run.sport_type = "Run".into();
+    engine
+        .set_activity_metrics(vec![
+            widget_metric("stepped", 1_700_000_000, 600),
+            widget_metric("flat", 1_700_086_400, 600),
+            run,
+        ])
+        .expect("metrics");
+    engine
+        .set_eftp_change("stepped", 1_700_000_000, 262.0, 6.0, "stepped")
+        .expect("step");
+    engine
+        .set_eftp_change("run", 1_700_000_000, 250.0, 4.0, "run")
+        .expect("step");
+    let day = 1_700_000_000 - 1_700_000_000 % 86_400;
+    engine.save_pace_snapshot("Run", 3.70, None, None, day - 86_400, 42);
+    engine.save_pace_snapshot("Run", 3.80, None, None, day, 42);
+    engine
+        .db
+        .execute(
+            "UPDATE pace_history SET activity_id = 'run' WHERE date = ?",
+            [day],
+        )
+        .expect("the snapshot names the run");
+    assert!(
+        crate::persistence::fitness::derivations::pooled::activity_fitness_step(&engine.db, "run")
+            .is_some_and(|step| step.unit == "m/s"),
+        "the run carries a critical speed step"
+    );
+
+    let step = engine
+        .activity_detail_data("stepped", 1)
+        .fitness_step
+        .expect("the ride's step");
+    assert_eq!(
+        (step.before, step.after, step.unit.as_str()),
+        (256.0, 262.0, "W")
+    );
+    assert!(
+        engine
+            .activity_detail_data("flat", 1)
+            .fitness_step
+            .is_none()
+    );
+    assert!(engine.activity_detail_data("run", 1).fitness_step.is_none());
+    crate::persistence::read_cache::close();
+}
+
+/// Scenario: a ride's entry reached the tray with a claim, and another ride's
+/// run withheld its entry.
+///
+/// Expected behaviour: the ride's detail read carries the claim its delivered
+/// entry made; the ride with only a withheld entry carries none.
+#[test]
+fn activity_detail_reads_the_claim_its_notification_made() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let path = dir.path().join("activity_claim.db");
+    let mut engine =
+        crate::persistence::PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+    engine
+        .set_activity_metrics(vec![
+            widget_metric("claimed", 1_700_000_000, 600),
+            widget_metric("quiet", 1_700_086_400, 600),
+        ])
+        .expect("metrics");
+    let claim = crate::push::claims::Claim {
+        rung: Some("section-pr"),
+        sentence: Some("A record on the Quarry Lap".to_string()),
+        settled: Some(true),
+        ..Default::default()
+    };
+    for (id, placement) in [
+        ("claimed", crate::push::runs::Placement::Post),
+        ("quiet", crate::push::runs::Placement::Withhold),
+    ] {
+        let settled = crate::push::claims::Settled {
+            activity_id: id,
+            path: crate::push::claims::ClaimPath::Webhook,
+            outcome: "posted",
+            placement,
+            title: "New record",
+            body: "A record on the Quarry Lap",
+        };
+        crate::push::claims::write(&engine.db, &settled, &claim).expect("the claim");
+    }
+
+    let read = engine
+        .activity_detail_data("claimed", 1)
+        .notification_claim
+        .expect("the ride's claim");
+    assert_eq!(read.rung, "section-pr");
+    assert_eq!(read.title, "New record");
+    assert_eq!(read.sentence.as_deref(), Some("A record on the Quarry Lap"));
+    assert!(
+        engine
+            .activity_detail_data("quiet", 1)
+            .notification_claim
+            .is_none()
+    );
+    crate::persistence::read_cache::close();
+}
+
 #[test]
 fn activity_detail_reads_its_own_load_impact() {
     let _serial = crate::test_globals::serial_global_state();
@@ -5657,13 +5937,11 @@ fn library_count_includes_activities_without_gps_and_the_map_reads_it() {
     let gps_set = crate::persistence::activities::pooled::activity_count(&conn).expect("count");
     let map = pooled::map_screen_data(
         &engine.db,
-        1_699_000_000,
-        1_701_000_000,
-        vec![],
-        crate::MapDistanceBand::All,
-        true,
+        &crate::FfiMapFilter {
+            is_metric: true,
+            ..crate::FfiMapFilter::window(1_699_000_000, 1_701_000_000)
+        },
         pooled::MapLayers::default(),
-        String::new(),
     );
 
     assert_eq!(library, 1);
@@ -5707,13 +5985,11 @@ fn test_map_screen_counts_demo_metrics_before_gps_arrives() {
 
     let pooled = pooled::map_screen_data(
         &engine.db,
-        1_699_000_000,
-        1_701_000_000,
-        vec![],
-        crate::MapDistanceBand::All,
-        true,
+        &crate::FfiMapFilter {
+            is_metric: true,
+            ..crate::FfiMapFilter::window(1_699_000_000, 1_701_000_000)
+        },
         pooled::MapLayers::default(),
-        String::new(),
     );
     assert_eq!(pooled.activity_count, 1);
     assert!(pooled.activities.is_empty());
@@ -5737,13 +6013,12 @@ fn test_map_sport_filter_uses_current_metrics_sport() {
 
     let screen = pooled::map_screen_data(
         &engine.db,
-        1_699_000_000,
-        1_701_000_000,
-        vec!["GravelRide".into()],
-        crate::MapDistanceBand::All,
-        true,
+        &crate::FfiMapFilter {
+            sport_types: vec!["GravelRide".into()],
+            is_metric: true,
+            ..crate::FfiMapFilter::window(1_699_000_000, 1_701_000_000)
+        },
         pooled::MapLayers::default(),
-        String::new(),
     );
     assert_eq!(screen.available_sport_types, vec!["GravelRide"]);
     assert_eq!(screen.activities.len(), 1);
@@ -5785,13 +6060,13 @@ fn test_map_screen_filters_distance_edges_and_counts_unfiltered_window() {
 
     let screen = pooled::map_screen_data(
         &engine.db,
-        1_699_000_000,
-        1_701_000_000,
-        vec!["Ride".into()],
-        crate::ffi_types::MapDistanceBand::XShort,
-        true,
+        &crate::FfiMapFilter {
+            sport_types: vec!["Ride".into()],
+            distance_band: crate::ffi_types::MapDistanceBand::XShort,
+            is_metric: true,
+            ..crate::FfiMapFilter::window(1_699_000_000, 1_701_000_000)
+        },
         pooled::MapLayers::default(),
-        String::new(),
     );
     assert_eq!(screen.activity_count, 6);
     assert_eq!(screen.activities.len(), 1);
@@ -5826,13 +6101,12 @@ fn test_map_screen_filters_distance_edges_and_counts_unfiltered_window() {
 
     let short = pooled::map_screen_data(
         &engine.db,
-        1_699_000_000,
-        1_701_000_000,
-        vec![],
-        crate::MapDistanceBand::Short,
-        true,
+        &crate::FfiMapFilter {
+            distance_band: crate::MapDistanceBand::Short,
+            is_metric: true,
+            ..crate::FfiMapFilter::window(1_699_000_000, 1_701_000_000)
+        },
         pooled::MapLayers::default(),
-        String::new(),
     );
     assert_eq!(
         short
@@ -5844,13 +6118,12 @@ fn test_map_screen_filters_distance_edges_and_counts_unfiltered_window() {
     );
     let medium = pooled::map_screen_data(
         &engine.db,
-        1_699_000_000,
-        1_701_000_000,
-        vec![],
-        crate::MapDistanceBand::Medium,
-        true,
+        &crate::FfiMapFilter {
+            distance_band: crate::MapDistanceBand::Medium,
+            is_metric: true,
+            ..crate::FfiMapFilter::window(1_699_000_000, 1_701_000_000)
+        },
         pooled::MapLayers::default(),
-        String::new(),
     );
     assert_eq!(
         medium
@@ -5862,13 +6135,12 @@ fn test_map_screen_filters_distance_edges_and_counts_unfiltered_window() {
     );
     let long = pooled::map_screen_data(
         &engine.db,
-        1_699_000_000,
-        1_701_000_000,
-        vec![],
-        crate::MapDistanceBand::Long,
-        true,
+        &crate::FfiMapFilter {
+            distance_band: crate::MapDistanceBand::Long,
+            is_metric: true,
+            ..crate::FfiMapFilter::window(1_699_000_000, 1_701_000_000)
+        },
         pooled::MapLayers::default(),
-        String::new(),
     );
     assert_eq!(
         long.activities
@@ -5879,13 +6151,12 @@ fn test_map_screen_filters_distance_edges_and_counts_unfiltered_window() {
     );
     let imperial = pooled::map_screen_data(
         &engine.db,
-        1_699_000_000,
-        1_701_000_000,
-        vec![],
-        crate::MapDistanceBand::Short,
-        false,
+        &crate::FfiMapFilter {
+            distance_band: crate::MapDistanceBand::Short,
+            is_metric: false,
+            ..crate::FfiMapFilter::window(1_699_000_000, 1_701_000_000)
+        },
         pooled::MapLayers::default(),
-        String::new(),
     );
     assert_eq!(
         imperial
@@ -5895,6 +6166,156 @@ fn test_map_screen_filters_distance_edges_and_counts_unfiltered_window() {
             .collect::<Vec<_>>(),
         vec!["below", "edge"]
     );
+    crate::persistence::read_cache::close();
+}
+
+/// An engine whose map window holds one tracked activity per row, each with
+/// the sport, name, distance in metres and moving time in seconds given.
+fn engine_with_map_rows(
+    dir: &tempfile::TempDir,
+    rows: &[(&str, &str, &str, f64, u32)],
+) -> crate::persistence::PersistentEngine {
+    let path = dir.path().join("map_filter.db");
+    let mut engine =
+        crate::persistence::PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+    for (id, _, sport, _, _) in rows {
+        engine
+            .add_activity((*id).into(), track(60), (*sport).into())
+            .expect("track");
+    }
+    let metrics = rows
+        .iter()
+        .map(|(id, name, sport, distance, moving_time)| {
+            let mut metric = widget_metric(id, 1_700_000_000, *moving_time);
+            metric.name = (*name).into();
+            metric.sport_type = (*sport).into();
+            metric.distance = *distance;
+            metric
+        })
+        .collect();
+    engine.set_activity_metrics(metrics).expect("metrics");
+    engine
+}
+
+fn kept_ids(
+    engine: &crate::persistence::PersistentEngine,
+    filter: crate::FfiMapFilter,
+) -> Vec<String> {
+    let mut ids: Vec<String> =
+        pooled::map_screen_data(&engine.db, &filter, pooled::MapLayers::default())
+            .activities
+            .into_iter()
+            .map(|a| a.activity_id)
+            .collect();
+    ids.sort();
+    ids
+}
+
+/// Scenario: the map filter bounds moving time and distance as the feed does.
+///
+/// Expected behaviour: both ends of a range keep their activity, one second
+/// or metre outside either end drops it, and an unset bound keeps everything.
+#[test]
+fn the_map_filter_keeps_both_ends_of_a_duration_and_a_distance_range() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let engine = engine_with_map_rows(
+        &dir,
+        &[
+            ("short", "a", "Ride", 10_000.0, 1_799),
+            ("low", "b", "Ride", 20_000.0, 1_800),
+            ("high", "c", "Ride", 30_000.0, 3_600),
+            ("long", "d", "Ride", 40_000.0, 3_601),
+        ],
+    );
+    let window = crate::FfiMapFilter::window(1_699_000_000, 1_701_000_000);
+
+    let by_time = crate::FfiMapFilter {
+        min_moving_time: Some(1_800.0),
+        max_moving_time: Some(3_600.0),
+        ..window.clone()
+    };
+    assert_eq!(kept_ids(&engine, by_time), ["high", "low"]);
+
+    let by_distance = crate::FfiMapFilter {
+        min_distance: Some(20_000.0),
+        max_distance: Some(30_000.0),
+        ..window.clone()
+    };
+    assert_eq!(kept_ids(&engine, by_distance), ["high", "low"]);
+
+    let open_ended = crate::FfiMapFilter {
+        min_moving_time: Some(3_600.0),
+        ..window
+    };
+    assert_eq!(kept_ids(&engine, open_ended), ["high", "long"]);
+    crate::persistence::read_cache::close();
+}
+
+/// Scenario: an activity named with an accent, searched without one.
+///
+/// Expected behaviour: the map finds it, as the feed does, in either case.
+#[test]
+fn the_map_name_search_ignores_accents_and_case() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let engine = engine_with_map_rows(
+        &dir,
+        &[
+            ("accented", "\u{c9}palinges loop", "Ride", 10_000.0, 1_800),
+            ("plain", "Lake loop", "Ride", 10_000.0, 1_800),
+        ],
+    );
+    let window = crate::FfiMapFilter::window(1_699_000_000, 1_701_000_000);
+    for needle in ["epalinges", "EPALINGES", " \u{e9}palinges "] {
+        let filter = crate::FfiMapFilter {
+            name_needle: needle.into(),
+            ..window.clone()
+        };
+        assert_eq!(kept_ids(&engine, filter), ["accented"], "needle {needle:?}");
+    }
+    crate::persistence::read_cache::close();
+}
+
+/// Scenario: the Other chip is chosen, and the library holds a sport no
+/// family lists.
+///
+/// Expected behaviour: the map keeps exactly the activities the chip's own
+/// count includes, and a family keeps its own sports only.
+#[test]
+fn the_map_keeps_a_sport_no_family_lists_under_other() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let engine = engine_with_map_rows(
+        &dir,
+        &[
+            ("ride", "a", "Ride", 10_000.0, 1_800),
+            ("run", "b", "Run", 10_000.0, 1_800),
+            ("odd", "c", "Unicycle", 10_000.0, 1_800),
+        ],
+    );
+    let window = crate::FfiMapFilter::window(1_699_000_000, 1_701_000_000);
+    let other = crate::FfiMapFilter {
+        sport_families: vec![crate::FfiSportFamily::Other],
+        ..window.clone()
+    };
+
+    let screen = pooled::map_screen_data(&engine.db, &other, pooled::MapLayers::default());
+    let counted = screen
+        .category_counts
+        .iter()
+        .find(|c| c.family == crate::FfiSportFamily::Other)
+        .unwrap()
+        .count;
+    assert_eq!(screen.activities.len() as u32, counted);
+    assert_eq!(kept_ids(&engine, other), ["odd"]);
+
+    let rides_and_runs = crate::FfiMapFilter {
+        sport_families: vec![crate::FfiSportFamily::Ride, crate::FfiSportFamily::Run],
+        ..window.clone()
+    };
+    assert_eq!(kept_ids(&engine, rides_and_runs), ["ride", "run"]);
+    assert_eq!(kept_ids(&engine, window), ["odd", "ride", "run"]);
     crate::persistence::read_cache::close();
 }
 
@@ -6607,6 +7028,8 @@ fn an_activity_holds_a_record_by_a_section_pr_or_a_route_highlight_only() {
         is_pr,
         trend: 0,
         trend_seconds: None,
+        usual_gap_seconds: None,
+        usual_loss_seconds: None,
         time_delta_seconds: None,
         pr_improvement_seconds: None,
     };
@@ -6736,5 +7159,187 @@ mod figure_origins {
         assert!(!read.zones_computed_here);
         assert!(!read.series_computed_here);
         assert!(!read.server_figures);
+    }
+}
+
+mod map_climb_filter {
+    use super::*;
+
+    const WHEN: i64 = 1_700_000_000;
+
+    fn body(id: &str, distance: f64, climb: f64, altitude: bool) -> String {
+        let streams = if altitude {
+            r#","stream_types":["latlng","altitude"]"#
+        } else {
+            r#","stream_types":["latlng"]"#
+        };
+        format!(
+            r#"{{"id":"{id}","name":"{id}","type":"Ride","distance":{distance},
+                "moving_time":3000,"total_elevation_gain":{climb}{streams}}}"#
+        )
+    }
+
+    /// A 40 km ride of 800 m, a 10 km ride of 50 m, a flat ride with no
+    /// altitude stream (a 0 that is no measurement), each with a track, and
+    /// one 10 km ride of 50 m without a track.
+    fn library(engine: &mut crate::persistence::PersistentEngine) {
+        for id in ["steep", "gentle", "flat"] {
+            engine
+                .add_activity(id.into(), track(60), "Ride".into())
+                .expect("track");
+        }
+        let rows = [
+            ("steep", body("steep", 40_000.0, 800.0, true)),
+            ("gentle", body("gentle", 10_000.0, 50.0, true)),
+            ("flat", body("flat", 10_000.0, 0.0, false)),
+            ("untracked", body("untracked", 10_000.0, 50.0, true)),
+        ]
+        .map(|(id, raw)| (id.to_owned(), WHEN, raw));
+        engine
+            .upsert_activity_bodies_with_metrics(&rows)
+            .expect("bodies");
+    }
+
+    fn kept(
+        engine: &crate::persistence::PersistentEngine,
+        filter: crate::FfiMapFilter,
+    ) -> Vec<String> {
+        let screen = pooled::map_screen_data(&engine.db, &filter, pooled::MapLayers::default());
+        let mut ids: Vec<String> = screen
+            .activities
+            .into_iter()
+            .map(|a| a.activity_id)
+            .collect();
+        ids.sort();
+        ids
+    }
+
+    fn feed_kept(
+        engine: &crate::persistence::PersistentEngine,
+        figure: crate::FfiFeedFigure,
+        min: Option<f64>,
+        max: Option<f64>,
+    ) -> Vec<String> {
+        let mut query = crate::FfiActivityBodiesQuery {
+            filters: Default::default(),
+            oldest_ts: None,
+            newest_ts: None,
+            needle: String::new(),
+            sport_families: Vec::new(),
+            offset: 0,
+            limit: None,
+            min_distance: None,
+            max_distance: None,
+            min_moving_time: None,
+            max_moving_time: None,
+            sort: None,
+        };
+        query
+            .filters
+            .figures
+            .push(crate::FfiFeedFigureRange { figure, min, max });
+        let page =
+            crate::persistence::activity::pooled::feed_card_page(&engine.db, &query).expect("page");
+        let mut ids: Vec<String> = page.cards.into_iter().map(|c| c.id).collect();
+        ids.sort();
+        ids
+    }
+
+    fn window() -> crate::FfiMapFilter {
+        crate::FfiMapFilter::window(WHEN - 1000, WHEN + 1000)
+    }
+
+    #[test]
+    fn a_climb_bound_is_judged_by_the_feeds_rule() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let path = dir.path().join("map_climb.db");
+        let mut engine =
+            crate::persistence::PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+        library(&mut engine);
+
+        let up_to_100 = crate::FfiMapFilter {
+            max_climb: Some(100.0),
+            ..window()
+        };
+        assert_eq!(kept(&engine, up_to_100.clone()), vec!["gentle"]);
+        assert_eq!(
+            kept(&engine, up_to_100),
+            feed_kept(&engine, crate::FfiFeedFigure::Climb, None, Some(100.0))
+                .into_iter()
+                .filter(|id| id != "untracked")
+                .collect::<Vec<_>>()
+        );
+
+        let steep = crate::FfiMapFilter {
+            min_climb: Some(100.0),
+            ..window()
+        };
+        assert_eq!(kept(&engine, steep), vec!["steep"]);
+        crate::persistence::read_cache::close();
+    }
+
+    #[test]
+    fn a_climb_per_km_bound_keeps_what_the_feed_keeps() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let path = dir.path().join("map_climb_rate.db");
+        let mut engine =
+            crate::persistence::PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+        library(&mut engine);
+
+        // steep is 20 m/km, gentle 5 m/km, flat has none.
+        let steep = crate::FfiMapFilter {
+            min_climb_per_km: Some(10.0),
+            ..window()
+        };
+        assert_eq!(kept(&engine, steep), vec!["steep"]);
+        assert_eq!(
+            feed_kept(&engine, crate::FfiFeedFigure::ClimbPerKm, Some(10.0), None),
+            vec!["steep"]
+        );
+        let gentle = crate::FfiMapFilter {
+            max_climb_per_km: Some(10.0),
+            ..window()
+        };
+        assert_eq!(kept(&engine, gentle), vec!["gentle"]);
+        crate::persistence::read_cache::close();
+    }
+
+    #[test]
+    fn an_ask_without_climb_bounds_keeps_every_activity() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let path = dir.path().join("map_climb_none.db");
+        let mut engine =
+            crate::persistence::PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+        library(&mut engine);
+
+        assert_eq!(kept(&engine, window()), vec!["flat", "gentle", "steep"]);
+        crate::persistence::read_cache::close();
+    }
+
+    #[test]
+    fn trackless_activities_are_judged_the_same_way() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let path = dir.path().join("map_climb_trackless.db");
+        let mut engine =
+            crate::persistence::PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+        library(&mut engine);
+
+        let none = pooled::map_screen_data(&engine.db, &window(), pooled::MapLayers::default());
+        let held = none.unmapped.downloading + none.unmapped.without_gps;
+        assert_eq!(held, 1);
+        let steep = pooled::map_screen_data(
+            &engine.db,
+            &crate::FfiMapFilter {
+                min_climb: Some(100.0),
+                ..window()
+            },
+            pooled::MapLayers::default(),
+        );
+        assert_eq!(steep.unmapped.downloading + steep.unmapped.without_gps, 0);
+        crate::persistence::read_cache::close();
     }
 }

@@ -9,7 +9,6 @@
 //! held until that instant without sending a request.
 
 use super::*;
-use crate::MapDistanceBand;
 use crate::error::with_reader;
 use crate::net::governor::{GOVERNOR, Governor};
 use crate::persistence::screens::{self, pooled as screen_reads};
@@ -307,16 +306,14 @@ fn read_every_screen(now: i64) -> Rows {
     let map = with_reader(|conn| {
         screen_reads::map_screen_data(
             conn,
-            now - 365 * DAY,
-            now,
-            vec![],
-            MapDistanceBand::All,
-            true,
+            &crate::FfiMapFilter {
+                is_metric: true,
+                ..crate::FfiMapFilter::window(now - 365 * DAY, now)
+            },
             screen_reads::MapLayers {
                 route_lines: Some(None),
                 sections: Some(None),
             },
-            String::new(),
         )
     })
     .expect("map answers");

@@ -18,6 +18,7 @@ const block = (id: string, shown = true, anchor = false): FfiLayoutBlock => ({
   id,
   shown,
   anchor,
+  sportFamilies: [],
 });
 
 describe('linkRowsAround', () => {

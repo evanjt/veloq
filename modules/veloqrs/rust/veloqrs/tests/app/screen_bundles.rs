@@ -510,14 +510,12 @@ fn map_screen_matches_the_calls_it_replaces() {
     let start = 1_600_000_000;
     let end = 1_800_000_000;
     let bundle = s.engine.map_screen_data(
-        start,
-        end,
-        Vec::new(),
-        veloqrs::MapDistanceBand::All,
-        true,
+        &veloqrs::FfiMapFilter {
+            is_metric: true,
+            ..veloqrs::FfiMapFilter::window(start, end)
+        },
         false,
         false,
-        String::new(),
     );
 
     assert_eq!(bundle.activity_count, 2, "the library counts metrics rows");
@@ -540,14 +538,12 @@ fn map_screen_carries_the_start_point_for_each_marker() {
     let _serial_state = crate::serial_state();
     let s = populated();
     let bundle = s.engine.map_screen_data(
-        1_600_000_000,
-        1_800_000_000,
-        Vec::new(),
-        veloqrs::MapDistanceBand::All,
-        true,
+        &veloqrs::FfiMapFilter {
+            is_metric: true,
+            ..veloqrs::FfiMapFilter::window(1_600_000_000, 1_800_000_000)
+        },
         false,
         false,
-        String::new(),
     );
 
     assert_eq!(bundle.activities.len(), 2);
@@ -583,14 +579,12 @@ fn map_screen_excludes_an_activity_with_no_metrics_from_library_total() {
         .expect("add a3");
 
     let bundle = s.engine.map_screen_data(
-        1_600_000_000,
-        1_800_000_000,
-        Vec::new(),
-        veloqrs::MapDistanceBand::All,
-        true,
+        &veloqrs::FfiMapFilter {
+            is_metric: true,
+            ..veloqrs::FfiMapFilter::window(1_600_000_000, 1_800_000_000)
+        },
         false,
         false,
-        String::new(),
     );
 
     assert_eq!(bundle.activity_count, 2, "the library counts metrics rows");
@@ -611,14 +605,12 @@ fn map_screen_returns_the_window_newest_first() {
     let dates: Vec<f64> = s
         .engine
         .map_screen_data(
-            1_600_000_000,
-            1_800_000_000,
-            Vec::new(),
-            veloqrs::MapDistanceBand::All,
-            true,
+            &veloqrs::FfiMapFilter {
+                is_metric: true,
+                ..veloqrs::FfiMapFilter::window(1_600_000_000, 1_800_000_000)
+            },
             false,
             false,
-            String::new(),
         )
         .activities
         .iter()
@@ -645,14 +637,12 @@ fn map_screen_leaves_the_start_absent_when_there_is_no_signature() {
     for activity in s
         .engine
         .map_screen_data(
-            1_600_000_000,
-            1_800_000_000,
-            Vec::new(),
-            veloqrs::MapDistanceBand::All,
-            true,
+            &veloqrs::FfiMapFilter {
+                is_metric: true,
+                ..veloqrs::FfiMapFilter::window(1_600_000_000, 1_800_000_000)
+            },
             false,
             false,
-            String::new(),
         )
         .activities
     {
@@ -672,26 +662,24 @@ fn map_screen_honours_the_sport_filter() {
     let end = 1_800_000_000;
 
     let rides = s.engine.map_screen_data(
-        start,
-        end,
-        vec!["Ride".to_string()],
-        veloqrs::MapDistanceBand::All,
-        true,
+        &veloqrs::FfiMapFilter {
+            sport_types: vec!["Ride".to_string()],
+            is_metric: true,
+            ..veloqrs::FfiMapFilter::window(start, end)
+        },
         false,
         false,
-        String::new(),
     );
     assert_eq!(rides.activities.len(), 2);
 
     let runs = s.engine.map_screen_data(
-        start,
-        end,
-        vec!["Run".to_string()],
-        veloqrs::MapDistanceBand::All,
-        true,
+        &veloqrs::FfiMapFilter {
+            sport_types: vec!["Run".to_string()],
+            is_metric: true,
+            ..veloqrs::FfiMapFilter::window(start, end)
+        },
         false,
         false,
-        String::new(),
     );
     assert!(runs.activities.is_empty());
     // The unfiltered total is still reported so the chips can show it.
@@ -704,14 +692,13 @@ fn map_screen_name_needle_narrows_the_activities_but_not_the_chip_counts() {
     let s = populated();
     let read = |needle: &str| {
         s.engine.map_screen_data(
-            1_600_000_000,
-            1_800_000_000,
-            Vec::new(),
-            veloqrs::MapDistanceBand::All,
-            true,
+            &veloqrs::FfiMapFilter {
+                is_metric: true,
+                name_needle: needle.to_string(),
+                ..veloqrs::FfiMapFilter::window(1_600_000_000, 1_800_000_000)
+            },
             false,
             false,
-            needle.to_string(),
         )
     };
 

@@ -21,11 +21,9 @@ import { ChartCard } from '@/shared/ui/ChartCard';
 import { InfoButton } from '@/shared/ui/InfoButton';
 import { useChartColors } from '@/shared/charts';
 import { ErrorState } from '@/shared/ui/ErrorState';
-import { HeldRender } from '@/shared/ui/HeldRender';
-import type { DayLoad, RangeCoverage } from 'veloqrs';
-import type { DayActivity } from '@/features/activity/light';
+import type { RangeCoverage } from 'veloqrs';
 import type { WellnessData } from '@/types';
-import { FitnessChart, FormZoneChart, ActivityDotsChart } from '..';
+import { FitnessChart, FormZoneChart } from '..';
 import type { EftpChange } from '../../lib/eftpChanges';
 import { fitnessExplanation } from '../../lib/fitnessExplanation';
 
@@ -35,8 +33,6 @@ interface FitnessChartCardProps {
   timeRange: TimeRange;
   /** Whether wellness was downloaded for the range drawn. */
   wellnessCoverage: RangeCoverage;
-  /** Every activity of the longest span, oldest first. */
-  loadDots: DayActivity[];
   /** The imported rides the server does not serve whose load, worked out on this phone, fitness holds. */
   countedImports?: number;
   /** The rides of the screen's window that Veloq scored. */
@@ -46,7 +42,6 @@ interface FitnessChartCardProps {
   uncountedImports?: number;
   /** The figures switch is off in a library with no intervals.icu figures, which empties the plot. */
   figuresWithheld?: boolean;
-  dailyLoads: DayLoad[];
   /** The activities that moved the accepted eFTP, marked on the fitness plot. */
   eftpChanges: EftpChange[];
   selectedDate: string | null;
@@ -66,13 +61,11 @@ interface FitnessChartCardProps {
 export const FitnessChartCard = React.memo(function FitnessChartCard({
   wellness,
   wellnessCoverage,
-  loadDots,
   countedImports = 0,
   uncountedImports = 0,
   veloqScoredRides = 0,
   servedRides = 0,
   figuresWithheld = false,
-  dailyLoads,
   eftpChanges,
   selectedDate,
   sharedSelectedIdx,
@@ -163,25 +156,6 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
         />
 
         <View
-          testID="fitness-activity-dots"
-          style={[styles.dotsSection, isDark && styles.dotsSectionDark]}
-        >
-          <HeldRender held={held}>
-            <ActivityDotsChart
-              data={wellness}
-              activities={loadDots}
-              dailyLoads={dailyLoads}
-              height={chartHeight.strip}
-              selectedDate={selectedDate}
-              sharedSelectedIdx={sharedSelectedIdx}
-              onDateSelect={onDateSelect}
-              onInteractionChange={onInteractionChange}
-              periodLabel={periodLabel}
-            />
-          </HeldRender>
-        </View>
-
-        <View
           testID="fitness-form-zone-chart"
           style={[styles.formSection, isDark && styles.formSectionDark]}
         >
@@ -204,15 +178,6 @@ export const FitnessChartCard = React.memo(function FitnessChartCard({
 const styles = StyleSheet.create({
   chartFrame: {
     marginBottom: spacing.md,
-  },
-  dotsSection: {
-    marginTop: spacing.xs,
-    paddingTop: spacing.xs,
-    borderTopWidth: stroke.hairline,
-    borderTopColor: opacity.overlay.medium,
-  },
-  dotsSectionDark: {
-    borderTopColor: opacity.overlayDark.medium,
   },
   formSection: {
     marginTop: spacing.sm,

@@ -83,7 +83,7 @@ describeWithChromium('the link pane in settings', () => {
     });
     await connect.until(CONNECTED, TIMEOUT_MS);
     await connect.evaluate(`location.hash = '#/settings/link-settings'`);
-    await connect.until(`document.querySelector('#link-direct') !== null`, TIMEOUT_MS);
+    await connect.until(`document.querySelector('#link-direct') !== null`);
     expect(await connect.evaluate(`document.querySelector('#link-advanced').open`)).toBe(false);
     await connect.evaluate(`document.querySelector('#link-advanced').open = true`);
   }, TIMEOUT_MS);
@@ -101,11 +101,11 @@ describeWithChromium('the link pane in settings', () => {
       expect(await read('link-direct-only', 'disabled')).toBe(false);
       await click('link-direct-only');
       await click('link-direct');
-      await connect.until(`document.querySelector('#link-address').disabled`, TIMEOUT_MS);
+      await connect.until(`document.querySelector('#link-address').disabled`);
       expect(await read('link-direct-only', 'disabled')).toBe(true);
       expect(await read('link-direct-only', 'checked')).toBe(false);
       await click('link-direct');
-      await connect.until(`!document.querySelector('#link-address').disabled`, TIMEOUT_MS);
+      await connect.until(`!document.querySelector('#link-address').disabled`);
     },
     TIMEOUT_MS
   );
@@ -121,7 +121,7 @@ describeWithChromium('the link pane in settings', () => {
       );
       expect(await connect.evaluate(`${notice} === null`)).toBe(true);
       await click('link-direct-only');
-      await connect.until(`${notice} !== null`, TIMEOUT_MS);
+      await connect.until(`${notice} !== null`);
       expect(await connect.evaluate(`${notice}.dataset.tone`)).toBe('info');
       expect(await connect.evaluate(`${notice}.textContent`)).toContain(
         "Veloq's helper server is not used. Only a direct connection to the phone on this network is possible."
@@ -130,10 +130,10 @@ describeWithChromium('the link pane in settings', () => {
         await connect.evaluate(`document.querySelector('#link-direct-only-note') === null`)
       ).toBe(true);
       await connect.evaluate(`location.reload()`);
-      await connect.until(`${notice} !== null`, TIMEOUT_MS);
+      await connect.until(`${notice} !== null`);
       expect(await read('link-direct-only', 'checked')).toBe(true);
       await click('link-direct-only');
-      await connect.until(`${notice} === null`, TIMEOUT_MS);
+      await connect.until(`${notice} === null`);
       expect(
         await connect.evaluate(`document.querySelector('#link-direct-only-note') !== null`)
       ).toBe(true);
@@ -149,12 +149,12 @@ describeWithChromium('the link pane in settings', () => {
       );
       await fill('link-address', '192.0.2.10:29170');
       await connect.evaluate(`document.querySelector('#link-address').blur()`);
-      await connect.until(`document.querySelector('#link-kept li') !== null`, TIMEOUT_MS);
+      await connect.until(`document.querySelector('#link-kept li') !== null`);
       expect(await connect.evaluate(`document.querySelector('#link-kept').textContent`)).toContain(
         '192.0.2.10:29170'
       );
       await click('link-forget-0');
-      await connect.until(`document.querySelector('#link-kept-empty') !== null`, TIMEOUT_MS);
+      await connect.until(`document.querySelector('#link-kept-empty') !== null`);
       expect(await connect.evaluate(`document.querySelector('#link-kept') === null`)).toBe(true);
     },
     TIMEOUT_MS
@@ -165,7 +165,7 @@ describeWithChromium('the link pane in settings', () => {
     async () => {
       await fill('link-address', '192.0.2.10:29170');
       await connect.evaluate(`document.querySelector('#link-address').blur()`);
-      await connect.until(`document.querySelector('#link-kept li') !== null`, TIMEOUT_MS);
+      await connect.until(`document.querySelector('#link-kept li') !== null`);
       await connect.evaluate(`location.reload()`);
       await connect.until(
         `document.querySelector('#link-route')?.textContent === 'Connected directly to 192.0.2.10:29170'`,
@@ -176,7 +176,7 @@ describeWithChromium('the link pane in settings', () => {
       );
       await connect.evaluate(`document.querySelector('#link-advanced').open = true`);
       await click('link-forget-0');
-      await connect.until(`document.querySelector('#link-kept-empty') !== null`, TIMEOUT_MS);
+      await connect.until(`document.querySelector('#link-kept-empty') !== null`);
     },
     TIMEOUT_MS
   );
@@ -184,13 +184,13 @@ describeWithChromium('the link pane in settings', () => {
   it(
     'refuses an address that does not parse and clears the refusal for one that does',
     async () => {
-      await connect.until(`!document.querySelector('#link-address').disabled`, TIMEOUT_MS);
+      await connect.until(`!document.querySelector('#link-address').disabled`);
       await fill('link-address', 'phone.local');
       await connect.evaluate(`document.querySelector('#link-address').blur()`);
-      await connect.until(`document.querySelector('#link-address-notice') !== null`, TIMEOUT_MS);
+      await connect.until(`document.querySelector('#link-address-notice') !== null`);
       await fill('link-address', '192.0.2.10:29170');
       await connect.evaluate(`document.querySelector('#link-address').blur()`);
-      await connect.until(`document.querySelector('#link-address-notice') === null`, TIMEOUT_MS);
+      await connect.until(`document.querySelector('#link-address-notice') === null`);
     },
     TIMEOUT_MS
   );
@@ -209,7 +209,7 @@ describeWithChromium('the link pane in settings', () => {
         `document.querySelector('#status[data-state="waiting"]') !== null`,
         TIMEOUT_MS
       );
-      await connect.until(`${status} === 'Waiting for your phone, direct only'`, TIMEOUT_MS);
+      await connect.until(`${status} === 'Waiting for your phone, direct only'`);
     },
     TIMEOUT_MS
   );

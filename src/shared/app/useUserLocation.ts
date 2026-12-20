@@ -10,8 +10,9 @@
  */
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState } from 'react-native';
+import { Alert, AppState } from 'react-native';
 import * as Location from 'expo-location';
+import { i18n } from '@/i18n';
 import type { LatLngShort } from '@/shared/geo/distance';
 import { requestForegroundFix } from './foregroundFix';
 import { askForegroundLocation, readLocationGrant } from './permissions';
@@ -63,14 +64,26 @@ async function fetchFix(): Promise<Fix | null> {
   };
 }
 
+/**
+ * Said when permission is given and no fix came in time, so a tap on Nearby
+ * that orders nothing does not look like a control that does not work.
+ */
+function noPositionFound(): void {
+  Alert.alert(i18n.t('permissionNotice.noPositionTitle'), i18n.t('permissionNotice.noPosition'));
+}
+
 export function useUserLocation(): {
   location: LatLngShort | null;
+  /** When the held position was taken, epoch milliseconds, or null without one. */
+  locationAt: number | null;
   isLoading: boolean;
   requestPermission: () => Promise<LatLngShort | null>;
 } {
-  const [location, setLocation] = useState<LatLngShort | null>(cachedFix?.value ?? null);
+  const [shown, setShown] = useState<Fix | null>(cachedFix);
   const [isLoading, setIsLoading] = useState(cachedFix === null);
   const mountedRef = useRef(true);
+  const location = shown?.value ?? null;
+  const locationAt = shown?.at ?? null;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -80,19 +93,26 @@ export function useUserLocation(): {
   }, []);
 
   const refresh = useCallback(async (isCancelled: () => boolean) => {
-    if (!fixIsStale(cachedFix, Date.now())) return;
     try {
-      // An approximate grant is enough to centre on and to ask the weather for.
+      // The grant is read on every foreground, not only when the fix is stale, so
+      // a permission withdrawn in Settings clears the position at once. An
+      // approximate grant is enough to centre on and to ask the weather for.
       if (!(await readLocationGrant()).granted) {
-        if (!isCancelled()) setIsLoading(false);
+        cachedFix = null;
+        if (!isCancelled()) {
+          setShown(null);
+          setIsLoading(false);
+        }
         return;
       }
+      if (!fixIsStale(cachedFix, Date.now())) return;
 
+      // A fix that fails to arrive keeps the one held, with the time it was taken.
       const fix = await fetchFix();
       if (!isCancelled()) {
         if (fix) {
           cachedFix = fix;
-          setLocation(fix.value);
+          setShown(fix);
         }
         setIsLoading(false);
       }
@@ -127,22 +147,30 @@ export function useUserLocation(): {
 
     requestInFlight = true;
     try {
-      if ((await askForegroundLocation()) !== 'granted') return null;
+      if ((await askForegroundLocation()) !== 'granted') {
+        cachedFix = null;
+        if (mountedRef.current) setShown(null);
+        return null;
+      }
 
       const fix = await fetchFix();
-      if (fix === null) return null;
+      if (fix === null) {
+        noPositionFound();
+        return null;
+      }
       cachedFix = fix;
       if (mountedRef.current) {
-        setLocation(fix.value);
+        setShown(fix);
         setIsLoading(false);
       }
       return fix.value;
     } catch {
+      noPositionFound();
       return null;
     } finally {
       requestInFlight = false;
     }
   }, []);
 
-  return { location, isLoading, requestPermission };
+  return { location, locationAt, isLoading, requestPermission };
 }

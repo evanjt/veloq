@@ -169,10 +169,12 @@ pub use record_backup::RecordScope;
 #[doc(hidden)]
 pub use record_backup::{FfiBackupValidation, validate_backup_database};
 pub use schema::SUPPORTED_SCHEMA_VERSION;
+pub(crate) mod insights_sport_filter;
 pub(crate) mod screen_layout;
 pub(crate) mod screens;
 pub mod sections;
 pub(crate) mod summary_card_choice;
+pub mod terrain_pose;
 pub(crate) mod threshold_history;
 pub use routes::RouteNameError;
 pub use sections::SectionNameError;
@@ -577,6 +579,8 @@ pub struct PersistentEngine {
     /// the catalogue write cuts its rows itself and the section registry does
     /// not count it as arrived.
     apply_pool: Option<HashSet<String>>,
+    /// The ids the applying run's pool left out, set with [`Self::apply_pool`].
+    apply_held_out: Option<HashSet<String>>,
 
     /// The activity ids `section_evidence_cache` has folded, an engine-side
     /// shadow of the cache's per-cluster membership (tracematch does not expose
@@ -996,6 +1000,7 @@ impl PersistentEngine {
             section_evidence_cache: Arc::new(SectionEvidenceCache::new()),
             boundary_records: Vec::new(),
             apply_pool: None,
+            apply_held_out: None,
             cache_folded_ids: Arc::default(),
             evidence_cache_restored: true,
             evidence_row_current: false,
@@ -1097,7 +1102,8 @@ impl PersistentEngine {
         Ok(())
     }
 
-    /// Record one native push run, and trim the table to the newest `kept`.
+    /// Record one native push run, and trim the table to the newest `kept`,
+    /// keeping each ride's newest posted row while the ride is news.
     ///
     /// The insert and the trim are one statement pair rather than a trigger:
     /// a trigger on insert fires again on its own delete, and the table is
@@ -1113,7 +1119,28 @@ impl PersistentEngine {
         posted: Option<(&str, &str)>,
         kept: i64,
     ) -> SqlResult<()> {
+        self.record_push_run_claimed(activity_id, outcome, detail, posted, kept, None)
+    }
+
+    /// [`Self::record_push_run`] with the claim the run's entry makes, written
+    /// in the same transaction so a run is never recorded without the claim
+    /// it settled, nor a claim without its run.
+    pub fn record_push_run_claimed(
+        &mut self,
+        activity_id: &str,
+        outcome: &str,
+        detail: Option<&str>,
+        posted: Option<(&str, &str)>,
+        kept: i64,
+        claim: Option<(
+            &crate::push::claims::Settled<'_>,
+            &crate::push::claims::Claim,
+        )>,
+    ) -> SqlResult<()> {
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
+        if let Some((settled, claim)) = claim {
+            crate::push::claims::write(&tx, settled, claim)?;
+        }
         tx.execute(
             "INSERT INTO push_runs (ts, activity_id, outcome, detail, posted_title, posted_body)
              VALUES (strftime('%s', 'now'), ?, ?, ?, ?, ?)",
@@ -1125,16 +1152,32 @@ impl PersistentEngine {
                 posted.map(|p| p.1)
             ],
         )?;
+        // The newest posted row of each ride is what its next run is compared
+        // with, so it stays for as long as the ride is news, whatever the count.
+        // Every other row goes once it is outside the newest `kept`. Age is read
+        // against the newest row written, as the claims trim does, so a clock
+        // that stepped back does not drop a row still in the window.
+        let news_secs = crate::push::pulled::ANNOUNCE_WITHIN.num_seconds();
         tx.execute(
-            "DELETE FROM push_runs WHERE id NOT IN
-                 (SELECT id FROM push_runs ORDER BY ts DESC, id DESC LIMIT ?)",
-            rusqlite::params![kept],
+            "DELETE FROM push_runs
+             WHERE id NOT IN (SELECT id FROM push_runs ORDER BY ts DESC, id DESC LIMIT ?1)
+               AND id NOT IN (
+                   SELECT id FROM (
+                       SELECT id, ts, ROW_NUMBER() OVER (
+                           PARTITION BY activity_id ORDER BY ts DESC, id DESC
+                       ) AS newest
+                       FROM push_runs WHERE posted_title IS NOT NULL
+                   )
+                   WHERE newest = 1
+                     AND ts >= (SELECT MAX(ts) FROM push_runs) - ?2
+               )",
+            rusqlite::params![kept, news_secs],
         )?;
         tx.commit()
     }
 
-    /// The outcome, title and body of the newest kept run that put an entry in
-    /// the tray for `activity_id`, or `None` when no kept run did.
+    /// The outcome, title and body of the entry the platform last confirmed in
+    /// the tray for `activity_id`, or `None` when none was confirmed.
     pub fn last_posted_push(
         &self,
         activity_id: &str,
@@ -1142,28 +1185,24 @@ impl PersistentEngine {
         use rusqlite::OptionalExtension;
         self.db
             .query_row(
-                "SELECT outcome, posted_title, posted_body FROM push_runs
-                 WHERE activity_id = ? AND posted_title IS NOT NULL
-                 ORDER BY ts DESC, id DESC LIMIT 1",
+                "SELECT outcome, title, body FROM push_announced WHERE activity_id = ?",
                 [activity_id],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get::<_, Option<String>>(2)?.unwrap_or_default(),
-                    ))
-                },
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
             )
             .optional()
     }
 
-    /// Whether a kept run put an entry in the tray for another row of the same
-    /// Garmin ride as `activity_id`: the `src-garmin-` row of its original,
-    /// or an intervals.icu activity whose `external_id` names the same Garmin
-    /// id. The ride is announced once however many rows and routes it reached
-    /// the phone by.
+    /// Whether an entry was confirmed in the tray for the same ride as
+    /// `activity_id` under another id: one recorded under an intervals.icu id
+    /// the ride's row now holds, which is what a webhook that ran before a
+    /// Garmin original or a health session took its id leaves, or for another
+    /// row of the same Garmin ride, the `src-garmin-` row of its original or an
+    /// intervals.icu activity whose `external_id` names the same Garmin id. The
+    /// ride is announced once however many rows and routes it reached the
+    /// phone by.
     pub fn ride_announced_elsewhere(&self, activity_id: &str) -> SqlResult<bool> {
         use crate::persistence::origin::{garmin_id_named, garmin_source_key};
+        use crate::persistence::ride_sources::library_key;
         use rusqlite::OptionalExtension;
         let named = |id: &str| -> SqlResult<Option<i64>> {
             let fields: Option<(Option<String>, Option<String>)> = self
@@ -1180,24 +1219,24 @@ impl PersistentEngine {
                 garmin_id_named(source.as_deref(), external.as_deref())
             }))
         };
-        let garmin_id = match crate::persistence::ride_sources::garmin_id_of(&self.db, activity_id)
-        {
+        let key = library_key(&self.db, activity_id)?;
+        let garmin_id = match crate::persistence::ride_sources::garmin_id_of(&self.db, &key) {
             Some(id) => Some(id),
-            None => named(activity_id)?,
+            None => named(&key)?,
         };
-        let Some(garmin_id) = garmin_id else {
-            return Ok(false);
-        };
-        let key = garmin_source_key(garmin_id);
-        let mut rows = self.db.prepare(
-            "SELECT DISTINCT activity_id FROM push_runs
-             WHERE posted_title IS NOT NULL AND outcome <> 'owed' AND activity_id <> ?1",
-        )?;
+        let mut rows = self
+            .db
+            .prepare("SELECT activity_id FROM push_announced WHERE activity_id <> ?1")?;
         let announced = rows
             .query_map([activity_id], |row| row.get::<_, String>(0))?
             .collect::<SqlResult<Vec<_>>>()?;
         for other in announced {
-            if other == key || named(&other)? == Some(garmin_id) {
+            if library_key(&self.db, &other)? == key {
+                return Ok(true);
+            }
+            if let Some(garmin_id) = garmin_id
+                && (other == garmin_source_key(garmin_id) || named(&other)? == Some(garmin_id))
+            {
                 return Ok(true);
             }
         }
@@ -1413,6 +1452,7 @@ impl PersistentEngine {
         // the recount runs on the open after it.
         if mode == EngineOpenMode::Foreground && loaded_whole && !self.cutover_is_owed() {
             self.recount_passes_if_stale();
+            self.recut_registry_portions_once();
             library_check::start_if_due(&self.db, &self.db_path);
         }
 
@@ -3954,9 +3994,9 @@ mod nearby_distance_tests {
     #[test]
     fn a_row_with_bounds_reads_its_centre_distance_from_the_position() {
         let bounds = square(10.0, 12.0);
-        let at_centre = nearby_distance_meters(Some(&bounds), 11.0, 11.0);
+        let at_centre = nearby_distance_meters(None, Some(&bounds), 11.0, 11.0);
         assert_eq!(at_centre, Some(0.0));
-        let apart = nearby_distance_meters(Some(&bounds), 11.0, 12.0).unwrap();
+        let apart = nearby_distance_meters(None, Some(&bounds), 11.0, 12.0).unwrap();
         assert!((apart - 109_000.0).abs() < 2_000.0, "{apart}");
     }
 
@@ -3964,9 +4004,15 @@ mod nearby_distance_tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn no_position_or_no_bounds_carries_no_distance() {
         let bounds = square(10.0, 12.0);
-        assert_eq!(nearby_distance_meters(Some(&bounds), f64::NAN, 11.0), None);
-        assert_eq!(nearby_distance_meters(Some(&bounds), 11.0, f64::NAN), None);
-        assert_eq!(nearby_distance_meters(None, 11.0, 11.0), None);
+        assert_eq!(
+            nearby_distance_meters(None, Some(&bounds), f64::NAN, 11.0),
+            None
+        );
+        assert_eq!(
+            nearby_distance_meters(None, Some(&bounds), 11.0, f64::NAN),
+            None
+        );
+        assert_eq!(nearby_distance_meters(None, None, 11.0, 11.0), None);
     }
 }
 

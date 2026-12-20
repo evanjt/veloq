@@ -68,6 +68,7 @@ export interface SheetContracts {
   'sheets/home-privacy': { input: null; result: never };
   'sheets/insight': { input: Insight; result: never };
   'sheets/insight-debug': { input: undefined; result: never };
+  'sheets/intervals-adds': { input: null; result: never };
   'sheets/merge-confirm': { input: MergeConfirmSheetInput; result: MergeConfirmSheetResult };
   'sheets/pairing-ask': { input: PairingAsk; result: PairingAnswer };
   'sheets/param-editor': { input: ParamEditorSheetInput; result: number };

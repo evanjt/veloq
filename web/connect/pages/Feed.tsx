@@ -486,6 +486,7 @@ type Bounds = ReturnType<typeof useRead<'feed.filterBounds'>>['data'];
 
 const FIGURE_LABELS: Record<FeedFigure, ParseKeys> = {
   climb: 'connectPage.builder.figures.climb',
+  climbPerKm: 'connectPage.builder.figures.climbPerKm',
   load: 'connectPage.builder.figures.load',
   intensity: 'connectPage.builder.figures.intensity',
   averageHeartRate: 'connectPage.builder.figures.averageHeartRate',

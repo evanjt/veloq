@@ -23,6 +23,11 @@ pub struct CacheUpdate {
     /// ride stored after the read is left whole for the next run. Empty on a
     /// checkpoint, which is never applied.
     pub pool: HashSet<String>,
+    /// The activity ids stored when the run started that its pool left out,
+    /// the tracks still owed their elevation. The apply leaves them off the
+    /// catalogue however the owed set reads by then, so a ride is only ever
+    /// taken in by the run that read it. Empty on a checkpoint.
+    pub held_out: HashSet<String>,
     /// A mid-fold snapshot (memos and grids stripped, dirty clusters
     /// marked), persisted while the run is polled so a killed run resumes
     /// from it. Never applied as a result.

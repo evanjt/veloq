@@ -485,7 +485,7 @@ pub fn activity_of(session: &HealthSession) -> FitActivity {
     let heart = || samples.iter().filter_map(|s| s.heart_rate);
     let power = || samples.iter().filter_map(|s| s.power);
     let totals = FitTotals {
-        moving_secs: Some(elapsed),
+        moving_secs: veloq_import::fit::moving_seconds(&samples),
         elapsed_secs: Some(elapsed),
         distance: samples
             .iter()

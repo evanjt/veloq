@@ -94,8 +94,11 @@ fn feed_with_directions(
         &HashMap::new(),
         |id| lookup(id).as_ref().map(Effort::from),
         &ids,
+        0.02,
     );
-    rows.into_iter().map(|r| (r.activity_id, r.is_pr)).collect()
+    rows.into_iter()
+        .map(|(r, _)| (r.activity_id, r.is_pr))
+        .collect()
 }
 
 fn feed_trend(attempts: &[Attempt], current: &str) -> i8 {
@@ -112,11 +115,36 @@ fn feed_trend(attempts: &[Attempt], current: &str) -> i8 {
         &HashMap::new(),
         |id| lookup(id).as_ref().map(Effort::from),
         &ids,
+        0.02,
     )
     .into_iter()
-    .find(|row| row.activity_id == current)
+    .find(|(row, _)| row.activity_id == current)
     .expect("highlight present")
+    .0
     .trend
+}
+
+/// The attempts a feed highlight reports for `current`.
+fn feed_attempts(attempts: &[Attempt], current: &str) -> u32 {
+    let ids: Vec<String> = attempts.iter().map(|a| a.id.clone()).collect();
+    let groups = [GroupView {
+        group_id: "g",
+        activity_ids: &ids,
+    }];
+    let lookup = metrics_of(attempts, 0);
+    highlights::route_highlights(
+        &groups,
+        &HashMap::new(),
+        &HashMap::new(),
+        &HashMap::new(),
+        |id| lookup(id).as_ref().map(Effort::from),
+        &ids,
+        0.02,
+    )
+    .into_iter()
+    .find(|(row, _)| row.activity_id == current)
+    .expect("highlight present")
+    .1
 }
 
 #[test]
@@ -189,6 +217,11 @@ fn a_run_shortcut_holds_no_record_and_is_flagged() {
     assert!(!outside(&result, "c"));
     assert_eq!(result.best.as_ref().unwrap().activity_id, "c");
     assert_eq!(result.attempt_count, 3);
+    assert_eq!(
+        feed_attempts(&attempts, "c"),
+        result.attempt_count,
+        "the push counts the attempts the route screen counts"
+    );
     assert_eq!(result.current_rank, Some(1));
     assert!(!rows["short"]);
     assert!(rows["c"]);

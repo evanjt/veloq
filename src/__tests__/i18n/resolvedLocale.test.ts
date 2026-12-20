@@ -230,7 +230,6 @@ const CONFIRMATION_NAMES: Record<string, RegExp[]> = {
 const SHORT_VOICE = [
   'activity.noDataAvailable',
   'activityDetail.noMatchedSections',
-  'fitness.restDay',
   'routes.noRoutesYet',
   'support.noCrashLog',
 ];

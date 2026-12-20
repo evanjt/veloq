@@ -1,6 +1,15 @@
 import React from 'react';
 import { fireEvent, render, act } from '@testing-library/react-native';
 import { NotificationSection } from '@/features/settings/components/NotificationSection';
+import { NotificationRecordsPage } from '@/features/settings/components/NotificationRecordsPage';
+import { NotificationMilestonesPage } from '@/features/settings/components/NotificationMilestonesPage';
+import { NotificationKindLink } from '@/features/settings/components/NotificationKindLink';
+import { InsightCategoryPage } from '@/features/settings/components/InsightCategoryPage';
+import {
+  milestoneFamilyRows,
+  notificationKindFor,
+} from '@/features/settings/lib/notifications/notificationPages';
+import { PrSource } from '@/__tests__/__shared__/veloqrsStub';
 import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
 import { NotificationsCard } from '@/features/settings/components/NotificationsCard';
 import { useNotificationPrompt } from '@/features/settings/stores/NotificationPromptStore';
@@ -13,7 +22,11 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { ProfileAccountSection } from '@/features/settings/components/ProfileAccountSection';
-import { notificationAvailability } from '@/features/settings/lib/notifications/notificationAvailability';
+import {
+  notificationAvailability,
+  notificationLine,
+} from '@/features/settings/lib/notifications/notificationAvailability';
+import { FfiNotifyTiming, Preset } from 'veloqrs';
 import { sourceFor } from '@/shared/app/source';
 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
@@ -137,13 +150,21 @@ jest.mock('@tanstack/react-query', () =>
 
 const setCategoryEnabled = jest.fn();
 
-function givenPreferences(enabled: boolean, categories: Record<string, boolean>) {
+const applyPreset = jest.fn();
+
+function givenPreferences(
+  enabled: boolean,
+  categories: Record<string, boolean>,
+  preset: Preset = Preset.Everything
+) {
   useNotificationPreferences.setState({
     enabled,
     privacyAccepted: true,
     pendingUnregister: false,
-    categories: categories as { sectionPr: boolean; fitnessMilestone: boolean },
+    categories: { fasterThanUsual: true, strengthSession: true, ...categories } as never,
+    preset,
     setCategoryEnabled,
+    applyPreset,
   } as never);
 }
 
@@ -302,6 +323,7 @@ describe('NotificationSection', () => {
 
     beforeEach(() => {
       setCategoryEnabled.mockReset();
+      applyPreset.mockReset();
     });
 
     describe('the notification category switches', () => {
@@ -310,6 +332,63 @@ describe('NotificationSection', () => {
         const { getByTestId } = await render(<NotificationSection />);
         expect(getByTestId('settings-notifications-sectionPr')).toBeTruthy();
         expect(getByTestId('settings-notifications-fitnessMilestone')).toBeTruthy();
+        expect(getByTestId('settings-notifications-fasterThanUsual')).toBeTruthy();
+        expect(getByTestId('settings-notifications-strengthSession')).toBeTruthy();
+        expect(getByTestId('settings-notifications-footnote')).toBeTruthy();
+      });
+
+      it('writes the faster-than-usual and strength-session flags on their own', async () => {
+        givenPreferences(true, { sectionPr: true, fitnessMilestone: true });
+        const { getByTestId } = await render(<NotificationSection />);
+
+        await fireEvent.press(getByTestId('settings-notifications-fasterThanUsual'));
+        expect(setCategoryEnabled).toHaveBeenLastCalledWith('fasterThanUsual', false);
+        await fireEvent.press(getByTestId('settings-notifications-strengthSession'));
+        expect(setCategoryEnabled).toHaveBeenLastCalledWith('strengthSession', false);
+        expect(setCategoryEnabled).toHaveBeenCalledTimes(2);
+      });
+
+      describe('the significance steppers', () => {
+        const options = {
+          prSource: 'routes',
+          milestoneFamilies: { ftp: true, runPace: false, swimPace: true },
+          significance: { fasterPercent: 2, ftpStepWatts: 5, strengthRecordWeeks: 8 },
+          prSports: [],
+          fasterSports: [],
+        };
+        const setOptions = jest.fn();
+
+        beforeEach(() => {
+          setOptions.mockReset();
+          givenPreferences(true, { sectionPr: true, fitnessMilestone: true });
+          useNotificationPreferences.setState({ options, setOptions } as never);
+        });
+
+        it.each([
+          ['fasterThanUsual', 'plus', 'fasterPercent', 3],
+          ['fasterThanUsual', 'minus', 'fasterPercent', 1],
+          ['fitnessMilestone', 'plus', 'ftpStepWatts', 6],
+          ['strengthSession', 'minus', 'strengthRecordWeeks', 7],
+        ])('%s %s moves %s to %d and leaves every other option', async (id, dir, key, next) => {
+          const { getByTestId } = await render(<NotificationSection />);
+          await fireEvent.press(getByTestId(`settings-notifications-${id}-significance-${dir}`));
+          expect(setOptions).toHaveBeenCalledTimes(1);
+          expect(setOptions).toHaveBeenCalledWith({
+            ...options,
+            significance: { ...options.significance, [key]: next },
+          });
+        });
+
+        it('stops at the engine bounds', async () => {
+          useNotificationPreferences.setState({
+            options: { ...options, significance: { ...options.significance, fasterPercent: 1 } },
+          } as never);
+          const { getByTestId } = await render(<NotificationSection />);
+          await fireEvent.press(
+            getByTestId('settings-notifications-fasterThanUsual-significance-minus')
+          );
+          expect(setOptions).not.toHaveBeenCalled();
+        });
       });
 
       it('writes only the flag it belongs to', async () => {
@@ -335,7 +414,7 @@ describe('NotificationSection', () => {
         givenPreferences(true, { sectionPr: true, fitnessMilestone: true });
         const { getAllByRole, getByRole } = await render(<NotificationSection />);
 
-        expect(getAllByRole('switch')).toHaveLength(3);
+        expect(getAllByRole('switch')).toHaveLength(5);
         expect(getByRole('switch', { name: 'notifications.settings.enable' })).toBeTruthy();
         expect(getByRole('switch', { name: 'notifications.settings.sectionPr' })).toBeTruthy();
         expect(
@@ -351,6 +430,51 @@ describe('NotificationSection', () => {
 
         expect(setCategoryEnabled).toHaveBeenCalledTimes(1);
         expect(setCategoryEnabled).toHaveBeenCalledWith('sectionPr', false);
+      });
+
+      describe('the presets row', () => {
+        /**
+         * Scenario: the athlete picks Big news only, then edits a switch, then
+         * picks Everything again.
+         *
+         * Expected behaviour: each choice goes to the engine as the preset it
+         * names, Custom is named only while the switches hold it, and choosing
+         * the preset already shown changes nothing.
+         */
+        it('applies the preset the athlete picks through the engine', async () => {
+          givenPreferences(true, { sectionPr: true, fitnessMilestone: true });
+          const { getByTestId } = await render(<NotificationSection />);
+
+          await fireEvent.press(getByTestId('settings-notifications-preset-bigNewsOnly'));
+          expect(applyPreset).toHaveBeenLastCalledWith(Preset.BigNewsOnly);
+        });
+
+        it('names Custom only once the switches hold it', async () => {
+          givenPreferences(true, { sectionPr: true, fitnessMilestone: true }, Preset.Everything);
+          const { queryByTestId, unmount } = await render(<NotificationSection />);
+          expect(queryByTestId('settings-notifications-preset-custom')).toBeNull();
+          unmount();
+
+          givenPreferences(true, { sectionPr: true, fitnessMilestone: false }, Preset.Custom);
+          const { getByTestId } = await render(<NotificationSection />);
+          expect(getByTestId('settings-notifications-preset-custom')).toBeTruthy();
+        });
+
+        it('returns to Everything from Custom', async () => {
+          givenPreferences(true, { sectionPr: true, fitnessMilestone: false }, Preset.Custom);
+          const { getByTestId } = await render(<NotificationSection />);
+
+          await fireEvent.press(getByTestId('settings-notifications-preset-everything'));
+          expect(applyPreset).toHaveBeenLastCalledWith(Preset.Everything);
+        });
+
+        it('changes nothing when the preset shown is pressed again', async () => {
+          givenPreferences(true, { sectionPr: true, fitnessMilestone: true }, Preset.Everything);
+          const { getByTestId } = await render(<NotificationSection />);
+
+          await fireEvent.press(getByTestId('settings-notifications-preset-everything'));
+          expect(applyPreset).not.toHaveBeenCalled();
+        });
       });
 
       vaultIt(
@@ -600,7 +724,13 @@ describe('NotificationSection', () => {
         privacyAccepted: true,
         pendingUnregister: false,
         pendingUnregisterAthleteId: null,
-        categories: { sectionPr: true, fitnessMilestone: true },
+        categories: {
+          sectionPr: true,
+          fitnessMilestone: true,
+          slowerThanUsual: true,
+          fasterThanUsual: true,
+          strengthSession: true,
+        },
       });
     });
 
@@ -759,6 +889,14 @@ describe('local notifications without a push token', () => {
 
     expect(useNotificationPreferences.getState().enabled).toBe(true);
     expect(register).not.toHaveBeenCalled();
+  });
+
+  vaultIt('says beneath the Garmin switch that alerts come when the app opens', async () => {
+    useAuthStore.setState({ authMethod: 'garmin', isDemoMode: false, athleteId: 'g1' });
+    const { getByTestId, getByText } = await render(<NotificationSection />);
+
+    expect(getByTestId('settings-notifications-timing')).toBeTruthy();
+    expect(getByText('login.compareNotifyOnOpen')).toBeTruthy();
   });
 
   it('leaves the files switch disabled and says alerts come with a source that sends rides', async () => {
@@ -957,5 +1095,249 @@ vaultDescribe('notification card with push impossible', () => {
     expect(tree.getByTestId('settings-notifications-sectionPr')).not.toBeChecked();
     expect(tree.getByTestId('settings-notifications-fitnessMilestone')).toBeChecked();
     expect(tree.queryByTestId('settings-notifications-unavailable')).toBeNull();
+  });
+});
+
+/**
+ * Scenario: a notification surface says why alerts come when they do, read from
+ * the library's sources and not from the sign-in method alone.
+ *
+ * Expected behaviour: a personal API key that cannot announce is told to sign in
+ * with OAuth, not to sign in; a library whose alerts come when the app opens says
+ * so; demo and a signed-out session are told to sign in.
+ */
+vaultDescribe('notificationLine', () => {
+  vaultIt('tells an API key library to sign in with OAuth, not to sign in', () => {
+    expect(
+      notificationLine({
+        source: sourceFor({ authMethod: 'apiKey' }),
+        canNotify: false,
+        timing: FfiNotifyTiming.None,
+      })
+    ).toBe('needsOAuth');
+  });
+
+  vaultIt('says a Garmin library alerts when the app opens', () => {
+    expect(
+      notificationLine({
+        source: sourceFor({ authMethod: 'garmin' }),
+        canNotify: true,
+        timing: FfiNotifyTiming.OnOpen,
+      })
+    ).toBe('onOpen');
+  });
+
+  vaultIt('says an API key beside a Garmin connection alerts when the app opens', () => {
+    expect(
+      notificationLine({
+        source: sourceFor({ authMethod: 'apiKey' }),
+        canNotify: true,
+        timing: FfiNotifyTiming.OnOpen,
+      })
+    ).toBe('onOpen');
+  });
+
+  vaultIt('says a library that pushes alerts as changes happen', () => {
+    expect(
+      notificationLine({
+        source: sourceFor({ authMethod: 'oauth' }),
+        canNotify: true,
+        timing: FfiNotifyTiming.Push,
+      })
+    ).toBe('push');
+  });
+
+  vaultIt('says a files library needs a source that sends activities', () => {
+    expect(
+      notificationLine({
+        source: sourceFor({ authMethod: 'files' }),
+        canNotify: false,
+        timing: FfiNotifyTiming.None,
+      })
+    ).toBe('needsSource');
+  });
+
+  vaultIt(
+    'says a Garmin library with nothing announcing needs a source that sends activities',
+    () => {
+      expect(
+        notificationLine({
+          source: sourceFor({ authMethod: 'garmin' }),
+          canNotify: false,
+          timing: FfiNotifyTiming.None,
+        })
+      ).toBe('needsSource');
+    }
+  );
+
+  vaultIt('says demo and a signed-out session need a sign-in', () => {
+    expect(
+      notificationLine({
+        source: sourceFor({ authMethod: null, isDemoMode: true }),
+        canNotify: false,
+        timing: FfiNotifyTiming.None,
+      })
+    ).toBe('needsSignIn');
+    expect(notificationLine({ source: null, canNotify: false, timing: FfiNotifyTiming.None })).toBe(
+      'needsSignIn'
+    );
+  });
+});
+
+describe('the notification kind pages', () => {
+  beforeAll(() => {
+    useVariant('@/shared/app', 0);
+    useVariant('veloqrs', 0);
+  });
+
+  const ALL = { ftp: true, runPace: true, swimPace: true };
+  const SIGNIFICANCE = { fasterPercent: 2, ftpStepWatts: 5, strengthRecordWeeks: 8 };
+
+  function seed(overrides: Partial<ReturnType<typeof useNotificationPreferences.getState>> = {}) {
+    const setOptions = jest.fn();
+    const setCategoryEnabled = jest.fn();
+    useNotificationPreferences.setState({
+      categories: {
+        sectionPr: true,
+        fitnessMilestone: true,
+        slowerThanUsual: true,
+        fasterThanUsual: true,
+        strengthSession: true,
+      },
+      options: {
+        prSource: PrSource.Both,
+        milestoneFamilies: ALL,
+        significance: SIGNIFICANCE,
+        prSports: [],
+        fasterSports: [],
+      },
+      setOptions,
+      setCategoryEnabled,
+      ...overrides,
+    });
+    return { setOptions, setCategoryEnabled };
+  }
+
+  describe('the Personal bests page', () => {
+    it('writes the options with the record source the athlete picked, keeping the families', () => {
+      const { setOptions } = seed();
+      const { getByTestId } = render(<NotificationRecordsPage />);
+      fireEvent.press(getByTestId('notification-records-sections'));
+      expect(setOptions).toHaveBeenCalledWith({
+        prSource: PrSource.Sections,
+        milestoneFamilies: ALL,
+        significance: SIGNIFICANCE,
+        prSports: [],
+        fasterSports: [],
+      });
+    });
+
+    it('marks the stored source as the selected row', () => {
+      seed({
+        options: {
+          prSource: PrSource.Routes,
+          milestoneFamilies: ALL,
+          significance: SIGNIFICANCE,
+          prSports: [],
+          fasterSports: [],
+        },
+      });
+      const { getByTestId } = render(<NotificationRecordsPage />);
+      expect(getByTestId('notification-records-routes').props.accessibilityState).toEqual(
+        expect.objectContaining({ selected: true })
+      );
+      expect(getByTestId('notification-records-both').props.accessibilityState).toEqual(
+        expect.objectContaining({ selected: false })
+      );
+    });
+  });
+
+  describe('the Fitness milestones page', () => {
+    it('writes the options with FTP off, keeping the record source', () => {
+      const { setOptions } = seed({
+        options: {
+          prSource: PrSource.Routes,
+          milestoneFamilies: ALL,
+          significance: SIGNIFICANCE,
+          prSports: [],
+          fasterSports: [],
+        },
+      });
+      const { getByTestId } = render(<NotificationMilestonesPage />);
+      fireEvent.press(getByTestId('notification-milestone-ftp'));
+      expect(setOptions).toHaveBeenCalledWith({
+        prSource: PrSource.Routes,
+        milestoneFamilies: { ftp: false, runPace: true, swimPace: true },
+        significance: SIGNIFICANCE,
+        prSports: [],
+        fasterSports: [],
+      });
+    });
+
+    it('draws no switch for a family with no rung yet', () => {
+      seed();
+      const { queryByTestId } = render(<NotificationMilestonesPage />);
+      expect(queryByTestId('notification-milestone-runPace')).toBeNull();
+      expect(queryByTestId('notification-milestone-swimPace')).toBeNull();
+      expect(
+        milestoneFamilyRows({
+          prSource: PrSource.Both,
+          milestoneFamilies: ALL,
+          significance: SIGNIFICANCE,
+          prSports: [],
+          fasterSports: [],
+        })
+      ).toHaveLength(1);
+    });
+  });
+
+  describe('the cross-link row on an Insights category', () => {
+    it('writes the notification kind flag, not the layout', () => {
+      const { setCategoryEnabled } = seed();
+      const { getByTestId } = render(<NotificationKindLink category="section_pr" />);
+      fireEvent.press(getByTestId('notification-kind-link-section_pr'));
+      expect(setCategoryEnabled).toHaveBeenCalledWith('sectionPr', false);
+    });
+
+    it('reads the flag of the kind the category announces under', () => {
+      seed({
+        categories: {
+          sectionPr: true,
+          fitnessMilestone: false,
+          slowerThanUsual: true,
+          fasterThanUsual: true,
+          strengthSession: true,
+        },
+      });
+      const { getByTestId } = render(<NotificationKindLink category="fitness_milestone" />);
+      expect(
+        getByTestId('notification-kind-link-fitness_milestone').props.accessibilityState
+      ).toEqual(expect.objectContaining({ checked: false }));
+    });
+
+    it('draws nothing for a category that never pushes', () => {
+      seed();
+      const { queryByTestId } = render(<NotificationKindLink category="hrv_trend" />);
+      expect(queryByTestId('notification-kind-link-hrv_trend')).toBeNull();
+      expect(notificationKindFor('hrv_trend')).toBeNull();
+      expect(notificationKindFor('route')).toBe('sectionPr');
+    });
+  });
+
+  describe('the page an Insights category opens', () => {
+    it.each(['section_pr', 'route', 'fitness_milestone'])(
+      'hosts the link row for %s',
+      (category) => {
+        seed();
+        const { getByTestId } = render(<InsightCategoryPage category={category} />);
+        expect(getByTestId(`notification-kind-link-${category}`)).toBeTruthy();
+      }
+    );
+
+    it('hosts no link row for a category that never pushes', () => {
+      seed();
+      const { queryByTestId } = render(<InsightCategoryPage category="hrv_trend" />);
+      expect(queryByTestId('notification-kind-link-hrv_trend')).toBeNull();
+    });
   });
 });

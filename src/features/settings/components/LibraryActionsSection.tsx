@@ -5,7 +5,7 @@ import { ChromeIcon } from '@/shared/ui/ChromeIcon';
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { colors, darkColors, iconSize } from '@/theme';
 import { signOutSources, useAuthStore } from '@/shared/app/AuthStore';
-import { sourceFor } from '@/shared/app/source';
+import { sourceFor, type AuthMethod } from '@/shared/app/source';
 import { wipeConfirmMessage } from '@/shared/storage';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { useTranslation } from 'react-i18next';
@@ -24,13 +24,15 @@ import { SettingsCard } from './SettingsCard';
 
 /**
  * Sign out and Delete library, in a card of their own after the sources, each with a line
- * saying what it keeps or deletes. A demo has its own row, in DemoLeaveSection.
+ * saying what it keeps or deletes. A demo has its own row, in DemoLeaveSection. `asMethod` draws
+ * the card as a session of that method would, for the gallery, which runs in a demo library.
  */
-export function LibraryActionsSection() {
+export function LibraryActionsSection({ asMethod }: { asMethod?: AuthMethod } = {}) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
   const isOnline = useIsOnline();
-  const authMethod = useAuthStore((state) => state.authMethod);
+  const storedMethod = useAuthStore((state) => state.authMethod);
+  const authMethod = asMethod ?? storedMethod;
   const { data: accountData } = useAccountScreen();
   const libraryOrigin = useLibraryOrigin();
   const { exportRecordBackup } = useExportRecordBackup();

@@ -1,5 +1,5 @@
 import React from 'react';
-import { View } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
 import {
   FfiControlReason,
   FfiJobControl,
@@ -25,6 +25,7 @@ import { FormZoneChart } from '@/features/fitness/components/FormZoneChart';
 import { BackgroundJobsList } from '@/features/settings/components/BackgroundJobsActivityBar';
 import { BackgroundJobErrors } from '@/features/settings/components/BackgroundJobPage';
 import { JobErrorActivityList } from '@/features/settings/components/JobErrorActivities';
+import { LibraryActionsSection } from '@/features/settings/components/LibraryActionsSection';
 import { JobControls } from '@/features/settings/components/JobControls';
 import { InsightListCard } from '@/features/insights/components/InsightListCard';
 import { HeroNameRow, HeroStatsRow, HeroDateLine } from '@/shared/ui';
@@ -39,6 +40,12 @@ import {
   demoSection,
   demoWellnessDays,
 } from './demoFixtures';
+
+/** The capture shrinks to its content, so a card drawn for a screen's width is given it. */
+function ScreenWidth({ children }: { children: React.ReactNode }) {
+  const { width } = useWindowDimensions();
+  return <View style={{ width }}>{children}</View>;
+}
 
 function entry<P>(e: GalleryEntry<P>): GalleryEntry {
   return e as unknown as GalleryEntry;
@@ -566,5 +573,17 @@ export const FEATURE_GALLERY_ENTRIES: readonly GalleryEntry[] = [
         },
       },
     ],
+  }),
+  entry<React.ComponentProps<typeof LibraryActionsSection>>({
+    id: 'library-actions',
+    title: 'LibraryActionsSection',
+    source: 'src/features/settings/components/LibraryActionsSection.tsx',
+    note: 'A demo library hides this card, so it is drawn as an intervals.icu sign-in would show it.',
+    render: (props) => (
+      <ScreenWidth>
+        <LibraryActionsSection {...props} />
+      </ScreenWidth>
+    ),
+    variants: [{ name: 'signed-in', props: { asMethod: 'oauth' } }],
   }),
 ];

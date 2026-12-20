@@ -129,7 +129,7 @@ fn a_track_counts_by_its_nearest_segment_and_a_hidden_one_is_absent() {
         .set_heatmap_hidden("hidden", true)
         .expect("hidden stored");
 
-    let hits = query(&source_of(&engine), &engine.db, tap(), 14);
+    let hits = query(&source_of(&engine), &engine.db, tap(), 14, None);
 
     assert_eq!(ids(&hits), ["near"]);
     assert!(
@@ -139,6 +139,24 @@ fn a_track_counts_by_its_nearest_segment_and_a_hidden_one_is_absent() {
     );
 }
 
+/// Scenario: two tracks pass under the tap and the Map tab's filter keeps one.
+///
+/// Expected behaviour: only the kept activity is listed; with no filter both are.
+#[test]
+fn a_filtered_out_activity_under_the_tap_is_not_listed() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(&mut engine, "kept", 1_700_000_000, passing(5.0, 40));
+    store(&mut engine, "filtered", 1_700_000_100, passing(8.0, 40));
+    let source = source_of(&engine);
+    let kept = crate::persistence::tiles::KeptActivities::new(["kept".to_string()]);
+
+    let narrowed = query(&source, &engine.db, tap(), 14, Some(&kept));
+    let whole = query(&source, &engine.db, tap(), 14, None);
+
+    assert_eq!(ids(&narrowed), ["kept"]);
+    assert_eq!(ids(&whole), ["filtered", "kept"]);
+}
+
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_track_sixty_metres_off_hits_at_zoom_twelve_and_not_at_zoom_sixteen() {
@@ -146,8 +164,8 @@ fn a_track_sixty_metres_off_hits_at_zoom_twelve_and_not_at_zoom_sixteen() {
     store(&mut engine, "off", 1_700_000_000, passing(60.0, 40));
     let source = source_of(&engine);
 
-    assert_eq!(ids(&query(&source, &engine.db, tap(), 12)), ["off"]);
-    assert!(query(&source, &engine.db, tap(), 16).is_empty());
+    assert_eq!(ids(&query(&source, &engine.db, tap(), 12, None)), ["off"]);
+    assert!(query(&source, &engine.db, tap(), 16, None).is_empty());
 }
 
 #[test]
@@ -162,7 +180,7 @@ fn a_segment_between_two_far_points_hits_when_no_point_is_near() {
     ];
     store(&mut engine, "across", 1_700_000_000, across);
 
-    let hits = query(&source_of(&engine), &engine.db, tap(), 16);
+    let hits = query(&source_of(&engine), &engine.db, tap(), 16, None);
 
     assert_eq!(ids(&hits), ["across"]);
 }
@@ -180,7 +198,7 @@ fn an_unreadable_stored_track_is_left_out_and_the_rest_answer() {
         )
         .expect("corrupted");
 
-    let hits = query(&source_of(&engine), &engine.db, tap(), 14);
+    let hits = query(&source_of(&engine), &engine.db, tap(), 14, None);
 
     assert_eq!(ids(&hits), ["good"]);
 }
@@ -206,7 +224,7 @@ fn the_decode_holds_one_track_at_a_time() {
         .len();
     crate::heatmap::raster::work::take_peak_decoded();
 
-    let hits = query(&source_of(&engine), &engine.db, tap(), 14);
+    let hits = query(&source_of(&engine), &engine.db, tap(), 14, None);
 
     assert_eq!(hits.len(), 1_200);
     assert_eq!(crate::heatmap::raster::work::take_peak_decoded(), longest);

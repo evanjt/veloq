@@ -7,11 +7,9 @@
 //! and leaves the caller running.
 
 use super::{BackgroundJob, JobRun, RunOutcome, job_run_history, job_runs, record_job_run};
-use crate::FfiBackgroundJobsData;
 use crate::persistence::PersistentEngine;
-use crate::persistence::screens::{
-    background_jobs_data, background_jobs_data_under, catch_up_data_under,
-};
+use crate::persistence::job_registry::FfiJobState;
+use crate::persistence::screens::{catch_up_data_under, jobs_list_data};
 
 fn detection_run(finished_at: i64, handled: u32, added: u32, changed: u32) -> JobRun {
     JobRun {
@@ -39,13 +37,32 @@ fn elevation_run() -> JobRun {
     }
 }
 
-fn read(engine: &PersistentEngine) -> FfiBackgroundJobsData {
-    background_jobs_data(&engine.db).expect("the screen read answers")
+/// The jobs list, which carries each job's last run on its row.
+fn read(engine: &PersistentEngine) -> crate::FfiJobsListData {
+    jobs_list_data(&engine.db).expect("the screen read answers")
+}
+
+/// The last run of each job that has one, as the list's rows carry them.
+fn runs_of(data: &crate::FfiJobsListData) -> Vec<&JobRun> {
+    data.rows
+        .iter()
+        .filter_map(|row| row.last_run.as_ref())
+        .collect()
 }
 
 /// The run the app finds under `job`, the token it names the job by.
-fn run_of<'a>(data: &'a FfiBackgroundJobsData, job: &str) -> Option<&'a JobRun> {
-    data.runs.iter().find(|run| run.job.token() == job)
+fn run_of<'a>(data: &'a crate::FfiJobsListData, job: &str) -> Option<&'a JobRun> {
+    runs_of(data).into_iter().find(|run| run.job.token() == job)
+}
+
+/// What waits for `job` on the jobs list.
+fn owed_of(engine: &PersistentEngine, job: BackgroundJob) -> u32 {
+    read(engine)
+        .rows
+        .iter()
+        .find(|row| row.job == job)
+        .expect("the list has a row for every job")
+        .owed
 }
 
 #[test]
@@ -66,7 +83,7 @@ fn recorded_runs_survive_a_reopen_and_a_second_run_replaces_the_first() {
 
     let engine = PersistentEngine::new(path).unwrap();
     let data = read(&engine);
-    assert_eq!(data.runs.len(), 2, "one row per job that has run");
+    assert_eq!(runs_of(&data).len(), 2, "one row per job that has run");
 
     let detection = run_of(&data, "detection").expect("the detection run");
     assert_eq!(detection.finished_at, crate::WholeNumber(1_791_000_000_000));
@@ -104,7 +121,11 @@ fn recorded_runs_survive_a_reopen_and_a_second_run_replaces_the_first() {
 
     record_job_run(&engine.db, &detection_run(1_791_000_900_000, 5, 0, 0), None);
     let data = read(&engine);
-    assert_eq!(data.runs.len(), 2, "a second run replaces, it does not add");
+    assert_eq!(
+        runs_of(&data).len(),
+        2,
+        "a second run replaces, it does not add"
+    );
     let detection = run_of(&data, "detection").unwrap();
     assert_eq!(detection.finished_at, crate::WholeNumber(1_791_000_900_000));
     assert_eq!(
@@ -137,9 +158,8 @@ fn a_detection_run_recorded_with_its_start_reads_back_with_it() {
 fn a_fresh_library_has_no_runs_and_nothing_owed() {
     let engine = PersistentEngine::in_memory().unwrap();
     let data = read(&engine);
-    assert!(data.runs.is_empty());
-    assert_eq!(data.detection_awaiting, Some(0));
-    assert!(!data.cutover_owed);
+    assert!(runs_of(&data).is_empty());
+    assert_eq!(owed_of(&engine, BackgroundJob::Detection), 0);
 }
 
 #[test]
@@ -166,12 +186,12 @@ fn the_read_carries_the_activities_detection_has_not_seen() {
             ),
         ])
         .unwrap();
-    assert_eq!(read(&engine).detection_awaiting, Some(2));
+    assert_eq!(owed_of(&engine, BackgroundJob::Detection), 2);
 
     engine
         .save_processed_activity_ids(&["ride-a".to_string()])
         .unwrap();
-    assert_eq!(read(&engine).detection_awaiting, Some(1));
+    assert_eq!(owed_of(&engine, BackgroundJob::Detection), 1);
 }
 
 #[test]
@@ -330,101 +350,45 @@ fn owe_streams(engine: &PersistentEngine, count: u32) {
     engine.db.execute_batch("COMMIT").unwrap();
 }
 
-/// Scenario: the library owes more streams than one day's allowance draws, and the
-/// athlete opens the jobs screen while the download waits.
-///
-/// Expected behaviour: the read carries the whole days the allowance takes, which
-/// is two for one request past a day's cap, and nothing once the queue is empty.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_library_owing_more_than_a_day_reports_the_days_it_takes() {
-    use crate::net::governor::{BACKFILL_ALLOWANCE, days_to_draw};
-
-    let engine = PersistentEngine::in_memory().unwrap();
-    assert_eq!(read(&engine).stream_days_to_finish, None);
-
-    let per_day = BACKFILL_ALLOWANCE.per_day.expect("a daily allowance");
-    owe_streams(&engine, per_day + 1);
-    let data = read(&engine);
-    assert_eq!(
-        data.stream_days_to_finish,
-        days_to_draw(u64::from(per_day) + 1, BACKFILL_ALLOWANCE, per_day)
-    );
-    assert_eq!(data.stream_days_to_finish, Some(2));
-
-    engine
-        .db
-        .execute("DELETE FROM gps_tracks", [])
-        .expect("the queue empties");
-    assert_eq!(read(&engine).stream_days_to_finish, None);
-}
-
-/// Scenario: a personal key lifts the backfill's day cap, and the athlete opens the
-/// jobs screen while 2,000 streams are owed.
-///
-/// Expected behaviour: the read names no day figure, since no daily allowance
-/// holds, so the days, the share and the day count it would count against are
-/// all `None`. With the cap in place the same queue reads three days at 800 a day.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_lifted_day_cap_reads_no_day_figure_for_the_owed_queue() {
-    use crate::net::governor::Budget;
-
-    let engine = PersistentEngine::in_memory().unwrap();
-    owe_streams(&engine, 2_000);
-    let now = chrono::Utc::now();
-
-    let mut lifted = Budget::new(0);
-    lifted.set_backfill_cap_lifted(true);
-    lifted.set_key_session(true);
-    let lifted = lifted.snapshot(now).backfill;
-    let data = background_jobs_data_under(&engine.db, lifted, (lifted.per_day, 0)).unwrap();
-    assert_eq!(data.stream_days_to_finish, None);
-    assert_eq!(data.backfill_day_share, None);
-
-    let capped = Budget::new(0).snapshot(now).backfill;
-    let data = background_jobs_data_under(&engine.db, capped, (capped.per_day, 0)).unwrap();
-    assert_eq!(data.stream_days_to_finish, Some(3));
-    assert_eq!(data.backfill_day_share, Some(800));
-}
-
 /// Scenario: the range confirm needs the days a widened range takes before any
 /// download is queued, so the read carries the daily share itself.
 ///
 /// Expected behaviour: the share is the backfill allowance's daily cap, on an empty library too.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_screen_read_carries_the_backfill_day_share() {
-    let engine = PersistentEngine::in_memory().unwrap();
-    assert_eq!(
-        read(&engine).backfill_day_share,
-        crate::net::governor::BACKFILL_ALLOWANCE.per_day
-    );
-    assert!(read(&engine).backfill_day_share.is_some());
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_screen_read_says_a_pass_recount_is_running_only_while_its_guard_is_held() {
+fn the_jobs_list_says_a_pass_recount_is_running_only_while_its_guard_is_held() {
+    let recounting = |engine: &PersistentEngine| {
+        crate::persistence::screens::jobs_list_data(&engine.db)
+            .unwrap()
+            .rows
+            .iter()
+            .any(|row| row.job == BackgroundJob::PassRecount && row.state == FfiJobState::Running)
+    };
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("recount.db");
     let path = path.to_str().unwrap();
     let engine = PersistentEngine::new(path).unwrap();
-    assert!(!read(&engine).pass_recount_running);
+    assert!(!recounting(&engine));
 
     let running = crate::persistence::sections::pass_rule::RecountRunning::begin(path);
-    assert!(read(&engine).pass_recount_running);
+    assert!(recounting(&engine));
 
     let other = tempfile::tempdir().unwrap();
     let other_path = other.path().join("other.db");
     let other_engine = PersistentEngine::new(other_path.to_str().unwrap()).unwrap();
     assert!(
-        !read(&other_engine).pass_recount_running,
+        !recounting(&other_engine),
         "another library's recount is not this one's"
     );
 
     drop(running);
-    assert!(!read(&engine).pass_recount_running);
+    assert!(!recounting(&engine));
+}
+
+fn staged(engine: &PersistentEngine) -> Option<crate::FfiStagedHistory> {
+    crate::persistence::screens::jobs_list_data(&engine.db)
+        .unwrap()
+        .staged_history
 }
 
 fn seed_track(engine: &PersistentEngine, id: &str, state: u8) {
@@ -468,7 +432,7 @@ fn a_staged_cut_reports_the_history_still_joining() {
     let path = dir.path().join("staged.db");
     let engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
 
-    assert_eq!(read(&engine).staged_history, None, "no cut, no progress");
+    assert_eq!(staged(&engine), None, "no cut, no progress");
 
     seed_track(&engine, "a1", ELEVATION_STATE_FETCHED);
     seed_track(&engine, "a2", ELEVATION_STATE_FETCHED);
@@ -478,7 +442,7 @@ fn a_staged_cut_reports_the_history_still_joining() {
 
     store_diff(&engine, r#"{"token":"t","counts":null}"#);
     assert_eq!(
-        read(&engine).staged_history,
+        staged(&engine),
         Some(crate::FfiStagedHistory {
             done: 2,
             total: 4,
@@ -488,7 +452,7 @@ fn a_staged_cut_reports_the_history_still_joining() {
 
     store_diff(&engine, r#"{"token":"t"}"#);
     assert_eq!(
-        read(&engine).staged_history,
+        staged(&engine),
         Some(crate::FfiStagedHistory {
             done: 2,
             total: 4,
@@ -501,45 +465,14 @@ fn a_staged_cut_reports_the_history_still_joining() {
         &engine,
         r#"{"token":"t","counts":{"current":1,"new":0,"changed":0,"gone":0}}"#,
     );
-    assert_eq!(read(&engine).staged_history, None, "counts written");
+    assert_eq!(staged(&engine), None, "counts written");
 
     store_diff(&engine, r#"{"token":"t","counts":null}"#);
     engine
         .db
         .execute("UPDATE gps_tracks SET elevation_state = 1", [])
         .unwrap();
-    assert_eq!(read(&engine).staged_history, None, "nothing owed");
-}
-
-/// Scenario: a staged cut with tracks still waiting for elevation.
-///
-/// Expected behaviour: the jobs list carries the same staged progress as the
-/// background jobs read, and none once the counts are written.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_jobs_list_carries_the_staged_history() {
-    use crate::persistence::{ELEVATION_STATE_FETCHED, ELEVATION_STATE_UNKNOWN};
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("staged_list.db");
-    let engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
-    let list = |engine: &PersistentEngine| {
-        crate::persistence::screens::jobs_list_data(&engine.db)
-            .unwrap()
-            .staged_history
-    };
-    assert_eq!(list(&engine), None);
-
-    seed_track(&engine, "a1", ELEVATION_STATE_FETCHED);
-    seed_track(&engine, "a2", ELEVATION_STATE_UNKNOWN);
-    store_diff(&engine, r#"{"token":"t","counts":null}"#);
-    assert_eq!(list(&engine), read(&engine).staged_history);
-    assert!(list(&engine).is_some());
-
-    store_diff(
-        &engine,
-        r#"{"token":"t","counts":{"current":1,"new":0,"changed":0,"gone":0}}"#,
-    );
-    assert_eq!(list(&engine), None);
+    assert_eq!(staged(&engine), None, "nothing owed");
 }
 
 /// Scenario: a staged cut with more tracks owed than one day's backfill share.
@@ -560,36 +493,17 @@ fn a_staged_cut_names_the_days_its_history_needs() {
     for n in 0..=share {
         seed_track(&engine, &format!("owed-{n}"), ELEVATION_STATE_UNKNOWN);
     }
-    let staged = read(&engine).staged_history.unwrap();
+    let staged = staged(&engine).unwrap();
     assert_eq!(staged.done, 1);
     assert_eq!(staged.total, share + 2);
     assert_eq!(staged.days_to_finish, Some(2));
 }
 
-/// Scenario: 700 of today's 800 streams are drawn and 800 are owed.
-///
-/// Expected behaviour: today has 100 left, so the read says two days, and the
-/// same queue read against an untouched day says one.
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_day_already_drawn_from_counts_only_what_is_left() {
-    use crate::net::governor::Budget;
-
-    let engine = PersistentEngine::in_memory().unwrap();
-    owe_streams(&engine, 800);
-    let allowance = Budget::new(0).snapshot(chrono::Utc::now()).backfill;
-
-    let fresh = background_jobs_data_under(&engine.db, allowance, (Some(800), 0)).unwrap();
-    assert_eq!(fresh.stream_days_to_finish, None);
-    let drawn = background_jobs_data_under(&engine.db, allowance, (Some(800), 700)).unwrap();
-    assert_eq!(drawn.stream_days_to_finish, Some(2));
-}
-
 /// Scenario: the upgrade day's share of 1,500 is in force and the athlete
 /// widens the range by 1,501 activities.
 ///
-/// Expected behaviour: the read's share is the day's 1,500, and the range's
-/// day count is two, counted by the same rule as the queue.
+/// Expected behaviour: the range's day count is two, counted against the
+/// day's 1,500, and a day with 1,000 drawn counts three.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn the_upgrade_day_share_is_what_the_read_and_the_range_count_against() {
@@ -602,9 +516,6 @@ fn the_upgrade_day_share_is_what_the_read_and_the_range_count_against() {
         per_day: Some(800),
     };
     let today = (Some(UPGRADE_DAY_BACKFILL_SHARE), 0);
-    let data = background_jobs_data_under(&engine.db, allowance, today).unwrap();
-    assert_eq!(data.backfill_day_share, Some(1_500));
-
     engine
         .set_setting(
             crate::net::sync::ACTIVITY_YEAR_COUNTS_KEY,

@@ -10,7 +10,7 @@
 //! no date is.
 
 use crate::TextFault;
-use crate::fit::{FitActivity, FitSample, FitTotals, mean};
+use crate::fit::{FitActivity, FitSample, FitTotals, mean, moving_seconds};
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::reader::Reader;
 
@@ -128,8 +128,8 @@ fn valid_fix(lat: f64, lon: f64) -> bool {
 ///
 /// `sport` is the profile's Sport number when the file names one. Distance is
 /// the file's own cumulative figure when every sample carries one, else the
-/// sum of the great-circle steps between fixes. Moving time is the elapsed
-/// span, since neither format records a timer.
+/// sum of the great-circle steps between fixes. Moving time is measured from
+/// the samples, since neither format records a timer.
 ///
 /// `format` names the document the points came from, for the refusal of a
 /// document whose points carry no time.
@@ -150,6 +150,11 @@ pub(crate) fn activity(
         ));
     }
     let from_file = timed.iter().all(|p| p.distance.is_some());
+    // With no fix there is nothing to walk, and a series of zeros would pass
+    // for a recording that never moved.
+    let routed = timed
+        .iter()
+        .any(|p| p.position.is_some_and(|(lat, lon)| valid_fix(lat, lon)));
 
     let mut samples = Vec::with_capacity(timed.len());
     let mut walked = 0.0;
@@ -169,7 +174,7 @@ pub(crate) fn activity(
             distance: if from_file {
                 point.distance
             } else {
-                Some(walked)
+                routed.then_some(walked)
             },
             speed: point.speed,
             power: point.power,
@@ -188,7 +193,7 @@ pub(crate) fn activity(
     let heart = || samples.iter().filter_map(|s| s.heart_rate);
     let power = || samples.iter().filter_map(|s| s.power);
     let totals = FitTotals {
-        moving_secs: Some(elapsed),
+        moving_secs: moving_seconds(&samples),
         elapsed_secs: Some(elapsed),
         distance,
         ascent: has_altitude.then_some(ascent),
@@ -219,6 +224,37 @@ mod tests {
             position: Some((lat, lon)),
             ..Point::default()
         }
+    }
+
+    #[test]
+    fn a_ten_minute_stop_inside_an_hour_is_not_moving_time() {
+        // 3 m/s for 25 minutes, 10 minutes still, 3 m/s for 25 minutes.
+        let step = 0.0000270;
+        let mut points = Vec::new();
+        let mut lat = 46.5;
+        for second in (0..=3600).step_by(10) {
+            let stopped = (1500..2100).contains(&second);
+            if !stopped && second > 0 {
+                lat += step * 10.0;
+            }
+            points.push(fix(second, lat, 6.5));
+        }
+        let ride = activity(points, None, "GPX").expect("ride");
+        let moving = ride.totals.moving_secs.expect("measured");
+        assert_eq!(ride.totals.elapsed_secs, Some(3600.0));
+        assert!((moving - 3000.0).abs() <= 20.0, "{moving}");
+    }
+
+    #[test]
+    fn a_track_with_no_positions_has_no_moving_time() {
+        let points = (0..5)
+            .map(|i| Point {
+                time: Some((1_700_000_000 + i * 10, 0)),
+                ..Point::default()
+            })
+            .collect();
+        let ride = activity(points, None, "GPX").expect("ride");
+        assert_eq!(ride.totals.moving_secs, None);
     }
 
     #[test]

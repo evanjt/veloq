@@ -10,7 +10,10 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { View, StyleSheet, type ViewInstance } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { formatDuration, formatPower, formatFullDate } from '@/shared/format/format';
+import { formatDuration, formatPower, formatFullDate, M_TO_FT } from '@/shared/format/format';
+import { formatDecimal } from '@/shared/format';
+import { useMetricSystem } from '@/shared/app';
+import { useExperimental } from '@/features/settings/lib/experimental';
 import {
   Button,
   Card,
@@ -57,6 +60,21 @@ interface SectionLapListProps {
   onIncludeLap: (activityId: string, startIndex: number) => void;
 }
 
+/** The lap's climb rate and, beside it, its vertical power when the engine gave one. */
+function climbText(
+  lap: SectionLap,
+  isMetric: boolean,
+  units: { metresPerHour: string; feetPerHour: string; wattsPerKg: string }
+): string {
+  const vam = lap.vamMPerH ?? 0;
+  const rate = isMetric
+    ? `${formatDecimal(vam, 0)} ${units.metresPerHour}`
+    : `${formatDecimal(vam * M_TO_FT, 0)} ${units.feetPerHour}`;
+  return lap.verticalWPerKg != null && Number.isFinite(lap.verticalWPerKg)
+    ? `${rate} · ${formatDecimal(lap.verticalWPerKg, 2)} ${units.wattsPerKg}`
+    : rate;
+}
+
 function lapKey(lap: SectionLap): string {
   return `${lap.activityId}-${lap.startIndex}`;
 }
@@ -99,6 +117,8 @@ export function SectionLapList({
   onIncludeLap,
 }: SectionLapListProps) {
   const { t } = useTranslation();
+  const isMetric = useMetricSystem();
+  const showClimb = useExperimental('climbingBests');
   const openDetail = useOpenDetail();
   const { selection, press } = useRowPress();
   const [editing, setEditing] = useState(false);
@@ -289,6 +309,15 @@ export function SectionLapList({
                     {lap.avgPower != null && Number.isFinite(lap.avgPower) && lap.avgPower > 0 ? (
                       <Txt role="caption" tone="secondary">
                         {formatPower(lap.avgPower)}
+                      </Txt>
+                    ) : null}
+                    {showClimb && lap.vamMPerH != null && Number.isFinite(lap.vamMPerH) ? (
+                      <Txt role="caption" tone="secondary" testID={`section-lap-climb-${id}`}>
+                        {climbText(lap, isMetric, {
+                          metresPerHour: t('units.metresPerHour'),
+                          feetPerHour: t('units.feetPerHour'),
+                          wattsPerKg: t('units.wattsPerKg'),
+                        })}
                       </Txt>
                     ) : null}
                     {excluded ? (

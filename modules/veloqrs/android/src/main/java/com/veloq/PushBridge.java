@@ -54,12 +54,22 @@ public final class PushBridge {
    * One activity push end to end: the gate, the detail body, the track and
    * its index, then the sentence. Returns {@code {"title","body"}} as JSON, or
    * {@code {"skip":true}} when the gate says to post nothing or the push is
-   * for a different athlete. Null means the call failed, and the worker
+   * for a different athlete. {@code eventType} is the webhook event, or null
+   * when the push carried none. Null means the call failed, and the worker
    * answers it with the plain fallback entry.
    */
-  public static String activityPush(String activityId, String athleteId) {
+  public static String activityPush(String activityId, String athleteId, String eventType) {
     load();
-    return nativeActivityPush(activityId, athleteId);
+    return nativeActivityPush(activityId, athleteId, eventType);
+  }
+
+  /**
+   * The stored notification switch from the opened database: 1 off, 0 on,
+   * -1 when it could not be read. Call after {@link #open} or {@link #prepare}.
+   */
+  public static int notificationsOff() {
+    load();
+    return nativeNotificationsOff();
   }
 
   public static String fallbackNotification() {
@@ -94,6 +104,48 @@ public final class PushBridge {
     return nativeWidgetRefresh(dbPath, authMethod, secret, athleteId);
   }
 
+  /**
+   * The background Garmin check: lists the last two days, stores and announces
+   * each new ride within {@code deadlineMs}, and answers every entry still owed
+   * as JSON, {@code {"outcome","stored","holdUntil","token","owed":[{"key",
+   * "title","body"}]}}. {@code keptToken} is the token kept from an earlier
+   * check, or null; {@code token} in the answer is the one to keep when it
+   * differs. Neither is ever logged. Call after {@link #open} or {@link
+   * #prepare} and {@link #holdGarminKey}. Null means the call failed.
+   */
+  public static String garminCheck(String keptToken, long deadlineMs) {
+    load();
+    return nativeGarminCheck(keptToken, deadlineMs);
+  }
+
+  /**
+   * Whether the library open now wants the background Garmin check: ride alerts on and the check
+   * chosen. False when no engine is open. The schedule follows it.
+   */
+  public static boolean garminCheckWanted() {
+    load();
+    return nativeGarminCheckWanted();
+  }
+
+  /**
+   * Record that the owed entry for {@code key} was posted with this title and
+   * body, so neither a later check nor the app posts it again.
+   */
+  public static void confirmPulledRide(String key, String title, String body) {
+    load();
+    nativeConfirmPulledRide(key, title, body);
+  }
+
+  /**
+   * Record that the platform put {@code title} and {@code body} in the tray for
+   * {@code key}. The first one is the ride's one alert; later ones record what
+   * a replacement left there.
+   */
+  public static void confirmPushPosted(String key, String title, String body) {
+    load();
+    nativeConfirmPushPosted(key, title, body);
+  }
+
   private static void load() {
     if (!loaded) {
       synchronized (PushBridge.class) {
@@ -115,7 +167,10 @@ public final class PushBridge {
 
   private static native boolean nativeOpen(String dbPath);
 
-  private static native String nativeActivityPush(String activityId, String athleteId);
+  private static native String nativeActivityPush(
+      String activityId, String athleteId, String eventType);
+
+  private static native int nativeNotificationsOff();
 
   private static native String nativeFallbackNotification();
 
@@ -125,4 +180,12 @@ public final class PushBridge {
 
   private static native String nativeWidgetRefresh(
       String dbPath, String authMethod, String secret, String athleteId);
+
+  private static native String nativeGarminCheck(String keptToken, long deadlineMs);
+
+  private static native boolean nativeGarminCheckWanted();
+
+  private static native void nativeConfirmPulledRide(String key, String title, String body);
+
+  private static native void nativeConfirmPushPosted(String key, String title, String body);
 }

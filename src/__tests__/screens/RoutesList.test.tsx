@@ -11,7 +11,8 @@ import { SectionsList } from '@/features/routes/components/SectionsList';
 import type { CutoverSummary } from '@/features/routes/hooks/useCutoverSummary';
 import type { DetectionHold } from '@/features/routes/hooks/useDetectionHold';
 import type { ElevationBackfillState } from '@/features/routes/hooks/useElevationBackfill';
-import type { SectionHideFlags } from '@/features/routes/lib/routesScreenQuery';
+import { NO_NARROWING, type SectionHideFlags } from '@/features/routes/lib/routesScreenQuery';
+import type { NarrowingControl } from '@/features/routes/components/CatalogueListHeader';
 import { IconButton, SelectButton, ToggleButton, selectLabel } from '@/shared/ui';
 import { initialiseI18n, changeLanguage } from '@/i18n';
 import { StyleSheet } from 'react-native';
@@ -268,9 +269,28 @@ const menuOf = (testID: string) => {
   return menu;
 };
 
+const openFilters = (kind: 'routes' | 'sections') =>
+  act(async () => fireEvent.press(screen.getByTestId(`${kind}-filters`)));
+
 const noChips = () => expect(screen.queryAllByTestId(/^sport-filter-chip-/)).toHaveLength(0);
 
-async function routes(sportType: string | undefined, sportOptions: string[] = ['Ride', 'Run']) {
+function narrowControl(value: NarrowingControl['value']) {
+  const onChange = jest.fn();
+  const control: NarrowingControl = {
+    value,
+    onChange,
+    hasPosition: true,
+    onNeedPosition: jest.fn(),
+    bounds: {},
+  };
+  return { control, onChange };
+}
+
+async function routes(
+  sportType: string | undefined,
+  sportOptions: string[] = ['Ride', 'Run'],
+  narrow?: NarrowingControl
+) {
   const onSportChange = jest.fn();
   const group = (id: string) => ({
     groupId: id,
@@ -292,6 +312,7 @@ async function routes(sportType: string | undefined, sportOptions: string[] = ['
       sportOptions={sportOptions}
       sportType={sportType}
       onSportChange={onSportChange}
+      narrow={narrow}
     />
   );
   return onSportChange;
@@ -317,6 +338,7 @@ interface SectionsOver {
   removedSectionCount?: number;
   customSectionCount?: number;
   unacceptedAutoCount?: number;
+  narrow?: NarrowingControl;
 }
 
 async function sections(over: SectionsOver = {}) {
@@ -337,6 +359,7 @@ async function sections(over: SectionsOver = {}) {
           disabled: true,
           unaccepted: false,
           wellnessLinks: false,
+          recentRecords: false,
         }
       }
       onHiddenFiltersChange={onHiddenFiltersChange}
@@ -347,6 +370,7 @@ async function sections(over: SectionsOver = {}) {
       sportOptions={over.sportOptions ?? ['Ride', 'Run', 'Hike']}
       sportType={over.sportType}
       onSportChange={onSportChange}
+      narrow={over.narrow}
     />
   );
   return { onSportChange, onHiddenFiltersChange };
@@ -664,6 +688,7 @@ describe('catalogueListHeader', () => {
           disabled: false,
           unaccepted: false,
           wellnessLinks: false,
+          recentRecords: false,
         },
       });
 
@@ -676,13 +701,35 @@ describe('catalogueListHeader', () => {
         disabled: true,
         unaccepted: false,
         wellnessLinks: false,
+        recentRecords: false,
       });
+    });
+
+    it('removes only the chip pressed, and clears every control from one button', async () => {
+      const { control, onChange } = narrowControl({
+        ...NO_NARROWING,
+        withinKm: 5,
+        trend: 1,
+        lastDoneDays: 30,
+      });
+      await sections({ narrow: control });
+
+      await fireEvent.press(screen.getByTestId('sections-clear-trend'));
+      expect(onChange).toHaveBeenLastCalledWith({ ...control.value, trend: 0 });
+
+      await fireEvent.press(screen.getByTestId('sections-clear-lastDone'));
+      const { lastDoneDays: _off, ...withoutLastDone } = control.value;
+      expect(onChange).toHaveBeenLastCalledWith(withoutLastDone);
+
+      await fireEvent.press(screen.getByTestId('sections-clear-all'));
+      expect(onChange).toHaveBeenLastCalledWith(NO_NARROWING);
     });
 
     it('narrows to the sport chosen from the menu, and widens again from All', async () => {
       const { onSportChange } = await sections();
       noChips();
 
+      await openFilters('sections');
       await act(async () => menuOf('sections-sport').props.onChange('Run'));
       expect(onSportChange).toHaveBeenLastCalledWith('Run');
       await act(async () =>
@@ -712,6 +759,7 @@ describe('catalogueListHeader', () => {
       'keeps a selected sport the options no longer carry, so it can be cleared',
       async () => {
         await sections({ sportType: 'Swim', sportOptions: ['Ride', 'Run'] });
+        await openFilters('sections');
         const values = menuOf('sections-sport').props.options.map(
           (o: { value: string }) => o.value
         );
@@ -721,9 +769,51 @@ describe('catalogueListHeader', () => {
   });
 
   describe('the routes list header', () => {
+    it('removes only the chip pressed, and clears every control from one button', async () => {
+      const { control, onChange } = narrowControl({
+        ...NO_NARROWING,
+        withinKm: 10,
+        lengthM: { min: 10_000, max: 25_000 },
+        months: [12, 1, 2],
+      });
+      const onSportChange = await routes('Ride', ['Ride', 'Run'], control);
+
+      await fireEvent.press(screen.getByTestId('routes-clear-months'));
+      expect(onChange).toHaveBeenLastCalledWith({ ...control.value, months: [] });
+      expect(onSportChange).not.toHaveBeenCalled();
+
+      await fireEvent.press(screen.getByTestId('routes-clear-within'));
+      const { withinKm: _off, ...withoutWithin } = control.value;
+      expect(onChange).toHaveBeenLastCalledWith(withoutWithin);
+
+      await fireEvent.press(screen.getByTestId('routes-clear-all'));
+      expect(onChange).toHaveBeenLastCalledWith(NO_NARROWING);
+      expect(onSportChange).toHaveBeenCalledWith(undefined);
+    });
+
+    it('draws no chip for a control that is off', async () => {
+      const { control } = narrowControl(NO_NARROWING);
+      await routes(undefined, ['Ride', 'Run'], control);
+      expect(screen.queryByTestId('routes-clear-within')).toBeNull();
+      expect(screen.queryByTestId('routes-clear-all')).toBeNull();
+    });
+
+    it('asks for the position, and sets nothing, when Within is pressed without one', async () => {
+      const { control, onChange } = narrowControl(NO_NARROWING);
+      control.hasPosition = false;
+      await routes(undefined, ['Ride', 'Run'], control);
+      await openFilters('routes');
+
+      await fireEvent.press(screen.getByTestId('narrow-within-25'));
+
+      expect(control.onNeedPosition).toHaveBeenCalledWith(25);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
     it('narrows to the sport chosen from the menu', async () => {
       const onSportChange = await routes(undefined);
       noChips();
+      await openFilters('routes');
       await act(async () => menuOf('routes-sport').props.onChange('Run'));
       expect(onSportChange).toHaveBeenCalledWith('Run');
     });
@@ -732,14 +822,16 @@ describe('catalogueListHeader', () => {
       await routes('Ride');
       const row = screen.getByTestId('routes-controls');
       expect(within(row).getByTestId('routes-count')).toBeTruthy();
-      expect(within(row).getByTestId('routes-sort')).toBeTruthy();
-      expect(within(row).getByTestId('routes-sport')).toBeTruthy();
+      expect(within(row).getByTestId('routes-filters')).toBeTruthy();
+      expect(within(row).queryByTestId('routes-sort')).toBeNull();
+      expect(within(row).queryByTestId('routes-sport')).toBeNull();
     });
 
     vaultIt(
       'keeps the menu for a set sport that is the only one, so it can be cleared',
       async () => {
         const onSportChange = await routes('Ride', ['Ride']);
+        await openFilters('routes');
         const all = menuOf('routes-sport').props.options[0].value;
         await act(async () => menuOf('routes-sport').props.onChange(all));
         expect(onSportChange).toHaveBeenCalledWith(undefined);
@@ -933,7 +1025,9 @@ vaultDescribe('RoutesListKeysOnly', () => {
               disabled: true,
               unaccepted: false,
               wellnessLinks: false,
+              recentRecords: false,
             }}
+            recentRecordDays={14}
             onFilterPress={onFilterPress}
             trueDisabledCount={1}
             unacceptedAutoCount={1}
@@ -962,6 +1056,14 @@ vaultDescribe('RoutesListKeysOnly', () => {
 
         await fireEvent.press(chip('sections.acceptedOnly'));
         expect(onFilterPress).toHaveBeenCalledWith('unaccepted');
+      });
+
+      it('offers the recent record filter naming its window', async () => {
+        const onFilterPress = jest.fn();
+        await renderFilters(onFilterPress);
+
+        await fireEvent.press(chip('sections.recentRecords'));
+        expect(onFilterPress).toHaveBeenCalledWith('recentRecords');
       });
     });
 
@@ -1268,6 +1370,7 @@ describe('connectPageRoutesList', () => {
           recentRecordMinOutings: 0,
           onlyWellnessLinks: false,
           markWellnessLinks: false,
+          trendFilter: 0,
         });
         const all = CHIPS.reduce(toggled, opening('sections'));
         expect(
@@ -1282,6 +1385,7 @@ describe('connectPageRoutesList', () => {
           recentRecordMinOutings: 0,
           onlyWellnessLinks: false,
           markWellnessLinks: false,
+          trendFilter: 0,
         });
       }
     );

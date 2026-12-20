@@ -12,6 +12,10 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/push/pulled.rs#ANNOUNCE_WITHIN
   - says: The sentence is built on the phone, and the first of the achievements that holds is used.
     proof: modules/veloqrs/rust/veloqrs/src/notifications.rs#pick_highlight
+  - says: A slower or faster finding against usual compares the ride's own time with its usual on that route or section and claims nothing inside a dead band.
+    proof: modules/veloqrs/rust/veloqrs/src/stats/trend.rs#gap_to_usual
+  - says: A section counts as found by a ride only when it was cut within a window after the ride arrived.
+    proof: modules/veloqrs/rust/veloqrs/src/notifications.rs#NEW_SECTION_WINDOW_SECS
   - says: The body is cut to a number of characters, and a place name to a smaller number.
     proof: modules/veloqrs/rust/veloqrs/src/notifications.rs#NOTIFICATION_BODY_MAX
   - says: A strength session says which muscles it worked, whatever the two switches say.
@@ -30,6 +34,8 @@ claims:
     proof: oauth-proxy/src/webhook.ts
   - says: On an iPhone a notification extension rewrites the plain push into the sentence.
     proof: push/ios/VeloqPushExtension/NotificationService.swift
+  - says: On an iPhone signed out of Veloq the plain line stands and a tap opens the app, not the ride.
+    proof: push/ios/VeloqPushExtension/NotificationService.swift#fallback
 ---
 
 A Veloq notification is built on the phone, from your own library, and the server that delivers it never sees what it says. This page lists the kinds, who can have them, how a sentence is chosen and what travels.
@@ -55,7 +61,7 @@ A Veloq notification is built on the phone, from your own library, and the serve
 
 ## Turning them on
 
-Open **{{label navigation.settings}}**, then **{{label notifications.settings.title}}** and choose **{{label notifications.settings.enable}}**. With a source that pushes, the privacy notice comes first and you accept it with **{{label notifications.privacy.accept}}**, then the phone asks its own permission. Two further switches, **{{label notifications.settings.sectionPr}}** and **{{label notifications.settings.fitnessMilestone}}**, are on by default.
+Open **{{label navigation.settings}}**, then **{{label notifications.settings.title}}** and choose **{{label notifications.settings.enable}}**. With a source that pushes, the privacy notice comes first and you accept it with **{{label notifications.privacy.accept}}**, then the phone asks its own permission. Five further switches, **{{label notifications.settings.sectionPr}}**, **{{label notifications.settings.fasterThanUsual}}**, **{{label notifications.settings.fitnessMilestone}}**, **{{label notifications.settings.slowerThanUsual}}** and **{{label notifications.settings.strengthSession}}**, are on by default.
 
 ## How the sentence is chosen
 
@@ -65,17 +71,20 @@ Veloq goes down this list for the ride and uses the first line that holds. A wor
 2. A record on one section: "{{label notifications.activityBody.sectionPr}}".
 3. Records on several sections: "{{label notifications.activityBody.sectionPrMany}}".
 4. A record on a route with no name: "{{label notifications.activityBody.routePrUnnamed}}".
-5. Faster than usual on a named route: "{{label notifications.activityBody.fasterOnRoute}}".
-6. A fitness milestone.
-7. Otherwise the plain "{{label notifications.activityRecorded.title}}" over the ride's name.
+5. A fitness milestone.
+6. Faster than usual on a named route: "{{label notifications.activityBody.fasterOnRoute}}".
+7. Faster than usual on some of its sections: "{{label notifications.activityBody.sectionSummarySlower}}".
+8. Slower than usual on a named route, then on a named section: "{{label notifications.activityBody.slowerOnRoute}}", "{{label notifications.activityBody.slowerOnSection}}".
+9. A section the ride found: "{{label notifications.activityBody.newSection}}".
+10. Otherwise the plain "{{label notifications.activityRecorded.title}}" over the ride's name.
 
-Lines 1 to 4 need **{{label notifications.settings.sectionPr}}** on. The titles are **{{label notifications.activityPr.title}}**, **{{label notifications.activityFaster.title}}** and **{{label notifications.activityRecorded.title}}**. The body is cut to {{fact recording.notificationBodyMax}} characters, since that is about what an Android lock screen shows before it collapses the line, and a route or section name inside it to {{fact recording.notificationPlaceMax}}, or fewer when the body would otherwise run over. With route matching off there are no route or section lines.
+Lines 1 to 4 need **{{label notifications.settings.sectionPr}}** on, line 6 and the faster count in line 7 need **{{label notifications.settings.fasterThanUsual}}** on, line 8 and the slower count in line 7 need **{{label notifications.settings.slowerThanUsual}}** on, and a line whose switch is off is skipped for the next one. The muscles line of a strength session needs **{{label notifications.settings.strengthSession}}** on. Usual on a route or a section is the median of the three efforts just before the ride in its direction, and the ride's own time is compared with it: a move inside {{fact recording.notificationUsualDeadbandPercent}} % of usual, or under a second, claims nothing. Line 7 needs at least one faster section out of two or more, so "0 of 7" is never written. When there is room, the same count follows any other line, as in "{{label notifications.activityBody.sectionPr}} · {{label notifications.activityBody.sectionSummary}}". A section counts as found by the ride when the engine cut it within {{fact recording.newSectionMinutes}} minutes of the ride arriving, and every other ride over it had arrived at least that long before. The titles are **{{label notifications.activityPr.title}}**, **{{label notifications.activityFaster.title}}** and **{{label notifications.activityRecorded.title}}**. The body is cut to {{fact recording.notificationBodyMax}} characters, since that is about what an Android lock screen shows before it collapses the line, and a route or section name inside it to {{fact recording.notificationPlaceMax}}, or fewer when the body would otherwise run over. With route matching off there are no route or section lines.
 
 A strength session says **{{label notifications.activityBody.strengthMuscles}}** whatever the two switches say.
 
 ### Milestones
 
-- **FTP** counts when it has risen by at least {{fact recording.notificationFtpWatts}} W over the last thirty days. It is said once, on the first ride of the day on which the rise first holds, so a day's second ride does not repeat it.
+- **FTP** counts when it has risen by at least {{fact recording.notificationFtpWatts}} W (the default, which can be changed) over the last thirty days. It is said once, on the first ride of the day on which the rise first holds, so a day's second ride does not repeat it.
 - **Running and swimming pace** count on the day whose reading improved the trend, past the dead band of the trend table. Again, only the day's first run or swim can carry it.
 
 ### One alert for each ride
@@ -90,7 +99,7 @@ For a library that is pushed, the phone gives the server a **push token, its pla
 
 When intervals.icu tells the server about a ride, the server sends the phone the event name, the athlete id and the activity id, with on an iPhone the title and body of the plain line and what a tap needs to open the ride. The message goes through Expo, then Apple or Google. The server remembers an event it has handled for a few minutes, so a repeat is not pushed twice. **The sentence is never on the server.**
 
-- **iPhone.** The server sends a plain "Activity Recorded", and a notification extension on the phone rewrites it into the sentence, which is possible even after you force-quit the app. If the rewrite fails, the plain line stands.
+- **iPhone.** The server sends a plain "Activity Recorded", and a notification extension on the phone rewrites it into the sentence, which is possible even after you force-quit the app. If the rewrite fails, the plain line stands. On a phone signed out of Veloq the plain line is posted without the ride it names, so a tap opens the app and not an activity the library does not hold.
 - **Android.** A silent push wakes a worker, which builds the text. A registration made by an older version, with no credential, gets a visible push instead. After a force stop, Android delivers nothing until the app is opened again.
 - **Fitness, wellness, achievement and settings events** sync quietly and show nothing.
 - **Turning notifications off** removes the token. If the server cannot be reached the app says so, and the record lapses after {{fact recording.deviceTokenDays}} days anyway.

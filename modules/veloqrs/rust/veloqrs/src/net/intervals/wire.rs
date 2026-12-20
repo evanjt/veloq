@@ -43,6 +43,10 @@ pub struct ActivityRecord {
     pub icu_average_watts: Option<f64>,
     #[serde(default, deserialize_with = "lenient")]
     pub icu_pm_p_max: Option<f64>,
+    /// The peak power the device recorded, written for a ride read from a file.
+    /// intervals.icu never serves this key: its pMax is `icu_pm_p_max`.
+    #[serde(default, deserialize_with = "lenient")]
+    pub device_max_power: Option<f64>,
     #[serde(default, deserialize_with = "lenient")]
     pub icu_weighted_avg_watts: Option<f64>,
     /// The effort the athlete rated, and how the activity felt.
@@ -154,6 +158,12 @@ pub struct HeartRateRecovery {
 }
 
 impl ActivityRecord {
+    /// The peak power a ride shows: intervals.icu's pMax where it served one,
+    /// else the device's peak from the file the ride was read from.
+    pub fn peak_power(&self) -> Option<f64> {
+        self.icu_pm_p_max.or(self.device_max_power)
+    }
+
     /// Whether this is the detail form `GET /activity/{id}` answers rather
     /// than the lighter row the list sync stores.
     ///
@@ -529,6 +539,7 @@ mod tests {
             "max_heartrate",
             "icu_average_watts",
             "icu_pm_p_max",
+            "device_max_power",
             "average_cadence",
             "calories",
             "icu_training_load",

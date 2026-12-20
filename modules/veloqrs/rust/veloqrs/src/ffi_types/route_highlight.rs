@@ -18,6 +18,17 @@ pub struct FfiActivityRouteHighlight {
     /// negative when `trend` is faster. None when `trend` is 0.
     /// Unit: second.
     pub trend_seconds: Option<f64>,
+    /// How much quicker this activity's moving time is than the median of the
+    /// three counted attempts before it, in this sport and direction. None
+    /// unless it is quicker by at least the trend deadband and a second, so
+    /// "faster than usual" is only ever said of a time that was faster.
+    /// Unit: second.
+    pub usual_gap_seconds: Option<f64>,
+    /// How much slower this activity's moving time is than that same usual.
+    /// None unless it is slower by at least the trend deadband and a second,
+    /// so "slower than usual" is only ever said of a time that was slower.
+    /// Unit: second.
+    pub usual_loss_seconds: Option<f64>,
     /// Seconds between this activity's moving time and the route PR's moving
     /// time. Negative = ahead of PR, positive = behind PR. None when there is
     /// no PR comparison available (e.g. first attempt).

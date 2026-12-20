@@ -485,7 +485,7 @@
     "symbol": "LINK_TTL_SECS"
   },
   "link.methodCount": {
-    "value": 190,
+    "value": 189,
     "from": "web/connect/methods.json",
     "symbol": "methods"
   },
@@ -523,6 +523,11 @@
     "value": 30,
     "from": "src/features/maps/lib/cameraAngle.ts",
     "symbol": "SMART_3D_MIN_RELIEF_M"
+  },
+  "maps.smartReliefParts": {
+    "value": 20,
+    "from": "src/features/maps/lib/cameraAngle.ts",
+    "symbol": "SMART_3D_RELIEF_PARTS"
   },
   "maps.tileBudgetChoicesMb": {
     "value": [
@@ -719,6 +724,11 @@
     "from": "src/features/recording/lib/constants.ts",
     "symbol": "LIVE_ACTIVITY_STALE_MS"
   },
+  "recording.newSectionMinutes": {
+    "value": 60,
+    "from": "modules/veloqrs/rust/veloqrs/src/notifications.rs",
+    "symbol": "NEW_SECTION_WINDOW_SECS"
+  },
   "recording.notificationBodyMax": {
     "value": 60,
     "from": "modules/veloqrs/rust/veloqrs/src/notifications.rs",
@@ -733,6 +743,11 @@
     "value": 24,
     "from": "modules/veloqrs/rust/veloqrs/src/notifications.rs",
     "symbol": "MAX_PLACE_NAME"
+  },
+  "recording.notificationUsualDeadbandPercent": {
+    "value": 2,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/sections/ranking.rs",
+    "symbol": "TREND_DEADBAND"
   },
   "recording.plateToleranceGrams": {
     "value": 2,

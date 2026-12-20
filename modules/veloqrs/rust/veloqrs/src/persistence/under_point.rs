@@ -23,7 +23,7 @@ use tracematch::geo_utils::distance_to_segment;
 
 use super::codec::TrackRead;
 use super::line_simplify::{METRES_PER_DEGREE, Metres, simplify};
-use super::tiles::{HeatmapSource, heatmap_source, with_track_reader};
+use super::tiles::{HeatmapSource, KeptActivities, heatmap_source, with_track_reader};
 use crate::error::VeloqError;
 use crate::ffi_types::{
     FfiActivitiesUnderPoint, FfiUnderPointActivity, FfiUnderPointGroup, FfiUnderPointKind,
@@ -152,13 +152,15 @@ fn nearest_within(track: &[GpsPoint], tap: &GpsPoint, reach: &Reach, buffer: f64
 
 /// The activities whose tracks pass within a fingertip of `tap` at `zoom`.
 ///
-/// A hidden activity is not a candidate, and a stored track that does not
+/// A hidden activity is not a candidate, nor is one the Map tab's filter
+/// leaves out (`kept`), and a stored track that does not
 /// decode is left out.
 pub(super) fn query(
     source: &HeatmapSource,
     conn: &Connection,
     tap: GpsPoint,
     zoom: u8,
+    kept: Option<&KeptActivities>,
 ) -> Vec<Hit> {
     let (reach, buffer) = fingertip(&tap, zoom);
     let around = AABB::from_corners(
@@ -169,6 +171,7 @@ pub(super) fn query(
         .bounds
         .locate_in_envelope_intersecting(&around)
         .filter(|entry| !source.hidden.contains(&entry.activity_id))
+        .filter(|entry| kept.is_none_or(|kept| kept.keeps(&entry.activity_id)))
         .map(|entry| entry.activity_id.as_str())
         .collect();
 
@@ -422,7 +425,13 @@ pub(super) fn answer(
     tap: GpsPoint,
     zoom: u8,
 ) -> FfiActivitiesUnderPoint {
-    let hits = query(source, conn, tap, zoom);
+    let hits = query(
+        source,
+        conn,
+        tap,
+        zoom,
+        super::tiles::present_kept().as_ref(),
+    );
     if hits.is_empty() {
         return FfiActivitiesUnderPoint::default();
     }
@@ -712,7 +721,13 @@ pub(super) fn traces(
     zoom: u8,
     group: Group<'_>,
 ) -> Vec<Trace> {
-    let hits = query(source, conn, tap, zoom);
+    let hits = query(
+        source,
+        conn,
+        tap,
+        zoom,
+        super::tiles::present_kept().as_ref(),
+    );
     let (rows, route_of) = listed(conn, &hits);
     let riders: Option<HashSet<String>> = match group {
         Group::Section(id) => {

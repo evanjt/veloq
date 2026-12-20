@@ -49,6 +49,7 @@ pub(crate) fn feed_card(
     let cadence_unit = body
         .average_cadence
         .map(|_| cadence_unit(body.activity_type.as_deref()).to_string());
+    let max_power = body.peak_power();
     Some(crate::FfiFeedCard {
         has_gps: has_stream("latlng"),
         has_altitude: has_stream("altitude"),
@@ -75,7 +76,7 @@ pub(crate) fn feed_card(
         average_speed: body.average_speed,
         max_speed: body.max_speed,
         max_hr: body.max_heartrate,
-        max_power: body.icu_pm_p_max,
+        max_power,
         normalised_power: body.icu_weighted_avg_watts,
         intensity: body.icu_intensity,
         cadence: body.average_cadence,
@@ -90,6 +91,7 @@ pub(crate) fn feed_card(
             Some(Origin::Veloq) | None => None,
         },
         computed_here: figures == Some(Origin::Veloq),
+        terrain_pose: None,
     })
 }
 
@@ -105,6 +107,7 @@ fn cadence_unit(sport: Option<&str>) -> &'static str {
 pub(crate) fn activity_record(key: &str, raw: &str) -> Option<crate::FfiActivityRecord> {
     let body = stored_record(key, raw)?;
     let positive = |v: Option<f64>| v.filter(|v| v.is_finite()).unwrap_or(0.0).max(0.0);
+    let max_power = body.peak_power();
     Some(crate::FfiActivityRecord {
         is_detail: body.is_detail(),
         feels_like: body.feels_like(),
@@ -126,7 +129,7 @@ pub(crate) fn activity_record(key: &str, raw: &str) -> Option<crate::FfiActivity
         avg_hr: body.average_heartrate,
         max_hr: body.max_heartrate,
         avg_power: body.icu_average_watts,
-        max_power: body.icu_pm_p_max,
+        max_power,
         calories: body.calories,
         training_load: body.icu_training_load,
         intensity: body.icu_intensity,

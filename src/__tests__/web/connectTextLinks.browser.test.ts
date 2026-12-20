@@ -56,7 +56,7 @@ describeWithChromium('the fitness overview in a headless Chromium', () => {
       });
       open.push(connect);
       await connect.evaluate(`location.hash = '#/fitness'`);
-      await connect.until(DECOUPLING_LINK, TIMEOUT_MS);
+      await connect.until(DECOUPLING_LINK);
 
       const violations = await audit(connect);
       expect(violations.filter((violation) => violation.id === 'link-in-text-block')).toEqual([]);

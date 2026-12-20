@@ -104,6 +104,49 @@ const ORDER_WRITE_COALESCE_MS = 1000;
  */
 export type PreviewDowngrade = 'flat';
 
+/** The bearing and pitch, in degrees, a preview's frame was drawn at. */
+export interface PreviewPose {
+  bearing: number;
+  pitch: number;
+}
+
+/**
+ * The drawn angle of each key that has one, persisted so a card reads it after a
+ * restart. The cache owns it: an entry goes whenever its key does.
+ */
+const POSE_KEY = 'terrain-preview-poses';
+let poses = new Map<string, PreviewPose>();
+
+function isPose(value: unknown): value is PreviewPose {
+  if (typeof value !== 'object' || value === null) return false;
+  const { bearing, pitch } = value as Record<string, unknown>;
+  return Number.isFinite(bearing) && Number.isFinite(pitch);
+}
+
+async function readStoredPoses(): Promise<Map<string, PreviewPose>> {
+  try {
+    const raw = await AsyncStorage.getItem(POSE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : null;
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return new Map();
+    return new Map(
+      Object.entries(parsed).filter(([, pose]) => isPose(pose)) as [string, PreviewPose][]
+    );
+  } catch {
+    return new Map();
+  }
+}
+
+function writePoses(): void {
+  void AsyncStorage.setItem(POSE_KEY, JSON.stringify(Object.fromEntries(poses))).catch(() => {});
+}
+
+/** Drop the angles of keys that left the index. Writes only when one went. */
+function dropPoses(keys: Iterable<string>): void {
+  let changed = false;
+  for (const key of keys) changed = poses.delete(key) || changed;
+  if (changed) writePoses();
+}
+
 /**
  * Compound cache key. The drape and the flat basemap are two entries, and a
  * drape that had to be drawn flat is a third.
@@ -177,6 +220,7 @@ async function loadIndex(): Promise<void> {
     if (!dirInfo.exists) {
       await makeDir();
       cachedKeys = [];
+      poses = new Map();
       initialised = true;
       for (const cb of cacheReadyListeners) cb();
       return;
@@ -204,11 +248,15 @@ async function loadIndex(): Promise<void> {
         () => {}
       );
     }
+    const storedPoses = await readStoredPoses();
+    poses = new Map([...storedPoses].filter(([key]) => cachedKeys.includes(key)));
+    if (poses.size !== storedPoses.size) writePoses();
     writeStoredOrder();
     initialised = true;
     for (const cb of cacheReadyListeners) cb();
   } catch {
     cachedKeys = [];
+    poses = new Map();
     initialised = true;
     for (const cb of cacheReadyListeners) cb();
   }
@@ -345,6 +393,20 @@ export function isTerrainPreviewDowngraded(
 }
 
 /**
+ * The angle the cached preview for this request was drawn at, or null when it
+ * has none: a flat render, a stand-in, or one saved before the page reported it.
+ * The stand-in is a flat image, so it never answers for the drape.
+ */
+export function getTerrainPreviewPose(
+  activityId: string,
+  style: string,
+  is3D: boolean
+): PreviewPose | null {
+  const key = cacheKey(activityId, style, is3D);
+  return cachedKeys.includes(key) ? (poses.get(key) ?? null) : null;
+}
+
+/**
  * Move a served key to the back of the index, so eviction takes the least
  * recently served rather than the oldest written.
  *
@@ -416,7 +478,7 @@ export async function saveTerrainPreview(
   style: string,
   is3D: boolean,
   base64: string,
-  options?: { downgradedTo?: PreviewDowngrade }
+  options?: { downgradedTo?: PreviewDowngrade; pose?: PreviewPose }
 ): Promise<string> {
   const key = cacheKey(activityId, style, is3D, options?.downgradedTo);
   const doomed: string[] = [];
@@ -448,6 +510,7 @@ export async function saveTerrainPreview(
       held--;
     }
     cachedKeys = cachedKeys.filter((k) => !doomed.includes(k));
+    dropPoses(doomed);
     slotsInFlight.add(key);
   }
 
@@ -475,6 +538,10 @@ export async function saveTerrainPreview(
     cachedKeys = cachedKeys.filter((k) => k !== key && k !== replacedStandIn);
     cachedKeys.push(key);
     bumpRevision(key);
+    if (options?.pose) poses.set(key, options.pose);
+    else poses.delete(key);
+    if (replacedStandIn !== null) poses.delete(replacedStandIn);
+    writePoses();
   } finally {
     slotsInFlight.delete(key);
   }
@@ -507,6 +574,7 @@ export async function deleteTerrainPreviewsForActivity(activityId: string): Prom
   const toDelete = cachedKeys.filter((k) => k.startsWith(prefix));
   cachedKeys = cachedKeys.filter((k) => !k.startsWith(prefix));
   for (const key of toDelete) revisions.delete(key);
+  dropPoses(toDelete);
   writeStoredOrder();
 
   for (const key of toDelete) {
@@ -531,6 +599,7 @@ export async function deleteTerrainPreview(
   const toDelete = cachedKeys.filter((k) => keys.includes(k));
   if (toDelete.length === 0) return;
   cachedKeys = cachedKeys.filter((k) => !keys.includes(k));
+  dropPoses(toDelete);
   writeStoredOrder();
 
   for (const key of toDelete) {
@@ -564,6 +633,7 @@ export async function deleteSupersededTerrainPreviews(
   );
   if (toDelete.length === 0) return;
   cachedKeys = cachedKeys.filter((k) => !toDelete.includes(k));
+  dropPoses(toDelete);
   writeStoredOrder();
 
   for (const key of toDelete) {
@@ -581,6 +651,8 @@ export async function clearTerrainPreviews(): Promise<void> {
     // Best effort cleanup
   }
   cachedKeys = [];
+  poses = new Map();
+  void AsyncStorage.removeItem(POSE_KEY).catch(() => {});
   revisions.clear();
   initialised = false;
   // A coalesced serve write still holding the old order would land after the

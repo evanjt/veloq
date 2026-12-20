@@ -544,7 +544,7 @@ fn a_second_page_drops_nothing_more() {
 }
 
 #[test]
-fn a_ride_intervals_holds_as_a_stub_loses_veloqs_figures_and_keeps_its_own_body() {
+fn a_ride_intervals_holds_as_a_stub_keeps_veloqs_figures_and_its_own_body() {
     let (_dir, mut engine) = garmin_only_library();
     let stub = json!({
         "id": "i501",
@@ -561,11 +561,13 @@ fn a_ride_intervals_holds_as_a_stub_loses_veloqs_figures_and_keeps_its_own_body(
     let key = garmin_source_key(RIDES[0]);
     assert_eq!(engine.intervals_id(&key).as_deref(), Some("i501"));
     let shown = figures(&engine, &key);
-    assert_eq!((shown.load, shown.mark), (None, None));
+    assert_eq!(
+        (shown.load, shown.mark.as_deref()),
+        (Some(100.0), Some("veloq")),
+        "a stub serves no figures, so Veloq's stand"
+    );
     let body = body_of(&engine, &key);
     assert_eq!(body["name"], "Long ride", "the original's own body is kept");
-    assert!(body.get("icu_training_load").is_none());
-    assert!(body.get("metrics_source").is_none());
 }
 
 /// A Garmin library that intervals.icu adopted and served two of its rides.
@@ -757,16 +759,8 @@ fn an_old_ride_no_page_serves_keeps_its_day_and_eftp_when_an_intervals_page_arri
         "Veloq's eFTP sits in the old day"
     );
 
-    let stub = json!({
-        "id": "i501",
-        "start_date_local": start_of(&engine, RIDES[0]),
-        "type": "Ride",
-        "source": "GARMIN_CONNECT",
-        "external_id": RIDES[0].to_string(),
-        "_note": "not available via the API"
-    })
-    .to_string();
-    sync_page(&mut engine, &[("i501".to_owned(), stub)]);
+    let page = [("i501".to_owned(), served(&engine, "i501", RIDES[0]))];
+    sync_page(&mut engine, &page);
 
     let (ctl, raw) = held(&engine);
     assert!(
@@ -777,8 +771,107 @@ fn an_old_ride_no_page_serves_keeps_its_day_and_eftp_when_an_intervals_page_arri
         raw.is_some_and(|raw| raw.contains("\"source\":\"veloq\"")),
         "the old day keeps Veloq's eFTP"
     );
-    let body = body_of(&engine, &garmin_source_key(RIDES[0]));
-    for key in crate::persistence::fitness::ride_metrics::BODY_KEYS {
-        assert!(body.get(key).is_none(), "the served ride keeps {key}");
-    }
+    assert_ne!(
+        figures(&engine, &garmin_source_key(RIDES[0]))
+            .mark
+            .as_deref(),
+        Some("veloq"),
+        "the served ride keeps none of the figures Veloq wrote"
+    );
+}
+
+/// The fitness read for `today`, over the windows the tab names on that day.
+fn fitness_read(engine: &PersistentEngine, today: &str) -> crate::FfiFitnessScreenData {
+    let windows = crate::FfiFitnessScreenWindows {
+        heatmap_first_day: today.to_owned(),
+        heatmap_last_day: today.to_owned(),
+        months: crate::FfiTimestampRange {
+            start_ts: 1_788_566_400.0,
+            end_ts: 1_788_652_799.0,
+        },
+        now_wall_seconds: 1_788_609_600.0,
+    };
+    crate::persistence::screens::pooled::fitness_screen_data(&engine.db, today, &[30], &windows)
+        .unwrap()
+}
+
+/// The first and last day of the fitness change the read carries, if any.
+fn fitness_change(engine: &PersistentEngine, today: &str) -> Option<(String, String)> {
+    fitness_read(engine, today)
+        .fitness_source_change
+        .map(|change| (change.first, change.last))
+}
+
+/// The day `days` before `today`, as the series keys it.
+fn days_before(today: &str, days: i64) -> String {
+    (chrono::NaiveDate::parse_from_str(today, "%Y-%m-%d").unwrap() - chrono::Duration::days(days))
+        .to_string()
+}
+
+/// intervals.icu's first wellness page serving fitness and fatigue for `date`.
+fn served_fitness(engine: &mut PersistentEngine, date: &str) {
+    let mut row = wellness_day(date, 55.0);
+    row.ctl = Some(70.0);
+    row.atl = Some(60.0);
+    engine.upsert_wellness(&[row]).unwrap();
+}
+
+/// Scenario: a Garmin-only library folded its own fitness for the last three
+/// months, and the athlete then signs in to intervals.icu, whose wellness
+/// serves fitness for two recent days Veloq had folded.
+/// Expected behaviour: the fitness read carries the window of the days whose
+/// fitness moved from Veloq's figures to intervals.icu's, on every read until
+/// the athlete acknowledges it, and a day already served moves nothing new.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_served_recent_day_carries_the_fitness_change_until_it_is_acknowledged() {
+    let (_dir, mut engine) = garmin_only_library();
+    let today = crate::persistence::wellness::today_iso();
+    let (older, newer) = (days_before(&today, 60), days_before(&today, 3));
+
+    assert_eq!(fitness_change(&engine, &today), None, "nothing served yet");
+
+    served_fitness(&mut engine, &older);
+    served_fitness(&mut engine, &newer);
+
+    let carried = Some((older.clone(), newer.clone()));
+    assert_eq!(fitness_change(&engine, &today), carried);
+    assert_eq!(
+        fitness_change(&engine, &today),
+        carried,
+        "every read carries it until it is acknowledged"
+    );
+
+    crate::persistence::fitness::fitness_series::acknowledge_source_change(&engine.db).unwrap();
+    assert_eq!(fitness_change(&engine, &today), None, "acknowledged");
+
+    served_fitness(&mut engine, &newer);
+    assert_eq!(
+        fitness_change(&engine, &today),
+        None,
+        "a day already served moves nothing new"
+    );
+}
+
+/// Scenario: the same switch to intervals.icu, with the served day at the edge
+/// of the chart's window and one day past it.
+/// Expected behaviour: a day the fitness chart draws counts, the day before
+/// the window carries nothing.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_served_day_outside_the_fitness_chart_carries_no_change() {
+    let (_dir, mut engine) = garmin_only_library();
+    let today = crate::persistence::wellness::today_iso();
+    let window = crate::persistence::screens::pooled::FITNESS_FTP_LOOKBACK_DAYS;
+
+    served_fitness(&mut engine, &days_before(&today, window + 1));
+    assert_eq!(
+        fitness_change(&engine, &today),
+        None,
+        "one day past the chart"
+    );
+
+    let edge = days_before(&today, window);
+    served_fitness(&mut engine, &edge);
+    assert_eq!(fitness_change(&engine, &today), Some((edge.clone(), edge)));
 }

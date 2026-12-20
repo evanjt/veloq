@@ -19,6 +19,7 @@ fn platform_day(date: &str, hrv: f64, method: &str) -> HealthPlatformDay {
         resting_hr: None,
         weight: None,
         sleep_secs: None,
+        steps: None,
     }
 }
 
@@ -143,6 +144,7 @@ fn a_platform_write_leaves_what_a_day_already_holds() {
         resting_hr: Some(44.0),
         weight: Some(65.0),
         sleep_secs: Some(100.into()),
+        steps: None,
     };
     engine
         .upsert_health_platform_wellness(
@@ -220,6 +222,7 @@ fn sleep_day(date: &str, secs: i64) -> HealthPlatformDay {
         resting_hr: None,
         weight: None,
         sleep_secs: Some(secs.into()),
+        steps: None,
     }
 }
 

@@ -427,6 +427,7 @@ describe('routesPageReads', () => {
         recentRecordMinOutings: 0,
         onlyWellnessLinks: false,
         markWellnessLinks: false,
+        trendFilter: 0,
       };
       let sectionFilters = base;
       const { rerender } = await renderHook(() => useRoutesScreenData({ sectionFilters }));

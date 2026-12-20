@@ -33,6 +33,7 @@ import {
 } from '@/shared/charts';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Badge, verdictTone } from '@/shared/ui/Badge';
+import { useLinkedDateSelection } from '@/shared/charts/useLinkedDateSelection';
 import type { FtpSeriesPoint } from '@/features/fitness';
 
 interface FTPTrendChartProps {
@@ -52,6 +53,12 @@ interface FTPTrendChartProps {
    * Absent, the chart claims nothing either way.
    */
   coverage?: RangeCoverage | undefined;
+  /** The day a sibling chart pinned. A day with no point here leaves the chart at rest. */
+  selectedDate?: string | null | undefined;
+  /** Reports the day a scrub selects, and null when the scrub lets go. */
+  onDateSelect?: ((date: string | null) => void) | undefined;
+  /** Reports a scrub starting and ending. */
+  onInteractionChange?: ((isActive: boolean) => void) | undefined;
 }
 
 interface FtpPoint {
@@ -81,6 +88,9 @@ export function FTPTrendChart({
   lookbackDays,
   height = chartHeight.detail,
   coverage,
+  selectedDate,
+  onDateSelect,
+  onInteractionChange,
 }: FTPTrendChartProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -153,19 +163,25 @@ export function FTPTrendChart({
     (d: FtpPoint) => `${formatShortDate(d.date)}, ${formatPower(d.y)}`,
     []
   );
-  const {
-    gesture,
-    crosshairStyle,
-    syncBounds,
-    syncXCoords,
-    accessibilityProps,
-    scrubIndex,
-    selectedPoint,
-  } = useChartGestures<FtpPoint>({
-    data: chartData,
-    accessibilityLabel: t('stats.estimatedFtp'),
-    describePoint,
-  });
+  // The point this chart shows: the one a scrub selects here, or the day pinned elsewhere.
+  const [selectedPoint, setSelectedPoint] = useState<FtpPoint | null>(null);
+  const { externalSelectedIdx, handleSelect, handleInteractionChange } =
+    useLinkedDateSelection<FtpPoint>({
+      data: chartData,
+      selectedDate,
+      onDateSelect,
+      onInteractionChange,
+      onPointChange: setSelectedPoint,
+    });
+  const { gesture, crosshairStyle, syncBounds, syncXCoords, accessibilityProps, scrubIndex } =
+    useChartGestures<FtpPoint>({
+      data: chartData,
+      accessibilityLabel: t('stats.estimatedFtp'),
+      describePoint,
+      onSelect: handleSelect,
+      onInteractionChange: handleInteractionChange,
+      externalSelectedIdx,
+    });
   const shown = selectedPoint ?? chartData[chartData.length - 1];
 
   // The plot's box, measured, places the end label on the latest value.

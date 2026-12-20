@@ -1637,4 +1637,252 @@ mod rederive {
         assert!(below_current(&engine.db, "", 10).unwrap().is_empty());
         assert_eq!(rederive_all(&mut engine, 5).last, None);
     }
+    /// Scenario: a ride read from a GPX file or a health session was stored by
+    /// a build that gave it its elapsed time as moving time, and its parts are
+    /// owed again.
+    ///
+    /// Expected behaviour: the pass measures the moving time from the kept
+    /// original into the body and the metrics row, with the average speed
+    /// over it, and keeps what the athlete gave. A ride whose original has
+    /// nothing to measure from is left with no moving time.
+    mod moving_time {
+        use super::*;
+        use crate::net::import::rebuild::prepare_kept;
+        use crate::persistence::health_session::{
+            HealthReading, HealthRoutePoint, HealthSession, Stored as SessionStored, store_session,
+        };
+
+        const START: i64 = 1_700_000_000;
+        const HOUR: i64 = 3_600;
+
+        fn stopped(second: i64) -> bool {
+            (1_500..2_100).contains(&second)
+        }
+
+        /// The latitude at `second` of an hour at 3 m/s northwards with ten
+        /// minutes stood still in the middle.
+        fn latitude_at(second: i64) -> f64 {
+            let moved = (0..second).step_by(10).filter(|s| !stopped(*s)).count();
+            46.5 + moved as f64 * 0.000_270
+        }
+
+        fn iso(unix: i64) -> String {
+            chrono::DateTime::from_timestamp(unix, 0)
+                .unwrap()
+                .format("%Y-%m-%dT%H:%M:%SZ")
+                .to_string()
+        }
+
+        fn gpx_with_a_stop(positions: bool) -> Vec<u8> {
+            let mut out = String::from(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" \
+                 creator=\"fixture\" xmlns=\"http://www.topografix.com/GPX/1/1\" \
+                 xmlns:gpxtpx=\"http://www.garmin.com/xmlschemas/TrackPointExtension/v1\">\n\
+                 <trk><type>running</type><trkseg>\n",
+            );
+            for second in (0..=HOUR).step_by(10) {
+                let place = if positions {
+                    format!(" lat=\"{:.6}\" lon=\"6.500000\"", latitude_at(second))
+                } else {
+                    String::new()
+                };
+                out.push_str(&format!(
+                    "<trkpt{place}><time>{}</time><extensions><gpxtpx:TrackPointExtension>\
+                     <gpxtpx:hr>140</gpxtpx:hr></gpxtpx:TrackPointExtension></extensions>\
+                     </trkpt>\n",
+                    iso(START + second)
+                ));
+            }
+            out.push_str("</trkseg></trk></gpx>\n");
+            out.into_bytes()
+        }
+
+        fn store_gpx(engine: &mut PersistentEngine, bytes: &[u8]) -> String {
+            let key = file_source_key(bytes);
+            settle(
+                engine,
+                &key,
+                Kept::Table {
+                    source: SourceKind::Files,
+                },
+                bytes,
+                prepare_kept(&key, "gpx", bytes),
+            )
+            .expect("stored");
+            key
+        }
+
+        fn session_with_a_stop() -> HealthSession {
+            HealthSession {
+                record_id: "stop-in-the-middle".into(),
+                kind: "RUNNING".into(),
+                start_unix: START,
+                end_unix: Some(START + HOUR),
+                route: (0..=HOUR)
+                    .step_by(10)
+                    .map(|second| HealthRoutePoint {
+                        time_ms: (START + second) * 1_000,
+                        lat: latitude_at(second),
+                        lon: 6.5,
+                        ..HealthRoutePoint::default()
+                    })
+                    .collect(),
+                heart_rate: (0..=HOUR)
+                    .step_by(10)
+                    .map(|second| HealthReading {
+                        start_ms: (START + second) * 1_000,
+                        end_ms: None,
+                        value: 140.0,
+                    })
+                    .collect(),
+                ..HealthSession::default()
+            }
+        }
+
+        fn store_health(engine: &mut PersistentEngine) -> String {
+            match store_session(engine, SourceKind::HealthConnect, &session_with_a_stop()) {
+                Ok(SessionStored::Row { key, .. }) => key,
+                other => panic!("the session was not stored as a row: {other:?}"),
+            }
+        }
+
+        /// What a build that gave the ride its elapsed time as moving time
+        /// left in the body and the metrics row.
+        fn as_stored_before(engine: &mut PersistentEngine, key: &str) {
+            let mut body = raw_of(engine, key);
+            let elapsed = body["elapsed_time"].as_i64().expect("an elapsed time");
+            body["moving_time"] = elapsed.into();
+            if let Some(distance) = body["distance"].as_f64() {
+                body["average_speed"] = (distance / elapsed as f64).into();
+            }
+            let date: i64 = engine
+                .db
+                .query_row(
+                    "SELECT date FROM activity_bodies WHERE activity_id = ?1",
+                    [key],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            engine
+                .restore_stored_body(key, date, &body.to_string(), None)
+                .unwrap();
+            engine
+                .db
+                .execute(
+                    "UPDATE activity_metrics SET moving_time = ?2 WHERE activity_id = ?1",
+                    rusqlite::params![key, elapsed],
+                )
+                .unwrap();
+            at_version_zero(engine, key);
+        }
+
+        fn stored_moving_time(engine: &PersistentEngine, key: &str) -> i64 {
+            engine
+                .db
+                .query_row(
+                    "SELECT moving_time FROM activity_metrics WHERE activity_id = ?1",
+                    [key],
+                    |r| r.get(0),
+                )
+                .unwrap()
+        }
+
+        fn measured_from_the_original(engine: &PersistentEngine, key: &str) -> i64 {
+            let prepared = crate::net::import::rebuild::prepared_original(&engine.db, key)
+                .unwrap()
+                .expect("the original reads");
+            let body: serde_json::Value = serde_json::from_str(&prepared.body.raw).unwrap();
+            body["moving_time"]
+                .as_i64()
+                .expect("a measured moving time")
+        }
+
+        fn assert_measured(engine: &PersistentEngine, key: &str) {
+            let measured = measured_from_the_original(engine, key);
+            assert!((measured - 3_000).abs() <= 20, "{measured}");
+            let body = raw_of(engine, key);
+            assert_eq!(body["moving_time"].as_i64(), Some(measured));
+            assert_eq!(body["elapsed_time"].as_i64(), Some(HOUR));
+            let distance = body["distance"].as_f64().expect("a distance");
+            assert_eq!(
+                body["average_speed"].as_f64(),
+                Some(distance / measured as f64)
+            );
+            assert_eq!(stored_moving_time(engine, key), measured);
+        }
+
+        #[test]
+        fn a_gpx_ride_stored_with_its_elapsed_time_is_measured_from_its_original() {
+            let mut engine = PersistentEngine::in_memory().unwrap();
+            let key = store_gpx(&mut engine, &gpx_with_a_stop(true));
+            let given = set_given(&mut engine, &key);
+            as_stored_before(&mut engine, &key);
+            assert_eq!(stored_moving_time(&engine, &key), HOUR);
+
+            let pass = rederive_all(&mut engine, 5);
+
+            assert!(pass.changed.contains(&key), "{pass:?}");
+            assert_measured(&engine, &key);
+            let after = raw_of(&engine, &key);
+            for field in ["name", "description", "icu_rpe"] {
+                assert_eq!(after[field], given[field], "{field}");
+            }
+            assert_eq!(rederive_all(&mut engine, 5).decoded, 0);
+        }
+
+        #[test]
+        fn a_health_session_stored_with_its_elapsed_time_is_measured_from_its_original() {
+            let mut engine = PersistentEngine::in_memory().unwrap();
+            let key = store_health(&mut engine);
+            as_stored_before(&mut engine, &key);
+            assert_eq!(stored_moving_time(&engine, &key), HOUR);
+
+            let pass = rederive_all(&mut engine, 5);
+
+            assert!(pass.changed.contains(&key), "{pass:?}");
+            assert_measured(&engine, &key);
+        }
+
+        #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+        fn a_gpx_ride_with_nothing_to_measure_from_has_no_moving_time() {
+            let mut engine = PersistentEngine::in_memory().unwrap();
+            let key = store_gpx(&mut engine, &gpx_with_a_stop(false));
+            as_stored_before(&mut engine, &key);
+            assert_eq!(stored_moving_time(&engine, &key), HOUR);
+
+            rederive_all(&mut engine, 5);
+
+            let body = raw_of(&engine, &key);
+            assert!(body.get("moving_time").is_none(), "{body}");
+            assert!(body.get("average_speed").is_none(), "{body}");
+            assert_eq!(body["elapsed_time"].as_i64(), Some(HOUR));
+            assert_eq!(stored_moving_time(&engine, &key), 0);
+        }
+
+        #[test]
+        #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+        fn a_body_intervals_icu_served_keeps_its_moving_time() {
+            let mut engine = PersistentEngine::in_memory().unwrap();
+            let key = store_gpx(&mut engine, &gpx_with_a_stop(true));
+            as_stored_before(&mut engine, &key);
+            let body = raw_of(&engine, &key);
+            let date: i64 = engine
+                .db
+                .query_row(
+                    "SELECT date FROM activity_bodies WHERE activity_id = ?1",
+                    [&key],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            engine
+                .restore_stored_body(&key, date, &body.to_string(), Some(true))
+                .unwrap();
+
+            rederive_all(&mut engine, 5);
+
+            assert_eq!(raw_of(&engine, &key)["moving_time"].as_i64(), Some(HOUR));
+            assert_eq!(stored_moving_time(&engine, &key), HOUR);
+        }
+    }
 }

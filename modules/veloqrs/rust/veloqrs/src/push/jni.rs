@@ -1,6 +1,6 @@
 //! The Java entry points the push worker calls.
 //!
-//! Eight symbols, and none installs a callback vtable: that is the whole
+//! Eleven symbols, and none installs a callback vtable: that is the whole
 //! reason this is hand-written rather than a generated Kotlin binding. All
 //! block, which is what an expedited worker wants, since it is already off the
 //! main thread and has a budget measured in seconds.
@@ -10,7 +10,7 @@
 
 use jni::JNIEnv;
 use jni::objects::{JClass, JString};
-use jni::sys::{jboolean, jstring};
+use jni::sys::{jboolean, jint, jlong, jstring};
 
 /// Read a Java string, or `None` when it is null or not UTF-8.
 fn read<'local>(env: &mut JNIEnv<'local>, value: &JString<'local>) -> Option<String> {
@@ -93,7 +93,8 @@ pub extern "system" fn Java_com_veloq_PushBridge_nativeOpen<'local>(
     })
 }
 
-/// `com.veloq.PushBridge.nativeActivityPush`. The notification to post as
+/// `com.veloq.PushBridge.nativeActivityPush`, which also takes the webhook
+/// event type, or null. The notification to post as
 /// JSON, or a skip marker when the switch is off or the athlete differs.
 /// Null is a failed call. Every other outcome answers with an entry, because
 /// this is now the only thing that posts to an Android tray. Which outcome
@@ -105,6 +106,7 @@ pub extern "system" fn Java_com_veloq_PushBridge_nativeActivityPush<'local>(
     _class: JClass<'local>,
     activity_id: JString<'local>,
     athlete_id: JString<'local>,
+    event_type: JString<'local>,
 ) -> jstring {
     crate::ffi_refuse_on_panic("push activity", std::ptr::null_mut(), || {
         let null = std::ptr::null_mut();
@@ -115,7 +117,14 @@ pub extern "system" fn Java_com_veloq_PushBridge_nativeActivityPush<'local>(
             return null;
         };
 
-        match super::activity_push_json(&activity_id, &athlete_id) {
+        // A null event is a push that carried none, and an unreadable one is
+        // read the same way: the claim keeps no event rather than the run failing.
+        let event_type = if event_type.is_null() {
+            None
+        } else {
+            read(&mut env, &event_type)
+        };
+        match super::activity_push_json(&activity_id, &athlete_id, event_type.as_deref()) {
             Ok(Some(json)) => match env.new_string(&json) {
                 Ok(s) => s.into_raw(),
                 Err(e) => {
@@ -134,6 +143,23 @@ pub extern "system" fn Java_com_veloq_PushBridge_nativeActivityPush<'local>(
                 log::warn!("[push] {activity_id} was not handled: {e}");
                 null
             }
+        }
+    })
+}
+
+/// `com.veloq.PushBridge.nativeNotificationsOff`. 1 when the stored switch
+/// reads off, 0 when on, -1 when it could not be read, and then the worker
+/// keeps its fallback entry.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_veloq_PushBridge_nativeNotificationsOff<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jint {
+    crate::ffi_refuse_on_panic("push notifications off", -1, || {
+        match super::notifications_switch_off() {
+            Some(true) => 1,
+            Some(false) => 0,
+            None => -1,
         }
     })
 }
@@ -226,5 +252,91 @@ pub extern "system" fn Java_com_veloq_PushBridge_nativeWidgetRefresh<'local>(
                 std::ptr::null_mut()
             }
         }
+    })
+}
+
+/// `com.veloq.PushBridge.nativeGarminCheck`. The background Garmin check: the
+/// light check of what is new within `deadline_ms`, then every entry still
+/// owed, as one JSON object. `kept_token` is the token the keystore kept from
+/// an earlier check, null for none. Null is a failed call.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_veloq_PushBridge_nativeGarminCheck<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    kept_token: JString<'local>,
+    deadline_ms: jlong,
+) -> jstring {
+    crate::ffi_refuse_on_panic("garmin check", std::ptr::null_mut(), || {
+        let kept_token = if kept_token.is_null() {
+            None
+        } else {
+            read(&mut env, &kept_token)
+        };
+        let deadline = std::time::Duration::from_millis(u64::try_from(deadline_ms).unwrap_or(0));
+        let answer = super::garmin_check::check_json(kept_token.as_deref(), deadline);
+        env.new_string(answer)
+            .map_or(std::ptr::null_mut(), |s| s.into_raw())
+    })
+}
+
+/// `com.veloq.PushBridge.nativeGarminCheckWanted`. Whether the library open
+/// now wants the background Garmin check (`garmin_check::wanted`), which the
+/// worker's schedule follows. False with no engine open.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_veloq_PushBridge_nativeGarminCheckWanted<'local>(
+    _env: JNIEnv<'local>,
+    _class: JClass<'local>,
+) -> jboolean {
+    crate::ffi_refuse_on_panic("garmin check wanted", u8::from(false), || {
+        u8::from(super::garmin_check::wanted())
+    })
+}
+
+/// `com.veloq.PushBridge.nativeConfirmPulledRide`. Records that the worker
+/// posted the owed entry for `key` with this title and body.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_veloq_PushBridge_nativeConfirmPulledRide<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    key: JString<'local>,
+    title: JString<'local>,
+    body: JString<'local>,
+) {
+    crate::ffi_refuse_on_panic("garmin confirm posted", (), || {
+        let (Some(key), Some(title)) = (read(&mut env, &key), read(&mut env, &title)) else {
+            log::warn!("[push] a posted entry was confirmed without its key or title");
+            return;
+        };
+        let body = if body.is_null() {
+            String::new()
+        } else {
+            read(&mut env, &body).unwrap_or_default()
+        };
+        super::garmin_check::confirm_posted(&key, &title, &body);
+    })
+}
+
+/// `com.veloq.PushBridge.nativeConfirmPushPosted`. Records that the worker put
+/// this title and body in the tray for `key`, which makes it the ride's
+/// announcement.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_veloq_PushBridge_nativeConfirmPushPosted<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    key: JString<'local>,
+    title: JString<'local>,
+    body: JString<'local>,
+) {
+    crate::ffi_refuse_on_panic("push confirm posted", (), || {
+        let (Some(key), Some(title)) = (read(&mut env, &key), read(&mut env, &title)) else {
+            log::warn!("[push] a posted entry was confirmed without its key or title");
+            return;
+        };
+        let body = if body.is_null() {
+            String::new()
+        } else {
+            read(&mut env, &body).unwrap_or_default()
+        };
+        super::runs::confirm_push_posted(crate::persistence::engine_install(), &key, &title, &body);
     })
 }

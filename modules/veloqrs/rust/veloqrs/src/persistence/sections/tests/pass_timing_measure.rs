@@ -22,7 +22,7 @@ use tracematch::{
 use crate::persistence::sections::lap_timing::{PassSpan, SectionTiming, is_estimated, time_pass};
 
 #[path = "../../../../../tracematch/examples/common/geolife.rs"]
-pub(super) mod geolife;
+pub(crate) mod geolife;
 
 const METRES_PER_DEGREE: f64 = 111_319.490_793;
 const GATE_ARM_M: f64 = 5.0;

@@ -10,8 +10,8 @@ claims:
     proof: src/i18n/locales/en-GB.json#privacyHint
   - says: Recording, interrupted-recording and rest-over notifications need only the phone's own permission.
     proof: src/features/recording/lib/liveActivity/restAlert.ts
-  - says: Personal bests and fitness milestones have their own switches.
-    proof: src/i18n/locales/en-GB.json#fitnessMilestone
+  - says: Personal bests, faster than usual, slower than usual, fitness milestones and strength sessions have their own switches.
+    proof: src/i18n/locales/en-GB.json#strengthSession
 ---
 
 Veloq posts a few kinds of notification. Most can be left off, and several need nothing from us at all.
@@ -22,7 +22,7 @@ Open **{{label navigation.settings}}**, then **{{label notifications.settings.ti
 
 {{walk settings-notifications}}
 
-Choose **{{label notifications.settings.enable}}**. With a source that pushes, the privacy notice comes first and the phone asks its own permission after it. Two more switches, **{{label notifications.settings.sectionPr}}** and **{{label notifications.settings.fitnessMilestone}}**, choose which achievements are worth a message.
+Choose **{{label notifications.settings.enable}}**. With a source that pushes, the privacy notice comes first and the phone asks its own permission after it. Five more switches, **{{label notifications.settings.sectionPr}}**, **{{label notifications.settings.fasterThanUsual}}**, **{{label notifications.settings.fitnessMilestone}}**, **{{label notifications.settings.slowerThanUsual}}** and **{{label notifications.settings.strengthSession}}**, choose which findings are worth a message. A kind that is off falls back to the plain activity entry.
 
 Notifications need an intervals.icu sign-in made with OAuth, or a Garmin connection. A personal API key, a files-only library and the demo have none, and the screen says which applies to you.
 

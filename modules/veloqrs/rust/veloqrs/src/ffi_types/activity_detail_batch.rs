@@ -42,6 +42,13 @@ pub struct FfiActivityDetailData {
     pub strength_record: Option<String>,
     /// This activity's addition to the daily fitness, fatigue and form loads.
     pub fitness_impact: Option<FfiActivityFitnessImpact>,
+    /// The eFTP step this ride caused, the figures the push states. None for
+    /// anything but a ride that moved the accepted eFTP.
+    pub fitness_step: Option<crate::persistence::fitness::derivations::ActivityFitnessStep>,
+    /// What the notification this activity produced claimed and the figures
+    /// behind it, as the run recorded them. None when no entry reached the
+    /// tray for it.
+    pub notification_claim: Option<crate::push::FfiNotificationClaim>,
     /// Total activities held by the engine
     /// Unit: count.
     pub activity_count: u32,
@@ -170,6 +177,9 @@ pub struct FfiActivityDetailData {
     /// Whether a regional orthophoto covers any of the activity's ground. None
     /// when the activity has no bounds or no imagery providers are registered.
     pub imagery_sharp: Option<bool>,
+    /// The bearing and pitch the activity's 3D picture is drawn at, the one the
+    /// feed card carries. None until the engine has chosen them.
+    pub terrain_pose: Option<crate::persistence::terrain_pose::FfiTerrainPose>,
     /// The screen's cards and chart lanes in the order the athlete's layout
     /// draws them, hidden ones included. A `lane_` block is shown when the
     /// athlete chose that lane; with none shown the screen draws the sport's

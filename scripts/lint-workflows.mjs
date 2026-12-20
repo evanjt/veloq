@@ -45,6 +45,8 @@
 //   nightly    no two scheduled jobs call the same native build definition, so
 //              a platform is built once a night, and an E2E sweep tests
 //              the build that ships
+//   pushgate   each command in scripts/lib/push-gate-steps.txt is a command a step of test.yml
+//              or vault.yml runs, so the local push gate and the workflows share one account
 //   calls      a call into a local reusable workflow names one that exists,
 //              passes only the inputs it declares and every one it requires
 //   rust       a compiled Rust library is saved to the cache directly after the
@@ -113,6 +115,9 @@
 //              the step passes it through `env:` and reads it quoted instead
 //
 // Usage: node scripts/lint-workflows.mjs [--root <dir>]
+
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 import { load } from 'js-yaml';
 
@@ -1623,6 +1628,27 @@ function checkAggregators(file, workflow) {
   }
 }
 
+const PUSH_GATE_STEPS = 'scripts/lib/push-gate-steps.txt';
+const PUSH_GATE_WORKFLOWS = ['.github/workflows/test.yml', '.github/workflows/vault.yml'];
+
+/** Each push gate command is written in a step the push workflows run, without its shard flag. */
+function checkPushGateSteps(workflows) {
+  const path = join(root, PUSH_GATE_STEPS);
+  if (!existsSync(path)) return;
+  const written = PUSH_GATE_WORKFLOWS.flatMap((file) =>
+    Object.values(workflows.get(file)?.jobs ?? {}).flatMap((job) =>
+      (job.steps ?? []).map((step) => text(step.run))
+    )
+  ).join('\n');
+  for (const line of readFileSync(path, 'utf8').split('\n')) {
+    if (line === '' || line.startsWith('#')) continue;
+    const [label, , command] = line.split('\t');
+    if (!command || !written.includes(command)) {
+      fail(PUSH_GATE_STEPS, label, 'no step of test.yml or vault.yml runs this command.');
+    }
+  }
+}
+
 const sources = indexedSources(root, [
   '.github/workflows',
   '.github/actions',
@@ -1689,6 +1715,7 @@ for (const [file, { doc, isAction }] of parsed) {
 }
 checkNightlyBuilds(workflows);
 checkPushBuilds(workflows);
+checkPushGateSteps(workflows);
 
 if (podsRun) {
   const bundle = indexedSources(root, [POD_GEMFILE, `${POD_GEMFILE}.lock`]);

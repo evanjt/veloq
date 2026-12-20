@@ -179,7 +179,8 @@ fn measure(label: &str, outings: &[Outing], full: bool, tweak: impl Fn(&mut Pers
     let by_id: HashMap<&str, &Outing> = outings.iter().map(|o| (o.id.as_str(), o)).collect();
 
     // The counted attempts of each bucket, oldest first, as moving times.
-    let mut buckets: BTreeMap<(String, String, String), Vec<(&str, u32)>> = BTreeMap::new();
+    type Bucket<'a> = BTreeMap<(String, String, String), Vec<(&'a str, u32)>>;
+    let mut buckets: Bucket<'_> = BTreeMap::new();
     for o in outings {
         let Some(h) = highlights.get(&o.id) else {
             continue;
@@ -321,7 +322,15 @@ fn measure(label: &str, outings: &[Outing], full: bool, tweak: impl Fn(&mut Pers
             }
             *t.rung_now
                 .entry(rung(&resolve_highlight_pooled(
-                    &engine.db, &o.id, true, false,
+                    &engine.db,
+                    &o.id,
+                    &crate::notifications::preferences::NotificationGate::from(
+                        crate::notifications::preferences::NotificationTypes {
+                            section_pr: true,
+                            fitness_milestone: false,
+                            ..Default::default()
+                        },
+                    ),
                 )))
                 .or_default() += 1;
         }

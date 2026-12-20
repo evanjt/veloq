@@ -34,6 +34,10 @@ jest.mock('@/shared/storage', () => ({
   setSetting: jest.fn(async (key: string, value: string) => {
     mockRows.set(key, value);
   }),
+  setSettingThroughEngine: jest.fn(async (key: string, value: string) => {
+    mockRows.set(key, value);
+    return true;
+  }),
   removeSetting: jest.fn(async (key: string) => {
     mockRows.delete(key);
   }),
@@ -103,6 +107,17 @@ describe('NotificationsCard', () => {
     await initialiseNotificationPrompt();
     const relaunched = await render(<NotificationsCard />);
     expect(relaunched.queryByTestId('notifications-card')).toBeNull();
+  });
+
+  vaultIt('says alerts come as the change happens on an OAuth account', async () => {
+    const tree = await render(<NotificationsCard />);
+    expect(tree.getByText('login.compareNotifyPush')).toBeTruthy();
+  });
+
+  vaultIt('says alerts come when the app opens on a Garmin account', async () => {
+    useAuthStore.setState({ authMethod: 'garmin' });
+    const tree = await render(<NotificationsCard />);
+    expect(tree.getByText('login.compareNotifyOnOpen')).toBeTruthy();
   });
 
   vaultIt('is absent while notifications are on', async () => {

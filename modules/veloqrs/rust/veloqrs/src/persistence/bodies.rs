@@ -389,11 +389,17 @@ impl PersistentEngine {
             && matches!(sport, "Run" | "Swim")
             && let Some((date, speed, d_prime, r2)) = pace_snapshot(raw, sport)
         {
+            let by = crate::persistence::fitness::derivations::pace_snapshot_activity(
+                &transaction,
+                sport,
+                date,
+                &super::curves::critical_speed_fit_activities(raw),
+            )?;
             transaction.execute(
                 "INSERT OR REPLACE INTO pace_history
-                 (date, sport_type, critical_speed, d_prime, r2, window_days)
-                 VALUES (?, ?, ?, ?, ?, ?)",
-                params![date, sport, speed, d_prime, r2, days],
+                 (date, sport_type, critical_speed, d_prime, r2, window_days, activity_id)
+                 VALUES (?, ?, ?, ?, ?, ?, ?)",
+                params![date, sport, speed, d_prime, r2, days, by],
             )?;
         }
         transaction.commit()?;
@@ -1126,6 +1132,94 @@ mod tests {
             assert_eq!((speed, d_prime, r2), (4.2, 180.0, 0.97));
             assert_eq!(engine.get_pace_trend(sport).latest_pace, Some(4.2));
         }
+    }
+
+    /// The activity a stored 42-day run snapshot names, or `None`.
+    fn snapshot_activity(engine: &PersistentEngine) -> Option<String> {
+        engine
+            .db
+            .query_row(
+                "SELECT activity_id FROM pace_history WHERE sport_type = 'Run' AND window_days = 42",
+                [],
+                |row| row.get(0),
+            )
+            .expect("snapshot")
+    }
+
+    /// Scenario: a run curve whose end day, 2026-08-20, holds a morning run
+    /// and an evening run the device recorded and intervals.icu serves under
+    /// its own id. The critical speed fit is drawn through three points: two
+    /// of a run three weeks back and one of the evening run. The morning run
+    /// holds a point the fit does not use.
+    ///
+    /// Expected behaviour: the snapshot names the evening run by the device's
+    /// id. When the fit also uses the morning run's point, two runs of the day
+    /// moved it and it names neither, and a curve that lists no fit points
+    /// names none.
+    #[test]
+    fn a_pace_snapshot_names_the_one_activity_of_its_day_the_fit_used() {
+        let (_dir, engine) = engine();
+        let day = 1_787_184_000;
+        for (id, at) in [
+            ("old", day - 19 * 86_400),
+            ("morning", day + 28_800),
+            ("device-evening", day + 64_800),
+        ] {
+            engine
+                .db
+                .execute(
+                    "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                         elapsed_time, elevation_gain, sport_type)
+                     VALUES (?1, ?1, ?2, 5000, 1500, 1500, 0, 'Run')",
+                    params![id, at],
+                )
+                .unwrap();
+        }
+        engine
+            .db
+            .execute(
+                "INSERT INTO ride_sources (activity_id, kind, account_ref, upstream_ref, first_seen)
+                 VALUES ('device-evening', 'intervals', 'i1', 'i-evening', 0)",
+                [],
+            )
+            .unwrap();
+        let body = |inputs: &str| {
+            format!(
+                r#"{{"list":[{{"end_date_local":"2026-08-20T00:00:00",
+                "activity_id":["old","morning","i-evening","old"],
+                "paceModels":[{{"type":"CS","criticalSpeed":4.2,"dPrime":180,"r2":0.97{inputs}}}]}}]}}"#
+            )
+        };
+
+        engine
+            .set_curve_body(
+                CurveKind::Pace,
+                "Run",
+                42,
+                false,
+                &body(r#","inputPointIndexes":[0,2,3]"#),
+            )
+            .unwrap();
+        assert_eq!(
+            snapshot_activity(&engine).as_deref(),
+            Some("device-evening")
+        );
+
+        engine
+            .set_curve_body(
+                CurveKind::Pace,
+                "Run",
+                42,
+                false,
+                &body(r#","inputPointIndexes":[1,2,3]"#),
+            )
+            .unwrap();
+        assert_eq!(snapshot_activity(&engine), None);
+
+        engine
+            .set_curve_body(CurveKind::Pace, "Run", 42, false, &body(""))
+            .unwrap();
+        assert_eq!(snapshot_activity(&engine), None);
     }
 
     #[test]

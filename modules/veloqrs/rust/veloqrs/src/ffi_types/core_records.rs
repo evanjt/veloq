@@ -260,14 +260,81 @@ pub struct FfiUnderPointActivity {
 }
 
 /// Distance range selected for the map in the current unit system.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
+#[derive(
+    Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum,
+)]
 #[serde(rename_all = "camelCase")]
 pub enum MapDistanceBand {
+    #[default]
     All,
     XShort,
     Short,
     Medium,
     Long,
+}
+
+/// What the map keeps: a time window, sport families and sport types, a
+/// distance band and free ranges of distance and moving time, and a name
+/// search. An unset field keeps everything. Ranges are inclusive at both
+/// ends, as the feed's are; a band's upper bound is exclusive.
+#[derive(
+    Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize, uniffi::Record,
+)]
+#[serde(rename_all = "camelCase", default)]
+pub struct FfiMapFilter {
+    /// Inclusive start time in epoch seconds. None reaches the oldest.
+    /// Unit: epoch_second.
+    pub oldest_ts: Option<f64>,
+    /// Inclusive start time in epoch seconds. None reaches the newest.
+    /// Unit: epoch_second.
+    pub newest_ts: Option<f64>,
+    /// An empty list keeps every sport; otherwise any listed family keeps it.
+    pub sport_families: Vec<crate::FfiSportFamily>,
+    /// An empty list keeps every sport; otherwise only these sport types.
+    pub sport_types: Vec<String>,
+    pub distance_band: MapDistanceBand,
+    /// Whether the distance band is read in kilometres rather than miles.
+    pub is_metric: bool,
+    /// Inclusive lower bound on distance. None is unbounded.
+    /// Unit: metre.
+    pub min_distance: Option<f64>,
+    /// Inclusive upper bound on distance. None is unbounded.
+    /// Unit: metre.
+    pub max_distance: Option<f64>,
+    /// Inclusive lower bound on moving time. None is unbounded.
+    /// Unit: second.
+    pub min_moving_time: Option<f64>,
+    /// Inclusive upper bound on moving time. None is unbounded.
+    /// Unit: second.
+    pub max_moving_time: Option<f64>,
+    /// Inclusive lower bound on climb, as the feed reads it. None is
+    /// unbounded; an activity with no climb fails any bound.
+    /// Unit: metre.
+    pub min_climb: Option<f64>,
+    /// Inclusive upper bound on climb. None is unbounded.
+    /// Unit: metre.
+    pub max_climb: Option<f64>,
+    /// Inclusive lower bound on climb per kilometre. None is unbounded. An
+    /// activity under 1 km has none and fails any bound.
+    /// Unit: metre_per_kilometre.
+    pub min_climb_per_km: Option<f64>,
+    /// Inclusive upper bound on climb per kilometre. None is unbounded.
+    /// Unit: metre_per_kilometre.
+    pub max_climb_per_km: Option<f64>,
+    /// Matched against the activity's name, ignoring case and accents. Empty
+    /// keeps every name.
+    pub name_needle: String,
+}
+
+impl FfiMapFilter {
+    /// A filter that keeps every activity between two times, in epoch seconds.
+    pub fn window(oldest: i64, newest: i64) -> Self {
+        Self {
+            oldest_ts: Some(oldest as f64),
+            newest_ts: Some(newest as f64),
+            ..Self::default()
+        }
+    }
 }
 
 // The matcher's track point and bounding box cross the boundary as they are.

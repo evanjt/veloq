@@ -91,7 +91,7 @@ describeWithChromium('the exercises compare view on the demo phone', () => {
         TIMEOUT_MS
       );
       await connect.until(
-        `document.querySelectorAll('#compare-page path.mark-line').length === 4`,
+        `document.querySelectorAll('#compare-page path.mark-line').length === 2`,
         TIMEOUT_MS
       );
 
@@ -116,7 +116,13 @@ describeWithChromium('the exercises compare view on the demo phone', () => {
         new Set(['Bench press', 'Back squat'])
       );
       const dates = sessions.map((row) => row.date);
-      expect(dates).toEqual([...dates].sort().reverse());
+      const months = 'Jan Feb Mar Apr May Jun Jul Aug Sept Oct Nov Dec'.split(' ');
+      const stamps = dates.map((label) => {
+        const [day, month, year] = label.split(' ');
+        return Date.UTC(Number(year), months.indexOf(month), Number(day));
+      });
+      expect(stamps).not.toContain(NaN);
+      expect(stamps).toEqual([...stamps].sort((a, b) => b - a));
 
       expect(
         await connect.evaluate<number>(`document.querySelectorAll('[data-read-error]').length`)

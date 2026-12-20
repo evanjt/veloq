@@ -35,6 +35,11 @@ pub struct FfiMapScreenData {
     /// distance and name filters as `activities`, so the two together are
     /// every activity in the period the filters keep.
     pub unmapped: FfiMapUnmapped,
+    /// Names the activities `activities` keeps in the heatmap's tile source,
+    /// so a filter draws its own heat. `None` while the filter keeps every
+    /// activity the heatmap draws: the whole library's tiles are the answer.
+    /// Two filters keeping the same activities share a token.
+    pub heatmap_token: Option<String>,
 }
 
 /// The library's sections and routes alone, the two layers a detail map draws

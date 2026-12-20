@@ -355,9 +355,12 @@ pub fn hypothetical_source(
     }
 }
 
+/// A source kind and how it signs in.
+type SourceChoice = (FfiSourceKind, Option<FfiSourceScheme>);
+
 /// What each set of sources brings, with no database: each set is a list of
 /// source kinds and how they sign in, all connected.
-pub fn compare_sources(sets: &[&[(FfiSourceKind, Option<FfiSourceScheme>)]]) -> Vec<FfiSourceSet> {
+pub fn compare_sources(sets: &[&[SourceChoice]]) -> Vec<FfiSourceSet> {
     sets.iter()
         .map(|set| {
             let sources: Vec<_> = set
@@ -366,6 +369,55 @@ pub fn compare_sources(sets: &[&[(FfiSourceKind, Option<FfiSourceScheme>)]]) -> 
                 .collect();
             source_set(&sources)
         })
+        .collect()
+}
+
+/// A way of starting a library the first screen offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiStart {
+    /// intervals.icu, signed in by OAuth.
+    Intervals,
+    /// A Garmin Personal key.
+    Garmin,
+    /// intervals.icu by OAuth and a Garmin Personal key.
+    Both,
+    /// Activity files, with no account.
+    Files,
+    /// The phone's own health store: Health Connect or Apple Health.
+    PlatformStore,
+}
+
+/// What one start brings.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiStartSet {
+    pub start: FfiStart,
+    pub set: FfiSourceSet,
+}
+
+/// What each start brings, answered before any library exists. `platform_store`
+/// is the health store this phone has, if any; with none, that start is not
+/// listed.
+#[uniffi::export]
+pub fn compare_starts(platform_store: Option<FfiSourceKind>) -> Vec<FfiStartSet> {
+    let intervals = (FfiSourceKind::Intervals, Some(FfiSourceScheme::Oauth));
+    let garmin = (FfiSourceKind::Garmin, Some(FfiSourceScheme::PersonalKey));
+    let mut starts: Vec<(FfiStart, Vec<SourceChoice>)> = vec![
+        (FfiStart::Intervals, vec![intervals]),
+        (FfiStart::Garmin, vec![garmin]),
+        (FfiStart::Both, vec![intervals, garmin]),
+        (FfiStart::Files, vec![(FfiSourceKind::Files, None)]),
+    ];
+    if let Some(kind) = platform_store {
+        starts.push((FfiStart::PlatformStore, vec![(kind, None)]));
+    }
+    let sets: Vec<&[_]> = starts.iter().map(|(_, set)| set.as_slice()).collect();
+    let compared = compare_sources(&sets);
+    starts
+        .iter()
+        .zip(compared)
+        .map(|((start, _), set)| FfiStartSet { start: *start, set })
         .collect()
 }
 
@@ -602,7 +654,7 @@ mod tests {
             .availability
     }
 
-    fn compared(set: &[(FfiSourceKind, Option<FfiSourceScheme>)]) -> FfiSourceSet {
+    fn compared(set: &[SourceChoice]) -> FfiSourceSet {
         compare_sources(&[set]).remove(0)
     }
 
@@ -650,6 +702,56 @@ mod tests {
         assert_eq!(sets[0].notify, FfiNotifyTiming::None);
         assert_eq!(sets[1].notify, FfiNotifyTiming::OnOpen);
         assert_eq!(sets[0].rows.len(), FfiDataKind::ALL.len());
+    }
+
+    fn start_set(starts: &[FfiStartSet], start: FfiStart) -> &FfiSourceSet {
+        &starts
+            .iter()
+            .find(|s| s.start == start)
+            .expect("every start is answered")
+            .set
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_first_screen_compares_each_start_with_no_database() {
+        let starts = compare_starts(Some(FfiSourceKind::HealthConnect));
+        let order: Vec<_> = starts.iter().map(|s| s.start).collect();
+        assert_eq!(
+            order,
+            [
+                FfiStart::Intervals,
+                FfiStart::Garmin,
+                FfiStart::Both,
+                FfiStart::Files,
+                FfiStart::PlatformStore,
+            ]
+        );
+        assert_eq!(
+            start_set(&starts, FfiStart::Intervals).notify,
+            FfiNotifyTiming::Push
+        );
+        assert_eq!(
+            start_set(&starts, FfiStart::Garmin).notify,
+            FfiNotifyTiming::OnOpen
+        );
+        let both = start_set(&starts, FfiStart::Both);
+        assert_eq!(both.notify, FfiNotifyTiming::Push);
+        assert_eq!(row(both, K::Wellness), FfiAvailability::Supplied);
+        assert_eq!(
+            start_set(&starts, FfiStart::Files).notify,
+            FfiNotifyTiming::None
+        );
+        let store = start_set(&starts, FfiStart::PlatformStore);
+        assert_eq!(row(store, K::Wellness), FfiAvailability::Supplied);
+        assert_eq!(row(store, K::Calendar), FfiAvailability::Absent);
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_phone_with_no_health_store_is_not_offered_one() {
+        let starts = compare_starts(None);
+        assert!(starts.iter().all(|s| s.start != FfiStart::PlatformStore));
     }
 
     #[test]

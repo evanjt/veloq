@@ -188,10 +188,25 @@ pub(super) fn rebuild_pace_history(conn: &Connection) -> SqlResult<()> {
             else {
                 continue;
             };
+            let by = crate::persistence::fitness::derivations::pace_snapshot_activity(
+                conn,
+                sport,
+                day * DAY_S,
+                &pace_fit_holders(&best, &inside),
+            )?;
             conn.execute(
-                "INSERT INTO pace_history (date, sport_type, critical_speed, d_prime, r2, window_days)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![day * DAY_S, sport, fit.critical, fit.prime, fit.r2, window],
+                "INSERT INTO pace_history
+                 (date, sport_type, critical_speed, d_prime, r2, window_days, activity_id)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![
+                    day * DAY_S,
+                    sport,
+                    fit.critical,
+                    fit.prime,
+                    fit.r2,
+                    window,
+                    by
+                ],
             )?;
         }
     }

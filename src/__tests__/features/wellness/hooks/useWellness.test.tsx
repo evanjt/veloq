@@ -8,7 +8,7 @@ import {
   useFormScale,
   formDisplayChanged,
 } from '@/features/wellness/hooks/useWellness';
-import { RangeCoverage, type WellnessDay, type WellnessDays } from 'veloqrs';
+import { FfiSourceKind, RangeCoverage, type WellnessDay, type WellnessDays } from 'veloqrs';
 import { queryKeys } from '@/shared/query/queryKeys';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { NO_STATED_FORM } from '@/__tests__/__shared__/noStatedForm';
@@ -262,6 +262,33 @@ describe('useWellness', () => {
         expect(mapped.sportInfo?.map((s) => s.load)).toEqual([63, 28]);
       });
 
+      it('carries steps, VO2max and body fat with their source, and Garmin figures apart from how-you-felt stress', () => {
+        const mapped = toWellnessData({
+          date: '2026-08-28',
+          stress: 3,
+          steps: 8200,
+          stepsSource: FfiSourceKind.HealthConnect,
+          vo2max: 51.5,
+          vo2maxSource: FfiSourceKind.Garmin,
+          bodyFat: 14.2,
+          garmin: { stress: 31, bodyBattery: 77, respiration: 14.5, pulseOx: 96 },
+          sportLoad: [],
+        });
+
+        expect(mapped.steps).toBe(8200);
+        expect(mapped.stepsSource).toBe(FfiSourceKind.HealthConnect);
+        expect(mapped.vo2max).toBe(51.5);
+        expect(mapped.vo2maxSource).toBe(FfiSourceKind.Garmin);
+        expect(mapped.bodyFat).toBe(14.2);
+        expect(mapped.stress).toBe(3);
+        expect(mapped.garmin).toEqual({
+          stress: 31,
+          bodyBattery: 77,
+          respiration: 14.5,
+          pulseOx: 96,
+        });
+      });
+
       // A field on `WellnessData` that the mapper never writes is one a screen can
       // ask for and always get `undefined` from. Nineteen accumulated that way.
       vaultIt('writes every field the screen type declares', () => {
@@ -270,12 +297,14 @@ describe('useWellness', () => {
         expect(Object.keys(mapped).sort()).toEqual(
           [
             'atl',
+            'bodyFat',
             'bodySource',
             'ctl',
             'fatigue',
             'form',
             'formText',
             'formZone',
+            'garmin',
             'hrv',
             'hrvMethod',
             'hrvSource',
@@ -293,8 +322,12 @@ describe('useWellness', () => {
             'soreness',
             'source',
             'sportInfo',
+            'steps',
+            'stepsSource',
             'stress',
             'tsbText',
+            'vo2max',
+            'vo2maxSource',
             'fitnessText',
             'fatigueText',
             'weight',

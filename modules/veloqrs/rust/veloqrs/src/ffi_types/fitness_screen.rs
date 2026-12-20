@@ -57,7 +57,8 @@ pub struct FfiFitnessScreenData {
     pub heatmap: Vec<FfiHeatmapDay>,
     /// The calendar's first drawn day, `YYYY-MM-DD`: the Monday of the latest
     /// of the held window's oldest day and the account's oldest activity, and
-    /// never before the window's first day, which is the calendar's cap.
+    /// never before the window's first day, which is the calendar's cap. It
+    /// is no later than the Monday of the oldest activity the device holds.
     pub calendar_first_day: String,
     /// The activities from the cap to the day before `calendar_first_day`
     /// that the account holds and the device has not downloaded.
@@ -87,6 +88,11 @@ pub struct FfiFitnessScreenData {
     /// figures, so Veloq's own fold, the only fitness, fatigue and form it
     /// holds, is withheld and the plot is empty for that reason.
     pub figures_withheld: bool,
+    /// The window of recent days whose fitness moved from Veloq's own figures
+    /// to intervals.icu's when the library first held its figures, carried on
+    /// every read until the athlete acknowledges it. `None` when there is no
+    /// such change to show.
+    pub fitness_source_change: Option<FfiFitnessSourceChange>,
     /// The tab's cards in the order the athlete's layout draws them, hidden
     /// ones included. Each page draws the cards that belong to it, in this order.
     pub blocks: Vec<FfiLayoutBlock>,
@@ -239,4 +245,15 @@ pub struct FfiSportMix {
     /// "Cycling", "Running" or "Swimming", whichever counts the most. `None`
     /// for an empty library or a tie, which is no evidence for either sport.
     pub dominant: Option<String>,
+}
+
+/// The first and last day of a window of fitness that moved from Veloq's own
+/// figures to intervals.icu's. Both are `YYYY-MM-DD`.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiFitnessSourceChange {
+    /// The earliest day that moved.
+    pub first: String,
+    /// The latest day that moved.
+    pub last: String,
 }

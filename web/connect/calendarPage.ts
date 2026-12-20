@@ -99,15 +99,18 @@ const covers = (outer: DaySpan, inner: DaySpan) =>
 
 /**
  * The window the page asks `calendar.fetchWindow` for before it trusts an empty plan: none when
- * the stored planned window or a fetch this visit already made covers the grid, else the whole
- * grid. The stored window is the span of days that hold an event, so a fetch that stored nothing
- * leaves it short, and the fetches already made are what keep the page from asking twice.
+ * the library has no source that serves a plan, none when the stored planned window or a fetch
+ * this visit already made covers the grid, else the whole grid. The stored window is the span of
+ * days that hold an event, so a fetch that stored nothing leaves it short, and the fetches already
+ * made are what keep the page from asking twice.
  */
 export function owedFetch(
   grid: DaySpan,
   stored: DaySpan | null,
-  fetched: readonly DaySpan[]
+  fetched: readonly DaySpan[],
+  planSource: boolean
 ): DaySpan | null {
+  if (!planSource) return null;
   if (stored && covers(stored, grid)) return null;
   if (fetched.some((span) => covers(span, grid))) return null;
   return grid;

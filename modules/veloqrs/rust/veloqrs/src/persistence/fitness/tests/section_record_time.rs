@@ -31,6 +31,8 @@ fn named(activity_id: &str, date: i64, distance: f64, time: f64) -> SectionPerfo
             match_percentage: None,
             is_record: false,
             estimated: false,
+            vam_m_per_h: None,
+            vertical_w_per_kg: None,
         }],
         lap_count: 1,
         best_time: time,
@@ -170,10 +172,10 @@ fn test_record_progression_measures_the_record_against_the_best_other_outing() {
     assert_eq!(holder.lap_id, "upload_a_second");
     let speed_gain = holder.improvement_speed.expect("a speed gain");
     assert!((speed_gain - (1558.0 / 95.0 - 1558.0 / 105.0)).abs() < 1e-9);
-    assert_eq!(
-        crate::persistence::records::section_record_gain(&result, false),
-        Some(10.0)
-    );
+    let compared = crate::persistence::records::section_record_comparison(&result, false)
+        .expect("a record and a rival");
+    assert_eq!(compared.rival_time - compared.lap_time, 10.0);
+    assert_eq!(compared.rival_activity_id, "upload_b");
 }
 
 #[test]
@@ -190,4 +192,44 @@ fn test_record_progression_skips_a_gain_inside_the_tolerance() {
         .map(|step| step.activity_id)
         .collect();
     assert_eq!(ids, ["upload_a", "upload_c"]);
+}
+
+#[test]
+fn test_section_standing_marks_a_record_set_on_estimated_laps_only() {
+    let estimated = |activity_id: &str, date: i64, time: f64| {
+        let mut record = named(activity_id, date, 1558.0, time);
+        record.laps[0].estimated = true;
+        record
+    };
+    let result: SectionPerformanceResult = summarise(
+        1837.0,
+        vec![
+            estimated("upload_a", 1, 64.0),
+            estimated("upload_b", 2, 61.4),
+        ],
+    );
+    let standing = crate::persistence::records::section_record_comparison(&result, false)
+        .expect("a record")
+        .standing();
+    assert!(standing.estimated);
+    assert!((standing.gain - 2.6).abs() < 1e-9);
+}
+
+#[test]
+fn test_section_standing_is_timed_when_a_timed_lap_holds_the_record() {
+    let mut projected = named("upload_a", 1, 1558.0, 50.0);
+    projected.laps[0].estimated = true;
+    let result: SectionPerformanceResult = summarise(
+        1837.0,
+        vec![
+            projected,
+            named("upload_b", 2, 1558.0, 100.0),
+            named("upload_c", 3, 1558.0, 90.0),
+        ],
+    );
+    let standing = crate::persistence::records::section_record_comparison(&result, false)
+        .expect("a record")
+        .standing();
+    assert!(!standing.estimated, "a timed lap outranks the estimate");
+    assert_eq!(standing.gain, 10.0);
 }

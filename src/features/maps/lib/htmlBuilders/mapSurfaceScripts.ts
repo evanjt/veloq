@@ -448,7 +448,7 @@ export function surfaceRuntimeScript(config: MapSurfaceHtmlConfig): string {
         if (window._veloqReduceMotion) { map.jumpTo(picked); refit(); }
         else {
           map.once('moveend', refit);
-          map.easeTo({ center: picked.center, zoom: picked.zoom, bearing: picked.bearing, pitch: picked.pitch, duration: ${motionDurationExpression(cameraMove.move)} });
+          map.easeTo({ center: picked.center, zoom: picked.zoom, bearing: picked.bearing, pitch: picked.pitch, freezeElevation: true, duration: ${motionDurationExpression(cameraMove.move)} });
         }
       } catch (e) {
         window._rn_log('subject camera check failed: ' + e.message);
@@ -475,8 +475,11 @@ export function surfaceRuntimeScript(config: MapSurfaceHtmlConfig): string {
       // Only a change of tilt moves the camera, so a new exaggeration leaves
       // the pitch the athlete set alone.
       var pitch = spec ? spec.pitch : 0;
-      if (!previous !== !spec || (spec && previous.pitch !== spec.pitch)) {
-        map.easeTo({ pitch: pitch, duration: ${motionDurationExpression(cameraMove.move)} });
+      // A camera already easing, or a pitch already there, owns the pitch: a second ease would
+      // interrupt the first and drop its bearing.
+      var pitchSettled = !map.isMoving() && Math.abs(map.getPitch() - pitch) > 0.5;
+      if (pitchSettled && (!previous !== !spec || (spec && previous.pitch !== spec.pitch))) {
+        map.easeTo({ pitch: pitch, freezeElevation: true, duration: ${motionDurationExpression(cameraMove.move)} });
       }
       if (spec && !previous && spec.subjectSource) {
         map.once('idle', function() { _turnSubjectCamera(spec); });

@@ -8,6 +8,8 @@ import { useTranslation } from 'react-i18next';
 import { Divider, Dot, RowGroup, SheetHeader } from '@/shared/ui';
 import { Txt } from '@/shared/ui/Txt';
 import { StatTile } from '@/shared/ui/StatTile';
+import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
+import { openIntervalsAdds } from '@/features/activity/lib/intervalsAdds';
 import {
   chartStreamColour,
   layout,
@@ -16,7 +18,7 @@ import {
   themedStyles,
   typography,
 } from '@/theme';
-import type { StatDetail } from './types';
+import type { StatDetail, StatRow } from './types';
 
 interface StatDetailSheetProps {
   stat: StatDetail;
@@ -27,6 +29,10 @@ interface StatDetailSheetProps {
 export function StatDetailSheet({ stat, isDark, onClose }: StatDetailSheetProps) {
   const { t } = useTranslation();
   const styles = themedStyles(makeStyles, isDark);
+  const intervalsConnected = useLibraryOrigin().intervals;
+  // A figure only intervals.icu supplies opens what it would add, until the library is connected to it.
+  const pressFor = (row: StatRow) =>
+    row.needsIntervals && !intervalsConnected ? openIntervalsAdds : undefined;
 
   return (
     <View testID="stat-detail-sheet" style={styles.sheet}>
@@ -73,6 +79,7 @@ export function StatDetailSheet({ stat, isDark, onClose }: StatDetailSheetProps)
                     size="sm"
                     label={row.label}
                     value={row.value}
+                    onPress={pressFor(row)}
                   />
                 </View>
               ))}
@@ -90,6 +97,7 @@ export function StatDetailSheet({ stat, isDark, onClose }: StatDetailSheetProps)
                   size="sm"
                   label={detail.label}
                   value={detail.value}
+                  onPress={pressFor(detail)}
                 />
                 <Divider style={styles.detailDivider} />
               </View>

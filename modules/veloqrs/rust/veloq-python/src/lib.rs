@@ -43,6 +43,35 @@ fn failed(error: impl std::fmt::Display) -> PyErr {
 /// How long one ask may take.
 const WAIT: Duration = Duration::from_secs(20);
 
+/// How long `Link.ask` waits for its reply in all, however often the link is
+/// driven meanwhile. A reply that has not come by then is a timeout the caller
+/// sees, not a wait with no end.
+const ASK_DEADLINE: Duration = Duration::from_secs(90);
+
+/// Wait for the reply to a queued call, a slice at a time, until `deadline`
+/// passes. `lost` says the link can no longer answer.
+fn await_reply<T, E: std::fmt::Display>(
+    answer: &mpsc::Receiver<Result<T, E>>,
+    deadline: Duration,
+    lost: impl Fn() -> bool,
+) -> Result<T, String> {
+    let started = std::time::Instant::now();
+    loop {
+        match answer.recv_timeout(SERVE_SLICE) {
+            Ok(answer) => return answer.map_err(|error| error.to_string()),
+            Err(mpsc::RecvTimeoutError::Timeout) if !lost() => {
+                if started.elapsed() >= deadline {
+                    return Err(format!(
+                        "no answer within {} seconds",
+                        deadline.as_secs_f64()
+                    ));
+                }
+            }
+            Err(_) => return Err("an earlier call on this link panicked".into()),
+        }
+    }
+}
+
 /// A progress event as the Python half reads it.
 fn event(progress: &Progress) -> Value {
     match progress {
@@ -370,15 +399,8 @@ impl Link {
                 reply,
             });
         let inner = &self.inner;
-        py.detach(move || {
-            loop {
-                match answer.recv_timeout(SERVE_SLICE) {
-                    Ok(answer) => return answer.map_err(failed),
-                    Err(mpsc::RecvTimeoutError::Timeout) if !inner.is_poisoned() => {}
-                    Err(_) => return Err(failed("an earlier call on this link panicked")),
-                }
-            }
-        })
+        py.detach(move || await_reply(&answer, ASK_DEADLINE, || inner.is_poisoned()))
+            .map_err(failed)
     }
 
     /// Scan `paths` here, send the phone only the rides it does not hold, show
@@ -719,6 +741,35 @@ mod tests {
 
     fn address(text: &str) -> SocketAddr {
         text.parse().unwrap()
+    }
+
+    /// Scenario: the phone never answers a queued call. Expected behaviour: the
+    /// wait ends with a link error inside its deadline.
+    #[test]
+    fn a_reply_that_never_comes_times_out_within_the_deadline() {
+        let (_reply, answer) = mpsc::channel::<Result<Value, String>>();
+        let started = std::time::Instant::now();
+        let outcome = await_reply(&answer, Duration::from_millis(100), || false);
+        assert!(started.elapsed() < Duration::from_secs(2));
+        let message = outcome.unwrap_err();
+        assert!(message.contains("no answer"), "{message}");
+    }
+
+    #[test]
+    fn a_reply_that_comes_is_returned() {
+        let (reply, answer) = mpsc::channel::<Result<Value, String>>();
+        reply.send(Ok(Value::Null)).unwrap();
+        assert_eq!(
+            await_reply(&answer, Duration::from_secs(5), || false).unwrap(),
+            Value::Null
+        );
+    }
+
+    #[test]
+    fn a_poisoned_link_ends_the_wait() {
+        let (_reply, answer) = mpsc::channel::<Result<Value, String>>();
+        let outcome = await_reply(&answer, Duration::from_secs(5), || true);
+        assert!(outcome.unwrap_err().contains("panicked"));
     }
 
     #[test]

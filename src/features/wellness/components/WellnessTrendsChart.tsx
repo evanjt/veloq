@@ -1,8 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { View, StyleSheet, LayoutChangeEvent } from 'react-native';
 import { Text } from 'react-native-paper';
-import { RangeCoverage, type FfiWellnessSource } from 'veloqrs';
+import { FfiSourceKind, RangeCoverage, type FfiWellnessSource } from 'veloqrs';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
 import { DashPathEffect, Line as SkiaLine, Picture, Skia, vec } from '@shopify/react-native-skia';
 import { Canvas } from '@/shared/ui/SkiaCanvas';
 import { GestureDetector } from 'react-native-gesture-handler';
@@ -23,6 +24,7 @@ import {
   withPeriod,
   type SummarySeries,
 } from '@/shared/charts';
+import { useLinkedDateSelection } from '@/shared/charts/useLinkedDateSelection';
 import { calendarDays } from '@/features/wellness/lib/calendarDays';
 import { PERIOD_LABEL_KEYS } from '@/shared/app/period';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
@@ -63,6 +65,8 @@ import { EmptyState } from '@/shared/ui/EmptyState';
 import { formatDecimal } from '@/shared/format';
 import { logCommitMark } from '@/shared/debug/renderTimer';
 
+const wellnessDay = (day: WellnessData) => day.id;
+
 interface WellnessTrendsChartProps {
   data?: WellnessData[] | undefined;
   timeRange: TimeRange;
@@ -81,6 +85,12 @@ interface WellnessTrendsChartProps {
    * reading, so the card can name it in its header.
    */
   onReadoutDate?: ((date: string | null) => void) | undefined;
+  /** The day a sibling chart pinned. A day with no row here leaves the rows at rest. */
+  selectedDate?: string | null | undefined;
+  /** Reports the day a scrub selects, and null when the scrub lets go. */
+  onDateSelect?: ((date: string | null) => void) | undefined;
+  /** Reports a scrub starting and ending. */
+  onInteractionChange?: ((isActive: boolean) => void) | undefined;
 }
 
 interface MetricChartData {
@@ -102,6 +112,88 @@ const SPARKLINE_PADDING = { left: 4, right: 4, top: 8, bottom: 8 } as const;
  * sleep, kilograms for weight, beats per minute and milliseconds for the rest.
  */
 const MIN_SPAN = { hrv: 5, rhr: 3, sleep: 0.5, sleepScore: 0, weightKg: 0.5 } as const;
+
+/**
+ * The figures drawn beside the core five, each read off the day. Garmin's stress is its own
+ * row with its own key, since the how-you-felt stress is a different measure.
+ */
+interface ExtraFigure {
+  key: 'steps' | 'vo2max' | 'bodyFat' | 'bodyBattery' | 'garminStress' | 'respiration' | 'pulseOx';
+  read: (day: WellnessData) => number | undefined;
+  label: (t: TFunction) => string;
+  unit: (t: TFunction) => string;
+  /** The decimals the figure prints. */
+  decimals: number;
+  minSpan: number;
+}
+
+const EXTRA_FIGURES: readonly ExtraFigure[] = [
+  {
+    key: 'steps',
+    label: (t) => t('wellness.steps'),
+    unit: () => '',
+    read: (d) => d.steps,
+    decimals: 0,
+    minSpan: 0,
+  },
+  {
+    key: 'vo2max',
+    label: (t) => t('wellness.vo2max'),
+    unit: () => 'ml/kg/min',
+    read: (d) => d.vo2max,
+    decimals: 1,
+    minSpan: 1,
+  },
+  {
+    key: 'bodyFat',
+    label: (t) => t('wellness.bodyFat'),
+    unit: () => '%',
+    read: (d) => d.bodyFat,
+    decimals: 1,
+    minSpan: 1,
+  },
+  {
+    key: 'bodyBattery',
+    label: (t) => t('wellness.bodyBattery'),
+    unit: () => '',
+    read: (d) => d.garmin?.bodyBattery,
+    decimals: 0,
+    minSpan: 0,
+  },
+  {
+    key: 'garminStress',
+    label: (t) => t('wellness.garminStress'),
+    unit: () => '',
+    read: (d) => d.garmin?.stress,
+    decimals: 0,
+    minSpan: 0,
+  },
+  {
+    key: 'respiration',
+    label: (t) => t('wellness.respiration'),
+    unit: (t) => t('wellness.breathsPerMinute'),
+    read: (d) => d.garmin?.respiration,
+    decimals: 1,
+    minSpan: 1,
+  },
+  {
+    key: 'pulseOx',
+    label: (t) => t('wellness.pulseOx'),
+    unit: () => '%',
+    read: (d) => d.garmin?.pulseOx,
+    decimals: 0,
+    minSpan: 1,
+  },
+];
+
+const GARMIN_FIGURE_KEYS = ['bodyBattery', 'garminStress', 'respiration', 'pulseOx'] as const;
+
+const SOURCE_NAMES: Record<number, string> = {
+  [FfiSourceKind.Garmin]: 'Garmin',
+  [FfiSourceKind.Intervals]: 'intervals.icu',
+  [FfiSourceKind.HealthConnect]: 'Health Connect',
+  [FfiSourceKind.AppleHealth]: 'Apple Health',
+};
 
 const WINDOW_COMMIT_MARK = 'wellness:window-commit';
 
@@ -184,6 +276,9 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
   held = false,
   source,
   onReadoutDate,
+  selectedDate,
+  onDateSelect,
+  onInteractionChange,
 }: WellnessTrendsChartProps) {
   const { t } = useTranslation();
   const sourceKind = wellnessSourceKind(source);
@@ -216,7 +311,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
 
   // The rows in date order and each metric's unsmoothed points. Neither depends on the
   // smoothing window, so changing the window sorts nothing and re-reads no row.
-  const { sortedData, hrvRaw, rhrRaw, sleepRaw, sleepScoreRaw, weightRaw, totalDays } =
+  const { sortedData, hrvRaw, rhrRaw, sleepRaw, sleepScoreRaw, weightRaw, extraRaw, totalDays } =
     useMemo(() => {
       if (!data || data.length === 0) {
         return {
@@ -226,6 +321,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
           sleepRaw: [],
           sleepScoreRaw: [],
           weightRaw: [],
+          extraRaw: EXTRA_FIGURES.map(() => [] as MetricChartData[]),
           totalDays: 0,
         };
       }
@@ -238,8 +334,15 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
       const sleepDataRaw: MetricChartData[] = [];
       const sleepScoreDataRaw: MetricChartData[] = [];
       const weightDataRaw: MetricChartData[] = [];
+      const extraDataRaw = EXTRA_FIGURES.map(() => [] as MetricChartData[]);
 
       sorted.forEach((d, idx) => {
+        EXTRA_FIGURES.forEach((figure, n) => {
+          const value = figure.read(d);
+          if (value != null && Number.isFinite(value)) {
+            extraDataRaw[n].push({ x: idx, value, date: d.id, rawValue: value });
+          }
+        });
         if (d.hrv != null) {
           hrvDataRaw.push({ x: idx, value: d.hrv, date: d.id, rawValue: d.hrv });
         }
@@ -285,20 +388,22 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
         sleepRaw: sleepDataRaw,
         sleepScoreRaw: sleepScoreDataRaw,
         weightRaw: weightDataRaw,
+        extraRaw: extraDataRaw,
         totalDays: sorted.length,
       };
     }, [data, isMetric]);
 
   // The only work a window change does: five smoothing passes over the raw points.
-  const { hrvData, rhrData, sleepData, sleepScoreData, weightData } = useMemo(
+  const { hrvData, rhrData, sleepData, sleepScoreData, weightData, extraData } = useMemo(
     () => ({
+      extraData: extraRaw.map((raw) => smoothDataPoints(raw, effectiveWindow)),
       hrvData: smoothDataPoints(hrvRaw, effectiveWindow),
       rhrData: smoothDataPoints(rhrRaw, effectiveWindow),
       sleepData: smoothDataPoints(sleepRaw, effectiveWindow),
       sleepScoreData: smoothDataPoints(sleepScoreRaw, effectiveWindow),
       weightData: smoothDataPoints(weightRaw, effectiveWindow),
     }),
-    [hrvRaw, rhrRaw, sleepRaw, sleepScoreRaw, weightRaw, effectiveWindow]
+    [hrvRaw, rhrRaw, sleepRaw, sleepScoreRaw, weightRaw, extraRaw, effectiveWindow]
   );
 
   // Build metric configs for active metrics
@@ -349,8 +454,20 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
         formatValue: (v) => formatDecimal(v, 1),
         minSpan: displayWeightValue(MIN_SPAN.weightKg, isMetric),
       });
+    EXTRA_FIGURES.forEach((figure, n) => {
+      const points = extraData[n];
+      if (!points || points.length === 0) return;
+      metrics.push({
+        key: figure.key,
+        data: points,
+        label: figure.label(t),
+        unit: figure.unit(t),
+        formatValue: (v) => formatDecimal(v, figure.decimals),
+        minSpan: figure.minSpan,
+      });
+    });
     return metrics;
-  }, [hrvData, rhrData, sleepData, sleepScoreData, weightData, t, isMetric]);
+  }, [hrvData, rhrData, sleepData, sleepScoreData, weightData, extraData, t, isMetric]);
 
   const hasAnyData = activeMetrics.length > 0;
 
@@ -442,15 +559,25 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
     [activeMetrics, t]
   );
 
-  const {
-    gesture,
-    selectedPoint: selectedDay,
-    syncXCoords,
-    accessibilityProps,
-  } = useChartGestures<WellnessData>({
+  // The day this chart shows: the one a scrub selects here, or the one pinned elsewhere.
+  const [selectedDay, setSelectedDay] = useState<WellnessData | null>(null);
+  const { externalSelectedIdx, handleSelect, handleInteractionChange } =
+    useLinkedDateSelection<WellnessData>({
+      data: sortedData,
+      dateOf: wellnessDay,
+      selectedDate,
+      onDateSelect,
+      onInteractionChange,
+      onPointChange: setSelectedDay,
+    });
+
+  const { gesture, syncXCoords, accessibilityProps } = useChartGestures<WellnessData>({
     data: sortedData,
     accessibilityLabel: t('wellnessScreen.trends'),
     describePoint: describeDay,
+    onSelect: handleSelect,
+    onInteractionChange: handleInteractionChange,
+    externalSelectedIdx,
   });
 
   useEffect(() => {
@@ -604,8 +731,7 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
     );
   }, []);
 
-  const selectedDate = selectedDay?.id ?? null;
-  const readoutDate = selectedDate ?? newestReadingDate;
+  const readoutDate = selectedDay?.id ?? newestReadingDate;
   useEffect(() => {
     onReadoutDate?.(readoutDate);
   }, [onReadoutDate, readoutDate]);
@@ -617,6 +743,36 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
   const sourceLine =
     (readoutDay?.hrv != null ? dayHrvSourceLine(readoutDay, sourceKind, t) : null) ??
     wellnessSourceLine(sourceKind, t);
+
+  // Each figure the readout day holds from a named source says where it came from, and the
+  // figures only Garmin serves share one line.
+  const figureLabel = (key: ExtraFigure['key']) =>
+    EXTRA_FIGURES.find((f) => f.key === key)?.label(t) ?? key;
+  const figureSourceLines: { testID: string; text: string }[] = [];
+  if (readoutDay) {
+    const sourced = [
+      ['steps', readoutDay.steps, readoutDay.stepsSource],
+      ['vo2max', readoutDay.vo2max, readoutDay.vo2maxSource],
+    ] as const;
+    for (const [key, value, kind] of sourced) {
+      const name = kind === undefined ? undefined : SOURCE_NAMES[kind];
+      if (value != null && name) {
+        figureSourceLines.push({
+          testID: `wellness-figure-source-${key}`,
+          text: t('wellness.figureFrom', { figure: figureLabel(key), source: name }),
+        });
+      }
+    }
+    const garminLabels = GARMIN_FIGURE_KEYS.filter(
+      (key) => EXTRA_FIGURES.find((f) => f.key === key)?.read(readoutDay) != null
+    ).map((key) => figureLabel(key));
+    if (garminLabels.length > 0) {
+      figureSourceLines.push({
+        testID: 'wellness-figure-source-garmin',
+        text: t('wellness.figureFrom', { figure: garminLabels.join(', '), source: 'Garmin' }),
+      });
+    }
+  }
 
   if (!data || data.length === 0 || !hasAnyData) {
     return (
@@ -764,6 +920,11 @@ export const WellnessTrendsChart = React.memo(function WellnessTrendsChart({
           {sourceLine}
         </Txt>
       ) : null}
+      {figureSourceLines.map((line) => (
+        <Txt key={line.testID} role="caption" tone="secondary" testID={line.testID}>
+          {line.text}
+        </Txt>
+      ))}
     </View>
   );
 });

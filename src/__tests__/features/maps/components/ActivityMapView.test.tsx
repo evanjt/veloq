@@ -2252,6 +2252,7 @@ describe('activityMap3DCameraCapture', () => {
               coordinates={COORDINATESActivityMap3DCameraCapture}
               height={800}
               initial3DCamera={kept}
+              initial3DCameraPinned
               showStyleToggle
               onCameraCapture={capture}
             />

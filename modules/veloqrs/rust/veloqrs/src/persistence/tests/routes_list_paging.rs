@@ -11,7 +11,10 @@
 use rusqlite::params;
 
 use crate::persistence::PersistentEngine;
-use crate::{FfiGroupSort, FfiRoutesScreenQuery, FfiSectionFilters, FfiSectionSort};
+use crate::{
+    FfiGroupSort, FfiRouteFilters, FfiRoutesScreenQuery, FfiSectionFilters, FfiSectionSort,
+    FfiSportFamily,
+};
 
 /// Sections of every kind, with ties in each order so the tie rule decides,
 /// and ids that do not follow the insert order.
@@ -100,6 +103,7 @@ fn all_filters() -> Vec<FfiSectionFilters> {
             recent_record_min_outings: 0,
             only_wellness_links: false,
             mark_wellness_links: false,
+            ..Default::default()
         })
         .collect()
 }
@@ -409,6 +413,7 @@ fn the_sections_total_includes_removed_sections_when_the_filter_shows_them() {
         recent_record_min_outings: 0,
         only_wellness_links: false,
         mark_wellness_links: false,
+        ..Default::default()
     };
     for sort in [FfiSectionSort::Visits, FfiSectionSort::Name] {
         let shown = super::pooled_route_section_page(
@@ -728,4 +733,953 @@ fn the_recent_record_filter_measures_its_window_from_the_wall_clock_now() {
     assert_eq!(listed(0, now_wall), 1, "no window narrows nothing");
     assert_eq!(listed(8, now_wall), 1, "a record inside the window stays");
     assert_eq!(listed(7, now_wall), 0, "a record past the window goes");
+}
+
+/// Scenario: a section ridden three times this week and run three times a month
+/// ago, so its only recent record is a ride record.
+///
+/// Expected behaviour: the recent-record filter judges the record in the sport
+/// family the list is narrowed to, so the section is listed under Ride and not
+/// under Run, and the Run list is not widened by the ride record.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_recent_record_filter_judges_records_in_the_chosen_sport() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let now_wall = chrono::Utc::now().timestamp();
+    engine
+        .db
+        .execute(
+            "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                                   distance_meters, disabled, version, source_activity_id)
+             VALUES ('birch_loop', 'auto', 'Birch Loop', 'Ride', '[]', 800.0, 0, 1, NULL)",
+            [],
+        )
+        .unwrap();
+    for (sport, ages) in [
+        ("Ride", [3 * 86_400, 2 * 86_400, 86_400]),
+        ("Run", [30 * 86_400, 29 * 86_400, 28 * 86_400]),
+    ] {
+        for (n, age) in ages.into_iter().enumerate() {
+            let id = format!("birch_{sport}_{n}");
+            let date = now_wall - age;
+            let lap = 240.0 + 10.0 * n as f64;
+            engine
+                .db
+                .execute(
+                    "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng,
+                                             start_date, name, distance_meters, duration_secs)
+                     VALUES (?1, ?3, 46.0, 46.1, 7.0, 7.1, ?2, ?1, 1000.0, 300)",
+                    params![id, date, sport],
+                )
+                .unwrap();
+            engine
+                .db
+                .execute(
+                    "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                                                   elapsed_time, elevation_gain, sport_type)
+                     VALUES (?1, ?1, ?2, 1000.0, 300, 300, 0.0, ?3)",
+                    params![id, date, sport],
+                )
+                .unwrap();
+            engine
+                .db
+                .execute(
+                    "INSERT INTO section_activities (section_id, activity_id, direction,
+                                                     start_index, end_index, distance_meters,
+                                                     lap_time, lap_pace, excluded)
+                     VALUES ('birch_loop', ?1, 'same', 0, 40, 800.0, ?2, ?3, 0)",
+                    params![id, lap, 800.0 / lap],
+                )
+                .unwrap();
+        }
+    }
+    let listed = |sport: Option<&str>, days| {
+        let query = FfiRoutesScreenQuery {
+            section_sport_type: sport.map(str::to_string),
+            section_filters: FfiSectionFilters {
+                recent_record_days: days,
+                recent_record_min_outings: 3,
+                ..Default::default()
+            },
+            ..base()
+        };
+        super::walked_section_page(&engine.db, &query, now_wall)
+            .sections
+            .len()
+    };
+    assert_eq!(listed(Some("Ride"), 14), 1, "the ride record is recent");
+    assert_eq!(listed(Some("Run"), 14), 0, "the run record is a month old");
+    assert_eq!(
+        listed(Some("Run"), 0),
+        1,
+        "with no filter the run list keeps it"
+    );
+    assert_eq!(listed(None, 14), 1, "with no sport any record counts");
+}
+
+fn nearby_query() -> FfiRoutesScreenQuery {
+    FfiRoutesScreenQuery {
+        user_lat: 46.0,
+        user_lng: 7.0,
+        group_sort: FfiGroupSort::Nearby,
+        section_sort: FfiSectionSort::Nearby,
+        ..Default::default()
+    }
+}
+
+/// A route whose box spans `half_span` degrees about `(centre_lat, 7.0)` and
+/// whose representative starts at `(start_lat, 7.0)`.
+fn add_located_route(
+    engine: &PersistentEngine,
+    id: &str,
+    centre_lat: f64,
+    half_span: f64,
+    start_lat: f64,
+) {
+    add_group(engine, id, 2, "Ride");
+    engine
+        .db
+        .execute(
+            "UPDATE route_groups SET bounds_min_lat = ?2, bounds_max_lat = ?3,
+                    bounds_min_lng = 6.9, bounds_max_lng = 7.1 WHERE id = ?1",
+            params![id, centre_lat - half_span, centre_lat + half_span],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO signatures (activity_id, points, start_point_lat, start_point_lng,
+                                     end_point_lat, end_point_lng, total_distance, point_count)
+             VALUES (?1, x'ff', ?2, 7.0, ?2, 7.0, 0, 2)",
+            params![format!("{id}_a0"), start_lat],
+        )
+        .unwrap();
+}
+
+fn add_located_section(
+    engine: &PersistentEngine,
+    id: &str,
+    centre_lat: f64,
+    half_span: f64,
+    start_lat: f64,
+) {
+    let line = serde_json::to_string(&[
+        crate::GpsPoint {
+            latitude: start_lat,
+            longitude: 7.0,
+            elevation: None,
+        },
+        crate::GpsPoint {
+            latitude: start_lat + 2.0 * half_span,
+            longitude: 7.0,
+            elevation: None,
+        },
+    ])
+    .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO sections (id, section_type, name, sport_type, polyline_json, distance_meters,
+                                   visit_count, bounds_min_lat, bounds_max_lat, bounds_min_lng,
+                                   bounds_max_lng)
+             VALUES (?1, 'auto', ?1, 'Ride', ?2, 10000, 3, ?3, ?4, 6.9, 7.1)",
+            params![id, line, centre_lat - half_span, centre_lat + half_span],
+        )
+        .unwrap();
+}
+
+/// Scenario: a 40 km loop starts at the athlete's door, so its box centre is
+/// 20 km north; a short route starts 5 km away.
+///
+/// Expected behaviour: the long route ranks first and reads 0 km, because
+/// nearness is the distance to the start.
+#[test]
+fn a_long_route_starting_at_the_door_ranks_by_its_start() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    add_located_route(&engine, "short", 46.045, 0.0005, 46.045);
+    add_located_route(&engine, "long", 46.18, 0.18, 46.0);
+    let page = super::pooled_route_group_page(&engine.db, &nearby_query());
+    let order: Vec<&str> = page.groups.iter().map(|g| g.group_id.as_str()).collect();
+    assert_eq!(order, ["long", "short"]);
+    assert!(page.groups[0].nearby_distance_meters.unwrap() < 1.0);
+}
+
+/// Expected behaviour: the same for a 10 km section.
+#[test]
+fn a_long_section_starting_at_the_door_ranks_by_its_start() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    add_located_section(&engine, "aaa_short", 46.045, 0.0005, 46.045);
+    add_located_section(&engine, "long", 46.045, 0.045, 46.0);
+    let page = super::pooled_route_section_page(&engine.db, &nearby_query(), 0);
+    let order: Vec<&str> = page.sections.iter().map(|s| s.id.as_str()).collect();
+    assert_eq!(order, ["long", "aaa_short"]);
+    assert!(page.sections[0].nearby_distance_meters.unwrap() < 1.0);
+}
+
+/// A located section of `length` metres starting at `start_lat`, with a stored
+/// `trend` in `sport` and one outing `days_ago` days before `now_wall`.
+fn add_ranked_section(
+    engine: &PersistentEngine,
+    id: &str,
+    start_lat: f64,
+    length: f64,
+    (sport, trend, days_ago): (&str, i8, i64),
+    now_wall: i64,
+) {
+    add_located_section(engine, id, start_lat + 0.01, 0.01, start_lat);
+    let date = now_wall - days_ago * 86_400;
+    engine
+        .db
+        .execute(
+            "UPDATE sections SET distance_meters = ?2 WHERE id = ?1",
+            params![id, length],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO section_rank_inputs (section_id, sport_type, traversal_count, last_date,
+                    improvement_score, anomaly_score, best_time_secs, median_recent_secs, trend)
+             VALUES (?1, ?2, 9, ?3, 0, 0, 100, 100, ?4)",
+            params![id, sport, date, trend],
+        )
+        .unwrap();
+    let activity = format!("{id}_a");
+    engine
+        .db
+        .execute(
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date)
+             VALUES (?1, ?2, 0, 0, 0, 0, ?3)",
+            params![activity, sport, date],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO section_activities (section_id, activity_id, direction, start_index,
+                                             end_index, distance_meters, lap_time, lap_pace,
+                                             excluded)
+             VALUES (?1, ?2, 'same', 0, 40, ?3, 100.0, 8.0, 0)",
+            params![id, activity, length],
+        )
+        .unwrap();
+    // The stored inputs are the ones this section's page reads, so no
+    // traversal is left marked for a rescore.
+    engine
+        .db
+        .execute_batch("DELETE FROM section_rank_dirty; DELETE FROM section_rank_dirty_activity;")
+        .unwrap();
+}
+
+/// Scenario: Nearby with a page of one, over a library whose nearest section
+/// is slower and whose second nearest is faster.
+///
+/// Expected behaviour: each narrowing is applied to the whole library before
+/// the page is cut, so the page holds the nearest match and the count covers
+/// every match. A position-less list filters nothing by distance. Last done
+/// follows the chosen sport.
+#[test]
+fn section_filters_narrow_the_library_before_the_page_is_cut() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let now = crate::persistence::sections::ranking::wall_now();
+    // Metres from the athlete at latitude 46.0: about 111 per 0.001 degrees.
+    add_ranked_section(
+        &engine,
+        "near_slower",
+        46.002,
+        3_000.0,
+        ("Ride", -1, 2),
+        now,
+    );
+    add_ranked_section(&engine, "mid_faster", 46.010, 8_000.0, ("Ride", 1, 20), now);
+    add_ranked_section(
+        &engine,
+        "far_faster",
+        46.050,
+        12_000.0,
+        ("Ride", 1, 25),
+        now,
+    );
+    add_ranked_section(&engine, "run_only", 46.020, 5_000.0, ("Run", 1, 1), now);
+    let page = |sport: Option<&str>, filters: FfiSectionFilters| {
+        let query = FfiRoutesScreenQuery {
+            section_limit: 1,
+            section_sport_type: sport.map(String::from),
+            section_filters: filters,
+            ..nearby_query()
+        };
+        let page = super::pooled_route_section_page(&engine.db, &query, now);
+        (
+            page.sections.first().map(|s| s.id.clone()),
+            page.filtered_count,
+        )
+    };
+
+    assert_eq!(
+        page(None, FfiSectionFilters::default()),
+        (Some("near_slower".into()), 4)
+    );
+    let faster = FfiSectionFilters {
+        trend_filter: 1,
+        ..Default::default()
+    };
+    assert_eq!(
+        page(Some("Ride"), faster.clone()),
+        (Some("mid_faster".into()), 2)
+    );
+    let slower = FfiSectionFilters {
+        trend_filter: -1,
+        ..Default::default()
+    };
+    assert_eq!(page(Some("Ride"), slower), (Some("near_slower".into()), 1));
+
+    let away = FfiSectionFilters {
+        min_away_m: Some(500.0),
+        max_away_m: Some(2_300.0),
+        ..faster.clone()
+    };
+    assert_eq!(page(Some("Ride"), away), (Some("mid_faster".into()), 1));
+    let inclusive = FfiSectionFilters {
+        min_length_m: Some(8_000.0),
+        max_length_m: Some(12_000.0),
+        ..Default::default()
+    };
+    assert_eq!(
+        page(Some("Ride"), inclusive),
+        (Some("mid_faster".into()), 2)
+    );
+
+    let recent = FfiSectionFilters {
+        max_days_since_last: Some(21),
+        ..Default::default()
+    };
+    assert_eq!(
+        page(Some("Ride"), recent.clone()),
+        (Some("near_slower".into()), 2)
+    );
+    assert_eq!(page(Some("Run"), recent), (Some("run_only".into()), 1));
+
+    let unlocated = FfiRoutesScreenQuery {
+        section_limit: 10,
+        section_filters: FfiSectionFilters {
+            min_away_m: Some(1.0),
+            max_away_m: Some(2.0),
+            ..Default::default()
+        },
+        ..FfiRoutesScreenQuery {
+            user_lat: f64::NAN,
+            user_lng: f64::NAN,
+            ..nearby_query()
+        }
+    };
+    assert_eq!(
+        super::pooled_route_section_page(&engine.db, &unlocated, now).filtered_count,
+        4
+    );
+}
+
+/// Expected behaviour: a list with any of the new narrowings is never read
+/// through the stored-order shortcut, which does not apply them.
+#[test]
+fn a_list_with_a_range_or_trend_filter_is_walked() {
+    let engine = library();
+    for filters in [
+        FfiSectionFilters {
+            trend_filter: 1,
+            ..Default::default()
+        },
+        FfiSectionFilters {
+            min_away_m: Some(1.0),
+            ..Default::default()
+        },
+        FfiSectionFilters {
+            max_away_m: Some(1.0),
+            ..Default::default()
+        },
+        FfiSectionFilters {
+            min_length_m: Some(1.0),
+            ..Default::default()
+        },
+        FfiSectionFilters {
+            max_length_m: Some(1.0),
+            ..Default::default()
+        },
+        FfiSectionFilters {
+            max_days_since_last: Some(1),
+            ..Default::default()
+        },
+    ] {
+        let query = FfiRoutesScreenQuery {
+            section_filters: filters.clone(),
+            ..base()
+        };
+        assert!(
+            super::paged_section_page(&engine.db, &query).is_none(),
+            "{filters:?}"
+        );
+    }
+}
+
+/// Local wall-clock seconds of a calendar day, the way the attempt's date is
+/// stored.
+fn day(year: i32, month: u32, date: u32) -> i64 {
+    chrono::NaiveDate::from_ymd_opt(year, month, date)
+        .unwrap()
+        .and_hms_opt(8, 0, 0)
+        .unwrap()
+        .and_utc()
+        .timestamp()
+}
+
+/// One attempt of a route: its sport, local date and moving time, with
+/// `excluded` taking it out of the route.
+fn set_attempt(
+    engine: &PersistentEngine,
+    group: &str,
+    n: u32,
+    (sport, date, moving_time): (&str, i64, i64),
+    excluded: bool,
+) {
+    let activity = format!("{group}_a{n}");
+    engine
+        .db
+        .execute(
+            "INSERT OR REPLACE INTO activity_metrics (activity_id, name, date, distance,
+                                                      moving_time, elapsed_time, elevation_gain,
+                                                      sport_type)
+             VALUES (?1, ?1, ?2, ?3, ?4, ?4, 0, ?5)",
+            params![
+                activity,
+                date,
+                1_000.0 * f64::from(n + 1),
+                moving_time,
+                sport
+            ],
+        )
+        .unwrap();
+    if excluded {
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_matches (route_id, activity_id, match_percentage,
+                                               direction, excluded)
+                 VALUES (?1, ?2, 100, 'same', 1)",
+                params![group, activity],
+            )
+            .unwrap();
+    }
+}
+
+/// Five routes whose attempts differ in sport, month, year, time and whether
+/// they count.
+fn timed_library() -> PersistentEngine {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    for (id, count) in [("mixed", 2), ("winter", 2), ("jan_run", 2), ("kept_out", 2)] {
+        add_group(&engine, id, count, "Ride");
+    }
+    add_group(&engine, "zeroes", 3, "Ride");
+    // A January ride and a July run.
+    set_attempt(&engine, "mixed", 0, ("Ride", day(2025, 1, 10), 600), false);
+    set_attempt(&engine, "mixed", 1, ("Run", day(2025, 7, 10), 1_200), false);
+    // December of one year and February of the next.
+    set_attempt(&engine, "winter", 0, ("Run", day(2024, 12, 20), 900), false);
+    set_attempt(&engine, "winter", 1, ("Run", day(2025, 2, 3), 1_100), false);
+    set_attempt(&engine, "jan_run", 0, ("Run", day(2025, 1, 5), 800), false);
+    set_attempt(&engine, "jan_run", 1, ("Ride", day(2025, 2, 1), 700), false);
+    // The January run is the athlete's, taken out of the route.
+    set_attempt(
+        &engine,
+        "kept_out",
+        0,
+        ("Ride", day(2025, 6, 1), 500),
+        false,
+    );
+    set_attempt(
+        &engine,
+        "kept_out",
+        1,
+        ("Run", day(2025, 1, 9), 2_000),
+        true,
+    );
+    // A zero time does not count towards the usual time.
+    set_attempt(&engine, "zeroes", 0, ("Ride", day(2025, 4, 1), 0), false);
+    set_attempt(&engine, "zeroes", 1, ("Ride", day(2025, 4, 2), 400), false);
+    set_attempt(&engine, "zeroes", 2, ("Ride", day(2025, 4, 3), 440), false);
+    engine
+}
+
+fn routes_where(engine: &PersistentEngine, filters: FfiRouteFilters) -> Vec<String> {
+    let mut ids = group_ids_by_page(
+        engine,
+        &FfiRoutesScreenQuery {
+            route_filters: filters,
+            ..base()
+        },
+    );
+    ids.sort();
+    ids
+}
+
+/// Scenario: the athlete asks for Run in January, then for December to
+/// February, in a library where one route has a January ride and a July run.
+///
+/// Expected behaviour: sport and month are judged on the same attempt, so the
+/// mixed route does not match Run with January, an attempt taken out of its
+/// route does not count, and December to February matches across years.
+#[test]
+fn a_sport_and_a_month_match_on_the_same_attempt() {
+    let engine = timed_library();
+    let run_in_january = FfiRouteFilters {
+        sport_families: vec![FfiSportFamily::Run],
+        months: vec![1],
+        ..Default::default()
+    };
+    assert_eq!(routes_where(&engine, run_in_january), ["jan_run"]);
+
+    let winter = FfiRouteFilters {
+        months: vec![12, 1, 2],
+        ..Default::default()
+    };
+    assert_eq!(
+        routes_where(&engine, winter),
+        ["jan_run", "mixed", "winter"]
+    );
+
+    let runs = FfiRouteFilters {
+        sport_families: vec![FfiSportFamily::Run],
+        ..Default::default()
+    };
+    assert_eq!(routes_where(&engine, runs), ["jan_run", "mixed", "winter"]);
+    let rides_and_runs = FfiRouteFilters {
+        sport_families: vec![FfiSportFamily::Ride, FfiSportFamily::Run],
+        months: vec![7],
+        ..Default::default()
+    };
+    assert_eq!(routes_where(&engine, rides_and_runs), ["mixed"]);
+}
+
+/// Expected behaviour: the usual time is the median moving time of the counted
+/// attempts in the chosen sports, both ends of the range are kept, a zero time
+/// and an excluded attempt are not counted, and a route with no usual time is
+/// dropped by a time range.
+#[test]
+fn the_usual_time_is_the_median_of_counted_attempts_in_the_chosen_sports() {
+    let engine = timed_library();
+    let usual = |filters: FfiRouteFilters| -> Vec<(String, Option<f64>)> {
+        let page = super::pooled_route_group_page(
+            &engine.db,
+            &FfiRoutesScreenQuery {
+                route_filters: filters,
+                ..base()
+            },
+        );
+        let mut rows: Vec<_> = page
+            .groups
+            .iter()
+            .map(|g| (g.group_id.clone(), g.usual_time_s))
+            .collect();
+        rows.sort_by(|a, b| a.0.cmp(&b.0));
+        rows
+    };
+    assert_eq!(
+        usual(FfiRouteFilters::default()),
+        [
+            ("jan_run".to_string(), Some(750.0)),
+            ("kept_out".to_string(), Some(500.0)),
+            ("mixed".to_string(), Some(900.0)),
+            ("winter".to_string(), Some(1_000.0)),
+            ("zeroes".to_string(), Some(420.0)),
+        ]
+    );
+    let runs = usual(FfiRouteFilters {
+        sport_families: vec![FfiSportFamily::Run],
+        ..Default::default()
+    });
+    assert_eq!(
+        runs,
+        [
+            ("jan_run".to_string(), Some(800.0)),
+            ("mixed".to_string(), Some(1_200.0)),
+            ("winter".to_string(), Some(1_000.0)),
+        ]
+    );
+
+    let between = FfiRouteFilters {
+        min_usual_time_s: Some(750.0),
+        max_usual_time_s: Some(1_000.0),
+        ..Default::default()
+    };
+    assert_eq!(
+        routes_where(&engine, between),
+        ["jan_run", "mixed", "winter"]
+    );
+    // The only run on this route was taken out of it, so it has no usual time
+    // in runs and no range reaches it.
+    let any_time_in_runs = FfiRouteFilters {
+        sport_families: vec![FfiSportFamily::Run],
+        max_usual_time_s: Some(10_000.0),
+        ..Default::default()
+    };
+    assert_eq!(
+        routes_where(&engine, any_time_in_runs),
+        ["jan_run", "mixed", "winter"]
+    );
+}
+
+/// Expected behaviour: the length range keeps both ends over the
+/// representative's distance, a distance range with no position filters
+/// nothing, and a located one reads the start's distance.
+#[test]
+fn length_and_distance_away_narrow_routes_and_a_missing_position_narrows_nothing() {
+    let engine = timed_library();
+    for (id, metres) in [
+        ("mixed", 5_000.0),
+        ("winter", 8_000.0),
+        ("jan_run", 12_000.0),
+    ] {
+        engine
+            .db
+            .execute(
+                "UPDATE activity_metrics SET distance = ?2 WHERE activity_id = ?1",
+                params![format!("{id}_a0"), metres],
+            )
+            .unwrap();
+    }
+    let lengths = FfiRouteFilters {
+        min_length_m: Some(5_000.0),
+        max_length_m: Some(8_000.0),
+        ..Default::default()
+    };
+    assert_eq!(routes_where(&engine, lengths), ["mixed", "winter"]);
+
+    let unlocated = FfiRouteFilters {
+        min_away_m: Some(1.0),
+        max_away_m: Some(2.0),
+        ..Default::default()
+    };
+    assert_eq!(routes_where(&engine, unlocated).len(), 5);
+
+    for (id, start_lat) in [("mixed", 46.002), ("winter", 46.010), ("jan_run", 46.050)] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO signatures (activity_id, points, start_point_lat, start_point_lng,
+                                         end_point_lat, end_point_lng, total_distance, point_count)
+                 VALUES (?1, x'ff', ?2, 7.0, ?2, 7.0, 0, 2)",
+                params![format!("{id}_a0"), start_lat],
+            )
+            .unwrap();
+    }
+    let located = FfiRoutesScreenQuery {
+        route_filters: FfiRouteFilters {
+            min_away_m: Some(500.0),
+            max_away_m: Some(2_300.0),
+            ..Default::default()
+        },
+        ..nearby_query()
+    };
+    assert_eq!(group_ids_by_page(&engine, &located), ["winter"]);
+}
+
+/// Expected behaviour: page two of a filtered list continues the filtered
+/// list, its count is the filtered one, and a filtered list is walked rather
+/// than read through the count index.
+#[test]
+fn a_filtered_route_list_pages_over_its_matches() {
+    let engine = timed_library();
+    let query = FfiRoutesScreenQuery {
+        route_filters: FfiRouteFilters {
+            months: vec![12, 1, 2],
+            ..Default::default()
+        },
+        group_limit: 2,
+        ..base()
+    };
+    assert!(super::paged_group_page(&engine.db, &query).is_none());
+    let first = super::pooled_route_group_page(&engine.db, &query);
+    let second = super::pooled_route_group_page(
+        &engine.db,
+        &FfiRoutesScreenQuery {
+            group_offset: 2,
+            ..query.clone()
+        },
+    );
+    assert_eq!(first.filtered_count, 3);
+    assert!(first.has_more);
+    assert_eq!(second.groups.len(), 1);
+    assert!(!second.has_more);
+    let mut seen: Vec<_> = first
+        .groups
+        .iter()
+        .chain(&second.groups)
+        .map(|g| g.group_id.as_str())
+        .collect();
+    seen.sort();
+    assert_eq!(seen, ["jan_run", "mixed", "winter"]);
+}
+
+/// Expected behaviour: the read reports the families that have routes and the
+/// length and usual-time bounds over the whole list, whatever is filtered.
+#[test]
+fn the_read_reports_the_families_and_the_bounds_the_filters_are_drawn_over() {
+    let engine = timed_library();
+    let data = super::routes_screen_data(
+        &engine.db,
+        FfiRoutesScreenQuery {
+            route_filters: FfiRouteFilters {
+                months: vec![7],
+                ..Default::default()
+            },
+            ..base()
+        },
+        false,
+    );
+    assert_eq!(
+        data.route_sport_families,
+        [FfiSportFamily::Ride, FfiSportFamily::Run]
+    );
+    assert_eq!(data.route_usual_time_min_s, Some(420.0));
+    assert_eq!(data.route_usual_time_max_s, Some(1_000.0));
+    assert_eq!(data.route_length_min_m, Some(1_000.0));
+    assert_eq!(data.route_length_max_m, Some(1_000.0));
+}
+
+/// Sections with a known climb, descent, rolling stretch, flat stretch and a
+/// section nothing is known about, so a bound on elevation has every case.
+fn elevation_library() -> PersistentEngine {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    for (id, length, gain, loss, grade, klass) in [
+        (
+            "up",
+            3_000.0,
+            Some(120.0),
+            Some(5.0),
+            Some(5.5),
+            Some("climb"),
+        ),
+        (
+            "down",
+            2_000.0,
+            Some(3.0),
+            Some(90.0),
+            Some(-6.0),
+            Some("descent"),
+        ),
+        (
+            "rolling",
+            4_000.0,
+            Some(40.0),
+            Some(20.0),
+            Some(2.0),
+            Some("rolling"),
+        ),
+        (
+            "flat",
+            5_000.0,
+            Some(4.0),
+            Some(3.0),
+            Some(0.1),
+            Some("flat"),
+        ),
+        ("unknown", 6_000.0, None, None, None, None),
+    ] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                                       distance_meters, is_user_defined, visit_count,
+                                       elevation_gain_m, elevation_loss_m,
+                                       avg_grade_percent, klass)
+                 VALUES (?1, 'auto', ?1, 'Ride', '[]', ?2, 1, 1, ?3, ?4, ?5, ?6)",
+                params![id, length, gain, loss, grade, klass],
+            )
+            .unwrap();
+    }
+    engine
+}
+
+fn sections_where(engine: &PersistentEngine, filters: FfiSectionFilters) -> (Vec<String>, u32) {
+    let query = FfiRoutesScreenQuery {
+        section_limit: 1,
+        section_filters: filters,
+        section_sort: FfiSectionSort::Distance,
+        section_descending: Some(false),
+        ..base()
+    };
+    let page = super::pooled_route_section_page(&engine.db, &query, 0);
+    (
+        page.sections.iter().map(|s| s.id.clone()).collect(),
+        page.filtered_count,
+    )
+}
+
+/// Scenario: the athlete bounds sections by average grade, signed as the
+/// section's page states it, with a page of one.
+///
+/// Expected behaviour: the count is every match, a descent is below 0 and
+/// fails a climb's bound, and a section with no elevation fails any bound.
+#[test]
+fn an_average_grade_bound_counts_every_match_and_keeps_its_sign() {
+    let engine = elevation_library();
+    let at_least_five = FfiSectionFilters {
+        min_grade_percent: Some(5.0),
+        ..Default::default()
+    };
+    assert_eq!(
+        sections_where(&engine, at_least_five),
+        (vec!["up".to_string()], 1)
+    );
+    let descents = FfiSectionFilters {
+        min_grade_percent: Some(-10.0),
+        max_grade_percent: Some(-5.0),
+        ..Default::default()
+    };
+    assert_eq!(
+        sections_where(&engine, descents),
+        (vec!["down".to_string()], 1)
+    );
+    let up_to_three = FfiSectionFilters {
+        max_grade_percent: Some(3.0),
+        ..Default::default()
+    };
+    assert_eq!(sections_where(&engine, up_to_three).1, 3);
+    let with_length = FfiSectionFilters {
+        min_grade_percent: Some(0.0),
+        min_length_m: Some(3_500.0),
+        ..Default::default()
+    };
+    assert_eq!(sections_where(&engine, with_length).1, 2);
+}
+
+/// Scenario: the athlete bounds sections by climb, the figure the row prints.
+///
+/// Expected behaviour: a descent counts by its loss, a stretch under 10 m has
+/// no figure and fails, and the row carries the figure the bound read.
+#[test]
+fn a_climb_bound_reads_the_figure_the_row_prints() {
+    let engine = elevation_library();
+    let at_least_fifty = FfiSectionFilters {
+        min_climb_m: Some(50.0),
+        ..Default::default()
+    };
+    assert_eq!(sections_where(&engine, at_least_fifty).1, 2);
+    let up_to_hundred = FfiSectionFilters {
+        max_climb_m: Some(100.0),
+        ..Default::default()
+    };
+    let (_, count) = sections_where(&engine, up_to_hundred);
+    assert_eq!(count, 2);
+    let query = FfiRoutesScreenQuery {
+        section_limit: 10,
+        ..base()
+    };
+    let page = super::pooled_route_section_page(&engine.db, &query, 0);
+    let shown = |id: &str| {
+        page.sections
+            .iter()
+            .find(|s| s.id == id)
+            .map(|s| (s.elevation_m, s.elevation_is_loss))
+    };
+    assert_eq!(shown("up"), Some((Some(120.0), false)));
+    assert_eq!(shown("down"), Some((Some(90.0), true)));
+    assert_eq!(shown("flat"), Some((None, false)));
+    assert_eq!(shown("unknown"), Some((None, false)));
+}
+
+/// Expected behaviour: a list with a climb or grade bound is walked, never
+/// read through the stored-order shortcut.
+#[test]
+fn a_list_with_a_climb_or_grade_bound_is_walked() {
+    let engine = library();
+    for filters in [
+        FfiSectionFilters {
+            min_climb_m: Some(1.0),
+            ..Default::default()
+        },
+        FfiSectionFilters {
+            max_climb_m: Some(1.0),
+            ..Default::default()
+        },
+        FfiSectionFilters {
+            min_grade_percent: Some(1.0),
+            ..Default::default()
+        },
+        FfiSectionFilters {
+            max_grade_percent: Some(1.0),
+            ..Default::default()
+        },
+    ] {
+        let query = FfiRoutesScreenQuery {
+            section_filters: filters.clone(),
+            ..base()
+        };
+        assert!(
+            super::paged_section_page(&engine.db, &query).is_none(),
+            "{filters:?}"
+        );
+    }
+}
+
+/// Scenario: routes whose representative climbed a lot over a long way, a
+/// little over a short way, nothing with an altitude stream, and nothing with
+/// none.
+///
+/// Expected behaviour: the bounds read the feed's climb rule, so a zero with
+/// no altitude is no climb and fails; a representative under 1 km has no
+/// climb per km.
+#[test]
+fn route_climb_and_climb_per_km_use_the_feed_climb_rule() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let mut rows = Vec::new();
+    for (id, distance, climb, altitude) in [
+        ("big", 20_000.0, 1_000.0, true),
+        ("steep", 2_000.0, 300.0, true),
+        ("flat_altitude", 10_000.0, 0.0, true),
+        ("no_altitude", 10_000.0, 0.0, false),
+        ("short", 500.0, 50.0, true),
+    ] {
+        add_group(&engine, id, 2, "Ride");
+        let streams = if altitude {
+            r#"["altitude"]"#
+        } else {
+            r#"["time"]"#
+        };
+        rows.push((
+            format!("{id}_a0"),
+            1_740_000_000_i64,
+            format!(
+                r#"{{"id":"{id}_a0","type":"Ride","distance":{distance},
+                    "total_elevation_gain":{climb},"stream_types":{streams}}}"#
+            ),
+        ));
+    }
+    engine.upsert_activity_bodies_with_metrics(&rows).unwrap();
+
+    let up_to_hundred = FfiRouteFilters {
+        max_climb_m: Some(100.0),
+        ..Default::default()
+    };
+    assert_eq!(
+        routes_where(&engine, up_to_hundred),
+        ["flat_altitude", "short"]
+    );
+    let steep = FfiRouteFilters {
+        min_climb_per_km: Some(100.0),
+        ..Default::default()
+    };
+    assert_eq!(routes_where(&engine, steep), ["steep"]);
+    let gentle = FfiRouteFilters {
+        min_climb_per_km: Some(0.0),
+        max_climb_per_km: Some(60.0),
+        ..Default::default()
+    };
+    assert_eq!(routes_where(&engine, gentle), ["big", "flat_altitude"]);
+    let query = FfiRoutesScreenQuery {
+        route_filters: FfiRouteFilters {
+            min_climb_m: Some(1.0),
+            ..Default::default()
+        },
+        ..base()
+    };
+    assert!(super::paged_group_page(&engine.db, &query).is_none());
 }

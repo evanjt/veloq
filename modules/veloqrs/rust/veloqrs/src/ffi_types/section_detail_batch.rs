@@ -111,6 +111,18 @@ pub struct FfiLayoutBlock {
     pub shown: bool,
     /// An anchor is always shown and its toggle is not offered.
     pub anchor: bool,
+    /// The sport families an Insights category's rows fall in, of those the library holds, in
+    /// the engine's family order. Each says whether the category keeps the family. Empty for a
+    /// category with no sport and for every other screen.
+    pub sport_families: Vec<FfiSportFamilyChoice>,
+}
+
+/// A sport family a category's rows fall in, and whether the category keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSportFamilyChoice {
+    pub family: crate::FfiSportFamily,
+    pub on: bool,
 }
 
 /// One block as the athlete arranged it, to be stored for a screen.

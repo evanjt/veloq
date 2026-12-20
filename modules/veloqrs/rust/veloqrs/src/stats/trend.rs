@@ -72,6 +72,21 @@ pub fn median_window_medians(times: &[f64]) -> Option<(f64, f64)> {
     ))
 }
 
+/// How far `this` is from the athlete's usual: `this` minus the median of the
+/// three attempts just before it, in the series' unit, so negative when
+/// quicker. `None` unless there are three earlier attempts and the gap is at
+/// least `deadband` of that median and at least one unit either way. Every
+/// "than usual" claim, faster or slower, route or section, reads this.
+pub fn gap_to_usual(earlier: &[f64], this: f64, deadband: f64) -> Option<f64> {
+    let n = earlier.len();
+    if n < 3 {
+        return None;
+    }
+    let usual = median_of_three(&earlier[n - 3..]);
+    let gap = this - usual;
+    (usual > 0.0 && gap.abs() >= 1.0 && gap.abs() >= usual * deadband).then_some(gap)
+}
+
 fn median_of_three(window: &[f64]) -> f64 {
     let mut sorted = window.to_vec();
     sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
@@ -253,6 +268,21 @@ mod tests {
         let times = [3000.0, 3010.0, 3020.0, 2900.0, 2910.0, 2920.0];
         assert_eq!(median_window_medians(&times), Some((3010.0, 2910.0)));
         assert_eq!(median_window_trend(&times, TWO_PERCENT), 1);
+    }
+
+    /// Scenario: the window reads faster, 560 against 600, while the last
+    /// attempt, 610, was the slowest of the six; then a quicker and a slower
+    /// attempt against the three before them.
+    ///
+    /// Expected behaviour: the gap belongs to the attempt itself, against the
+    /// median of the three before it, and inside the deadband it is no claim.
+    #[test]
+    fn an_attempt_is_judged_against_the_three_before_it() {
+        let earlier = [600.0, 600.0, 600.0, 560.0, 560.0];
+        assert_eq!(gap_to_usual(&earlier, 610.0, TWO_PERCENT), Some(50.0));
+        assert_eq!(gap_to_usual(&earlier, 565.0, TWO_PERCENT), None);
+        assert_eq!(gap_to_usual(&earlier, 540.0, TWO_PERCENT), Some(-20.0));
+        assert_eq!(gap_to_usual(&[600.0, 600.0], 500.0, TWO_PERCENT), None);
     }
 
     #[test]

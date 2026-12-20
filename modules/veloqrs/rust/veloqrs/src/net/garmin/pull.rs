@@ -22,6 +22,7 @@
 //! its refusals are the Garmin lane's business (`governor`): a refusal ends
 //! the request deferred, the pass waits the hold out and goes on.
 
+use super::checks::{CheckOutcome, CheckRecord, Refusal, Tally, TokenUse, Trigger};
 use super::ingest::{IngestError, Ingested};
 use super::wellness::GarminDay;
 use super::wire::ListedActivity;
@@ -103,6 +104,11 @@ const WELLNESS_YEAR_DAYS: i64 = 365;
 /// Backfill years in a row that answer empty before the backfill ends.
 const WELLNESS_EMPTY_YEARS_TO_STOP: u32 = 2;
 
+/// Local days a light check lists, today included. A check runs every few
+/// hours, so two days reach back past the one before it, and a ride Garmin
+/// dates earlier is left to the full pass's overlap.
+const LIGHT_CHECK_DAYS: i64 = 2;
+
 /// The longest one sleep in a hold runs, so a stop is heard within it.
 const WAIT_STEP: std::time::Duration = std::time::Duration::from_secs(30);
 
@@ -181,7 +187,15 @@ pub(crate) trait PullStore: Send + Sync {
     fn finish(&self, keys: &[String]);
     /// Tell the athlete of a ride stored in a window that has finished, when
     /// it is news.
-    fn announce(&self, listed: &ListedActivity);
+    /// Answers whether an entry was put forward for the app to post.
+    fn announce(&self, listed: &ListedActivity) -> bool;
+    /// Whether the athlete has notifications on, so a check that posts
+    /// nothing can say whether that is why.
+    fn notifications_on(&self) -> bool {
+        true
+    }
+    /// Keep the record of a light check that has ended.
+    fn record_check(&self, _record: &CheckRecord) {}
     /// Store the vitals Garmin answered for these days. False when the
     /// library is gone.
     fn store_vitals(&self, days: &[GarminDay]) -> bool;
@@ -264,17 +278,34 @@ impl PullStore for InstallStore {
         }
     }
 
-    fn announce(&self, listed: &ListedActivity) {
+    fn notifications_on(&self) -> bool {
+        crate::push::notifications_on()
+    }
+
+    fn record_check(&self, record: &CheckRecord) {
+        let written = crate::persistence::with_persistent_engine_for(self.0, |e| {
+            super::checks::write(&e.db, record, super::checks::KEPT)
+        });
+        if !matches!(written, Some(Ok(()))) {
+            log::warn!("veloqrs: [garmin] a check's record did not write");
+        }
+    }
+
+    fn announce(&self, listed: &ListedActivity) -> bool {
         if !crate::push::is_recent_ride(listed.start_time_gmt.as_deref(), Utc::now()) {
-            return;
+            return false;
         }
         let key = crate::persistence::origin::garmin_source_key(listed.activity_id);
-        crate::push::ready_stored_ride(self.0, &key);
+        let settled = crate::push::ready_stored_ride(self.0, &key);
         crate::push::announce_pulled_ride(
             self.0,
             &key,
             listed.activity_name.as_deref().unwrap_or_default(),
-        );
+            crate::push::Arrival {
+                path: crate::push::claims::ClaimPath::GarminPull,
+                settled,
+            },
+        )
     }
 
     fn store_vitals(&self, days: &[GarminDay]) -> bool {
@@ -513,6 +544,66 @@ struct Window {
     /// Whether every ride in it is stored, held, or given up. A window that is
     /// not settled owes a ride, so the checkpoint stays before it.
     settled: bool,
+    /// Originals stored from it.
+    stored: u32,
+}
+
+/// What a light check saw of its window, kept even when the walk halts, so
+/// the check's record carries what it had done by then.
+#[derive(Debug, Default)]
+struct Seen {
+    listed: u32,
+    /// Rides the library lacks that are news.
+    new: u32,
+    posted: u32,
+    /// Seconds from each posted ride's end to its post.
+    delays: Vec<i64>,
+    out_of_time: bool,
+}
+
+/// How a window walks the rides it lists.
+#[derive(Clone, Copy)]
+struct Walk<'a> {
+    seen: Option<&'a Mutex<Seen>>,
+    cancel: &'a AtomicBool,
+    /// Fetch only the rides that are news at this instant, those that started
+    /// within [`crate::push::is_recent_ride`]'s reach of it. `None` fetches
+    /// every ride the library lacks.
+    news_at: Option<DateTime<Utc>>,
+    /// Stop before the next ride once this has passed, keeping what is stored.
+    deadline: Option<std::time::Instant>,
+    /// Whether a ride that fails counts a pass toward giving it up. A light
+    /// check runs many times a day, so it leaves the count to the full pass.
+    counts_skips: bool,
+}
+
+impl<'a> Walk<'a> {
+    /// The full pass's walk: every ride the library lacks, until stopped.
+    fn full(cancel: &'a AtomicBool) -> Self {
+        Self {
+            seen: None,
+            cancel,
+            news_at: None,
+            deadline: None,
+            counts_skips: true,
+        }
+    }
+
+    fn past_deadline(&self) -> bool {
+        self.deadline
+            .is_some_and(|deadline| std::time::Instant::now() >= deadline)
+    }
+
+    fn note(&self, change: impl FnOnce(&mut Seen)) {
+        if let Some(seen) = self.seen {
+            change(&mut seen.lock_recover());
+        }
+    }
+
+    fn fetches(&self, ride: &ListedActivity) -> bool {
+        self.news_at
+            .is_none_or(|now| crate::push::is_recent_ride(ride.start_time_gmt.as_deref(), now))
+    }
 }
 
 /// List `from` to `to` and store the original of each ride not yet held
@@ -524,7 +615,7 @@ async fn pull_window(
     store: &dyn PullStore,
     from: NaiveDate,
     to: NaiveDate,
-    cancel: &AtomicBool,
+    walk: Walk<'_>,
 ) -> Result<Window, Halt> {
     let day = |d: NaiveDate| d.format("%Y-%m-%d").to_string();
     let listed = match client
@@ -534,6 +625,7 @@ async fn pull_window(
         Ok(listed) => listed,
         Err(e) => return Err(halt_of(&e).unwrap_or(Halt::Unreachable)),
     };
+    walk.note(|seen| seen.listed = u32::try_from(listed.len()).unwrap_or(u32::MAX));
     let held = store.completed(&listed);
     let mut stored = 0u32;
     let mut stored_keys: Vec<String> = Vec::new();
@@ -547,13 +639,22 @@ async fn pull_window(
     let mut settled = true;
     let mut outcome = Ok(());
     for ride in &listed {
-        if cancel.load(Ordering::SeqCst) {
+        if walk.cancel.load(Ordering::SeqCst) {
             outcome = Err(Halt::Cancelled);
             break;
         }
         if ride.manual_activity == Some(true) || held.contains(&ride.activity_id) {
             skipped.remove(&ride.activity_id);
             continue;
+        }
+        if !walk.fetches(ride) {
+            continue;
+        }
+        walk.note(|seen| seen.new += 1);
+        if walk.past_deadline() {
+            walk.note(|seen| seen.out_of_time = true);
+            settled = false;
+            break;
         }
         let passes = skipped.get(&ride.activity_id).copied().unwrap_or(0);
         if passes >= SKIPS_TO_GIVE_UP {
@@ -621,13 +722,19 @@ async fn pull_window(
             }
         }
     }
-    if skipped != before {
+    if walk.counts_skips && skipped != before {
         write_skipped(store, &skipped);
     }
     if !stored_keys.is_empty() {
         store.finish(&stored_keys);
         for ride in &stored_rides {
-            store.announce(ride);
+            if store.announce(ride) {
+                let delay = walk.news_at.and_then(|now| seconds_since_end(ride, now));
+                walk.note(|seen| {
+                    seen.posted += 1;
+                    seen.delays.extend(delay);
+                });
+            }
         }
     }
     if stored > 0 {
@@ -637,7 +744,7 @@ async fn pull_window(
             .unwrap_or(0);
         store.set_setting(STORED, &(before + stored).to_string());
     }
-    outcome.map(|()| Window { settled })
+    outcome.map(|()| Window { settled, stored })
 }
 
 /// One pass: the days since the watermark, then the trailing week of wellness,
@@ -656,7 +763,7 @@ pub(crate) async fn run_pass(
         Some(watermark) => watermark - Duration::days(OVERLAP_DAYS),
         None => today - Duration::days(FIRST_WINDOW_DAYS),
     };
-    let recent = pull_window(client, store, from, today, cancel).await?;
+    let recent = pull_window(client, store, from, today, Walk::full(cancel)).await?;
     if date_setting(store, WATERMARK).is_none() {
         start_backfill_at(store, from);
     }
@@ -671,6 +778,145 @@ pub(crate) async fn run_pass(
         return Ok(());
     }
     wellness_step_ends_pass(pull_wellness_backfill(client, store, today, cancel).await)
+}
+
+/// What a light check did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Checked {
+    /// Originals it stored.
+    pub stored: u32,
+}
+
+/// Seconds from the end of a listed ride, as Garmin lists it, to `now`. `None`
+/// when the listing carries no start.
+fn seconds_since_end(ride: &ListedActivity, now: DateTime<Utc>) -> Option<i64> {
+    let start =
+        chrono::NaiveDateTime::parse_from_str(ride.start_time_gmt.as_deref()?, "%Y-%m-%d %H:%M:%S")
+            .ok()?
+            .and_utc();
+    let length = ride.elapsed_duration.or(ride.duration).unwrap_or(0.0);
+    Some((now - start).num_seconds() - length as i64)
+}
+
+/// The light check a background wake runs: the last [`LIGHT_CHECK_DAYS`] local
+/// days listed once, and the original of each ride the library lacks that is
+/// still news at `now` downloaded, stored and announced. It walks no backfill,
+/// asks for no wellness and moves neither the watermark, the backfill's
+/// cursor nor a ride's count of failed passes, so the next full pass finds the
+/// same rides held and goes on from where it was.
+/// Garmin's hold is the lane's: a check inside one sends nothing and ends
+/// paused. `deadline` stops it before its next ride, with what it stored kept,
+/// settled and announced.
+///
+/// However it ends, one record of it goes to the store: what started it, how
+/// it ended, what it sent and what Garmin answered, what it listed and
+/// posted.
+pub(crate) async fn light_check(
+    client: &GarminClient,
+    store: &dyn PullStore,
+    now: DateTime<Utc>,
+    today: NaiveDate,
+    deadline: Option<std::time::Instant>,
+    cancel: &AtomicBool,
+    trigger: Trigger,
+) -> Result<Checked, Halt> {
+    let began = std::time::Instant::now();
+    let before = client.tally();
+    let seen = Mutex::new(Seen::default());
+    let walk = Walk {
+        seen: Some(&seen),
+        cancel,
+        news_at: Some(now),
+        deadline,
+        counts_skips: false,
+    };
+    let from = today - Duration::days(LIGHT_CHECK_DAYS - 1);
+    let end = pull_window(client, store, from, today, walk).await;
+    if let Err(halt) = &end
+        && halt.reason().is_some()
+    {
+        store.settled(&Err(halt.clone()));
+    }
+    let record = check_record(&Ran {
+        started_at: now,
+        took: began.elapsed(),
+        trigger,
+        before: &before,
+        after: &client.tally(),
+        seen: &seen.lock_recover(),
+        end: end.as_ref().map(|_| ()).map_err(Clone::clone),
+        notifications_on: store.notifications_on(),
+    });
+    store.record_check(&record);
+    end.map(|window| Checked {
+        stored: window.stored,
+    })
+}
+
+/// A check that has ended, as the record is made from it.
+struct Ran<'a> {
+    started_at: DateTime<Utc>,
+    took: std::time::Duration,
+    trigger: Trigger,
+    /// The client's totals before the check and after it.
+    before: &'a Tally,
+    after: &'a Tally,
+    seen: &'a Seen,
+    end: Result<(), Halt>,
+    notifications_on: bool,
+}
+
+/// The record of a check that has ended.
+fn check_record(ran: &Ran<'_>) -> CheckRecord {
+    let Ran {
+        started_at,
+        took,
+        trigger,
+        before,
+        after,
+        seen,
+        end,
+        notifications_on,
+    } = ran;
+    let (started_at, took, trigger) = (*started_at, *took, *trigger);
+    let requests = u32::try_from(after.sent - before.sent).unwrap_or(u32::MAX);
+    let refused = after.refused > before.refused;
+    let refusal = after.last_refusal.filter(|_| refused).map(|note| Refusal {
+        status: 429,
+        request: after.request,
+        retry_after_secs: note.retry_after_secs,
+    });
+    let outcome = match end {
+        Ok(()) if seen.out_of_time => CheckOutcome::OutOfTime,
+        Ok(()) if !*notifications_on => CheckOutcome::NotificationsOff,
+        Ok(()) => CheckOutcome::Checked,
+        Err(Halt::Paused { .. }) if refused => CheckOutcome::Refused,
+        Err(Halt::Paused { .. }) => CheckOutcome::Held,
+        Err(Halt::Unreachable) => CheckOutcome::Offline,
+        Err(Halt::KeyRejected | Halt::Unstorable | Halt::Cancelled) => CheckOutcome::Failed,
+    };
+    CheckRecord {
+        started_at,
+        took,
+        trigger,
+        outcome,
+        requests,
+        token: (requests > 0).then_some(if after.exchanges > before.exchanges {
+            TokenUse::Exchanged
+        } else {
+            TokenUse::Reused
+        }),
+        refusal,
+        hold_until: match end {
+            Err(Halt::Paused { until }) => Some(*until),
+            _ => None,
+        },
+        listed: seen.listed,
+        new: seen.new,
+        posted: seen.posted,
+        fastest_post_secs: seen.delays.iter().copied().min(),
+        slowest_post_secs: seen.delays.iter().copied().max(),
+    }
 }
 
 /// The wellness step ends alone on a failure of its own, and a pause or a stop
@@ -840,7 +1086,7 @@ async fn backfill(
             break;
         }
         let start = end.with_day(1).unwrap_or(end);
-        let window = pull_window(client, store, start, end, cancel).await?;
+        let window = pull_window(client, store, start, end, Walk::full(cancel)).await?;
         if !window.settled {
             return Ok(());
         }
@@ -949,6 +1195,77 @@ pub(crate) fn start(install: u64) -> Result<(), Refused> {
         });
     });
     Ok(())
+}
+
+/// Start a light check for the library open at `install` on a thread of its
+/// own, or say why not. It holds the writer claim as a pass does, and leaves
+/// the pull's state as the last pass left it.
+pub(crate) fn start_light(install: u64) -> Result<(), Refused> {
+    let (client, active) = take_light()?;
+    crate::threads::spawn_named("veloq-garmin", move || {
+        let _active = active;
+        if let Err(halt) = run_light(&client, install, None, Trigger::App) {
+            log::warn!("veloqrs: [garmin] the light check stopped: {halt:?}");
+        }
+    });
+    Ok(())
+}
+
+/// Run a light check for the library open at `install` on this thread, for a
+/// background wake with no JavaScript, stopping before its next ride once
+/// `deadline` has passed. `token` is one an earlier process exchanged and the
+/// caller kept; the client takes it when it is still good. Answers the
+/// check's end and the client it ran with, whose token the caller keeps.
+pub(crate) fn light_check_now(
+    install: u64,
+    token: Option<&str>,
+    deadline: std::time::Instant,
+) -> Result<(Result<Checked, Halt>, std::sync::Arc<GarminClient>), Refused> {
+    let (client, active) = match take_light() {
+        Ok(taken) => taken,
+        Err(Refused::NoKey) => {
+            InstallStore(install).record_check(&CheckRecord::unsent(
+                Utc::now(),
+                Trigger::Background,
+                CheckOutcome::NoKey,
+            ));
+            return Err(Refused::NoKey);
+        }
+        Err(refused) => return Err(refused),
+    };
+    if let Some(token) = token {
+        client.adopt_token(token);
+    }
+    let end = run_light(&client, install, Some(deadline), Trigger::Background);
+    drop(active);
+    Ok((end, client))
+}
+
+/// The held key's client and the writer claim, or why a check cannot start.
+fn take_light() -> Result<(std::sync::Arc<GarminClient>, Active), Refused> {
+    let client = crate::net::garmin_key::GARMIN_KEY
+        .client()
+        .ok_or(Refused::NoKey)?;
+    let active = Active::take().map_err(Refused::Held)?;
+    CANCEL.store(false, Ordering::SeqCst);
+    Ok((client, active))
+}
+
+fn run_light(
+    client: &GarminClient,
+    install: u64,
+    deadline: Option<std::time::Instant>,
+    trigger: Trigger,
+) -> Result<Checked, Halt> {
+    crate::runtime::block_on(light_check(
+        client,
+        &InstallStore(install),
+        Utc::now(),
+        chrono::Local::now().date_naive(),
+        deadline,
+        &CANCEL,
+        trigger,
+    ))
 }
 
 /// Whether a pass holds the Garmin lane now, running or paused.

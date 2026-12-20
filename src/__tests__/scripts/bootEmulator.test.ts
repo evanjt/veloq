@@ -476,6 +476,67 @@ describe('bootEmulator', () => {
         expect(launches(dir)).toEqual([]);
       });
     });
+
+    describe('an image of its own', () => {
+      const own = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({
+        ...env,
+        VELOQ_EMULATOR_DEDICATED: '1',
+      });
+
+      it('boots a writable instance on a free port beside the shared emulator', async () => {
+        const { dir, env } = multiRig({ 'emulator-5554': IMAGE });
+
+        const result = await boot(dir, own(env), OTHER_IMAGE);
+
+        expect(result.status).toBe(0);
+        expect(result.stdout).toBe('emulator-5562');
+        expect(launches(dir)).toHaveLength(1);
+        expect(launches(dir)[0]).toContain(`-avd ${OTHER_IMAGE}`);
+        expect(launches(dir)[0]).toContain('-port 5562');
+        expect(launches(dir)[0]).not.toContain('-read-only');
+        expect(launches(dir)[0]).not.toContain('-wipe-data');
+      });
+
+      it('takes the next free port pair when the first is in use', async () => {
+        const { dir, env } = multiRig({ 'emulator-5554': IMAGE, 'emulator-5562': IMAGE });
+
+        const result = await boot(dir, own(env), OTHER_IMAGE);
+
+        expect(result.stdout).toBe('emulator-5564');
+        expect(launches(dir)[0]).toContain('-port 5564');
+      });
+
+      it('reuses the instance of its image that already runs', async () => {
+        const { dir, env } = multiRig({ 'emulator-5554': IMAGE, 'emulator-5562': OTHER_IMAGE });
+
+        const result = await boot(dir, own(env), OTHER_IMAGE);
+
+        expect(result.status).toBe(0);
+        expect(result.stdout).toBe('emulator-5562');
+        expect(launches(dir)).toEqual([]);
+      });
+
+      it('leaves its data partition as the image made it', async () => {
+        const { dir, env } = multiRig({ 'emulator-5554': IMAGE });
+        env.ANDROID_AVD_HOME = path.join(dir, 'avd');
+        const config = avdConfig(dir, OTHER_IMAGE, '8589934592');
+
+        const result = await boot(dir, own(env), OTHER_IMAGE);
+
+        expect(result.status).toBe(0);
+        expect(launches(dir)[0]).not.toContain('-wipe-data');
+        expect(fs.readFileSync(config, 'utf8')).toContain('disk.dataPartition.size = 8589934592');
+      });
+
+      it('refuses with no image named', async () => {
+        const { dir, env } = multiRig({ 'emulator-5554': IMAGE });
+
+        const result = await boot(dir, own(env), '');
+
+        expect(result.status).not.toBe(0);
+        expect(launches(dir)).toEqual([]);
+      });
+    });
   });
 });
 

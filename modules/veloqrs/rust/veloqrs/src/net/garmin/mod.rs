@@ -8,6 +8,8 @@
 
 pub mod account;
 
+pub mod checks;
+
 pub mod endpoints;
 
 pub mod ingest;
@@ -75,6 +77,10 @@ pub struct GarminClient {
     key: String,
     governor: Arc<Governor>,
     cached: Mutex<Option<CachedToken>>,
+    /// Token exchanges attempted since the client was built.
+    exchanges: std::sync::atomic::AtomicU32,
+    /// The request being made, for a refusal to name.
+    request: Mutex<checks::RequestKind>,
 }
 
 impl std::fmt::Debug for GarminClient {
@@ -125,7 +131,26 @@ impl GarminClient {
             key,
             governor,
             cached: Mutex::new(None),
+            exchanges: std::sync::atomic::AtomicU32::new(0),
+            request: Mutex::new(checks::RequestKind::List),
         }
+    }
+
+    /// What the client has sent and been refused, and how many tokens it has
+    /// exchanged, for a run to read before and after.
+    pub(crate) fn tally(&self) -> checks::Tally {
+        let lane = self.governor.garmin_tally();
+        checks::Tally {
+            sent: lane.sent,
+            refused: lane.refused,
+            last_refusal: lane.last_refusal,
+            exchanges: self.exchanges.load(std::sync::atomic::Ordering::SeqCst),
+            request: *self.request.lock_recover(),
+        }
+    }
+
+    fn making(&self, kind: checks::RequestKind) {
+        *self.request.lock_recover() = kind;
     }
 
     #[cfg(test)]
@@ -152,12 +177,52 @@ impl GarminClient {
             .map(|c| c.token.clone())
     }
 
+    /// Take a token an earlier process exchanged and the keychain kept, so a
+    /// background check pays no exchange. Refused when it carries no expiry
+    /// or expires inside the renewal margin; a token the client already holds
+    /// is replaced only by one that lives longer. Says whether it was taken.
+    pub fn adopt_token(&self, token: &str) -> bool {
+        let Some(expires_at) = token_expiry(token) else {
+            return false;
+        };
+        if expires_at - RENEW_BEFORE_EXPIRY <= self.governor.now() {
+            return false;
+        }
+        let mut cached = self.cached.lock_recover();
+        if cached.as_ref().is_some_and(|c| c.expires_at >= expires_at) {
+            return false;
+        }
+        *cached = Some(CachedToken {
+            token: token.to_string(),
+            expires_at,
+        });
+        true
+    }
+
+    /// The token the client holds and will use, for the caller to keep in the
+    /// keychain. `None` when it holds none or the one it holds is due renewal.
+    pub fn held_token(&self) -> Option<String> {
+        self.cached_token()
+    }
+
     fn forget_token(&self) {
         *self.cached.lock_recover() = None;
     }
 
     /// Exchange the key for a token and keep it.
     async fn exchange(&self, dispatch: Dispatch) -> Result<String, GarminError> {
+        self.exchanges
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let before = std::mem::replace(
+            &mut *self.request.lock_recover(),
+            checks::RequestKind::TokenExchange,
+        );
+        let exchanged = self.exchange_token(dispatch).await;
+        self.making(before);
+        exchanged
+    }
+
+    async fn exchange_token(&self, dispatch: Dispatch) -> Result<String, GarminError> {
         let t = self.transport(AuthMethod::GarminKey(&self.key))?;
         let token = match endpoints::fetch_token(&t, dispatch).await {
             Ok(token) => token,
@@ -279,6 +344,7 @@ impl GarminClient {
         let dispatch = dispatch.into();
         let mut all = Vec::new();
         loop {
+            self.making(checks::RequestKind::List);
             let start = all.len();
             let page = self
                 .with_token(dispatch, |t| async move {
@@ -351,6 +417,7 @@ impl GarminClient {
         dispatch: impl Into<Dispatch>,
     ) -> Result<Option<Vec<u8>>, GarminError> {
         let dispatch = dispatch.into();
+        self.making(checks::RequestKind::Download);
         self.with_token(dispatch, |t| async move {
             endpoints::fetch_original_fit(&t, activity_id, dispatch).await
         })

@@ -241,6 +241,17 @@ pub struct SectionLap {
     /// and never the record while a lap timed on the ground stands.
     #[serde(default)]
     pub estimated: bool,
+    /// Climb rate over the lap, from the elevation the device or phone
+    /// recorded: net gain over the lap's index range per hour of its time.
+    /// `None` on a flat or descending lap, an estimated lap, a lift, a track
+    /// without recorded elevation, and a range the best windows would refuse.
+    /// Unit: metre_per_hour.
+    #[serde(default)]
+    pub vam_m_per_h: Option<f64>,
+    /// Vertical power per kilogram at that climb rate, present with it.
+    /// Unit: watt_per_kilogram.
+    #[serde(default)]
+    pub vertical_w_per_kg: Option<f64>,
 }
 
 impl SectionLap {

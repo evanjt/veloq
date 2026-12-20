@@ -1,9 +1,10 @@
-import { useEffect, useCallback, useRef, useState } from 'react';
+import { useEffect, useCallback, useMemo, useRef, useState } from 'react';
 import { Platform } from 'react-native';
 import {
   useIAP,
   getAvailablePurchases,
   ErrorCode,
+  type Product,
   type Purchase,
   type PurchaseError,
 } from 'react-native-iap';
@@ -11,6 +12,11 @@ import { useSupportStore } from '@/shared/app/SupportStore';
 
 const PRODUCT_IDS = ['tip_small', 'tip_medium', 'tip_large'];
 const THANK_YOU_DISPLAY_MS = 3000;
+
+/** The store listed the tip and then declined to sell it, as in a build it does not know. */
+function isUnavailableRefusal(code: string | undefined): boolean {
+  return code === ErrorCode.ItemUnavailable || code === ErrorCode.BillingUnavailable;
+}
 
 function purchaseKey(purchase: Purchase): string {
   return purchase.purchaseToken ?? purchase.id;
@@ -21,12 +27,27 @@ function isPaidTip(purchase: Purchase): boolean {
   return PRODUCT_IDS.includes(purchase.productId) && purchase.purchaseState === 'purchased';
 }
 
+/**
+ * A tip the store will sell: a known id, a price to show, and a fetch that found it. The
+ * billing library returns a tip it could not find (Android, `not-found`) with no price, so a
+ * product is judged on its price and its status, not on being listed.
+ */
+function isSellableTip(product: Product): boolean {
+  if (!PRODUCT_IDS.includes(product.id)) return false;
+  if (product.displayPrice.trim() === '') return false;
+  if (!('productStatusAndroid' in product)) return true;
+  return product.productStatusAndroid == null || product.productStatusAndroid === 'ok';
+}
+
 export function useDonation() {
   const recordAction = useSupportStore((s) => s.recordAction);
   const [isPurchasing, setIsPurchasing] = useState(false);
   const [purchaseSuccess, setPurchaseSuccess] = useState(false);
   const [hasFetched, setHasFetched] = useState(false);
   const [hasSwept, setHasSwept] = useState(false);
+  // Set by an unavailable refusal on Android and cleared by the next fetch. iOS has no outside
+  // link to fall back to, so its tips stay on screen.
+  const [purchaseRefused, setPurchaseRefused] = useState(false);
   // Tips being consumed or already consumed, so the listener and the sweep never consume one twice.
   const settlingRef = useRef(new Set<string>());
 
@@ -50,7 +71,13 @@ export function useDonation() {
     [recordAction]
   );
 
-  const { connected, products, fetchProducts, requestPurchase, finishTransaction } = useIAP({
+  const {
+    connected,
+    products: fetched,
+    fetchProducts,
+    requestPurchase,
+    finishTransaction,
+  } = useIAP({
     onPurchaseSuccess: async (purchase: Purchase) => {
       setIsPurchasing(false);
       if (!isPaidTip(purchase)) return;
@@ -60,6 +87,7 @@ export function useDonation() {
     },
     onPurchaseError: (error: PurchaseError) => {
       setIsPurchasing(false);
+      if (Platform.OS !== 'ios' && isUnavailableRefusal(error.code)) setPurchaseRefused(true);
       if (error.code !== ErrorCode.UserCancelled) {
         console.warn('[IAP] purchase error:', error.code, error.message);
       }
@@ -72,6 +100,7 @@ export function useDonation() {
   useEffect(() => {
     if (!connected || hasFetched) return;
     setHasFetched(true);
+    setPurchaseRefused(false);
     fetchProducts({ skus: PRODUCT_IDS, type: 'in-app' }).catch((e) => {
       console.warn('[IAP] fetchProducts threw:', e);
     });
@@ -95,6 +124,7 @@ export function useDonation() {
 
   const retry = useCallback(() => {
     if (!connected) return;
+    setPurchaseRefused(false);
     fetchProducts({ skus: PRODUCT_IDS, type: 'in-app' }).catch((e) => {
       console.warn('[IAP] retry fetchProducts threw:', e);
     });
@@ -123,8 +153,9 @@ export function useDonation() {
     [requestPurchase]
   );
 
+  const products = useMemo(() => fetched.filter(isSellableTip), [fetched]);
   const isLoading = !connected || (connected && !hasFetched);
-  const isAvailable = connected && products.length > 0;
+  const isAvailable = connected && products.length > 0 && !purchaseRefused;
 
   return {
     products,

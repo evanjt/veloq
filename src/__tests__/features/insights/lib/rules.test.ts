@@ -1,4 +1,4 @@
-import type { FfiLayoutBlock } from 'veloqrs';
+import { FfiSportFamily, type FfiLayoutBlock } from 'veloqrs';
 import type { Insight } from '@/types';
 import { INSIGHTS_CONFIG } from '@/features/insights/lib/config';
 import {
@@ -654,7 +654,18 @@ describe('insightSpecificity', () => {
 });
 
 /** Scenario: the athlete hides insight categories and the list ends up empty. Expected behaviour: the empty state names hidden categories, else keeps the training hint. */
-const block = (id: string, shown = true): FfiLayoutBlock => ({ id, shown, anchor: false });
+const block = (id: string, shown = true): FfiLayoutBlock => ({
+  id,
+  shown,
+  anchor: false,
+  sportFamilies: [],
+});
+
+/** A category whose sport families are each on or off, as the layout read carries them. */
+const withFamilies = (id: string, families: [FfiSportFamily, boolean][]): FfiLayoutBlock => ({
+  ...block(id),
+  sportFamilies: families.map(([family, on]) => ({ family, on })),
+});
 
 describe('insightsEmptyState', () => {
   it('names hidden categories when none is shown and there are no insights', () => {
@@ -672,11 +683,37 @@ describe('insightsEmptyState', () => {
   it('is not empty when an insight shows', () => {
     expect(insightsEmptyState([block('route', false)], 1)).toEqual({ kind: 'insights' });
   });
+
+  it('names a category whose every sport family is off as hidden', () => {
+    const blocks = [
+      withFamilies('section_trend', [
+        [FfiSportFamily.Ride, false],
+        [FfiSportFamily.Run, false],
+      ]),
+    ];
+    expect(insightsEmptyState(blocks, 0)).toEqual({ kind: 'hidden', count: 1 });
+  });
 });
 
 describe('hiddenInsightBlocks', () => {
   it('counts the hidden categories', () => {
     expect(hiddenInsightBlocks([block('a', false), block('b'), block('c', false)])).toBe(2);
+  });
+
+  it('counts a category only when every sport family it holds is off', () => {
+    const blocks = [
+      withFamilies('section_trend', [
+        [FfiSportFamily.Ride, false],
+        [FfiSportFamily.Run, false],
+      ]),
+      withFamilies('route', [
+        [FfiSportFamily.Ride, false],
+        [FfiSportFamily.Run, true],
+      ]),
+      withFamilies('stale_pr', []),
+      block('c'),
+    ];
+    expect(hiddenInsightBlocks(blocks)).toBe(1);
   });
 });
 

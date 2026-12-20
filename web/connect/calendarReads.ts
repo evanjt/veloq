@@ -111,7 +111,9 @@ function usePlanFetch(
 ): CalendarRead {
   const { run } = useWrite();
   const screen = read.data;
-  const owed = settled ? owedFetch(span, settled.plannedWindow, fetchedSpans()) : null;
+  const owed = settled
+    ? owedFetch(span, settled.plannedWindow, fetchedSpans(), settled.planSource)
+    : null;
   const owedKey = owed ? spanKey(owed) : null;
   const state = useSyncExternalStore(subscribe, () =>
     owedKey === null ? undefined : fetches.get(owedKey)

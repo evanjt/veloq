@@ -9,6 +9,7 @@ import { useCacheDays } from '@/shared/app/useCacheDays';
 import { useActivityCount } from '@/shared/native/useActivityCount';
 import { useLibraryCoverage } from '@/shared/native/useLibraryCoverage';
 import { useRangeCoverage } from '@/shared/native/useRangeCoverage';
+import type { SportFamily } from '@/shared/activity/sportCategories';
 import { FfiSportFamily, MapDistanceBand, maps, RangeCoverage, SyncState } from 'veloqrs';
 import { useEngineSubscription } from '@/shared/native/useEngineSubscription';
 import { useEngineStatus } from '@/shared/native/engineStatus';
@@ -510,8 +511,7 @@ describe('engineMemoSubscriptions', () => {
     const range = {
       startDate: new Date('2026-01-01'),
       endDate: new Date('2026-01-31'),
-      selectedTypes: new Set<string>(),
-      distanceBand: MapDistanceBand.All,
+      selectedFamilies: new Set<SportFamily>(),
       isMetric: true,
     };
 
@@ -534,26 +534,34 @@ describe('engineMemoSubscriptions', () => {
         emptyReason: { tag: 'Filtered', inner: { mapped: 3 } },
         unmapped: { withoutGps: 2, downloading: 1 },
       } as never);
-      const selectedTypes = new Set(['Ride']);
+      const selectedFamilies = new Set<SportFamily>(['Ride']);
       const { result } = await renderHook(() =>
         useEngineMapActivities({
           ...range,
-          selectedTypes,
-          distanceBand: MapDistanceBand.Short,
+          selectedFamilies,
+          distanceRange: { low: 20_000, high: 60_000 },
+          durationRange: { low: 3_600, high: 10_800 },
           isMetric: false,
           nameNeedle: 'ventoux',
         })
       );
 
       expect(getMapScreenData).toHaveBeenCalledWith(
-        range.startDate,
-        range.endDate,
-        ['Ride'],
-        MapDistanceBand.Short,
-        false,
+        {
+          oldestTs: range.startDate.getTime() / 1000,
+          newestTs: range.endDate.getTime() / 1000,
+          sportFamilies: [FfiSportFamily.Ride],
+          sportTypes: [],
+          distanceBand: MapDistanceBand.All,
+          isMetric: false,
+          minDistance: 20_000,
+          maxDistance: 60_000,
+          minMovingTime: 3_600,
+          maxMovingTime: 10_800,
+          nameNeedle: 'ventoux',
+        },
         false,
         true,
-        'ventoux',
         undefined,
         undefined
       );
@@ -563,6 +571,38 @@ describe('engineMemoSubscriptions', () => {
       expect(result.current.availableTypes).toEqual(['Ride', 'Run']);
       expect(result.current.emptyReason).toEqual({ tag: 'Filtered', inner: { mapped: 3 } });
       expect(result.current.unmapped).toEqual({ withoutGps: 2, downloading: 1 });
+    });
+
+    it('sends no distance or duration bound while neither range is set', async () => {
+      await renderHook(() => useEngineMapActivities(range));
+      const [filter] = getMapScreenData.mock.calls[0] as unknown as [Record<string, unknown>];
+      expect(filter).not.toHaveProperty('minDistance');
+      expect(filter).not.toHaveProperty('maxDistance');
+      expect(filter).not.toHaveProperty('minMovingTime');
+      expect(filter).not.toHaveProperty('maxMovingTime');
+    });
+
+    it('reads once for a committed duration range and again for none when it is cleared', async () => {
+      const duration = { low: 1_800, high: 7_200 };
+      const { rerender } = await renderHook(
+        (props: { durationRange: typeof duration | null }) =>
+          useEngineMapActivities({ ...range, durationRange: props.durationRange }),
+        { initialProps: { durationRange: null as typeof duration | null } }
+      );
+      const before = getMapScreenData.mock.calls.length;
+
+      await rerender({ durationRange: duration });
+      expect(getMapScreenData.mock.calls.length).toBe(before + 1);
+      expect(getMapScreenData.mock.calls.at(-1)?.[0]).toEqual(
+        expect.objectContaining({ minMovingTime: 1_800, maxMovingTime: 7_200 })
+      );
+
+      await rerender({ durationRange: duration });
+      expect(getMapScreenData.mock.calls.length).toBe(before + 1);
+
+      await rerender({ durationRange: null });
+      expect(getMapScreenData.mock.calls.length).toBe(before + 2);
+      expect(getMapScreenData.mock.calls.at(-1)?.[0]).not.toHaveProperty('minMovingTime');
     });
 
     it('reports a failed read and reads again on retry', async () => {
@@ -609,11 +649,11 @@ describe('engineMemoSubscriptions', () => {
           (props: { showRoutes: boolean }) => useEngineMapActivities({ ...range, ...props }),
           { initialProps: { showRoutes: false } }
         );
-        expect((getMapScreenData.mock.calls.at(-1) as unknown[])?.[5]).toBe(false);
+        expect((getMapScreenData.mock.calls.at(-1) as unknown[])?.[1]).toBe(false);
         expect(result.current.routeCount).toBe(5);
 
         await rerender({ showRoutes: true });
-        expect((getMapScreenData.mock.calls.at(-1) as unknown[])?.[5]).toBe(true);
+        expect((getMapScreenData.mock.calls.at(-1) as unknown[])?.[1]).toBe(true);
         expect(result.current.routeLines).toBe(layer);
       }
     );
@@ -647,7 +687,7 @@ describe('engineMemoSubscriptions', () => {
         );
         expect(result.current.sectionCount).toBe(0);
         expect(result.current.sections).toEqual([]);
-        expect((getMapScreenData.mock.calls.at(-1) as unknown[])?.[6]).toBe(false);
+        expect((getMapScreenData.mock.calls.at(-1) as unknown[])?.[2]).toBe(false);
       }
     );
 
@@ -674,10 +714,10 @@ describe('engineMemoSubscriptions', () => {
         { initialProps: { showSections: false } }
       );
       expect(result.current.sectionCount).toBe(4);
-      expect((getMapScreenData.mock.calls.at(-1) as unknown[])?.[6]).toBe(false);
+      expect((getMapScreenData.mock.calls.at(-1) as unknown[])?.[2]).toBe(false);
 
       await rerender({ showSections: true });
-      expect((getMapScreenData.mock.calls.at(-1) as unknown[])?.[6]).toBe(true);
+      expect((getMapScreenData.mock.calls.at(-1) as unknown[])?.[2]).toBe(true);
       const afterToggle = getMapScreenData.mock.calls.length;
       await emit('sections');
       expect(getMapScreenData.mock.calls.length).toBe(afterToggle + 1);
@@ -728,7 +768,7 @@ describe('engineMemoSubscriptions', () => {
           { initialProps: { nameNeedle: '' } }
         );
         const first = result.current;
-        expect((getMapScreenData.mock.calls.at(-1) as unknown[]).slice(8)).toEqual([
+        expect((getMapScreenData.mock.calls.at(-1) as unknown[]).slice(3)).toEqual([
           undefined,
           undefined,
         ]);
@@ -738,7 +778,7 @@ describe('engineMemoSubscriptions', () => {
         ]);
 
         await rerender({ nameNeedle: 'w' });
-        expect((getMapScreenData.mock.calls.at(-1) as unknown[]).slice(8)).toEqual([7, 7]);
+        expect((getMapScreenData.mock.calls.at(-1) as unknown[]).slice(3)).toEqual([7, 7]);
         expect(result.current.routeLines).toBe(first.routeLines);
         expect(result.current.sections).toBe(first.sections);
         expect(result.current.sectionsGeoJSON).toBe(first.sectionsGeoJSON);

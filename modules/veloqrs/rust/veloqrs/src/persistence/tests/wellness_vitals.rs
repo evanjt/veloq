@@ -320,6 +320,7 @@ fn garmin_over_an_sdnn_day_never_resolves_sdnn() {
                 resting_hr: None,
                 weight: None,
                 sleep_secs: None,
+                steps: None,
             }],
         )
         .unwrap();
@@ -441,6 +442,7 @@ fn a_garmin_day_asked_again_holds_the_newest_answer_and_a_platform_day_none() {
                 resting_hr: Some(50.0),
                 weight: None,
                 sleep_secs: None,
+                steps: None,
             }],
         )
         .unwrap();
@@ -458,4 +460,145 @@ fn a_garmin_day_asked_again_holds_the_newest_answer_and_a_platform_day_none() {
         )
         .unwrap();
     assert_eq!(platform, None);
+}
+
+fn garmin_day_with_answer(date: &str, steps: f64) -> GarminDay {
+    let summary = serde_json::json!({
+        "calendarDate": date,
+        "movement": {"steps": {"value": steps}},
+        "stress": {"avgStressLevel": 32},
+        "bodyBattery": {"highestValue": 62},
+        "respiration": {"avgWakingRespirationValue": 14.0},
+        "pulseOx": {"averageSpo2": 96.0}
+    });
+    crate::net::garmin::wellness::fold_days(
+        &entries(serde_json::json!([summary])),
+        &[],
+        &[],
+        &[],
+        &[],
+    )
+    .remove(0)
+}
+
+/// Scenario: a day only a Garmin key holds, with Body Battery 62 and 9,800
+/// steps, then a Health Connect row of 10,100 steps for the same day.
+///
+/// Expected behaviour: the day read carries the Garmin figures labelled
+/// Garmin, apart from the self-reported stress; steps read from Garmin until
+/// the athlete's order puts Health Connect first, then from Health Connect,
+/// while Garmin's own figures stay Garmin's. A Garmin-only order keeps them,
+/// an order without Garmin drops them.
+#[test]
+fn the_day_read_carries_garmins_figures_labelled_and_steps_through_the_order() {
+    use crate::persistence::library_sources::FfiSourceKind;
+    use crate::persistence::wellness_order::set_connectors;
+    use crate::persistence::wellness_resolve::Source;
+    use crate::persistence::wellness_store::{UpstreamDay, write_upstream_days};
+
+    let (_dir, mut engine) = engine();
+    for kind in [FfiSourceKind::Garmin, FfiSourceKind::HealthConnect] {
+        crate::persistence::library_sources::add(
+            &engine.db,
+            kind,
+            Some(crate::persistence::library_sources::FfiSourceScheme::PersonalKey),
+            None,
+            100,
+        )
+        .unwrap();
+    }
+    engine
+        .store_garmin_vitals(&[garmin_day_with_answer("2025-03-04", 9_800.0)])
+        .unwrap();
+
+    let day = engine
+        .get_wellness_days("2025-03-04", "2025-03-04")
+        .unwrap();
+    let day = &day[0];
+    let garmin = day.garmin.as_ref().expect("Garmin's figures are read");
+    assert_eq!(garmin.body_battery, Some(62.0));
+    assert_eq!(garmin.stress, Some(32.0));
+    assert_eq!(garmin.respiration, Some(14.0));
+    assert_eq!(garmin.pulse_ox, Some(96.0));
+    assert_eq!(
+        day.stress, None,
+        "Garmin stress is not the how-you-felt stress"
+    );
+    assert_eq!(day.steps, Some(9_800.0));
+    assert_eq!(day.steps_source, Some(FfiSourceKind::Garmin));
+    assert_eq!(day.vo2max_source, None);
+
+    write_upstream_days(
+        &engine.db,
+        Source::HEALTH_CONNECT,
+        &[UpstreamDay {
+            date: "2025-03-04".to_string(),
+            steps: Some(10_100.0),
+            ..UpstreamDay::default()
+        }],
+    )
+    .unwrap();
+    let read = |engine: &PersistentEngine| {
+        engine
+            .get_wellness_days("2025-03-04", "2025-03-04")
+            .unwrap()
+            .remove(0)
+    };
+    assert_eq!(read(&engine).steps, Some(9_800.0));
+
+    set_connectors(
+        &engine.db,
+        &[FfiSourceKind::HealthConnect, FfiSourceKind::Garmin],
+        None,
+    )
+    .unwrap();
+    let day = read(&engine);
+    assert_eq!(day.steps, Some(10_100.0));
+    assert_eq!(day.steps_source, Some(FfiSourceKind::HealthConnect));
+    assert_eq!(day.garmin.and_then(|g| g.body_battery), Some(62.0));
+
+    set_connectors(
+        &engine.db,
+        &[FfiSourceKind::HealthConnect],
+        Some(FfiSourceKind::HealthConnect),
+    )
+    .unwrap();
+    assert_eq!(read(&engine).garmin.map(|g| g.body_battery), None);
+}
+
+/// Scenario: Apple Health hands over a day's steps with no other figure, and
+/// a second write for the same day carries none.
+///
+/// Expected behaviour: the day shows the platform's steps labelled with the
+/// platform; a second write that carries no steps clears them, as it clears
+/// every figure the platform stops giving.
+#[test]
+fn a_platform_days_steps_land_in_the_wellness_row_with_their_source() {
+    use crate::persistence::library_sources::FfiSourceKind;
+    use crate::persistence::wellness::HealthPlatformDay;
+
+    let (_dir, mut engine) = engine();
+    let day = |steps: Option<f64>| HealthPlatformDay {
+        date: "2025-03-04".to_string(),
+        hrv: None,
+        hrv_method: None,
+        resting_hr: None,
+        weight: None,
+        sleep_secs: None,
+        steps,
+    };
+    engine
+        .upsert_health_platform_wellness(FfiSourceKind::AppleHealth, &[day(Some(8_412.0))])
+        .unwrap();
+
+    let stored = engine
+        .get_wellness_days("2025-03-04", "2025-03-04")
+        .unwrap();
+    assert_eq!(stored[0].steps, Some(8_412.0));
+    assert_eq!(stored[0].steps_source, Some(FfiSourceKind::AppleHealth));
+
+    engine
+        .upsert_health_platform_wellness(FfiSourceKind::AppleHealth, &[day(None)])
+        .unwrap();
+    assert_eq!(read(&engine, "2025-03-04").steps, None);
 }

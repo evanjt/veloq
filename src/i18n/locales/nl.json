@@ -49,6 +49,12 @@
       "healthConnect": "Uit Health Connect",
       "appleHealth": "Uit Apple Health"
     },
+    "notificationClaim": {
+      "title": "Waarom kreeg ik deze melding?",
+      "section": "{{lap}} tegen {{rival}} om te verslaan",
+      "ftp": "{{before}} W naar {{after}} W",
+      "unsettled": "De routematch was nog niet vastgesteld toen dit werd verstuurd."
+    },
     "syncFailed": {
       "title": "Synchroniseren mislukt",
       "chip": "Synchroniseren mislukt · opnieuw proberen",
@@ -133,14 +139,17 @@
       "fatigueThatDay": "Vermoeidheid die dag (ATL)",
       "fitnessThatDay": "Fitheid die dag (CTL)",
       "yourForm": "Jouw vorm",
-      "eftpContext": "eFTP van deze activiteit {{value}}",
+      "eftpStepContext": "eFTP {{after}} ({{change}})",
       "intensityContext": "IF {{percent}}",
       "speed": "Snelheid",
       "pace": "Tempo",
       "cadence": "Cadans",
       "movingTime": "Bewegingstijd",
       "elapsedTime": "Verstreken tijd",
-      "needsIntervals": "Vereist intervals.icu"
+      "needsIntervals": "Vereist intervals.icu",
+      "intervalsAddsTitle": "Wat intervals.icu toevoegt",
+      "intervalsAddsBody": "intervals.icu berekent deze voor activiteiten die het met apps deelt. Voor Garmin-activiteiten wordt dat niet gegarandeerd.",
+      "intervalsAddsAction": "intervals.icu toevoegen"
     },
     "hrZoneTotal": "{{duration}} met hartslag",
     "powerZoneTotal": "{{duration}} met vermogen",
@@ -982,6 +991,8 @@
     "activitiesCount_other": "{{count}} Activiteiten",
     "failedToLoad": "Activiteiten laden mislukt",
     "firstSyncBody": "Alleen bij de eerste keer laden. De feed opent zodra de eerste activiteiten binnen zijn.",
+    "firstSyncFromIntervals": "Je intervals.icu-activiteiten worden binnengehaald, de nieuwste eerst.",
+    "firstSyncFromGarmin": "Je Garmin-activiteiten worden binnengehaald, de nieuwste eerst, daarna terug naar je eerste.",
     "firstSyncTitle": "Je activiteiten worden gesynchroniseerd",
     "range": {
       "last90Days": "Laatste 90 dagen",
@@ -1001,6 +1012,15 @@
       "duration": "Duur",
       "durationFrom": "Minimale duur",
       "durationTo": "Maximale duur",
+      "climb": "Hoogtemeters",
+      "climbTotal": "Totaal",
+      "climbPerKm": "Per km",
+      "climbPerMile": "Per mijl",
+      "climbFrom": "Minimale hoogtemeters",
+      "climbTo": "Maximale hoogtemeters",
+      "climbRateFrom": "Minimale hoogtemeters per afstand",
+      "climbRateTo": "Maximale hoogtemeters per afstand",
+      "climbChip": "Hoogtemeters {{range}}",
       "importRun": "Geïmporteerd op {{date}}",
       "importRunUnknown": "Geïmporteerde activiteiten"
     },
@@ -1041,20 +1061,16 @@
     "swimming": "Zwemmen"
   },
   "fitness": {
-    "activitiesCount_one": "{{count}} activiteit",
-    "activitiesCount_other": "{{count}} activiteiten",
-    "daysTrained": "Trainingsdagen",
     "fatigueATL": "Vermoeidheid (ATL)",
     "fitnessCTL": "Fitheid (CTL)",
-    "loadUnavailable": "Niet beschikbaar",
     "noData": "Geen fitheidsgegevens beschikbaar",
     "noDataCause": "Fitheid, vermoeidheid en vorm komen van intervals.icu, waar voor deze periode niets is opgeslagen.",
-    "restDay": "Rustdag",
     "selectActivity": "Activiteit selecteren",
     "noDataCauseOwnLoad": "Fitheid, vermoeidheid en vorm hebben trainingsbelasting nodig, en Veloq heeft die niet voor deze periode.",
     "noDataCauseFiguresOff": "Fitheid, vermoeidheid en vorm zijn hier Veloqs eigen cijfers, en ze staan uit in Instellingen."
   },
   "fitnessScreen": {
+    "clearDay": "Gekozen dag wissen",
     "atl": "ATL",
     "ctl": "CTL",
     "fatigueDescription": "is je trainingsbelasting gemiddeld over ongeveer {{days}} dagen, met meer gewicht voor recente dagen.",
@@ -1152,7 +1168,9 @@
       },
       "sheetMeta": "Alle routes met een recent record of een trend. Open een route voor de volledige geschiedenis."
     },
-    "ftpIncrease": "Fiets-eFTP: {{current}} (+{{change}})",
+    "ftpIncrease": "Fiets-eFTP: {{current}}W (+{{change}}W)",
+    "paceImproved": "Kritische snelheid: {{current}} ({{delta}} sneller)",
+    "swimPaceImproved": "Zwem-CSS: {{current}} ({{delta}} sneller)",
     "milestone": {
       "eftpUp": "Fiets-eFTP omhoog",
       "eftpDown": "Fiets-eFTP omlaag",
@@ -1163,7 +1181,6 @@
       "powerSource": "Dagelijkse schatting uit je vermogenscurve",
       "paceSource": "Geschat uit je tempocurve"
     },
-    "paceImproved": "Tempo verbeterd {{delta}}",
     "weeklyVolumeChange": "{{percent}} weekvolume",
     "weeklyLoadChange": "{{percent}} trainingsbelasting",
     "loadBody": "Trainingsbelasting: {{currentTss}} tot nu toe deze week vs {{previousTss}} op hetzelfde moment vorige week. Duur: {{currentDuration}} vs {{previousDuration}}.",
@@ -1517,15 +1534,32 @@
     "demoCaption": "Voorbeeldritten. Er wordt niets bewaard en de demo stopt wanneer de app sluit.",
     "tryDemo": "Demo proberen",
     "useApiKey": "Gebruik API-sleutel",
-    "useGarminOnly": "Alleen met Garmin gebruiken",
-    "garminOnlyDescription": "Geen intervals.icu-account nodig. Veloq haalt je ritten met een Garmin-sleutel op bij Garmin.",
-    "garminOnlyConnect": "Verbinden met Garmin-sleutel",
     "garminNoAccount": "Garmin heeft de sleutel geaccepteerd maar niet gezegd van wie hij is, dus er kan geen bibliotheek voor worden bewaard.",
     "importFromComputer": "Importeren vanaf je computer",
     "compareIntervalsTitle": "Met intervals.icu",
-    "compareIntervalsBody": "Nieuwe ritten komen op je telefoon, met wellness, de cijfers van de server en automatische synchronisatie, binnen de verzoeklimieten.",
     "compareLocalTitle": "Alleen op deze telefoon",
-    "compareLocalBody": "Alles blijft op de telefoon, zonder account en zonder limieten. De telefoon biedt je gegevens aan een webpagina en een API."
+    "startGarmin": "Voeg je Garmin-sleutel toe",
+    "startBoth": "Beide instellen",
+    "compareGarminTitle": "Met je Garmin-sleutel",
+    "compareStoreTitle": "Met {{store}}",
+    "compareBrings": "Haalt binnen: {{kinds}}",
+    "compareNotifyPush": "Meldt wijzigingen direct",
+    "compareNotifyOnOpen": "Meldt bij het openen van de app",
+    "compareNotifyNone": "Geen meldingen",
+    "garminSheetStep1": "1. Open de sleutelpagina van Garmin en log in.",
+    "garminSheetStep2": "2. Maak een persoonlijke sleutel en kopieer die.",
+    "garminSheetStep3": "3. Kom terug en plak hem hier.",
+    "garminSheetPaste": "Plakken van klembord",
+    "garminSheetSkip": "Nu overslaan",
+    "compareKindActivities": "activiteiten",
+    "compareKindWellness": "welzijn",
+    "compareKindCalendar": "je agenda",
+    "compareKindSelfReport": "hoe je je voelde",
+    "compareKindActivityExtras": "weer en herstel",
+    "compareKindWriteBack": "teruggeschreven wijzigingen",
+    "useGarminOnly": "Alleen met Garmin gebruiken",
+    "garminOnlyDescription": "Geen intervals.icu-account nodig. Veloq haalt je ritten met een Garmin-sleutel op bij Garmin.",
+    "garminOnlyConnect": "Verbinden met Garmin-sleutel"
   },
   "mapScreen": {
     "loadingActivities": "Activiteiten laden…",
@@ -1538,10 +1572,6 @@
     "unmappedDownloading_other": "{{count}} worden gedownload",
     "expandRange": "Bereik uitbreiden",
     "distanceAny": "Alle",
-    "distanceFilter": "Afstand",
-    "distanceUnder": "Minder dan {{distance}}",
-    "distanceBetween": "{{from}}–{{to}}",
-    "distanceOver": "{{distance}} of meer",
     "showFilters": "Alle filters tonen",
     "hideFilters": "Minder filters tonen",
     "searchFilteredBy": "gefilterd op {{filters}}",
@@ -1715,7 +1745,36 @@
       "requiresSignIn": "Meldingen vereisen een aanmelding bij intervals.icu.",
       "privacyHint": "Slaat een pushtoken en atleet-ID op onze server op (30 dagen geldig). Zie veloq.fit/privacy",
       "sectionPr": "Persoonlijke records",
-      "fitnessMilestone": "Fitnessmijlpalen"
+      "sectionPrDescription": "Een nieuwe beste tijd op een route of sectie",
+      "fasterThanUsual": "Sneller dan gewoonlijk",
+      "fasterThanUsualDescription": "Een rit sneller dan je gebruikelijke tijd op een route",
+      "fitnessMilestone": "Fitnessmijlpalen",
+      "fitnessMilestoneDescription": "Een stap vooruit in FTP, looptempo of zwemtempo",
+      "recordsFrom": "Records van",
+      "recordsBoth": "Routes en secties",
+      "recordsSections": "Alleen secties",
+      "recordsRoutes": "Alleen routes",
+      "familyFtp": "FTP",
+      "familyRunPace": "Looptempo",
+      "familySwimPace": "Zwemtempo",
+      "alsoAnnounced": "Ook gemeld na een activiteit",
+      "strengthSession": "Krachttrainingen",
+      "strengthSessionDescription": "De spiergroepen die een krachttraining heeft getraind",
+      "offFootnote": "Een uitgeschakeld type valt terug op de gewone activiteitsmelding.",
+      "presetEverything": "Alles",
+      "presetBigNewsOnly": "Alleen belangrijk nieuws",
+      "presetCustom": "Aangepast",
+      "slowerThanUsual": "Langzamer dan gewoonlijk",
+      "slowerThanUsualDescription": "Een route of sectie langzamer dan gewoonlijk, en hoeveel",
+      "fasterPercent": "Sneller met",
+      "fasterPercentDescription": "Een rit telt als sneller dan gebruikelijk wanneer hij zoveel procent sneller is. De trend op het routescherm gebruikt hetzelfde getal.",
+      "ftpStepWatts": "FTP-stap",
+      "ftpStepWattsDescription": "De kleinste stijging van FTP die een fitnessmijlpaal meldt.",
+      "strengthRecordWeeks": "Terugkijkperiode record",
+      "strengthRecordWeeksDescription": "Hoeveel weken terug een krachtrecord moet verbeteren.",
+      "weeksReading": "{{count}} wk",
+      "significanceDecrease": "Verlagen",
+      "significanceIncrease": "Verhogen"
     },
     "prompt": {
       "settingsHint": "Je kunt meldingen op elk moment inschakelen via Instellingen",
@@ -1727,13 +1786,22 @@
       "routePrDelta": "Route-PR op {{name}} ({{delta}} sneller)",
       "routePrUnnamed": "Route-PR",
       "routePrUnnamedDelta": "Route-PR ({{delta}} sneller)",
-      "sectionPr": "PR op {{name}}",
-      "sectionPrDelta": "PR op {{name}} ({{delta}} sneller)",
+      "sectionPr": "Sectie-PR op {{name}}",
+      "sectionPrDelta": "Sectie-PR op {{name}} ({{delta}} sneller)",
+      "sectionPrEstimated": "Sectie-PR op {{name}} (ongeveer {{delta}} sneller)",
       "sectionPrCount": "PR op {{count}} secties",
-      "sectionPrMany": "PR op {{name}} en {{count}} meer",
-      "sectionPrManyOne": "PR op {{name}} en nog één",
-      "fasterOnRoute": "Sneller dan gewoonlijk op {{name}}",
-      "fasterOnRouteDelta": "Sneller dan gewoonlijk op {{name}} ({{delta}} sneller)",
+      "sectionPrMany": "Sectie-PR op {{name}} en {{count}} meer",
+      "sectionPrManyOne": "Sectie-PR op {{name}} en nog één",
+      "fasterOnRoute": "Sneller dan gewoonlijk op de route {{name}}",
+      "fasterOnRouteDelta": "Sneller dan gewoonlijk op de route {{name}} ({{delta}} sneller)",
+      "sectionSummary": "{{faster}} van {{total}} secties sneller",
+      "sectionSummarySlower": "{{faster}} van {{total}} secties sneller, {{slower}} langzamer",
+      "slowerOnRoute": "Route {{name}}: {{delta}} langzamer dan gewoonlijk",
+      "slowerOnSection": "Sectie {{name}}: {{delta}} langzamer dan gewoonlijk",
+      "newSection": "Nieuwe sectie gevonden: {{name}}",
+      "newSectionUnnamed": "Nieuwe sectie gevonden",
+      "prAttempts": ", beste van {{count}}",
+      "prAttemptsStored": ", beste van {{count}} lokaal",
       "strengthMuscles": "Getrainde spieren: {{muscles}}",
       "strengthVolumeEver": "Meeste volume in één training",
       "strengthVolumeSince": "Meeste volume sinds {{date}}",
@@ -2086,10 +2154,12 @@
     "sortMostVisited": "Meest bezocht",
     "sortNameAZ": "Naam A-Z",
     "sortNearby": "In de buurt",
+    "sortNearbyAged": "{{label}} · {{age}}",
     "sortRecent": "Recent gereden",
     "sortRelevance": "Relevantie",
     "standingBest": "Je snelste van {{total}}",
     "standingBestBy": "Je snelste van {{total}}, {{improvement}} sneller dan je vorige beste",
+    "fasterThanUsual": "{{delta}} sneller dan gewoonlijk",
     "standingRank": "Plaats {{rank}} van {{total}}, {{gap}} van je beste",
     "standingRankPercentile": "Plaats {{rank}} van {{total}}, sneller dan {{percent}} ervan, {{gap}} van je beste",
     "largeSectionPerformanceWarning": "Grote secties kunnen langer duren om te verwerken.",
@@ -2331,6 +2401,7 @@
     "unflagLiftConfirm": "De detector markeerde dit als liftterrein. De markering kan niet worden teruggezet.",
     "latestIsRecord": "Je beste tijd hier was je laatste",
     "wellnessLinks": "Welzijnsverbanden",
+    "recentRecords": "Recente PRs",
     "wellnessLinkFound": "Welzijnsverband gevonden",
     "trendingFaster": "Trend naar snellere tijden",
     "trendingSlower": "Trend naar langzamere tijden",
@@ -2511,7 +2582,7 @@
     "terrain3DOff": "Uit",
     "terrain3DSmart": "Slim",
     "terrain3DAlways": "Altijd",
-    "terrain3DSmartHint": "Slim toont kaarten in de feed en bij activiteiten in 3D wanneer het laagste en hoogste punt van een route {{height}} of meer uit elkaar liggen.",
+    "terrain3DSmartHint": "Slim toont kaarten in de feed en bij activiteiten in 3D wanneer het hoogste en laagste punt van een route {{height}} of meer uit elkaar liggen en dat hoogteverschil minstens één deel op {{parts}} van de uitgestrektheid van de route is.",
     "smartSatellite": "Slimme satelliet",
     "smartFallback": "Waar beelden schaars zijn",
     "smartFallbackTheme": "Thema",
@@ -2867,8 +2938,8 @@
     "yesterday": "Gisteren"
   },
   "todayBanner": {
-    "prCountThisWeek_one": "{{count}} sectie-PR deze week",
-    "prCountThisWeek_other": "{{count}} sectie-PRs deze week"
+    "prCountInDays_one": "{{count}} sectie-PR in de afgelopen {{days}} dagen",
+    "prCountInDays_other": "{{count}} sectie-PRs in de afgelopen {{days}} dagen"
   },
   "trainingScreen": {
     "routes": "Routes",
@@ -2965,7 +3036,16 @@
     "historyArrivingHint": "De welzijnsgeschiedenis van Garmin wordt op de achtergrond gedownload en vult deze grafiek aan zodra ze binnenkomt.",
     "weight": "Gewicht",
     "sleepDuration": "{{hours}} u {{minutes}} min",
-    "hrvOvernightShort": "Nachtelijke HRV"
+    "hrvOvernightShort": "Nachtelijke HRV",
+    "steps": "Stappen",
+    "vo2max": "VO2max",
+    "bodyFat": "Lichaamsvet",
+    "bodyBattery": "Body Battery",
+    "garminStress": "Garmin-stress",
+    "respiration": "Ademhaling",
+    "pulseOx": "Pulsoximetrie",
+    "breathsPerMinute": "ademh./min",
+    "figureFrom": "{{figure}} van {{source}}"
   },
   "wellnessScreen": {
     "trends": "Welzijnstrends"
@@ -3944,7 +4024,9 @@
     "notificationsOff": "Meldingen staan uit voor Veloq. Zet ze aan in Instellingen.",
     "cameraOff": "Cameratoegang staat uit voor Veloq. Zet deze aan in Instellingen om de code te scannen.",
     "locationOffTitle": "Locatie staat uit",
-    "locationOff": "Locatie staat uit voor Veloq. Zet deze aan in Instellingen om te tonen waar je bent."
+    "locationOff": "Locatie staat uit voor Veloq. Zet deze aan in Instellingen om te tonen waar je bent.",
+    "noPositionTitle": "Geen locatie gevonden",
+    "noPosition": "Veloq kon je locatie niet ophalen, dus sorteren op In de buurt kan nu niet. Probeer het zo nog eens."
   },
   "a11y": {
     "personalRecord": "Persoonlijk record",
@@ -3973,9 +4055,6 @@
       "noActivity": "{{name}}, {{start}} tot {{end}}: geen activiteit.",
       "daysActive_one": "{{name}}, {{start}} tot {{end}}: actief op {{active}} van {{count}} dag.",
       "daysActive_other": "{{name}}, {{start}} tot {{end}}: actief op {{active}} van {{count}} dagen.",
-      "longestBreak": "Langste pauze {{gap}}.",
-      "dayCount_one": "{{count}} dag",
-      "dayCount_other": "{{count}} dagen",
       "peakDay": "Hoogste {{value}} op {{day}}."
     },
     "column": {
@@ -4045,6 +4124,10 @@
     "garminUpdate": {
       "title": "Activiteiten bijwerken vanuit Garmin",
       "blurb": "Vervangt de kopie van intervals.icu door Garmins eigen bestand als dat meer bevat. Vereist een Garmin-sleutel. Nog niet af."
+    },
+    "garminBackgroundCheck": {
+      "title": "Garmin op de achtergrond controleren",
+      "blurb": "Controleert elke twee à drie uur bij Garmin op nieuwe activiteiten terwijl Veloq gesloten is, en meldt elke activiteit. De telefoon bepaalt wanneer dat gebeurt. Vereist een Garmin-sleutel en ingeschakelde meldingen. Wordt gemeten."
     },
     "climbingBests": {
       "title": "Beste klimprestaties",
@@ -4468,6 +4551,7 @@
       "clearAll": "Alles wissen",
       "figures": {
         "climb": "Hoogtemeters",
+        "climbPerKm": "Hoogtemeters per km",
         "load": "Trainingsbelasting",
         "intensity": "Intensiteit",
         "averageHeartRate": "Gemiddelde hartslag",
@@ -6189,7 +6273,6 @@
         "failed": "Mislukt"
       },
       "detectionAwaiting": "Wacht op detectie",
-      "streamDays": "Dagen tot de streams klaar zijn",
       "downloadsHeld": "Downloads vastgehouden tot",
       "step": {
         "athlete": "Atleet",
@@ -7981,6 +8064,7 @@
     "alwaysShown": "Altijd zichtbaar",
     "moveUp": "{{name}} omhoog",
     "moveDown": "{{name}} omlaag",
+    "openPage": "Open de pagina {{name}}",
     "reset": "Standaard herstellen",
     "hiddenEdit_one": "{{count}} blok verborgen, bewerken",
     "hiddenEdit_other": "{{count}} blokken verborgen, bewerken",
@@ -8070,7 +8154,8 @@
       "moveDown": "Omlaag",
       "moveUpNamed": "{{name}} omhoog",
       "moveDownNamed": "{{name}} omlaag",
-      "only": "Wellness alleen van deze connector halen"
+      "only": "Wellness alleen van deze connector halen",
+      "intervalsPullsGarmin": "intervals.icu haalt deze ook uit Garmin. De eigen kopie staat bovenaan, en je Garmin-sleutel vult elke dag aan die ontbreekt."
     }
   },
   "strengthImport": {
@@ -8116,5 +8201,29 @@
     "otherExercise": "Andere oefening",
     "leftOut_one": "{{count}} set bevatte gegevens die Veloq niet bewaart.",
     "leftOut_other": "{{count}} sets bevatten gegevens die Veloq niet bewaart."
+  },
+  "narrow": {
+    "climb": "Klim",
+    "climbTotal": "Totaal",
+    "climbGrade": "Gemiddeld hellingspercentage",
+    "climbPerKm": "Per km",
+    "within": "Binnen {{km}} km",
+    "needsPosition": "Sta je locatie toe om op afstand te filteren",
+    "faster": "Sneller",
+    "slower": "Langzamer",
+    "trendNote": "De laatste 3 keer tegenover de 3 daarvoor",
+    "length": "Lengte",
+    "usualTime": "Gebruikelijke tijd",
+    "months": "Maanden",
+    "lastDone": "Laatst gedaan",
+    "lastDoneDays_one": "Gedaan in de afgelopen {{count}} dag",
+    "lastDoneDays_other": "Gedaan in de afgelopen {{count}} dagen",
+    "rangeBoth": "{{min}} tot {{max}}",
+    "rangeFrom": "{{min}} of meer",
+    "rangeTo": "Tot {{max}}",
+    "usualTimeRow": "Gebruikelijke tijd {{time}}",
+    "relevanceNote": "Weegt gelijk mee: waar de sectie op je ritten ligt, de steilste helling, de maanden waarin je hem rijdt, de vorm, de toegangen, hoe lang geleden je hem reed en je inspanningen erop.",
+    "clearAll": "Alles wissen",
+    "removeFilter": "{{filter}} verwijderen"
   }
 }

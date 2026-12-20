@@ -39,6 +39,8 @@ Open **{{label recording.startActivity}}**, choose Weight Training and start it.
 - A list of your recent workouts, to start again. Two sessions with the same exercises count as one entry.
 - **{{label strength.recorder.savedWorkouts}}**, and **{{label strength.recorder.removedWorkouts}}**, which you can restore. A saved workout can be started and shared from the phone. Renaming or deleting one is done in the linked browser, not on the phone.
 
+{{gallery strength-start history}}
+
 ## During the workout
 
 Each exercise has a row for each set: the weight, the reps and a tick. Tap a figure to type it, tap the tick when the set is done. A change to a set carries down to the sets below it that held the same value. The menu on a set marks it a warm-up, a left or right side, or does it next. The menu on an exercise sets its rest, removes it, or groups it with the one above or below.
@@ -47,7 +49,17 @@ Two exercises grouped are a **{{label strength.recorder.superset}}**, and three 
 
 An exercise you add brings in the sets from the last session that had it, marked with how long ago, so you start from what you did. A lift new to you starts with one blank set.
 
+{{gallery strength-live-workout mid-set}}
+
+The bar at the bottom names the set in hand. During a rest it counts down, with a button to lengthen or shorten it and one to start the next set.
+
+{{gallery strength-live-workout resting}}
+
 **{{label strength.focus.open}}** shows one set at a time in large type, with the rest countdown and the muscles worked.
+
+{{gallery strength-focus set}}
+
+{{gallery strength-focus rest}}
 
 Rest is off until you turn it on. Choose a default under **{{label recording.settings}}**, or set it for one exercise. When a rest ends you get a notification with the next set, on Android and iPhone, so you can leave the screen. On Android a notification can arrive late, because Veloq does not ask for exact alarms.
 

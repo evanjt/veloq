@@ -27,6 +27,7 @@ jest.mock('@/features/settings/lib/notifications/notificationService', () => ({
 jest.mock('@/shared/storage', () => ({
   getSetting: jest.fn().mockResolvedValue(null),
   setSetting: jest.fn().mockResolvedValue(undefined),
+  setSettingThroughEngine: jest.fn().mockResolvedValue(true),
 }));
 
 const request = jest.mocked(requestNotificationPermission);
@@ -55,7 +56,13 @@ beforeEach(() => {
     privacyAccepted: false,
     pendingUnregister: false,
     pendingUnregisterAthleteId: null,
-    categories: { sectionPr: true, fitnessMilestone: true },
+    categories: {
+      sectionPr: true,
+      fitnessMilestone: true,
+      slowerThanUsual: true,
+      fasterThanUsual: true,
+      strengthSession: true,
+    },
     isLoaded: true,
   });
   useWhatsNewStore.setState({ tourOffer: NO_TOUR_OFFER });
@@ -77,17 +84,27 @@ describe('the examples', () => {
   });
 
   vaultIt(
-    'show on an account that cannot receive pushes, with no buttons and a line saying why',
+    'show on an API key account that cannot receive pushes, with no buttons and a line saying why',
     async () => {
       useAuthStore.setState({ authMethod: 'apiKey' });
       await render(<NotificationsSlide />);
 
       expect(screen.getAllByTestId('tour-notification-example').length).toBeGreaterThan(0);
-      expect(screen.getByText('whatsNew.tutorial.notificationsNeedSignIn')).toBeTruthy();
+      expect(screen.getByText('notifications.settings.requiresOAuth')).toBeTruthy();
+      expect(screen.queryByText('whatsNew.tutorial.notificationsNeedSignIn')).toBeNull();
       expect(screen.queryByTestId('tour-notifications-turn-on')).toBeNull();
       expect(screen.queryByTestId('tour-notifications-never')).toBeNull();
     }
   );
+
+  vaultIt('says a Garmin account alerts when the app opens, with the buttons', async () => {
+    useAuthStore.setState({ authMethod: 'garmin' });
+    await render(<NotificationsSlide />);
+
+    expect(screen.getByText('login.compareNotifyOnOpen')).toBeTruthy();
+    expect(screen.queryByText('whatsNew.tutorial.notificationsNeedSignIn')).toBeNull();
+    expect(screen.getByTestId('tour-notifications-turn-on')).toBeTruthy();
+  });
 
   vaultIt('show in demo with no buttons', async () => {
     useAuthStore.setState({ authMethod: 'demo', isDemoMode: true });

@@ -83,7 +83,7 @@ describeWithChromium('the fitness overview layout in a headless Chromium', () =>
     );
     await connect.until(CONNECTED, TIMEOUT_MS);
     await connect.evaluate(`location.hash = '#/fitness'`);
-    await connect.until(OVERVIEW_LOADED, TIMEOUT_MS);
+    await connect.until(OVERVIEW_LOADED);
   };
 
   afterEach(async () => {

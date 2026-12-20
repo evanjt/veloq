@@ -39,8 +39,13 @@ object ActivityNotificationPoster {
    */
   const val RETIRED_CHANNEL_ID = "veloq-insights"
 
+  /**
+   * Post the entry. True only when the platform accepted it, so a caller records
+   * an announcement for an entry that reached the tray and not for one that
+   * was refused.
+   */
   @JvmStatic
-  fun post(context: Context, activityId: String, athleteId: String, title: String, body: String) {
+  fun post(context: Context, activityId: String, athleteId: String?, title: String, body: String): Boolean {
     ensureChannel(context)
     val tap = Intent(Intent.ACTION_VIEW, activityLink(activityId, athleteId))
       .setPackage(context.packageName)
@@ -64,11 +69,18 @@ object ActivityNotificationPoster {
       // one ride alerts once, and a highlight added later is read, not heard.
       .setOnlyAlertOnce(true)
       .build()
-    try {
-      NotificationManagerCompat.from(context).notify("activity-$activityId", 0, notification)
+    return try {
+      val manager = NotificationManagerCompat.from(context)
+      if (!manager.areNotificationsEnabled()) {
+        false
+      } else {
+        manager.notify("activity-$activityId", 0, notification)
+        true
+      }
     } catch (e: SecurityException) {
       // POST_NOTIFICATIONS was withdrawn since the token was registered. The
       // library is up to date regardless, which is the half that matters.
+      false
     }
   }
 
@@ -78,9 +90,15 @@ object ActivityNotificationPoster {
     context.getSystemService(NotificationManager::class.java).activeNotifications
       .any { it.tag == "activity-$activityId" }
 
+  /**
+   * The link for a ride. A ride the phone pulled from Garmin was announced by the library that
+   * holds it rather than for an intervals.icu athlete, so its link names none, the way the app's
+   * own entry for it does.
+   */
   @JvmStatic
-  fun activityLink(activityId: String, athleteId: String): Uri =
-    Uri.parse("veloq://activity/${Uri.encode(activityId)}?athlete=${Uri.encode(athleteId)}")
+  fun activityLink(activityId: String, athleteId: String?): Uri =
+    if (athleteId == null) Uri.parse("veloq://activity/${Uri.encode(activityId)}")
+    else Uri.parse("veloq://activity/${Uri.encode(activityId)}?athlete=${Uri.encode(athleteId)}")
 
   /**
    * The app creates this channel with the same importance on every launch,

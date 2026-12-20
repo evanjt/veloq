@@ -9,6 +9,8 @@ import type {
   ActivityHighlightsBundle,
   ActivityLedgerChange,
   ActivityFitnessImpact,
+  ActivityFitnessStep,
+  NotificationClaim,
   ActivitySummary,
   FfiExerciseGroup,
   RouteGroup,
@@ -83,6 +85,10 @@ export interface ActivityDetailBundle {
   powerZoneSeconds: number;
   /** This activity's contribution against a rest day, when it has training load. */
   fitnessImpact?: ActivityFitnessImpact | undefined;
+  /** The eFTP step this ride caused, the figures the push states. */
+  fitnessStep?: ActivityFitnessStep | undefined;
+  /** What the notification this activity produced claimed; absent when none reached the tray. */
+  notificationClaim?: NotificationClaim | undefined;
   /** The speed, times and cadence stored with the activity, read without its streams */
   summary: ActivitySummary;
   /** Section changes whose ledger rows name this activity, newest first */
@@ -195,6 +201,8 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       hrZoneSeconds: result.hrZoneSeconds,
       powerZoneSeconds: result.powerZoneSeconds,
       fitnessImpact: result.fitnessImpact,
+      fitnessStep: result.fitnessStep,
+      notificationClaim: result.notificationClaim,
       summary: result.summary,
       ledgerChanges: result.ledgerChanges,
       intervalsId: result.intervalsId ?? null,

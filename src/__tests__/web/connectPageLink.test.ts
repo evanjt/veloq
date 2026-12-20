@@ -1947,7 +1947,7 @@ describe('connectPageLink', () => {
         'settings.get',
         'settings.profile',
         'settings.preferences',
-        'status.backgroundJobs',
+        'status.jobsList',
         'status.cache',
         'status.backup',
         'status.linkedDevices',

@@ -27,6 +27,7 @@ import type {
 } from '../types';
 import type { WellnessSourceKind } from '@/features/wellness';
 import { generateInsights, recordConsolidation } from './generateInsights';
+import { categoryHidden } from './rules';
 import type { ConsolidationDrop } from './generateInsights';
 import { insightPairKeys, sectionPairKey } from './sectionIdentity';
 import { INSIGHTS_CONFIG } from './config';
@@ -379,13 +380,15 @@ export function computeInsightsWithEnv(
     const strengthSeries = ffiData.hasStrengthData ? ffiData.strengthSeries : undefined;
 
     // The athlete hides categories on the Insights tab. The layout hides and the
-    // engine ranks, so a hidden category's cards are dropped here, before
-    // consolidation, and the order the layout lists them in is not used.
+    // engine ranks; the generator gates a hidden category's candidates before
+    // scoring and the surface cap, so they take no slot. The order the layout
+    // lists them in is not used.
     const hiddenCategories = new Set(
-      ffiData.blocks.filter((block) => !block.shown).map((block) => block.id)
+      ffiData.blocks.filter(categoryHidden).map((block) => block.id)
     );
     const shownInsights = generateInsights(
       {
+        hiddenCategories,
         currentPeriod: toPeriod(ffiData.currentWeek),
         previousPeriod: toPeriod(ffiData.previousWeek),
         ftpTrend: ffiData.ftpTrend ?? null,
@@ -423,7 +426,7 @@ export function computeInsightsWithEnv(
       },
       t,
       env.strength.cards
-    ).filter((insight) => !hiddenCategories.has(insight.category));
+    );
     const coreInsights = withoutRepeatedReading(shownInsights, t);
 
     // A consolidation that throws leaves the list as the generators made it.

@@ -26,6 +26,7 @@ import type { ChartData } from '../../../web/connect/chart';
 import type { FfiActivityRecord, Methods } from '../../../web/connect/schema';
 import { createWithKit as create, withKit, textContent } from '../__shared__/connectKit';
 import { installHashWindow } from '../__shared__/connectHashWindow';
+import { dayTextOf } from '../../../web/connect/format';
 import { LoadDots, Tiles, WellnessPanel } from '../../../web/connect/pages/FitnessPane';
 import { RoutesMap } from '../../../web/connect/map/RoutesMap';
 import { RoutesPage } from '../../../web/connect/pages/RoutesPage';
@@ -266,6 +267,12 @@ const day = (date: string, ctl: number | null, atl: number | null) => ({
   bodySource: null,
   hrvMethod: null,
   loadComputed: false,
+  steps: null,
+  stepsSource: null,
+  vo2max: null,
+  vo2maxSource: null,
+  bodyFat: null,
+  garmin: null,
 });
 
 const PERCENT_WELLNESS: Wellness = {
@@ -1815,6 +1822,13 @@ describe('connectPageFitnessForm', () => {
         [10, 30],
         [30, 1000],
       ]);
+    });
+
+    it('labels each day through the page day writer, never as an ISO date', () => {
+      const props = chartOf(<WellnessPanel data={PERCENT_WELLNESS} at={null} onAt={() => {}} />);
+
+      expect(props.categories).toEqual(PERCENT_WELLNESS.days.map((d) => dayTextOf(d.date)));
+      expect(props.categories[0]).not.toMatch(/^\d{4}-\d{2}-\d{2}$/);
     });
 
     vaultIt('names the form line plainly when the athlete reads absolute form', () => {

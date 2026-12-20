@@ -33,8 +33,7 @@ use super::PersistentEngine;
 use crate::persistence::WorkerPoll;
 use crate::persistence::sections::content_id_for;
 
-#[path = "../../../../tracematch/examples/common/geolife.rs"]
-mod geolife;
+use crate::persistence::sections::pass_timing_measure::geolife;
 
 const RULES: [&str; 4] = ["today", "dated", "elder", "final"];
 const WEEK: i64 = 7 * 86_400;
@@ -224,7 +223,7 @@ impl Labels {
             .filter(|s| !s.is_user_defined)
             .map(|s| s.id.clone())
             .zip(
-                self.from_final(engine, &sections)
+                self.final_labels(engine, &sections)
                     .into_iter()
                     .zip(&sections)
                     .filter(|(_, s)| !s.is_user_defined)
@@ -247,7 +246,7 @@ impl Labels {
 
     /// The id and the number each section of `sections` takes when both are
     /// read from this catalogue alone.
-    fn from_final(
+    fn final_labels(
         &self,
         engine: &PersistentEngine,
         sections: &[crate::sections::Section],
@@ -281,7 +280,7 @@ impl Labels {
                 .map(Result::unwrap)
                 .collect()
         };
-        let from_final = self.from_final(engine, &sections);
+        let final_labels = self.final_labels(engine, &sections);
         sections
             .into_iter()
             .enumerate()
@@ -295,7 +294,7 @@ impl Labels {
                         (s.id.clone(), today.get(&s.id).copied().unwrap_or(0)),
                         (s.id.clone(), self.dated.get(&s.id).copied().unwrap_or(0)),
                         (elder.clone(), self.dated.get(&elder).copied().unwrap_or(0)),
-                        from_final[i].clone(),
+                        final_labels[i].clone(),
                     ],
                     line: s.polyline,
                     members,

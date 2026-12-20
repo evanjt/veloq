@@ -345,6 +345,74 @@ fn a_new_session_read_in_the_foreground_is_announced() {
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_new_session_read_in_a_background_pull_is_announced() {
+    let server = MockServer::start();
+    let _library = library_after_pull(serial_global_state(), FfiPullTrigger::Background, &server);
+
+    assert_eq!(rides_announced_after_reading("morning", 3_600).len(), 1);
+}
+
+/// Scenario: the system wakes the app in the background and it pulls a
+/// library with Garmin connected.
+///
+/// Expected behaviour: Garmin is asked for the last two days once, and for no
+/// wellness, no older window and no history.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_background_pull_asks_garmin_for_two_days_and_nothing_else() {
+    let _library = Library::with(serial_global_state(), &[FfiSourceKind::Garmin]);
+    let server = MockServer::start();
+    let today = chrono::Local::now().date_naive();
+    let yesterday = today - chrono::Duration::days(1);
+    server.mock(|when, then| {
+        when.method(POST);
+        then.status(200).body(token_for_a_day());
+    });
+    let two_days = server.mock(|when, then| {
+        when.method(GET)
+            .path("/activitylist-service/activities/search/activities")
+            .query_param("startDate", yesterday.format("%Y-%m-%d").to_string())
+            .query_param("endDate", today.format("%Y-%m-%d").to_string());
+        then.status(200).body("[]");
+    });
+    let anything_else = server.mock(|when, then| {
+        when.method(GET);
+        then.status(200).body("[]");
+    });
+    GARMIN_KEY.hold(GarminClient::with_governor(
+        server.base_url(),
+        "invented-key",
+        Arc::new(
+            Governor::new(1000, Box::new(NoopPolicy))
+                .with_garmin_gap(Duration::ZERO)
+                .without_backoff_waits(),
+        ),
+    ));
+
+    let pulled = pull_all(engine_install(), FfiPullTrigger::Background).unwrap();
+    wait_for_garmin();
+
+    assert_eq!(pulled.started, [FfiSourceKind::Garmin]);
+    two_days.assert_calls(1);
+    anything_else.assert_calls(0);
+}
+
+/// A Garmin token that expires a day from now.
+fn token_for_a_day() -> String {
+    use base64::Engine;
+    let b64 = |v: serde_json::Value| {
+        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(v.to_string())
+    };
+    let exp = (chrono::Utc::now() + chrono::Duration::hours(24)).timestamp();
+    format!(
+        "{}.{}.sig",
+        b64(serde_json::json!({"alg": "RS256"})),
+        b64(serde_json::json!({"exp": exp}))
+    )
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_session_read_on_a_refresh_is_not_announced() {
     let server = MockServer::start();
     let _library = library_after_pull(serial_global_state(), FfiPullTrigger::Refresh, &server);

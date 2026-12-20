@@ -7,6 +7,7 @@
  * - Missing startIndex < endIndex validation
  */
 
+import { reconcilePushRegistrationAfterRestore } from '@/features/settings/lib/notifications/reconcilePushRegistration';
 import {
   RecoveryKeyNotSavedError,
   SEAL_WITHHELD,
@@ -200,6 +201,9 @@ jest.mock('@/features/settings/stores/DebugStore', () => ({
 jest.mock('@/features/settings/stores/NotificationPreferencesStore', () => ({
   initialiseNotificationPreferences: jest.fn().mockResolvedValue(undefined),
 }));
+jest.mock('@/features/settings/lib/notifications/reconcilePushRegistration', () => ({
+  reconcilePushRegistrationAfterRestore: jest.fn().mockResolvedValue(undefined),
+}));
 jest.mock('@/features/settings/stores/NotificationPromptStore', () => ({
   initialiseNotificationPrompt: jest.fn().mockResolvedValue(undefined),
   useNotificationPrompt: { getState: () => ({ reset: jest.fn() }) },
@@ -377,6 +381,11 @@ describe('record backup import', () => {
   it('adopts the restored detection switch after restoring a record zip', async () => {
     await restoreRecordBackup('content://picked/backup.zip');
     expect(adoptStoredDetectionSwitch).toHaveBeenCalledTimes(1);
+  });
+
+  it('reconciles the push registration with the restored notification switch', async () => {
+    await restoreRecordBackup('content://picked/backup.zip');
+    expect(reconcilePushRegistrationAfterRestore).toHaveBeenCalledTimes(1);
   });
 
   it('mirrors restored preferences for the next signed-out launch', async () => {

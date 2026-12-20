@@ -26,14 +26,49 @@ struct VeloqCredentials {
     VeloqKeychain.string(for: "garmin_personal_key")
   }
 
-  /// Nil when there is no athlete or no secret, which reads the same as a
-  /// keychain that would not answer: there is nothing to sync as.
+  /// What the keychain says about the sign-in.
+  enum Reading {
+    case signedIn(VeloqCredentials)
+    /// No athlete id is stored, or no secret beside it: the app signed out.
+    case signedOut
+    /// The keychain refused to answer, as it does before the first unlock
+    /// after boot. Nothing is known about the sign-in.
+    case unreadable
+  }
+
+  /// The sign-in the keychain holds, told apart from a keychain that would not
+  /// answer. Only a definite "not found" for the athlete id is signed out; any
+  /// other status leaves the sign-in unknown.
+  static func reading() -> Reading {
+    reading(
+      athleteId: VeloqKeychain.lookup("intervals_athlete_id"),
+      accessToken: VeloqKeychain.lookup("intervals_access_token"),
+      apiKey: VeloqKeychain.lookup("intervals_api_key"))
+  }
+
+  static func reading(
+    athleteId: VeloqKeychain.Lookup,
+    accessToken: VeloqKeychain.Lookup,
+    apiKey: VeloqKeychain.Lookup
+  ) -> Reading {
+    switch athleteId {
+    case .unreadable: return .unreadable
+    case .notFound: return .signedOut
+    case .found(let athlete):
+      if case .unreadable = accessToken { return .unreadable }
+      if case .unreadable = apiKey { return .unreadable }
+      let token = accessToken.value
+      let key = apiKey.value
+      if token == nil && key == nil { return .signedOut }
+      return .signedIn(VeloqCredentials(accessToken: token, apiKey: key, athleteId: athlete))
+    }
+  }
+
+  /// Nil when there is no athlete or no secret, or when the keychain would
+  /// not answer: there is nothing to sync as.
   static func read() -> VeloqCredentials? {
-    guard let athleteId = VeloqKeychain.string(for: "intervals_athlete_id") else { return nil }
-    let accessToken = VeloqKeychain.string(for: "intervals_access_token")
-    let apiKey = VeloqKeychain.string(for: "intervals_api_key")
-    if accessToken == nil && apiKey == nil { return nil }
-    return VeloqCredentials(accessToken: accessToken, apiKey: apiKey, athleteId: athleteId)
+    if case .signedIn(let credentials) = reading() { return credentials }
+    return nil
   }
 }
 
@@ -54,8 +89,26 @@ enum VeloqKeychain {
 
   private static let services = ["app:no-auth", "app:auth", "app"]
 
+  /// One key's answer: a value, a definite absence, or a keychain that
+  /// would not answer (`errSecInteractionNotAllowed` before first unlock).
+  enum Lookup: Equatable {
+    case found(String)
+    case notFound
+    case unreadable
+
+    var value: String? {
+      if case .found(let value) = self { return value }
+      return nil
+    }
+  }
+
   static func string(for key: String) -> String? {
+    lookup(key).value
+  }
+
+  static func lookup(_ key: String) -> Lookup {
     let encoded = Data(key.utf8)
+    var unreadable = false
     for service in services {
       let query: [String: Any] = [
         kSecClass as String: kSecClassGenericPassword,
@@ -67,13 +120,16 @@ enum VeloqKeychain {
         kSecReturnData as String: kCFBooleanTrue as Any,
       ]
       var item: CFTypeRef?
-      guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
-        let data = item as? Data,
-        let value = String(data: data, encoding: .utf8)
+      let status = SecItemCopyMatching(query as CFDictionary, &item)
+      if status != errSecSuccess {
+        if status != errSecItemNotFound { unreadable = true }
+        continue
+      }
+      guard let data = item as? Data, let value = String(data: data, encoding: .utf8)
       else { continue }
       let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-      if !trimmed.isEmpty { return trimmed }
+      if !trimmed.isEmpty { return .found(trimmed) }
     }
-    return nil
+    return unreadable ? .unreadable : .notFound
   }
 }

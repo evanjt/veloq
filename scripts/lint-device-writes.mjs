@@ -44,7 +44,7 @@ const TYPESCRIPT = [
   /\bPaths\.(?:document|cache)\b/g,
   /\bsetItemAsync\(/g,
   /\bAsyncStorage\.(?:setItem|multiSet|mergeItem)\(/g,
-  /\bsetSetting(?:\?\.)?\(/g,
+  /\bsetSetting(?:ThroughEngine)?(?:\?\.)?\(/g,
   /\bwriteSettings?Now\(/g,
   /\b(?:scheduleNotificationAsync|presentNotificationAsync|setNotificationChannelAsync)\(/g,
   /\bregisterTaskAsync\(/g,

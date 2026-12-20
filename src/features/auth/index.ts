@@ -35,6 +35,7 @@ export {
   LanguagePicker,
   OAuthLoginForm,
   ApiKeyLoginForm,
-  GarminLoginForm,
+  GarminKeySheet,
+  GarminSetupHost,
   SessionExpiredNotice,
 } from './components';

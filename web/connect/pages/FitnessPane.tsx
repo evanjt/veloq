@@ -216,7 +216,7 @@ export function WellnessPanel({
               },
             }
           : {})}
-        labels={days}
+        labels={days.map(dayTextOf)}
         lines={[
           { className: 'line-a', values: data.days.map((day) => day.ctl) },
           { className: 'line-b', values: data.days.map((day) => day.atl) },

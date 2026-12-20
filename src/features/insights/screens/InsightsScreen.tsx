@@ -33,6 +33,10 @@ import {
   routesBannerOf,
   sectionCountsOf,
   sectionFiltersFor,
+  routeFiltersFor,
+  NO_NARROWING,
+  narrowingSortAfterWithin,
+  type Narrowing,
   sectionSortFor,
   type SectionHideFlags,
   useRouteSettings,
@@ -40,6 +44,7 @@ import {
 } from '@/features/routes';
 import { useTheme } from '@/shared/app';
 import { useSetOwnParams } from '@/shared/app/useSetOwnParams';
+import { recentRecordWindow } from '../lib/insightsParamsFor';
 import { useUserLocation } from '@/shared/app/useUserLocation';
 import { strengthPeriodOf, useStrengthTabState } from '@/features/strength';
 import type { StrengthPeriod } from '@/types';
@@ -74,10 +79,18 @@ function InsightsScreenContent() {
   const wellnessKind = wellnessSourceKind(useWellnessSource());
   const intervalsServed = useLibraryOrigin().intervals;
   const { isDark } = useTheme();
-  const { tab, insightId, period } = useLocalSearchParams<{
+  const {
+    tab,
+    insightId,
+    period,
+    sectionSport: linkedSport,
+    recentRecords,
+  } = useLocalSearchParams<{
     tab?: string;
     insightId?: string;
     period?: string;
+    sectionSport?: string;
+    recentRecords?: string;
   }>();
   const setParams = useSetOwnParams();
   const {
@@ -109,7 +122,7 @@ function InsightsScreenContent() {
   }, [layoutBlocks, t, retry]);
   const strengthTab = useStrengthTabState();
   const hasStrength = strengthTab !== 'hidden';
-  const { location: userLocation, requestPermission } = useUserLocation();
+  const { location: userLocation, locationAt, requestPermission } = useUserLocation();
   const routeSortTouchedRef = useRef(false);
   const sectionSortTouchedRef = useRef(false);
   const [routeSort, setRouteSort] = useState<RoutesSortOption>(
@@ -128,18 +141,24 @@ function InsightsScreenContent() {
   const [sectionSport, setSectionSport] = useState<string | undefined>(undefined);
   const [sectionHidden, setSectionHidden] = useState<SectionHideFlags>(DEFAULT_SECTION_HIDE_FLAGS);
   const wellnessLinksShown = useWellnessLinksShown();
+  const recentWindow = useMemo(() => recentRecordWindow(), []);
+  const [routeNarrowing, setRouteNarrowing] = useState<Narrowing>(NO_NARROWING);
+  const [sectionNarrowing, setSectionNarrowing] = useState<Narrowing>(NO_NARROWING);
   const sectionFilters = useMemo(
-    () => sectionFiltersFor(sectionHidden, wellnessLinksShown),
-    [sectionHidden, wellnessLinksShown]
+    () => sectionFiltersFor(sectionHidden, wellnessLinksShown, recentWindow, sectionNarrowing),
+    [sectionHidden, wellnessLinksShown, recentWindow, sectionNarrowing]
   );
+  const routeFilters = useMemo(() => routeFiltersFor(routeNarrowing), [routeNarrowing]);
   const clearRouteFilters = useCallback(() => {
     setRouteSearch('');
     setRouteSport(undefined);
+    setRouteNarrowing(NO_NARROWING);
   }, []);
   const clearSectionFilters = useCallback(() => {
     setSectionSearch('');
     setSectionSport(undefined);
     setSectionHidden(DEFAULT_SECTION_HIDE_FLAGS);
+    setSectionNarrowing(NO_NARROWING);
   }, []);
 
   const routeSettings = useRouteSettings((s) => s.settings);
@@ -162,6 +181,7 @@ function InsightsScreenContent() {
     sectionSort: sectionSortFor(sectionSort),
     sectionSearch,
     sectionFilters,
+    routeFilters,
     groupSportType: routeSport,
     sectionSportType: sectionSport,
     userLocation,
@@ -271,6 +291,20 @@ function InsightsScreenContent() {
     }
   }, [availableTabKeys, setParams, tab]);
 
+  // The count row on Insights opens the Sections list narrowed to its sport and
+  // its recent records, newest first. The params are read once and cleared, so
+  // setting the filter by hand afterwards leaves the order alone.
+  useEffect(() => {
+    if (linkedSport === undefined && recentRecords === undefined) return;
+    if (linkedSport !== undefined) setSectionSport(linkedSport);
+    if (recentRecords === '1') {
+      setSectionHidden((hidden) => ({ ...hidden, recentRecords: true }));
+      sectionSortTouchedRef.current = true;
+      setSectionSort('recent');
+    }
+    setParams({ sectionSport: undefined, recentRecords: undefined });
+  }, [linkedSport, recentRecords, setParams]);
+
   // A link's period goes to the strength tab as a new object each time the
   // param arrives, so a second link naming the same period still applies. It is
   // taken during render so the tab's first read is the linked period, and an
@@ -308,28 +342,97 @@ function InsightsScreenContent() {
     }
   }, [userLocation]);
 
+  // Without a position the engine has nothing to rank by, so a list left on
+  // Nearby falls back to its own default order.
+  useEffect(() => {
+    if (userLocation) return;
+    setRouteSort((sort) => (sort === 'nearby' ? 'activities' : sort));
+    setSectionSort((sort) => (sort === 'nearby' ? 'visits' : sort));
+  }, [userLocation]);
+
+  // The hook answers with the held position while it is fresh and asks for a new
+  // one once it has expired, so Nearby always goes through it.
   const handleRouteSortChange = useCallback(
     async (next: RoutesSortOption) => {
       routeSortTouchedRef.current = true;
-      if (next === 'nearby' && !userLocation) {
+      if (next === 'nearby') {
         const loc = await requestPermission();
         if (!loc) return;
       }
       setRouteSort(next);
     },
-    [requestPermission, userLocation]
+    [requestPermission]
   );
 
   const handleSectionSortChange = useCallback(
     async (next: SectionsSortOption) => {
       sectionSortTouchedRef.current = true;
-      if (next === 'nearby' && !userLocation) {
+      if (next === 'nearby') {
         const loc = await requestPermission();
         if (!loc) return;
       }
       setSectionSort(next);
     },
-    [requestPermission, userLocation]
+    [requestPermission]
+  );
+
+  // Setting Within moves the order to Nearby until the athlete picks another;
+  // any other control leaves the order alone.
+  const narrowRoutes = useCallback(
+    (next: Narrowing) => {
+      if (next.withinKm !== undefined && next.withinKm !== routeNarrowing.withinKm) {
+        routeSortTouchedRef.current = false;
+        setRouteSort((sort) => narrowingSortAfterWithin(sort, false));
+      }
+      setRouteNarrowing(next);
+    },
+    [routeNarrowing.withinKm]
+  );
+  const narrowSections = useCallback(
+    (next: Narrowing) => {
+      if (next.withinKm !== undefined && next.withinKm !== sectionNarrowing.withinKm) {
+        sectionSortTouchedRef.current = false;
+        setSectionSort((sort) => narrowingSortAfterWithin(sort, false));
+      }
+      setSectionNarrowing(next);
+    },
+    [sectionNarrowing.withinKm]
+  );
+  const routeNarrow = useMemo(
+    () => ({
+      value: routeNarrowing,
+      onChange: narrowRoutes,
+      hasPosition: userLocation !== null && userLocation !== undefined,
+      onNeedPosition: (km: number) => {
+        void requestPermission().then((loc) => {
+          if (loc) narrowRoutes({ ...routeNarrowing, withinKm: km });
+        });
+      },
+      bounds: {
+        lengthMinM: routesData?.routeLengthMinM,
+        lengthMaxM: routesData?.routeLengthMaxM,
+        usualTimeMinS: routesData?.routeUsualTimeMinS,
+        usualTimeMaxS: routesData?.routeUsualTimeMaxS,
+      },
+    }),
+    [routeNarrowing, narrowRoutes, userLocation, requestPermission, routesData]
+  );
+  const sectionNarrow = useMemo(
+    () => ({
+      value: sectionNarrowing,
+      onChange: narrowSections,
+      hasPosition: userLocation !== null && userLocation !== undefined,
+      onNeedPosition: (km: number) => {
+        void requestPermission().then((loc) => {
+          if (loc) narrowSections({ ...sectionNarrowing, withinKm: km });
+        });
+      },
+      bounds: {
+        lengthMinM: routesData?.sectionLengthMinM,
+        lengthMaxM: routesData?.sectionLengthMaxM,
+      },
+    }),
+    [sectionNarrowing, narrowSections, userLocation, requestPermission, routesData]
   );
 
   const { oldestSyncedDate, newestSyncedDate } = useMemo(() => {
@@ -409,6 +512,7 @@ function InsightsScreenContent() {
         hrvWithheldSince={hrvWithheldSince}
         form={form}
         recentPrCounts={recentPrCounts}
+        recentRecordDays={recentWindow.days}
         initialInsightId={insightId}
         onInsightOpened={handleInsightOpened}
         onRefresh={requestRefresh}
@@ -425,6 +529,7 @@ function InsightsScreenContent() {
       hrvWithheldSince,
       form,
       recentPrCounts,
+      recentWindow,
       insightId,
       handleInsightOpened,
       requestRefresh,
@@ -449,6 +554,7 @@ function InsightsScreenContent() {
           totalGroupCount={routeGroupCount}
           shownGroupCount={routesData?.filteredGroupCount ?? routeGroupCount}
           sortOption={routeSort}
+          positionAt={userLocation ? locationAt : null}
           onSortChange={handleRouteSortChange}
           searchQuery={routeSearch}
           onSearchChange={setRouteSearch}
@@ -456,6 +562,7 @@ function InsightsScreenContent() {
           sportType={routeSport}
           onSportChange={setRouteSport}
           onClearFilters={clearRouteFilters}
+          narrow={routeNarrow}
           isLoading={!routesData}
           loadError={routesLoadError}
           onRetry={retryRoutesRead}
@@ -475,10 +582,13 @@ function InsightsScreenContent() {
       hasMoreGroups,
       routeGroupCount,
       routeSort,
+      userLocation,
+      locationAt,
       routeSearch,
       routeSport,
       handleRouteSortChange,
       clearRouteFilters,
+      routeNarrow,
     ]
   );
 
@@ -494,6 +604,7 @@ function InsightsScreenContent() {
           totalSectionCount={totalSections}
           shownSectionCount={shownSections}
           sortOption={sectionSort}
+          positionAt={userLocation ? locationAt : null}
           onSortChange={handleSectionSortChange}
           searchQuery={sectionSearch}
           onSearchChange={setSectionSearch}
@@ -503,6 +614,8 @@ function InsightsScreenContent() {
           hiddenFilters={sectionHidden}
           onHiddenFiltersChange={setSectionHidden}
           onClearFilters={clearSectionFilters}
+          narrow={sectionNarrow}
+          recentRecordDays={recentWindow.days}
           unacceptedAutoCount={routesData?.unacceptedAutoCount ?? 0}
           acceptedAutoCount={routesData?.acceptedAutoCount ?? 0}
           customSectionCount={customSectionCount}
@@ -526,12 +639,16 @@ function InsightsScreenContent() {
       totalSections,
       shownSections,
       sectionSort,
+      userLocation,
+      locationAt,
       sectionSearch,
       sectionHidden,
       sectionSport,
+      recentWindow,
       customSectionCount,
       handleSectionSortChange,
       clearSectionFilters,
+      sectionNarrow,
       routesLoadError,
       retryRoutesRead,
       requestRefresh,

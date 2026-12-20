@@ -148,6 +148,32 @@ pub struct CreateSectionParams {
     pub end_index: Option<u32>,
 }
 
+/// Vertical below this reads as noise on a slice, not as terrain.
+const MIN_SHOWN_ELEVATION_M: f64 = 10.0;
+
+/// The vertical a section row prints, and whether it is the loss: the loss for
+/// a descent and the gain for a climb (each falling back to the other side),
+/// otherwise the larger side. The floor applies to the chosen side, so a flat
+/// line has no figure rather than its other side's. The climb bound and the
+/// row read this one choice.
+pub fn shown_elevation(
+    gain: Option<f64>,
+    loss: Option<f64>,
+    klass: Option<&str>,
+) -> Option<(f64, bool)> {
+    let side = |metres: Option<f64>| metres.filter(|m| m.is_finite() && *m > 0.0);
+    let (gain, loss) = (side(gain), side(loss));
+    let gain = gain.map(|metres| (metres, false));
+    let loss = loss.map(|metres| (metres, true));
+    let chosen = match (klass, gain, loss) {
+        (Some("descent"), gain, loss) => loss.or(gain),
+        (Some("climb"), gain, loss) => gain.or(loss),
+        (_, Some(gain), Some(loss)) => Some(if loss.0 > gain.0 { loss } else { gain }),
+        (_, gain, loss) => gain.or(loss),
+    };
+    chosen.filter(|(metres, _)| *metres >= MIN_SHOWN_ELEVATION_M)
+}
+
 /// Lightweight section summary without polyline data.
 /// Unified type used by both the persistence layer and sections CRUD.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, uniffi::Record)]

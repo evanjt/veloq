@@ -9,7 +9,12 @@ import type { FfiLayoutBlock } from 'veloqrs';
 
 import { routeHeroShown, routeHiddenCount, routeLinkRows } from '@/features/routes/lib/routeLayout';
 
-const block = (id: string, shown = true, anchor = false): FfiLayoutBlock => ({ id, shown, anchor });
+const block = (id: string, shown = true, anchor = false): FfiLayoutBlock => ({
+  id,
+  shown,
+  anchor,
+  sportFamilies: [],
+});
 
 describe('route layout', () => {
   it('draws every block, rows after the chart, when there is no read', () => {

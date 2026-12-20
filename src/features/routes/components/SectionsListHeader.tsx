@@ -4,7 +4,7 @@ import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
-import { Button, IconButton, InlineNotice, Txt, type SelectOption } from '@/shared/ui';
+import { IconButton, InlineNotice, Txt, type SelectOption } from '@/shared/ui';
 import { MenuPopup } from '@/shared/ui/ContextMenu';
 import type { NoticeTone } from '@/shared/ui/noticePalette';
 import { spacing } from '@/theme';
@@ -19,6 +19,7 @@ import type { CUTOVER_FAILURE_KEYS } from '@/features/routes/lib/cutoverPhaseKey
 import {
   CatalogueListHeader,
   type CatalogueWorkNotice,
+  type NarrowingControl,
   type SyncedSpan,
 } from './CatalogueListHeader';
 import { SectionsListFiltersBar } from './SectionsListFiltersBar';
@@ -160,6 +161,12 @@ interface SectionsListHeaderProps {
   span?: SyncedSpan | null | undefined;
   workNotice?: CatalogueWorkNotice | null | undefined;
   scrolled?: boolean;
+  /** Puts every kind filter back to its default. */
+  onClearKinds?: (() => void) | undefined;
+  /** The days a record counts as recent over, which the recent record chip names. */
+  recentRecordDays?: number | undefined;
+  /** Nearness, progress, length and last done. */
+  narrow?: NarrowingControl | undefined;
 }
 
 export function SectionsListHeader({
@@ -185,9 +192,11 @@ export function SectionsListHeader({
   span,
   workNotice,
   scrolled = false,
+  onClearKinds,
+  recentRecordDays,
+  narrow,
 }: SectionsListHeaderProps) {
   const { t } = useTranslation();
-  const [filtersOpen, setFiltersOpen] = useState(false);
   const [overflowOpen, setOverflowOpen] = useState(false);
 
   const lines = sectionStatusLines(t, { detectionHold, cutoverFailure, elevationBackfill });
@@ -196,7 +205,8 @@ export function SectionsListHeader({
     customCount > 0 ||
     removedCount > 0 ||
     (unacceptedAutoCount > 0 && acceptedAutoCount > 0) ||
-    wellnessLinksOffered;
+    wellnessLinksOffered ||
+    Boolean(recentRecordDays);
   const filtersSet = changedFromDefault(hiddenFilters);
 
   return (
@@ -219,24 +229,26 @@ export function SectionsListHeader({
       sportType={sportType}
       onSportChange={onSportChange}
       sort={sort}
+      narrow={narrow}
+      sortNote={sort?.value === 'signature' ? t('narrow.relevanceNote') : undefined}
+      kindsSet={offersFilters ? filtersSet : 0}
+      onClearKinds={onClearKinds}
+      filterPanel={
+        offersFilters ? (
+          <SectionsListFiltersBar
+            customCount={customCount}
+            hiddenFilters={hiddenFilters}
+            onFilterPress={onFilterPress}
+            trueDisabledCount={removedCount}
+            unacceptedAutoCount={unacceptedAutoCount}
+            acceptedAutoCount={acceptedAutoCount}
+            wellnessLinksOffered={wellnessLinksOffered}
+            recentRecordDays={recentRecordDays}
+          />
+        ) : undefined
+      }
       trailing={
         <>
-          {offersFilters ? (
-            <Button
-              testID="sections-filters"
-              variant="secondary"
-              size="compact"
-              icon="filter-variant"
-              expanded={filtersOpen}
-              accessibilityLabel={t(filtersOpen ? 'feed.filter.hide' : 'feed.filter.show')}
-              label={
-                filtersSet > 0
-                  ? t('routes.filtersCount', { number: filtersSet })
-                  : t('routes.filters')
-              }
-              onPress={() => setFiltersOpen((open) => !open)}
-            />
-          ) : null}
           {acceptAllResult !== null ? (
             <Txt role="caption" tone="secondary">
               {t('sections.acceptedCount', { count: acceptAllResult })}
@@ -269,17 +281,6 @@ export function SectionsListHeader({
         </>
       }
     >
-      {offersFilters && filtersOpen ? (
-        <SectionsListFiltersBar
-          customCount={customCount}
-          hiddenFilters={hiddenFilters}
-          onFilterPress={onFilterPress}
-          trueDisabledCount={removedCount}
-          unacceptedAutoCount={unacceptedAutoCount}
-          acceptedAutoCount={acceptedAutoCount}
-          wellnessLinksOffered={wellnessLinksOffered}
-        />
-      ) : null}
       <SectionsStatusNotice lines={lines} />
     </CatalogueListHeader>
   );

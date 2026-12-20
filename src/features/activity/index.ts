@@ -49,11 +49,14 @@ export { useRangeActivities } from './hooks/useActivities';
 export { FeedRemoteSearch } from './components/FeedRemoteSearch';
 export { shouldOfferRemoteSearch } from './lib/remoteSearch';
 export { FeedFilterPanel, useFeedFilterChips } from './components/FeedFilterPanel';
+export { FilterSliders } from './components/FilterSliders';
+export type { FilterSliderKind, FilterSliderSpan } from './components/FilterSliders';
 export { useFeedFilterBounds } from './hooks/useFeedFilterBounds';
 export { useLibraryLabels, refreshLibraryLabels } from './hooks/useLibraryLabels';
 export { storableTimeStreams } from '@/shared/demo/activity/streams';
 export {
   clampNumericRange,
+  climbBoundsOf,
   importRunFromParam,
   isFeedFiltered,
   isFeedSearch,

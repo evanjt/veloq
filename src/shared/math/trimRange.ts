@@ -55,3 +55,67 @@ export function stepTrimBound(
   if (target < current) return Math.min(current, Math.max(target, lowest));
   return current;
 }
+
+/**
+ * How a range bar maps a value to one of its steps and back.
+ *
+ * A linear bar spreads the span evenly, which suits dates. A logarithmic bar spreads
+ * ratios evenly, so a library with one very long activity still leaves room to pick a
+ * short range. A logarithm has no zero, so a span that starts at or below zero gives
+ * zero its own first step and spreads the other steps from a floor of a thousandth of
+ * the span's top to that top.
+ */
+
+export type RangeScale = 'linear' | 'log';
+
+/** The span is cut into this many steps. */
+export const RANGE_BAR_STEPS = 1000;
+/** Two handles stay at least this far apart, in dp, so each keeps a touch area of its own. */
+export const RANGE_HANDLE_GAP = 8;
+/** Where a logarithmic span that starts at zero begins, as a fraction of its top. */
+const LOG_FLOOR_FRACTION = 1e-3;
+
+const clampStep = (step: number) => Math.max(0, Math.min(RANGE_BAR_STEPS, step));
+
+/** The bottom of the logarithmic part of the span, and the step it sits on. */
+const logBase = (min: number, max: number) =>
+  min > 0 ? { floor: min, firstStep: 0 } : { floor: max * LOG_FLOOR_FRACTION, firstStep: 1 };
+
+export function rangeValueToStep(
+  value: number,
+  min: number,
+  max: number,
+  scale: RangeScale
+): number {
+  'worklet';
+  if (!(max > min)) return 0;
+  if (value <= min) return 0;
+  if (value >= max) return RANGE_BAR_STEPS;
+  if (scale === 'linear')
+    return clampStep(Math.round(((value - min) / (max - min)) * RANGE_BAR_STEPS));
+  const { floor, firstStep } = logBase(min, max);
+  if (value <= floor) return firstStep;
+  const fraction = Math.log(value / floor) / Math.log(max / floor);
+  return clampStep(Math.round(firstStep + fraction * (RANGE_BAR_STEPS - firstStep)));
+}
+
+export function rangeStepToValue(
+  step: number,
+  min: number,
+  max: number,
+  scale: RangeScale
+): number {
+  'worklet';
+  if (step <= 0) return min;
+  if (step >= RANGE_BAR_STEPS) return max;
+  if (scale === 'linear') return min + (step / RANGE_BAR_STEPS) * (max - min);
+  const { floor, firstStep } = logBase(min, max);
+  const fraction = (step - firstStep) / (RANGE_BAR_STEPS - firstStep);
+  return floor * Math.pow(max / floor, fraction);
+}
+
+/** The fewest steps between two handles on a bar this wide. */
+export function rangeMinGapSteps(trackWidth: number): number {
+  'worklet';
+  return trackWidth > 0 ? Math.ceil((RANGE_BAR_STEPS * RANGE_HANDLE_GAP) / trackWidth) : 1;
+}

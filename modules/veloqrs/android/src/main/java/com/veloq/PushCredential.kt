@@ -24,11 +24,15 @@ data class PushCredential(val method: String, val secret: String, val athleteId:
 
     /**
      * The Garmin Personal key the athlete pasted, or null when none is stored.
-     * It goes to Rust for the push in hand and is never kept anywhere else.
+     * It goes to Rust for the push or check in hand and is never kept anywhere else.
      */
     @JvmStatic
     fun garminKey(context: Context): String? =
       SecureStoreReader.read(context, GARMIN_KEY)?.trim()?.takeIf { it.isNotEmpty() }
+
+    /** Whether a Garmin Personal key is stored, read without decrypting it. */
+    @JvmStatic
+    fun isGarminKeyStored(context: Context): Boolean = SecureStoreReader.isStored(context, GARMIN_KEY)
 
     /**
      * What the store holds: the credential, nothing because the athlete signed

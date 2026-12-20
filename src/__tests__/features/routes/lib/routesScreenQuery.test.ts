@@ -15,6 +15,12 @@ import {
   changedFromDefault,
   hidesBeyondDefault,
   rowProximity,
+  NO_NARROWING,
+  routeFiltersFor,
+  narrowingChips,
+  removeNarrowing,
+  narrowingSortAfterWithin,
+  narrowingBands,
   DEFAULT_SECTION_HIDE_FLAGS,
   type RoutesSortOption,
   type SectionsSortOption,
@@ -63,6 +69,7 @@ describe('routesScreenQuery', () => {
         disabled: true,
         unaccepted: true,
         wellnessLinks: false,
+        recentRecords: false,
       })
     ).toEqual({
       hideCustom: true,
@@ -74,6 +81,7 @@ describe('routesScreenQuery', () => {
       recentRecordMinOutings: 0,
       onlyWellnessLinks: false,
       markWellnessLinks: false,
+      trendFilter: 0,
     });
   });
 
@@ -83,15 +91,18 @@ describe('routesScreenQuery', () => {
     expect(sectionFiltersFor(narrowed, true)).toMatchObject({
       onlyWellnessLinks: true,
       markWellnessLinks: true,
+      trendFilter: 0,
     });
     expect(sectionFiltersFor(DEFAULT_SECTION_HIDE_FLAGS, true)).toMatchObject({
       onlyWellnessLinks: false,
       markWellnessLinks: true,
+      trendFilter: 0,
     });
     // A switch left on from before the card was hidden narrows nothing.
     expect(sectionFiltersFor(narrowed, false)).toMatchObject({
       onlyWellnessLinks: false,
       markWellnessLinks: false,
+      trendFilter: 0,
     });
     expect(sectionFiltersFor(narrowed)).toMatchObject({ onlyWellnessLinks: false });
   });
@@ -99,6 +110,30 @@ describe('routesScreenQuery', () => {
   it('counts the wellness narrowing among the filters the athlete set', () => {
     expect(changedFromDefault({ ...DEFAULT_SECTION_HIDE_FLAGS, wellnessLinks: true })).toBe(1);
     expect(hidesBeyondDefault({ ...DEFAULT_SECTION_HIDE_FLAGS, wellnessLinks: true })).toBe(true);
+  });
+
+  it('sends the insights window and least outings while the recent record filter is on, and zero once cleared', () => {
+    const window = { days: 14, minOutings: 3 };
+    const on = { ...DEFAULT_SECTION_HIDE_FLAGS, recentRecords: true };
+
+    expect(sectionFiltersFor(on, false, window)).toMatchObject({
+      recentRecordDays: 14,
+      recentRecordMinOutings: 3,
+    });
+    expect(sectionFiltersFor(DEFAULT_SECTION_HIDE_FLAGS, false, window)).toMatchObject({
+      recentRecordDays: 0,
+      recentRecordMinOutings: 0,
+    });
+    // No window to send leaves the list unnarrowed rather than sending a zero-day window.
+    expect(sectionFiltersFor(on)).toMatchObject({
+      recentRecordDays: 0,
+      recentRecordMinOutings: 0,
+    });
+  });
+
+  it('counts the recent record filter among the filters the athlete set', () => {
+    expect(changedFromDefault({ ...DEFAULT_SECTION_HIDE_FLAGS, recentRecords: true })).toBe(1);
+    expect(hidesBeyondDefault({ ...DEFAULT_SECTION_HIDE_FLAGS, recentRecords: true })).toBe(true);
   });
 
   it('hides retired sections by default and nothing else', () => {
@@ -112,6 +147,7 @@ describe('routesScreenQuery', () => {
       recentRecordMinOutings: 0,
       onlyWellnessLinks: false,
       markWellnessLinks: false,
+      trendFilter: 0,
     });
   });
 
@@ -148,6 +184,158 @@ describe('routesScreenQuery', () => {
     vaultIt('shows nothing for a distance the engine did not give', () => {
       expect(rowProximity('nearby', Number.NaN)).toBeNull();
       expect(rowProximity('nearby', undefined)).toBeNull();
+    });
+  });
+
+  describe('narrowing', () => {
+    const NEAR_AND_SLOW = {
+      ...NO_NARROWING,
+      withinKm: 10,
+      trend: -1 as const,
+      lengthM: { min: 2000, max: 8000 },
+      lastDoneDays: 30,
+    };
+
+    it('sends every section control as its engine field, together with the kind flags', () => {
+      expect(
+        sectionFiltersFor(DEFAULT_SECTION_HIDE_FLAGS, false, undefined, NEAR_AND_SLOW)
+      ).toMatchObject({
+        hideDisabled: true,
+        trendFilter: -1,
+        maxAwayM: 10_000,
+        minLengthM: 2000,
+        maxLengthM: 8000,
+        maxDaysSinceLast: 30,
+      });
+    });
+
+    it('sends nothing for a control left off, so the query matches the unnarrowed one', () => {
+      const sent = sectionFiltersFor(DEFAULT_SECTION_HIDE_FLAGS, false, undefined, NO_NARROWING);
+      expect(sent).toEqual(sectionFiltersFor(DEFAULT_SECTION_HIDE_FLAGS));
+      expect(Object.keys(sent)).not.toContain('maxAwayM');
+    });
+
+    it('sends every route control as its engine field in one query', () => {
+      expect(
+        routeFiltersFor({
+          ...NO_NARROWING,
+          withinKm: 25,
+          lengthM: { min: 10_000 },
+          usualTimeS: { min: 1800, max: 3600 },
+          months: [12, 1, 2],
+        })
+      ).toEqual({
+        maxAwayM: 25_000,
+        minLengthM: 10_000,
+        minUsualTimeS: 1800,
+        maxUsualTimeS: 3600,
+        months: [12, 1, 2],
+        sportFamilies: [],
+      });
+    });
+
+    it('sends routes no filters while nothing is set', () => {
+      expect(routeFiltersFor(NO_NARROWING)).toEqual({ months: [], sportFamilies: [] });
+    });
+
+    it('lists one chip for each control that is set, and none for the others', () => {
+      expect(narrowingChips(NO_NARROWING, 'sections')).toEqual([]);
+      expect(narrowingChips(NEAR_AND_SLOW, 'sections')).toEqual([
+        'within',
+        'trend',
+        'length',
+        'lastDone',
+      ]);
+      // A control the list does not offer never draws a chip, even if state holds it.
+      expect(narrowingChips(NEAR_AND_SLOW, 'routes')).toEqual(['within', 'length']);
+    });
+
+    it('removes only the chip named, leaving every other control set', () => {
+      const without = removeNarrowing(NEAR_AND_SLOW, 'trend');
+      expect(without.trend).toBe(0);
+      expect(without.withinKm).toBe(10);
+      expect(without.lengthM).toEqual({ min: 2000, max: 8000 });
+      expect(without.lastDoneDays).toBe(30);
+      expect(removeNarrowing(NEAR_AND_SLOW, 'length').lengthM).toEqual({});
+      expect(removeNarrowing({ ...NO_NARROWING, months: [3, 4] }, 'months').months).toEqual([]);
+    });
+
+    it('moves the order to Nearby when Within is set, until the athlete picks another', () => {
+      expect(narrowingSortAfterWithin('visits', false)).toBe('nearby');
+      expect(narrowingSortAfterWithin('visits', true)).toBe('visits');
+      expect(narrowingSortAfterWithin('nearby', false)).toBe('nearby');
+    });
+
+    it('sends the climb and the average grade of sections as their engine fields', () => {
+      const sent = sectionFiltersFor(DEFAULT_SECTION_HIDE_FLAGS, false, undefined, {
+        ...NO_NARROWING,
+        climbM: { min: 50, max: 200 },
+        gradePercent: { min: -8, max: -3 },
+      });
+      expect(sent).toMatchObject({
+        minClimbM: 50,
+        maxClimbM: 200,
+        minGradePercent: -8,
+        maxGradePercent: -3,
+      });
+      expect(Object.keys(sectionFiltersFor(DEFAULT_SECTION_HIDE_FLAGS))).not.toContain(
+        'minGradePercent'
+      );
+    });
+
+    it('sends the climb and the climb per kilometre of routes as their engine fields', () => {
+      expect(
+        routeFiltersFor({
+          ...NO_NARROWING,
+          climbM: { max: 100 },
+          climbPerKm: { min: 20, max: 40 },
+        })
+      ).toEqual({
+        maxClimbM: 100,
+        minClimbPerKm: 20,
+        maxClimbPerKm: 40,
+        months: [],
+        sportFamilies: [],
+      });
+    });
+
+    it('draws one Climb chip, for whichever measure of it the list offers', () => {
+      expect(narrowingChips({ ...NO_NARROWING, gradePercent: { min: 5 } }, 'sections')).toEqual([
+        'climb',
+      ]);
+      expect(narrowingChips({ ...NO_NARROWING, climbPerKm: { min: 5 } }, 'routes')).toEqual([
+        'climb',
+      ]);
+      // A measure the list does not offer never draws a chip.
+      expect(narrowingChips({ ...NO_NARROWING, gradePercent: { min: 5 } }, 'routes')).toEqual([]);
+      expect(narrowingChips({ ...NO_NARROWING, climbPerKm: { min: 5 } }, 'sections')).toEqual([]);
+    });
+
+    it('clears every measure of the Climb chip and nothing else', () => {
+      const set = {
+        ...NO_NARROWING,
+        withinKm: 5,
+        climbM: { min: 10 },
+        gradePercent: { max: 2 },
+        climbPerKm: { min: 3 },
+      };
+      const cleared = removeNarrowing(set, 'climb');
+      expect(cleared).toMatchObject({ withinKm: 5, climbM: {}, gradePercent: {}, climbPerKm: {} });
+    });
+
+    it('offers contiguous round bands over the library bounds, open at both ends', () => {
+      expect(narrowingBands(1200, 9800)).toEqual([
+        { max: 2000 },
+        { min: 2000, max: 4000 },
+        { min: 4000, max: 6000 },
+        { min: 6000, max: 8000 },
+        { min: 8000 },
+      ]);
+    });
+
+    it('offers no bands when the bounds are missing or equal', () => {
+      expect(narrowingBands(undefined, 5000)).toEqual([]);
+      expect(narrowingBands(4000, 4000)).toEqual([]);
     });
   });
 });

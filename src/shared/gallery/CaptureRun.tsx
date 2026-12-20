@@ -13,6 +13,7 @@ import { annotationsFor, type Annotation } from './annotations';
 import {
   annotatedFileName,
   captureMatrix,
+  selectEntries,
   isAnnotatedCell,
   type CaptureCell,
 } from './captureMatrix';
@@ -43,6 +44,9 @@ interface Manifest {
 
 const FRAMES_AFTER_LAYOUT = 2;
 
+/** The longest a cell waits for its layout before it is snapshotted as it stands. */
+const LAYOUT_WAIT_MS = 1500;
+
 function nextFrame(): Promise<void> {
   return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
@@ -68,7 +72,14 @@ function runName(): string {
  * under the document directory beside a manifest that gains a record per cell
  * and is marked done last.
  */
-export function CaptureRun({ annotate = false }: { annotate?: boolean }) {
+export function CaptureRun({
+  annotate = false,
+  entries,
+}: {
+  annotate?: boolean;
+  /** The entry ids to draw, comma-separated; every entry when absent. */
+  entries?: string | undefined;
+}) {
   const theme = useTheme();
   const stageRef = useRef<React.ComponentRef<typeof View>>(null);
   const [cell, setCell] = useState<CaptureCell | null>(null);
@@ -90,7 +101,7 @@ export function CaptureRun({ annotate = false }: { annotate?: boolean }) {
         FileSystem.writeAsStringAsync(`${dir}manifest.json`, JSON.stringify(manifest));
       await writeManifest();
 
-      const cells = captureMatrix(GALLERY_ENTRIES);
+      const cells = captureMatrix(selectEntries(GALLERY_ENTRIES, entries?.split(',')));
       for (const [n, c] of cells.entries()) {
         if (cancelled) break;
         const record: ManifestRecord = {
@@ -105,8 +116,13 @@ export function CaptureRun({ annotate = false }: { annotate?: boolean }) {
         try {
           useThemePreferenceStore.getState().setPreference(c.theme);
           await changeLanguage(c.locale as SupportedLocale);
+          // A cell drawn at the size of the one before it fires no layout, so the wait is bounded.
           await new Promise<void>((resolve) => {
-            cellReady.current = resolve;
+            const timer = setTimeout(resolve, LAYOUT_WAIT_MS);
+            cellReady.current = () => {
+              clearTimeout(timer);
+              resolve();
+            };
             setCell(c);
           });
           await settle();
@@ -155,7 +171,7 @@ export function CaptureRun({ annotate = false }: { annotate?: boolean }) {
     return () => {
       cancelled = true;
     };
-  }, [annotate]);
+  }, [annotate, entries]);
 
   const found = cell ? findVariant(cell.id, cell.variant) : undefined;
 

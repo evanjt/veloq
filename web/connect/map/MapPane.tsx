@@ -473,8 +473,16 @@ function LoadedMapPane(props: MapPaneProps) {
       container: element,
       style: pageStyle(base, terrain),
       ...(terrain && { pitch: TERRAIN_PITCH }),
-      center: camera.center ?? [0, 0],
-      zoom: camera.zoom ?? 1,
+      // A camera that names its box starts on it, so the world is never drawn first.
+      ...(camera.bounds
+        ? {
+            bounds: toBounds(camera.bounds),
+            fitBoundsOptions: {
+              padding: camera.padding ?? FIT_PADDING_PX,
+              maxZoom: MAX_FRAME_ZOOM,
+            },
+          }
+        : { center: camera.center ?? [0, 0], zoom: camera.zoom ?? 1 }),
       attributionControl: false,
       fadeDuration: 0,
     };
@@ -542,7 +550,9 @@ function LoadedMapPane(props: MapPaneProps) {
       // The first paint is placed rather than eased into from the world view.
       if (latest.current.camera.bounds) fit(false);
     }
-    map.once('load', show);
+    // The page's layers and the frame wait for the style, not for every tile: a source or tile
+    // that never answers holds back `load`, and the track has already arrived.
+    map.once('style.load', show);
 
     let hovered: string | null = null;
     const move = (event: maplibregl.PointerEvent) => {

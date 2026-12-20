@@ -161,6 +161,35 @@ describe('CalendarDayLine', () => {
   });
 
   describe('useCalendarDayPanel', () => {
+    it('prints steps and Garmin figures with their labels and units', async () => {
+      mockGetWellnessDays.mockReturnValue({
+        days: [
+          {
+            date: '2026-06-01',
+            steps: 9000,
+            vo2max: 52.4,
+            garmin: { stress: 31, bodyBattery: 80, respiration: 14.5, pulseOx: 96 },
+            sportLoad: [],
+          },
+        ],
+        coverage: RangeCoverage.Loaded,
+        form: [],
+        formZone: [],
+        formText: [],
+        tsbText: [],
+        fitnessText: [],
+        fatigueText: [],
+        formAsPercent: false,
+        formZoneEdges: [-30, -10, 5, 25],
+      });
+      await show('2026-06-01');
+
+      expect(await screen.findByText(/Steps 9000/)).toBeTruthy();
+      expect(line()).toBe(
+        '2026-06-01 | Steps 9000 | VO2max 52.4 | Body Battery 80 | Garmin stress 31 | Respiration 14.5 | Pulse ox 96'
+      );
+    });
+
     it('names the load figures and the logged values of the selected day, absent where unread', async () => {
       await show('2026-06-01');
 
@@ -270,6 +299,30 @@ describe('CalendarDayLine', () => {
         form: null,
         logged: [],
       });
+    });
+
+    it("lists steps, VO2max, body fat and Garmin's own figures after the logged values", () => {
+      const readout = calendarDayReadout(
+        day({
+          weight: 70,
+          steps: 9000,
+          vo2max: 52.4,
+          bodyFat: 14.2,
+          stress: 3,
+          garmin: { stress: 31, bodyBattery: 80, respiration: 14.5, pulseOx: 96 },
+        })
+      );
+
+      expect(readout?.logged).toEqual([
+        { metric: 'weight', value: 70 },
+        { metric: 'steps', value: 9000 },
+        { metric: 'vo2max', value: 52.4 },
+        { metric: 'bodyFat', value: 14.2 },
+        { metric: 'bodyBattery', value: 80 },
+        { metric: 'garminStress', value: 31 },
+        { metric: 'respiration', value: 14.5 },
+        { metric: 'pulseOx', value: 96 },
+      ]);
     });
 
     vaultIt('answers null for a day with no stored row', () => {

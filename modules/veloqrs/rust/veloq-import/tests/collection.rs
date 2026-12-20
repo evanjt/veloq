@@ -217,20 +217,17 @@ fn a_route_or_course_without_timed_points_is_refused_as_no_recording() {
 
     let refused = veloq_import::read_text_ride(route)
         .expect("a GPX is a text ride")
-        .err()
-        .expect("a route has no recording");
+        .expect_err("a route has no recording");
     assert_eq!(refused, TextFault::NoRecording { format: "gpx" });
 
     let refused = veloq_import::read_text_ride(course)
         .expect("a TCX is a text ride")
-        .err()
-        .expect("a course has no recording");
+        .expect_err("a course has no recording");
     assert_eq!(refused, TextFault::NoRecording { format: "tcx" });
 
     let empty = veloq_import::read_text_ride(b"<gpx/>")
         .expect("a GPX root is a text ride")
-        .err()
-        .expect("a document with no points has no recording");
+        .expect_err("a document with no points has no recording");
     assert!(
         matches!(&empty, TextFault::Failed(reason) if reason == "the gpx file did not decode: the GPX holds no track points"),
         "{empty:?}"

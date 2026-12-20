@@ -187,6 +187,36 @@ fn test_page_trends_match_insights_ranker_and_omit_ineligible_sections() {
 }
 
 #[test]
+fn a_section_with_no_sport_chosen_shows_the_trend_of_its_most_used_sport() {
+    let engine = library(2, 9);
+    refresh_rank_inputs(&engine.db).unwrap();
+    let now = chrono::Utc::now().timestamp();
+    let stored_row = |section: &str, sport: &str, count: u32, last_date: i64, trend: i8| {
+        engine
+            .db
+            .execute(
+                "INSERT OR REPLACE INTO section_rank_inputs (section_id, sport_type,
+                     traversal_count, last_date, improvement_score, anomaly_score,
+                     best_time_secs, median_recent_secs, trend)
+                 VALUES (?1, ?2, ?3, ?4, 0.0, 0.0, 200.0, 200.0, ?5)",
+                rusqlite::params![section, sport, count, last_date, trend],
+            )
+            .unwrap();
+    };
+    stored_row("s0", "Ride", 40, now, 0);
+    stored_row("s0", "Run", 6, now, 1);
+    stored_row("s1", "Ride", 40, now - 40 * DAY, 1);
+    stored_row("s1", "Run", 6, now, 1);
+
+    let none = page_trends(&engine.db, &["s0", "s1"], None);
+    assert!(!none.contains_key("s0"), "{none:?}");
+    assert!(!none.contains_key("s1"), "{none:?}");
+    let run = page_trends(&engine.db, &["s0", "s1"], Some("Run"));
+    assert_eq!(run.get("s0"), Some(&1));
+    assert_eq!(run.get("s1"), Some(&1));
+}
+
+#[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_section_nothing_has_refreshed_ranks_as_the_scan_does() {
     let engine = library(6, 9);

@@ -64,6 +64,7 @@ public final class VeloqHealthModule: Module {
             "restingHr": readings(found.resting),
             "sdnn": readings(found.sdnn),
             "bodyMass": readings(found.mass),
+            "steps": readings(found.steps),
             "sleep": found.sleep.map {
               ["startUnix": $0.startUnix, "endUnix": $0.endUnix, "utcOffsetSecs": $0.utcOffsetSecs]
             },

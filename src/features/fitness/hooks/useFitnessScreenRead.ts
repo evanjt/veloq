@@ -46,7 +46,7 @@ interface FitnessParts {
   runningLthr: number | null;
   /** The ride the decoupling card names, by the span's length in days. */
   decouplingBySpan: ReadonlyMap<number, DecouplingSource>;
-  /** Every activity of the longest span, oldest first, for the strip under the plot. */
+  /** Every activity of the longest span, oldest first, for the day a press on the grid picks. */
   loadDots: DayActivity[];
   /** The imported rides the server does not serve whose load fitness holds, zero without a read. */
   countedImports: number;
@@ -154,7 +154,7 @@ function fitnessPartsView(read: FitnessScreenData): FitnessParts {
  * running and swimming threshold paces with their text for every span, the
  * sport the primary sport defaults to, the set cycling FTP and running
  * LTHR, for every span of the range picker the decoupling ride and the
- * activities the strip under the plot marks, and over the calendar windows
+ * activities a picked day opens, and over the calendar windows
  * the heatmap days, the monthly rows, the year and month to date and the
  * weekly card's every range.
  *

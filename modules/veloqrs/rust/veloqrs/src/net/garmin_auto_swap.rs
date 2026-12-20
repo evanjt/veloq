@@ -57,26 +57,8 @@ pub(crate) fn switched_on_since(value: &str) -> Option<DateTime<Utc>> {
 
 /// Whether the athlete chose the Garmin update in the experimental row, which
 /// is what lets a Garmin write to intervals.icu run.
-///
-/// A row written under a master switch holds `enabled` beside the choices, and
-/// a choice made while that master was off never showed anything, so the row
-/// counts only when `enabled` is `true` or absent. The front end folds the same
-/// row in `experimentalFromStored`, and the contract test runs both readers on
-/// one set of rows.
 pub(crate) fn garmin_writes_chosen(setting: Option<&str>) -> bool {
-    let Some(row) = setting.and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
-    else {
-        return false;
-    };
-    if row
-        .get("enabled")
-        .is_some_and(|master| !matches!(master, serde_json::Value::Bool(true)))
-    {
-        return false;
-    }
-    row.get("features")
-        .and_then(|features| features.get("garminUpdate"))
-        == Some(&serde_json::Value::Bool(true))
+    crate::persistence::settings::experimental_chosen(setting, "garminUpdate")
 }
 
 /// intervals.icu writes `created` with an offset, or without one in UTC.

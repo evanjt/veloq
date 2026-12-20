@@ -5,15 +5,18 @@
  * proves the athlete with.
  *
  * Expected behaviour: the DELETE reaches the server carrying the credential
- * that was live when sign-out began. When it does not land, the pending
- * request is cleared rather than recorded, since nothing could retry it once
- * the credential is gone.
+ * that was live when sign-out began. When it does not land, the request stays
+ * pending and the next launch sends it with the install's release key, which
+ * outlives the credential. An install holding no release key has nothing to
+ * retry with, so the request is cleared and the athlete told once.
  */
 
 import { Alert } from 'react-native';
 import * as Notifications from 'expo-notifications';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import * as SecureStore from 'expo-secure-store';
 import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
+import { reconcilePushRegistrationOnLaunch } from '@/features/settings/lib/notifications/reconcilePushRegistration';
 
 jest.mock('expo-notifications', () => ({
   ...jest.requireActual('expo-notifications'),
@@ -28,16 +31,24 @@ jest.mock('@/shared/native/engine', () => ({
 jest.mock('@/shared/storage', () => ({
   getSetting: jest.fn().mockResolvedValue(null),
   setSetting: jest.fn().mockResolvedValue(undefined),
+  setSettingThroughEngine: jest.fn().mockResolvedValue(true),
   removeSetting: jest.fn().mockResolvedValue(undefined),
 }));
 
 const mockFetch = jest.fn();
 const realFetch = global.fetch;
 
+const RELEASE_KEY = 'kiln-release-key';
+let keychain: Map<string, string>;
+
 beforeEach(() => {
   mockFetch.mockReset();
   global.fetch = mockFetch as unknown as typeof fetch;
   jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
+  keychain = new Map([['veloq_push_release_key', RELEASE_KEY]]);
+  (SecureStore.getItemAsync as jest.Mock).mockImplementation(
+    async (key: string) => keychain.get(key) ?? null
+  );
   (Notifications.getExpoPushTokenAsync as jest.Mock).mockImplementation(
     () => new Promise((resolve) => setTimeout(() => resolve({ data: 'ExponentPushToken[abc]' }), 5))
   );
@@ -75,11 +86,55 @@ describe('sign-out with notifications on', () => {
     const [url, init] = deleteCalls()[0];
     expect(url).toContain('/devices/unregister');
     expect(init.headers.Authorization).toContain('live-token');
-    expect(JSON.parse(init.body)).toEqual({ athleteId: 'i12345', token: 'ExponentPushToken[abc]' });
+    expect(JSON.parse(init.body)).toEqual({
+      athleteId: 'i12345',
+      token: 'ExponentPushToken[abc]',
+      releaseKey: RELEASE_KEY,
+    });
     expect(useAuthStore.getState().accessToken).toBeNull();
   });
 
-  it('clears the pending request and tells the athlete once when the unregister fails', async () => {
+  it('retries a failed unregister at the next launch with the release key', async () => {
+    mockFetch.mockRejectedValue(new Error('offline'));
+
+    await useAuthStore.getState().clearCredentials();
+
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(useNotificationPreferences.getState().pendingUnregisterAthleteId).toBe('i12345');
+    expect(Alert.alert).not.toHaveBeenCalled();
+
+    mockFetch.mockReset();
+    mockFetch.mockResolvedValue({ ok: true, status: 200 });
+    reconcilePushRegistrationOnLaunch();
+    await waitForPendingToClear();
+
+    expect(deleteCalls()).toHaveLength(1);
+    const [, init] = deleteCalls()[0];
+    expect(init.headers.Authorization).toBeUndefined();
+    expect(JSON.parse(init.body)).toEqual({
+      athleteId: 'i12345',
+      token: 'ExponentPushToken[abc]',
+      releaseKey: RELEASE_KEY,
+    });
+    expect(useNotificationPreferences.getState().pendingUnregisterAthleteId).toBeNull();
+  });
+
+  it('keeps the request pending when the launch retry is refused', async () => {
+    mockFetch.mockRejectedValue(new Error('offline'));
+    await useAuthStore.getState().clearCredentials();
+
+    mockFetch.mockReset();
+    mockFetch.mockResolvedValue({ ok: false, status: 503 });
+    reconcilePushRegistrationOnLaunch();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(deleteCalls()).toHaveLength(1);
+    expect(useNotificationPreferences.getState().pendingUnregister).toBe(true);
+    expect(useNotificationPreferences.getState().pendingUnregisterAthleteId).toBe('i12345');
+  });
+
+  it('clears the request and tells the athlete once when the install holds no release key', async () => {
+    keychain.clear();
     mockFetch.mockRejectedValue(new Error('offline'));
 
     await useAuthStore.getState().clearCredentials();
@@ -118,14 +173,14 @@ describe('sign-out with an unregister already pending', () => {
     expect(Alert.alert).not.toHaveBeenCalled();
   });
 
-  it('clears it and tells the athlete when it cannot land', async () => {
+  it('keeps it pending for the launch retry when it cannot land', async () => {
     mockFetch.mockResolvedValue({ ok: false, status: 503 });
 
     await useAuthStore.getState().clearCredentials();
 
-    expect(useNotificationPreferences.getState().pendingUnregister).toBe(false);
-    expect(useNotificationPreferences.getState().pendingUnregisterAthleteId).toBeNull();
-    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(useNotificationPreferences.getState().pendingUnregister).toBe(true);
+    expect(useNotificationPreferences.getState().pendingUnregisterAthleteId).toBe('i12345');
+    expect(Alert.alert).not.toHaveBeenCalled();
   });
 });
 
@@ -144,7 +199,7 @@ describe('sign-out while the push token lookup never settles', () => {
   beforeEach(() => jest.useFakeTimers());
   afterEach(() => jest.useRealTimers());
 
-  it('finishes within the interactive deadline, clears the pending request and tells the athlete once', async () => {
+  it('finishes within the interactive deadline and keeps the request for the launch retry', async () => {
     (Notifications.getExpoPushTokenAsync as jest.Mock).mockImplementation(
       () => new Promise(() => {})
     );
@@ -162,8 +217,8 @@ describe('sign-out while the push token lookup never settles', () => {
     expect(settled).toBe(true);
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
     expect(deleteCalls()).toHaveLength(0);
-    expect(useNotificationPreferences.getState().pendingUnregister).toBe(false);
-    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(useNotificationPreferences.getState().pendingUnregisterAthleteId).toBe('i12345');
+    expect(Alert.alert).not.toHaveBeenCalled();
   });
 
   it('sends no late unregister when the token arrives after the deadline', async () => {
@@ -183,6 +238,13 @@ describe('sign-out while the push token lookup never settles', () => {
     await jest.advanceTimersByTimeAsync(1_000);
 
     expect(mockFetch).not.toHaveBeenCalled();
-    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(Alert.alert).not.toHaveBeenCalled();
   });
 });
+
+async function waitForPendingToClear(): Promise<void> {
+  for (let i = 0; i < 50; i++) {
+    if (!useNotificationPreferences.getState().pendingUnregister) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+}

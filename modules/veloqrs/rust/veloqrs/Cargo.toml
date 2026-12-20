@@ -440,6 +440,10 @@ name = "routes_screen_read_cost"
 harness = false
 
 [[bench]]
+name = "map_climb_filter_cost"
+harness = false
+
+[[bench]]
 name = "retired_map_cost"
 harness = false
 

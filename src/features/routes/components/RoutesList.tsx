@@ -23,11 +23,19 @@ import {
   CatalogueListHeader,
   useListScrolled,
   type CatalogueWorkNotice,
+  type NarrowingControl,
   type SyncedSpan,
 } from './CatalogueListHeader';
 import type { RouteGroup } from '@/types';
+import { useNarrowingNames } from '@/features/routes/lib/useNarrowingNames';
 import { batchGroupToRouteGroup } from '@/features/routes/lib/batchGroupToRouteGroup';
-import { rowProximity, type RoutesSortOption } from '@/features/routes/lib/routesScreenQuery';
+import {
+  narrowingChips,
+  NO_NARROWING,
+  nearbyOptionLabel,
+  rowProximity,
+  type RoutesSortOption,
+} from '@/features/routes/lib/routesScreenQuery';
 
 export type { RoutesSortOption };
 
@@ -42,7 +50,8 @@ interface RoutesListProps {
   onLoadMore?: () => void;
   /** Whether more groups are available to load */
   hasMore?: boolean;
-  /** User's current location for "Nearby" sort */
+  /** When the position behind the Nearby order was taken, epoch milliseconds; null without one */
+  positionAt?: number | null | undefined;
   /** Total routes count for the header summary */
   totalGroupCount?: number;
   /** Routes the search leaves, for the header beside the list. */
@@ -61,6 +70,8 @@ interface RoutesListProps {
   sportType?: string | undefined;
   /** Called with the sport chosen, or undefined for all sports */
   onSportChange?: (next: string | undefined) => void;
+  /** The narrowing controls and what they hold; absent offers none */
+  narrow?: NarrowingControl | undefined;
   /** Clears the search and the sport together, from a list they have emptied */
   onClearFilters?: (() => void) | undefined;
   /** Engine data still loading - show skeletons instead of an empty state */
@@ -86,6 +97,7 @@ export const RoutesList = memo(function RoutesList({
   totalGroupCount,
   shownGroupCount,
   sortOption,
+  positionAt,
   onSortChange,
   isLoading = false,
   loadError,
@@ -99,6 +111,7 @@ export const RoutesList = memo(function RoutesList({
   sportType,
   onSportChange,
   onClearFilters,
+  narrow,
 }: RoutesListProps) {
   const { t } = useTranslation();
   const { scrolled, onScroll } = useListScrolled();
@@ -118,16 +131,21 @@ export const RoutesList = memo(function RoutesList({
 
   const sortOptions: { value: RoutesSortOption; label: string }[] = useMemo(
     () => [
-      { value: 'nearby', label: t('routes.sortNearby' as never) as string },
+      { value: 'nearby', label: nearbyOptionLabel(positionAt) },
       { value: 'activities', label: t('routes.sortActivities' as never) as string },
       { value: 'distance', label: t('routes.sortDistance' as never) as string },
       { value: 'name', label: t('routes.sortNameAZ' as never) as string },
     ],
-    [t]
+    [t, positionAt]
   );
 
   const routeTotal = totalGroupCount ?? allGroups.length;
-  const filtered = searchQuery.trim().length > 0 || sportType !== undefined;
+  const narrowNames = useNarrowingNames(narrow, 'routes');
+  const usualTimeSet = narrowingChips(narrow?.value ?? NO_NARROWING, 'routes').includes(
+    'usualTime'
+  );
+  const filtered =
+    searchQuery.trim().length > 0 || sportType !== undefined || narrowNames.length > 0;
   const routeCountLabel = listCountLabel(
     t,
     ROUTE_COUNT_KEYS,
@@ -157,11 +175,12 @@ export const RoutesList = memo(function RoutesList({
         <EmptyState
           icon="filter-remove-outline"
           title={t('routes.noRoutesFor', {
-            filters: filterSummary(
-              t,
-              searchQuery,
-              sportType === undefined ? [] : [t(`activityTypes.${sportType}` as never, sportType)]
-            ),
+            filters: filterSummary(t, searchQuery, [
+              ...(sportType === undefined
+                ? []
+                : [t(`activityTypes.${sportType}` as never, sportType)]),
+              ...narrowNames,
+            ]),
           })}
           actionLabel={t('common.clearFilters')}
           onAction={onClearFilters}
@@ -187,7 +206,10 @@ export const RoutesList = memo(function RoutesList({
   return (
     <View style={styles.outerContainer}>
       {/* Search and sport filters - outside FlatList to prevent keyboard dismissal */}
-      {((routeTotal > 0 && !emptyReason) || searchQuery.length > 0 || sportType !== undefined) && (
+      {((routeTotal > 0 && !emptyReason) ||
+        searchQuery.length > 0 ||
+        sportType !== undefined ||
+        narrowNames.length > 0) && (
         <View style={styles.filterHeader}>
           <CatalogueListHeader
             kind="routes"
@@ -202,6 +224,7 @@ export const RoutesList = memo(function RoutesList({
             sportOptions={sportOptions}
             sportType={sportType}
             onSportChange={onSportChange}
+            narrow={narrow}
             sort={
               groups.length > 1
                 ? { value: sortOption, options: sortOptions, onChange: onSortChange }
@@ -221,6 +244,7 @@ export const RoutesList = memo(function RoutesList({
               route={item}
               navigable
               distanceFromUser={rowProximity(sortOption, item.nearbyDistance)}
+              showUsualTime={usualTimeSet}
             />
           </View>
         )}

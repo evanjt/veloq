@@ -883,7 +883,7 @@ pub(crate) mod pooled {
             "SELECT id, section_type, name, is_user_defined, disabled, superseded_by,
                     visit_count, distance_meters, rank_score, sport_rank_score,
                     bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng,
-                    sport_types
+                    sport_types, elevation_gain_m, elevation_loss_m, avg_grade_percent, klass
              FROM sections",
         ) else {
             return Vec::new();
@@ -919,6 +919,10 @@ pub(crate) mod pooled {
                 rank_score: row.get(8)?,
                 sport_rank_score: row.get(9)?,
                 sport_types: sport_set(row.get(14)?),
+                elevation_gain_m: row.get(15)?,
+                elevation_loss_m: row.get(16)?,
+                avg_grade_percent: row.get(17)?,
+                klass: row.get(18)?,
                 bounds,
                 ..Default::default()
             })

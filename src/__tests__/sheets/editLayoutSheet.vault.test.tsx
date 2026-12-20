@@ -45,9 +45,9 @@ async function open() {
     screen: 'section',
     title: 'Edit this screen',
     blocks: [
-      { id: 'performance', shown: true, anchor: true },
-      { id: 'calendar', shown: true, anchor: false },
-      { id: 'history', shown: true, anchor: false },
+      { id: 'performance', shown: true, anchor: true, sportFamilies: [] },
+      { id: 'calendar', shown: true, anchor: false, sportFamilies: [] },
+      { id: 'history', shown: true, anchor: false, sportFamilies: [] },
     ],
     labels: { performance: 'Performance', calendar: 'Calendar', history: 'History' },
   });

@@ -15,6 +15,7 @@ struct VeloqPushPayload {
 
   let activityId: String
   let athleteId: String
+  let eventType: String
 
   /// Nil when this push is not one to enrich, which the caller delivers
   /// unchanged. That is a wellness event, a payload with no activity id, or
@@ -35,6 +36,7 @@ struct VeloqPushPayload {
     else { return nil }
     self.activityId = activityId
     self.athleteId = athleteId
+    self.eventType = eventType
   }
 
   /// Whether this push is a link wake the page asked to show: the visible kind.
@@ -62,6 +64,34 @@ struct VeloqPushPayload {
   static func activityId(userInfo: [AnyHashable: Any]) -> String? {
     (payloadFields(userInfo)["activity_id"] as? String)?.trimmingCharacters(
       in: .whitespacesAndNewlines)
+  }
+
+  /// `userInfo` with the library key of the ride written beside the push's
+  /// own fields, as `activityKey`, which the app's tap handler opens ahead of
+  /// the push's id.
+  static func userInfo(_ userInfo: [AnyHashable: Any], namingKey key: String) -> [AnyHashable: Any] {
+    var named = userInfo
+    if var body = userInfo["body"] as? [String: Any] {
+      body["activityKey"] = key
+      named["body"] = body
+    } else {
+      named["activityKey"] = key
+    }
+    return named
+  }
+
+  /// `userInfo` with every field that routes a tap to an activity removed, from
+  /// the nested `body` and from the root, so a tap opens the app and not an
+  /// activity this device does not hold.
+  static func userInfo(withoutActivityRoute userInfo: [AnyHashable: Any]) -> [AnyHashable: Any] {
+    let routing = ["activity_id", "activityId", "activityKey", "route"]
+    var stripped = userInfo
+    for key in routing { stripped.removeValue(forKey: key) }
+    if var body = userInfo["body"] as? [String: Any] {
+      for key in routing { body.removeValue(forKey: key) }
+      stripped["body"] = body
+    }
+    return stripped
   }
 
   /// The payload's fields: the nested `body` when it has one, else the root.

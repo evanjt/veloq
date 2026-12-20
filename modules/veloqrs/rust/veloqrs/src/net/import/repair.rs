@@ -120,20 +120,27 @@ impl Pass {
 }
 
 /// Whether the ride's stored track and series were read from its kept
-/// original: a ride a file, Garmin or the phone holds, with an original kept,
-/// was stored from it, and a synced row whose file's track stood in for the
-/// download holds the file's.
+/// original: a ride a file, Garmin, the phone or a health store holds, with an
+/// original kept, was stored from it, and a synced row whose file's track
+/// stood in for the download holds the file's.
 pub(crate) fn parts_from_original(conn: &Connection, id: &str) -> rusqlite::Result<bool> {
     use crate::persistence::SourceKind;
     let held_with_original: bool = conn
         .prepare_cached(
             "SELECT EXISTS (SELECT 1 FROM ride_sources rs
                              WHERE rs.activity_id = ?1 AND rs.gone_at IS NULL
-                               AND rs.kind IN (?2, ?3, ?4))
+                               AND rs.kind IN (?2, ?3, ?4, ?5, ?6))
                 AND EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = ?1)",
         )?
         .query_row(
-            params![id, SourceKind::Files, SourceKind::Garmin, SourceKind::Phone],
+            params![
+                id,
+                SourceKind::Files,
+                SourceKind::Garmin,
+                SourceKind::Phone,
+                SourceKind::HealthConnect,
+                SourceKind::AppleHealth
+            ],
             |row| row.get(0),
         )?;
     if held_with_original {

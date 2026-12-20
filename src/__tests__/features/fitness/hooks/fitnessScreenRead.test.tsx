@@ -188,7 +188,7 @@ describe('the fitness screen read', () => {
     });
   });
 
-  it('hands the strip each load dot as the day picker lists it', async () => {
+  it('hands the day line each activity as the day picker lists it', async () => {
     engine.getFitnessScreenData.mockImplementation(() => ({
       ...screenRead(),
       loadDots: [

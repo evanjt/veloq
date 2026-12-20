@@ -105,6 +105,7 @@ export { hideNotice, NoticeHost, showNotice, type NoticeArgs } from './Notice';
 export { StatusLine, joinStatusMessage, type StatusTone } from './StatusLine';
 export { SyncPill } from './SyncPill';
 export { GoldShine } from './GoldShine';
+export { GoldTrophy } from './GoldTrophy';
 export {
   ReduceMotionSync,
   isReduceMotionOn,

@@ -122,6 +122,7 @@ export function demoScript(
             today: results['calendar.screen'].today,
             firstWeekday: results['calendar.screen'].firstWeekday,
             plannedWindow: results['calendar.screen'].plannedWindow,
+            planSource: results['calendar.screen'].planSource,
           },
         },
       },

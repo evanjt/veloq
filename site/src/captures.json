@@ -184,6 +184,64 @@
       }
     }
   },
+  "backup-export-home": {
+    "sha": "6b43e4b495",
+    "build": "6b43e4b495+ff6dea6a",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "tab": "settings",
+          "label": "navigation.settings"
+        },
+        {
+          "group": "settings-group-keeps",
+          "label": "settings.groupKeeps"
+        },
+        {
+          "tap": "settings-nav-backup",
+          "label": "backup.title"
+        },
+        {
+          "tap": "backup-export-row",
+          "label": "backup.sectionExport"
+        },
+        {
+          "sheet": "export-privacy-nav",
+          "label": "settings.exportPrivacyTitle"
+        }
+      ],
+      "route": "sheets/home-privacy",
+      "crop": "export-privacy-row"
+    },
+    "sources": {
+      "src/app/sheets/home-privacy.tsx": "560532bcf328544e7f508f49525c8994dd94123b",
+      "src/features/settings/components/ExportPrivacyRow.tsx": "4d3651cbe0f6aaa6d06f6a6848b45ee1f7d3d90d",
+      "src/features/settings/components/LicensesScreen.tsx": "a65eaabc2f15e5404b5432b4878316cec0cb18cb",
+      "src/features/settings/components/backup/BackupSummary.tsx": "4a9bfedc071f28b96607783a470fb86adc0d2aba",
+      "src/features/settings/screens/SettingsTabScreen.tsx": "a859d90df0ad40b198f365d361627eb419456a1f",
+      "src/i18n/locales/en-GB.json": "32c05f2410cc3243ffbca94e31e6cb6e83b79eb3",
+      "src/shared/app/screenHeaders.ts": "a653970d4c1746703bb225fbfd43bba5c9c79da8",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 1274,
+      "right": 1080,
+      "bottom": 2082
+    },
+    "picture": "site/src/assets/walks/backup-export-home.png",
+    "dark": {
+      "picture": "site/src/assets/walks/backup-export-home--dark.png",
+      "build": "6b43e4b495+ff6dea6a",
+      "bounds": {
+        "left": 0,
+        "top": 1274,
+        "right": 1080,
+        "bottom": 2082
+      }
+    }
+  },
   "backup-recovery-key": {
     "sha": "4529138948",
     "build": "4529138948",
@@ -1244,6 +1302,42 @@
       }
     }
   },
+  "settings-account-leave-demo": {
+    "sha": "7c4a5cd05d",
+    "build": "7c4a5cd05d+99111b90",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "tab": "settings",
+          "label": "navigation.settings"
+        },
+        {
+          "tap": "settings-account-row",
+          "label": "settings.account",
+          "shows": "Demo Athlete"
+        }
+      ],
+      "route": "account",
+      "crop": "settings-demo-leave-section"
+    },
+    "sources": {
+      "src/app/account.tsx": "f0090601abcf0e661ddb4404218d88eaa95acc81",
+      "src/features/settings/components/DemoLeaveSection.tsx": "603eacbf343ac9ffcf4200d7320dd92ee8582ecf",
+      "src/features/settings/components/LicensesScreen.tsx": "a65eaabc2f15e5404b5432b4878316cec0cb18cb",
+      "src/features/settings/screens/SettingsTabScreen.tsx": "a859d90df0ad40b198f365d361627eb419456a1f",
+      "src/i18n/locales/en-GB.json": "3fab054c8fb4cf8944832c2a6e1e418b7352f473",
+      "src/shared/app/screenHeaders.ts": "e6e68f30710e52ebf2418b5478fb8687f46e7ced",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 42,
+      "top": 1147,
+      "right": 1038,
+      "bottom": 1273
+    },
+    "picture": "site/src/assets/walks/settings-account-leave-demo.png"
+  },
   "settings-backup": {
     "sha": "a9d0dc33d9",
     "build": "a9d0dc33d9+26f9bb31",
@@ -1703,6 +1797,35 @@
         "bottom": 2340
       }
     }
+  },
+  "sign-in-other-ways": {
+    "sha": "7c4a5cd05d",
+    "build": "7c4a5cd05d+99111b90",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "start": "login-screen",
+          "label": "login.otherWays",
+          "open": "login-other-ways-button"
+        }
+      ],
+      "route": "login"
+    },
+    "sources": {
+      "src/app/login.tsx": "86967e6bada2e7b87bf46acff9092091aa19f6ec",
+      "src/features/auth/screens/LoginScreen.tsx": "3f28aee42099d92ed7830499f1ee500844c23f66",
+      "src/i18n/locales/en-GB.json": "3fab054c8fb4cf8944832c2a6e1e418b7352f473",
+      "src/shared/app/screenHeaders.ts": "e6e68f30710e52ebf2418b5478fb8687f46e7ced",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 1080,
+      "bottom": 2400
+    },
+    "picture": "site/src/assets/walks/sign-in-other-ways.png"
   },
   "tab-feed": {
     "sha": "0615231f8d",

@@ -322,6 +322,18 @@ fn pace_fit(best: &Best) -> Option<CriticalFit> {
     critical_fit(&points)
 }
 
+/// The ids of the rides holding the points [`pace_fit`] is drawn through,
+/// `best` being the best of `rides`.
+fn pace_fit_holders(best: &Best, rides: &[&RideCurve]) -> Vec<String> {
+    PACE_DISTANCES
+        .iter()
+        .zip(best.values.iter().zip(&best.owner))
+        .filter(|(_, (t, _))| (FIT_FROM_S..=FIT_TO_S).contains(*t))
+        .filter_map(|(_, (_, owner))| owner.and_then(|index| rides.get(index)))
+        .map(|ride| ride.id.clone())
+        .collect()
+}
+
 /// The local `YYYY-MM-DDTHH:MM:SS` of a wall-clock epoch.
 pub(crate) fn local_stamp(at: i64) -> String {
     chrono::DateTime::from_timestamp(at, 0)
@@ -1442,6 +1454,23 @@ pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<bool>
 /// and the daily eFTP.
 pub(crate) fn refresh(conn: &Connection, now: i64) -> SqlResult<()> {
     refresh_with(conn, now, false)
+}
+
+/// Fit the daily eFTP and pace history from the curves the rides stored so
+/// far, at the wall clock. A pass that stores rides' curves ends with this,
+/// so a library whose curves came back, from a restore above all, shows its
+/// eFTP the same day and not at the next fold.
+pub(crate) fn fold_stored_result(conn: &Connection) -> SqlResult<()> {
+    refresh(conn, crate::persistence::streams::wall_now_seconds())
+}
+
+/// [`fold_stored_result`] for a pass that has nowhere to report a failure:
+/// the figures are derived, so a failed fold is logged and the next one
+/// repeats it.
+pub(crate) fn fold_stored(conn: &Connection) {
+    if let Err(e) = fold_stored_result(conn) {
+        log::warn!("[Curves] daily eFTP not fitted after the rides' curves were stored: {e}");
+    }
 }
 
 /// Work out, after a restore has placed rides, the figures a library with no

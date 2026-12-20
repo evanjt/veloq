@@ -63,7 +63,7 @@ describeWithChromium('the demo phone’s review queue and saved workouts', () =>
 
   const open = async (hash: string, ready: string) => {
     await connect.evaluate(`location.hash = ${JSON.stringify(hash)}`);
-    await connect.until(ready, TIMEOUT_MS);
+    await connect.until(ready);
   };
 
   it(
@@ -108,7 +108,7 @@ describeWithChromium('the demo phone’s review queue and saved workouts', () =>
       await connect.evaluate(
         `[...document.querySelectorAll('button')].find((b) => b.textContent === 'Save workout' && !b.disabled).click()`
       );
-      await connect.until(`location.hash === '#/workout/workout-4'`, TIMEOUT_MS);
+      await connect.until(`location.hash === '#/workout/workout-4'`);
       await connect.until(
         `document.querySelectorAll('#workout-exercises li').length === 1`,
         TIMEOUT_MS

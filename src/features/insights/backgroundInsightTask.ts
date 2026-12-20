@@ -52,8 +52,8 @@ async function readPrefsFromStorage(): Promise<NotificationPreferences | null> {
  * Attach a freshly ingested activity to existing sections and route groups so
  * its PRs are available when the engine is asked what the activity was worth.
  * Cheap (one activity vs existing sections, incremental regroup) so it fits
- * the background push budget where a full O(N²) detection cannot. New sections
- * the activity might create wait for the next full detection run.
+ * the background push budget. New sections the activity might create come from
+ * the detection run the engine starts once it has readied the activity.
  */
 async function indexActivity(activityId: string): Promise<void> {
   const start = Date.now();
@@ -332,13 +332,11 @@ export async function handleBackgroundInsightTask({
       // Lazily required like every other engine reach in this file, to keep
       // the headless module graph lean.
       const { activities } = require('veloqrs') as typeof import('veloqrs');
-      // The engine finds a fitness milestone itself, so the switch is all it
-      // is told.
+      // The engine reads which kinds the athlete has on and finds a fitness
+      // milestone itself, so the activity is all it is told.
       const { title, body } = activities.activityNotification(
         activityId,
-        activityInfo?.name ?? '',
-        prefs.categories.sectionPr,
-        prefs.categories.fitnessMilestone
+        activityInfo?.name ?? ''
       ) ?? { title: '', body: '' };
 
       // The enriched entry goes up, then the entries it replaces come down.

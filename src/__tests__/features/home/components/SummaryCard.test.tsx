@@ -24,7 +24,14 @@ import {
 } from '@/features/settings/stores/summaryCardPreferences';
 import { ABSENT } from '@/shared/format/absent';
 import { Card } from '@/shared/ui/Card';
-import { colors, darkColors, typography, verdictColor, type VerdictRung } from '@/theme';
+import {
+  colors,
+  controlHeight,
+  darkColors,
+  typography,
+  verdictColor,
+  type VerdictRung,
+} from '@/theme';
 import { layoutViews } from '@/__tests__/__shared__/layoutViews';
 import { summaryCardBundle } from '@/__tests__/__shared__/summaryCardBundle';
 import { initialiseI18n } from '@/i18n';
@@ -283,12 +290,12 @@ describe('SummaryCard', () => {
       it('draws the outline trophy when nothing is new', async () => {
         const tree = await renderCardWithSeries({ hasNewBestEfforts: false });
         expect(tree.getByTestId('summary-card-best-efforts-button')).toBeTruthy();
-        expect(tree.queryByTestId('summary-card-best-efforts-shine')).toBeNull();
+        expect(tree.queryByTestId('summary-card-best-efforts-trophy')).toBeNull();
       });
 
       it('draws the trophy gold inside the shine when a best is new', async () => {
         const tree = await renderCardWithSeries({ hasNewBestEfforts: true });
-        expect(tree.getByTestId('summary-card-best-efforts-shine')).toBeTruthy();
+        expect(tree.getByTestId('summary-card-best-efforts-trophy')).toBeTruthy();
         expect(tree.getByLabelText('bestEffortsScreen.titleNew')).toBeTruthy();
       });
 
@@ -304,6 +311,26 @@ describe('SummaryCard', () => {
       it('draws no button in the settings preview', async () => {
         const tree = await renderCardWithSeries({ settingsPreview: true });
         expect(tree.queryByTestId('summary-card-best-efforts-button')).toBeNull();
+      });
+
+      vaultIt('draws the trophy in the compact square, as small as the card row', async () => {
+        const tree = await renderCardWithSeries({ hasNewBestEfforts: false });
+        expect(tree.getByTestId('summary-card-best-efforts-button')).toHaveStyle({
+          minWidth: controlHeight.buttonSm,
+          minHeight: controlHeight.buttonSm,
+        });
+      });
+
+      vaultIt('reserves the compact square for the trophy while the card loads', async () => {
+        const tree = await render(
+          <SummaryCardSkeleton heroMetric="fitness" showSparkline supportingCount={2} />
+        );
+        expect(
+          tree.getByTestId('summary-card-best-efforts-placeholder', { includeHiddenElements: true })
+        ).toHaveStyle({
+          width: controlHeight.buttonSm,
+          height: controlHeight.buttonSm,
+        });
       });
     });
 

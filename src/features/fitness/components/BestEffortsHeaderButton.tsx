@@ -1,48 +1,44 @@
 import React from 'react';
-import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import { GoldShine, Icon, IconButton } from '@/shared/ui';
-import { useTheme } from '@/shared/app';
+import { GoldTrophy, IconButton } from '@/shared/ui';
 import { navigateTo } from '@/shared/app/navigation';
 import type { Period } from '@/shared/app/period';
 import { bestEffortsHref } from '@/features/stats';
-import { controlHeight, iconSize, verdictColor } from '@/theme';
+import { iconSize } from '@/theme';
 
 /**
  * The trophy that opens Best Efforts on the given range: the Fitness tab's trailing header item
  * and the Feed's summary card carry it.
- * While a best effort is new it draws the trophy in gold inside the shine, and says so, since
- * the shine is not spoken.
+ * While a best effort is new it draws the gold trophy on its own, and says so, since the shine is
+ * not spoken.
+ * `compact` draws it in the small button's square with the small glyph, for a card's hero line.
  */
 export function BestEffortsHeaderButton({
   period,
   isNew = false,
+  compact = false,
   testID = 'fitness-best-efforts-button',
 }: {
   period: Period;
   isNew?: boolean;
+  compact?: boolean;
   /** Differs per placement, so each screen's button can be found on its own. */
   testID?: string;
 }) {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
+  const glyphSize = compact ? iconSize.sm : iconSize.md;
   return (
     <IconButton
       testID={testID}
+      compact={compact}
       accessibilityLabel={t(isNew ? 'bestEffortsScreen.titleNew' : 'bestEffortsScreen.title')}
       onPress={() => navigateTo(bestEffortsHref(period))}
     >
       {isNew ? (
-        <GoldShine testID={testID.replace(/-button$/, '-shine')} style={styles.shine}>
-          <Icon name="trophy" size={iconSize.md} color={verdictColor('record', isDark)} />
-        </GoldShine>
+        <GoldTrophy size={glyphSize} testID={testID.replace(/-button$/, '-trophy')} />
       ) : (
-        <IconButton.Glyph name="trophy-outline" size={iconSize.md} />
+        <IconButton.Glyph name="trophy-outline" size={glyphSize} />
       )}
     </IconButton>
   );
 }
-
-const styles = StyleSheet.create({
-  shine: { minWidth: controlHeight.button, minHeight: controlHeight.button },
-});

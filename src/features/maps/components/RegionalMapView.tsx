@@ -108,6 +108,8 @@ export interface RegionalMapViewProps {
   useJobsMark?: () => MapJobsMark | null;
   /** Activities to display */
   activities: ActivityBoundsItem[];
+  /** The engine's name for the filter the heatmap is drawn under; none draws the whole library */
+  heatmapToken?: string | undefined;
   /** Routes the map can draw, which decides whether the routes button shows */
   routeCount?: number;
   /** The pre-built route lines, present while the routes layer is on and current */
@@ -161,6 +163,7 @@ export function RegionalMapView({
   keyCategories,
   bottomClearance = 0,
   mapLabel,
+  heatmapToken,
 }: RegionalMapViewProps) {
   const { t } = useTranslation();
   const { getGlobalMapStyle, setGlobalMapStyle } = useMapPreferences();
@@ -589,6 +592,7 @@ export function RegionalMapView({
         heatmapEnabled,
         heatmapBase: mapStyle,
         heatmapGeneration,
+        heatmapToken,
       }),
     [
       markersGeoJSON,
@@ -603,6 +607,7 @@ export function RegionalMapView({
       heatmapEnabled,
       mapStyle,
       heatmapGeneration,
+      heatmapToken,
     ]
   );
 

@@ -237,9 +237,9 @@ const getActivityHighlightsBundle = jest.fn((_activityIds: string[]) => ({
   strengthCards: [],
 }));
 
-/** Opens the filter panel from the header's filter button. */
+/** Opens the filter panel by focusing the header's search field. */
 async function openFilterPanel() {
-  await fireEvent.press(screen.getByTestId('home-filter-button'));
+  await fireEvent(screen.getByTestId('native-header-search'), 'focus');
 }
 
 async function renderFeed() {
@@ -505,6 +505,7 @@ describe('a date range narrows the feed like a search or a sport chip', () => {
     mockRangeActivities = lastYear;
     await renderFeed();
     await openFilterPanel();
+    await fireEvent.press(screen.getByTestId('home-filter-date-button'));
     await fireEvent.press(screen.getByTestId('home-range-lastYear'));
 
     await waitFor(() => expect(screen.getByTestId('card-y1')).toBeTruthy());
@@ -518,6 +519,7 @@ describe('a date range narrows the feed like a search or a sport chip', () => {
     mockSyncState = 2;
     await renderFeed();
     await openFilterPanel();
+    await fireEvent.press(screen.getByTestId('home-filter-date-button'));
     await fireEvent.press(screen.getByTestId('home-range-lastYear'));
 
     await waitFor(() => expect(screen.getByTestId('home-empty-state')).toBeTruthy());
@@ -527,6 +529,7 @@ describe('a date range narrows the feed like a search or a sport chip', () => {
   it('clears the range from the empty state and returns to the whole feed', async () => {
     await renderFeed();
     await openFilterPanel();
+    await fireEvent.press(screen.getByTestId('home-filter-date-button'));
     await fireEvent.press(screen.getByTestId('home-range-lastYear'));
     await waitFor(() => expect(screen.getByTestId('home-empty-state')).toBeTruthy());
 

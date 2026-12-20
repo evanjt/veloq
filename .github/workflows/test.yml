@@ -401,6 +401,12 @@ jobs:
     if: fromJSON(needs.changes.outputs.run).map-pages
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    # The suites split by jest's shard, so each part stays well inside the limit.
+    # The screenshot and mockup captures run on demand: `npm run test:map-pages-captures`.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -411,7 +417,7 @@ jobs:
         uses: ./.github/actions/npm-ci
 
       - name: Smoke the map pages in Chromium
-        run: npm run test:map-pages
+        run: npm run test:map-pages -- --shard=${{ matrix.shard }}/3
 
   verify-bindings:
     name: Verify Bindings

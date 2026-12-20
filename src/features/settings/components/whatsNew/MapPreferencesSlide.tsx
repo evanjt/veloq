@@ -4,7 +4,7 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useMapPreferences } from '../../stores/MapPreferencesContext';
 import { useMetricSystem, useTheme } from '@/shared/app';
-import { SMART_3D_MIN_RELIEF_M } from '@/features/maps';
+import { SMART_3D_MIN_RELIEF_M, SMART_3D_RELIEF_PARTS } from '@/features/maps';
 import { formatElevation } from '@/shared/format/format';
 import { Txt } from '@/shared/ui/Txt';
 import { colors, darkColors, spacing, typography } from '@/theme';
@@ -39,6 +39,7 @@ export function MapPreferencesSlide() {
       <Txt role="caption" tone="secondary" style={styles.hint}>
         {t('settings.terrain3DSmartHint', {
           height: formatElevation(SMART_3D_MIN_RELIEF_M, isMetric),
+          parts: SMART_3D_RELIEF_PARTS,
         })}
       </Txt>
       <Txt role="caption" tone="secondary" style={styles.hint}>

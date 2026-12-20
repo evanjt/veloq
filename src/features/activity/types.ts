@@ -132,6 +132,26 @@ export interface WellnessData {
   weightSource?: FfiSourceKind | undefined;
   sleepSource?: FfiSourceKind | undefined;
   bodySource?: FfiSourceKind | undefined;
+  /** Steps of the day, from the first connector of the athlete's order that holds them. */
+  steps?: number | undefined;
+  stepsSource?: FfiSourceKind | undefined;
+  /** Millilitres of oxygen a kilogram a minute. */
+  vo2max?: number | undefined;
+  vo2maxSource?: FfiSourceKind | undefined;
+  /** Percent of body mass. */
+  bodyFat?: number | undefined;
+  /**
+   * What Garmin measured of the day, held apart from `stress`, which is the
+   * athlete's own how-you-felt score. Absent when Garmin holds none of it.
+   */
+  garmin?:
+    | {
+        stress?: number | undefined;
+        bodyBattery?: number | undefined;
+        respiration?: number | undefined;
+        pulseOx?: number | undefined;
+      }
+    | undefined;
   /** What the day's HRV was measured by (`rmssd`, `sdnn`), absent when its source names none. */
   hrvMethod?: string | undefined;
   /** Whether the day's load is Veloq's own, folded from its activities. */

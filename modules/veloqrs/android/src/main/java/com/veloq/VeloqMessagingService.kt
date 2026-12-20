@@ -20,6 +20,6 @@ class VeloqMessagingService : ExpoFirebaseMessagingService() {
       super.onMessageReceived(remoteMessage)
       return
     }
-    ActivityPushWorker.enqueue(applicationContext, activity.activityId, activity.athleteId)
+    ActivityPushWorker.enqueue(applicationContext, activity.activityId, activity.athleteId, activity.eventType)
   }
 }

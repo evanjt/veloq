@@ -16,7 +16,8 @@ import {
 import type { GalleryManifest, GalleryRecord } from './gallerySheet';
 
 const THEMES: GalleryTheme[] = ['light', 'dark'];
-const LOCALE = 'en';
+/** The capture run's reference English, the first of its locales. */
+const LOCALE = 'en-AU';
 
 export interface WantedVariant {
   entry: string;

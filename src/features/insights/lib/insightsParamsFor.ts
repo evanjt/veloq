@@ -63,3 +63,15 @@ export function insightsParamsFor(includeSections: boolean): InsightsParams {
     recentPrMinOutings: INSIGHTS_CONFIG.repetition.section_pr_min_outings,
   };
 }
+
+/**
+ * The window a recent section record is counted over, as the insights read
+ * takes it. The Sections list filters by the same pair, so its rows are the
+ * ones the Insights count counts.
+ */
+export function recentRecordWindow(): { days: number; minOutings: number } {
+  return {
+    days: maxAgeDaysFor('section_pr'),
+    minOutings: INSIGHTS_CONFIG.repetition.section_pr_min_outings,
+  };
+}

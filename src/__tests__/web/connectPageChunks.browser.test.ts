@@ -3,7 +3,7 @@
  * on the scripted demo phone, in a 1440 by 900 window. The harness logs every file it serves.
  *
  * Expected behaviour: the page on view is served as its own chunk, and no chunk holding the body
- * drawing or a map style is served before it. Once the page is idle every script the build wrote
+ * drawing or a map style is served before it. Once the page is idle every page script the build wrote
  * has been served exactly once, so a later page change finds its chunk held: a change to the
  * fitness address serves no file at all.
  *
@@ -47,6 +47,12 @@ function bodyMarker(): string {
   return found[0].slice(0, 60);
 }
 
+/**
+ * The scripts the page asks for when it needs them and not while idle: the dialogs, the map
+ * renderer and its styles, and the service worker with its wake script.
+ */
+const ON_DEMAND = /^(CommandPalette|ConnectorExamples|KeysPane|maplibre|traceStyle|wake|sw)[-.]/;
+
 const chromium = findChromium();
 
 describeWithChromium('the connect page loads each page as its own chunk', () => {
@@ -79,7 +85,7 @@ describeWithChromium('the connect page loads each page as its own chunk', () => 
       { hash: '#/settings', ...(held ? { held } : {}) }
     );
     await connect.until(CONNECTED, TIMEOUT_MS);
-    await connect.until(SETTINGS_SHOWN, TIMEOUT_MS);
+    await connect.until(SETTINGS_SHOWN);
   };
 
   beforeEach(async () => {
@@ -114,18 +120,19 @@ describeWithChromium('the connect page loads each page as its own chunk', () => 
     'holds every page chunk once the page is idle, so a page change serves no file',
     async () => {
       await openOnSettings();
-      const all = scripts();
+      const all = scripts().filter((name) => !ON_DEMAND.test(name));
       await connect.until(
         `performance.getEntriesByType('resource').filter((e) => e.name.endsWith('.js')).length >= ${all.length}`,
         TIMEOUT_MS
       );
       const served = connect.served().filter((name) => name.endsWith('.js'));
       expect([...new Set(served)].sort()).toEqual(all);
+      expect(served.filter((name) => ON_DEMAND.test(name))).toEqual([]);
       expect(served).toHaveLength(all.length);
 
       const before = connect.served();
       await connect.evaluate(`location.hash = '#/fitness'`);
-      await connect.until(FITNESS_SHOWN, TIMEOUT_MS);
+      await connect.until(FITNESS_SHOWN);
       expect(connect.served()).toEqual(before);
     },
     TIMEOUT_MS
@@ -141,12 +148,12 @@ describeWithChromium('the connect page loads each page as its own chunk', () => 
           `document.querySelector('#settings-pane') !== null && document.querySelector('[data-kit="skeleton"]') === null`
         )
       ).toBe(true);
-      await connect.until(`document.querySelector('[data-kit="skeleton"]') !== null`, TIMEOUT_MS);
+      await connect.until(`document.querySelector('[data-kit="skeleton"]') !== null`);
       expect(await connect.evaluate(`document.querySelector('#settings-pane') === null`)).toBe(
         true
       );
       connect.release();
-      await connect.until(STRENGTH_SHOWN, TIMEOUT_MS);
+      await connect.until(STRENGTH_SHOWN);
       expect(
         await connect.evaluate(`document.querySelector('[data-kit="skeleton"]') === null`)
       ).toBe(true);

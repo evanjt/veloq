@@ -148,19 +148,27 @@ export function columnYear(layout: HeatmapLayout, col: number): number {
   return columnMonday(layout.first, clamped).getFullYear();
 }
 
-/** A cell's top-left corner. */
-export function cellPosition(col: number, row: number): CellPosition {
-  return { x: col * HEATMAP_PITCH, y: row * HEATMAP_PITCH };
+/** A cell's top-left corner, for cells of `cellSize`. */
+export function cellPosition(
+  col: number,
+  row: number,
+  cellSize: number = HEATMAP_CELL_SIZE
+): CellPosition {
+  const pitch = cellSize + HEATMAP_CELL_GAP;
+  return { x: col * pitch, y: row * pitch };
 }
 
 /**
  * Every day the grid draws, keyed by its local date, mapped to where it is
  * drawn. Built once alongside the intensities, so a scrub tick is one lookup.
  */
-export function positionsOf(layout: HeatmapLayout): Map<string, CellPosition> {
+export function positionsOf(
+  layout: HeatmapLayout,
+  cellSize: number = HEATMAP_CELL_SIZE
+): Map<string, CellPosition> {
   const positions = new Map<string, CellPosition>();
   for (const cell of layout.cells) {
-    positions.set(cell.date, cellPosition(cell.col, cell.row));
+    positions.set(cell.date, cellPosition(cell.col, cell.row, cellSize));
   }
   return positions;
 }
@@ -170,10 +178,70 @@ export function positionsOf(layout: HeatmapLayout): Map<string, CellPosition> {
  * grid and on the undrawn days after today. A cell owns the gap to its right
  * and below, so a finger dragged across the grid meets no dead strip.
  */
-export function dateAt(layout: HeatmapLayout, x: number, y: number): string | null {
+export function dateAt(
+  layout: HeatmapLayout,
+  x: number,
+  y: number,
+  cellSize: number = HEATMAP_CELL_SIZE
+): string | null {
   if (x < 0 || y < 0) return null;
-  const col = Math.floor(x / HEATMAP_PITCH);
-  const row = Math.floor(y / HEATMAP_PITCH);
+  const pitch = cellSize + HEATMAP_CELL_GAP;
+  const col = Math.floor(x / pitch);
+  const row = Math.floor(y / pitch);
   if (col >= layout.weeks || row >= 7) return null;
   return layout.cells[col * 7 + row]?.date ?? null;
+}
+
+/**
+ * The index of the drawn day nearest a point in the grid's own coordinates,
+ * given how many days it draws. A point on the undrawn days after today answers
+ * the nearer of today and the same weekday a week before.
+ */
+export function nearestCell(dayCount: number, x: number, y: number, pitch: number): number {
+  'worklet';
+  const newest = dayCount - 1;
+  const lastCol = Math.floor(newest / 7);
+  const lastRow = newest % 7;
+  const left = Math.min(Math.max(x / pitch, 0), lastCol + 1);
+  const top = Math.min(Math.max(y / pitch, 0), 7);
+  const col = Math.min(Math.floor(left), lastCol);
+  const row = Math.min(Math.floor(top), 6);
+  const index = col * 7 + row;
+  if (index <= newest || lastCol === 0) return Math.min(index, newest);
+  const toToday = Math.hypot(left - (lastCol + 0.5), top - (lastRow + 0.5));
+  const toWeekBefore = Math.hypot(left - (lastCol - 0.5), top - (row + 0.5));
+  return toToday <= toWeekBefore ? newest : index - 7;
+}
+
+/** A rectangle in the grid's own coordinates. */
+interface GridRect {
+  left: number;
+  top: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * The ground under a run of drawn days, `from` to `to` by index: each cell and
+ * half the gap round it, so neighbouring days meet and nothing between them
+ * shows through. At most an opening week, the whole weeks and a closing week.
+ */
+export function runRects(from: number, to: number, cellSize: number): GridRect[] {
+  if (from < 0 || to < from) return [];
+  const pitch = cellSize + HEATMAP_CELL_GAP;
+  const block = (col: number, cols: number, row: number, rows: number): GridRect => ({
+    left: col * pitch - HEATMAP_CELL_GAP / 2,
+    top: row * pitch - HEATMAP_CELL_GAP / 2,
+    width: cols * pitch,
+    height: rows * pitch,
+  });
+  const [firstCol, firstRow] = [Math.floor(from / 7), from % 7];
+  const [lastCol, lastRow] = [Math.floor(to / 7), to % 7];
+  if (firstCol === lastCol) return [block(firstCol, 1, firstRow, lastRow - firstRow + 1)];
+  const whole = lastCol - firstCol - 1;
+  return [
+    block(firstCol, 1, firstRow, 7 - firstRow),
+    ...(whole > 0 ? [block(firstCol + 1, whole, 0, 7)] : []),
+    block(lastCol, 1, 0, lastRow + 1),
+  ];
 }

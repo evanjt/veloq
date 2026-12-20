@@ -12,10 +12,16 @@ import type { WellnessData } from '@/types';
 import { formZoneLabel } from '@/features/fitness';
 import { formatSigned } from '@/shared/format';
 import { formatHrv } from '@/shared/format/format';
+import type { StatRow } from '../components/stats/types';
 
-interface LoadDetailRow {
-  label: string;
-  value: string;
+type LoadDetailRow = StatRow;
+
+/**
+ * The row for a figure only intervals.icu supplies, in a ride it served nothing for. The sheet
+ * decides from the library's connection whether the row opens what intervals.icu would add.
+ */
+export function needsIntervalsRow(label: string, t: TFunction): StatRow {
+  return { label, value: t('activity.stats.needsIntervals'), needsIntervals: true };
 }
 
 interface LoadDetailInput {
@@ -60,8 +66,6 @@ const present = (rows: (LoadDetailRow | null)[]): LoadDetailRow[] =>
  */
 export function loadStatGroups(input: LoadDetailInput, t: TFunction): LoadDetailGroup[] {
   const { wellness, fitnessImpact, trimp, strainScore, unservedRide = false } = input;
-  const needsIntervals = t('activity.stats.needsIntervals');
-
   const day = present([
     wellness?.fitnessText != null
       ? { label: t('activity.stats.fitnessThatDay'), value: wellness.fitnessText }
@@ -77,7 +81,7 @@ export function loadStatGroups(input: LoadDetailInput, t: TFunction): LoadDetail
     strainScore
       ? { label: t('activity.stats.strain'), value: `${Math.round(strainScore)}` }
       : unservedRide
-        ? { label: t('activity.stats.strain'), value: needsIntervals }
+        ? needsIntervalsRow(t('activity.stats.strain'), t)
         : null,
     fitnessImpact
       ? { label: t('activity.stats.fitnessCTL'), value: formatSigned(fitnessImpact.fitness, 1) }

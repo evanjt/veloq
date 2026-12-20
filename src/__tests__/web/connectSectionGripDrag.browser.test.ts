@@ -41,12 +41,12 @@ async function openSectionEditor(page: ConnectPage): Promise<void> {
     TIMEOUT_MS
   );
   await page.evaluate(`location.hash = '#/section/section-0'`);
-  await page.until(`document.querySelector('#detail-header .section-name') !== null`, TIMEOUT_MS);
+  await page.until(`document.querySelector('#detail-header #section-header') !== null`);
   await page.evaluate(
-    `[...document.querySelectorAll('.section-actions button')].find((b) => b.textContent === 'Edit bounds')?.click()`
+    `[...document.querySelectorAll('#section-header [data-kit=detail-actions] button')].find((b) => b.textContent === 'Edit bounds')?.click()`
   );
-  await page.until(`document.querySelectorAll('.map-handle').length === 2`, TIMEOUT_MS);
-  await page.until(`document.querySelector('#bounds-length')?.textContent !== ''`, TIMEOUT_MS);
+  await page.until(`document.querySelectorAll('.map-handle').length === 2`);
+  await page.until(`document.querySelector('#bounds-length')?.textContent !== ''`);
   // The editor's first fit of the map to the line settles within a second of opening.
   await page.evaluate(pause(1_500));
 }

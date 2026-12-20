@@ -74,7 +74,7 @@ The same edges apply whether form reads as a number or as a percentage. The **{{
 Which loads feed the averages depends on the library:
 
 - With only intervals.icu as a source, the figures are intervals.icu's.
-- With intervals.icu and other sources, a day intervals.icu serves shows its figure plus the share from the rides it does not serve. A run of days it does not serve carries on from the day before.
+- With intervals.icu and other sources, a day intervals.icu serves shows its figure plus the share from the rides it does not serve. A ride that intervals.icu names counts as served even when it holds only a stub of it, since whether the stub's load is in its day is not known. A run of days it does not serve carries on from the day before.
 - With no intervals.icu, Veloq builds the series itself from the loads it scored on the phone. [How a ride is scored](../how-a-ride-is-scored/) gives the arithmetic.
 
 **{{label settings.computedFigures}}** in {{label settings.display}} settings switches Veloq's share off. A day Veloq worked out then shows no fitness, fatigue or ramp rate, and the chart says why.

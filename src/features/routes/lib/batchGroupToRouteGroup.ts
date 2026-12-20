@@ -26,5 +26,6 @@ export function batchGroupToRouteGroup(group: GroupWithPolyline): RouteGroup {
     distance: group.distanceMeters > 0 ? group.distanceMeters : undefined,
     sportTypes: group.sportTypes,
     nearbyDistance: group.nearbyDistanceMeters,
+    usualTimeS: group.usualTimeS,
   };
 }

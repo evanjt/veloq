@@ -180,6 +180,7 @@ fn body_of(
     put("average_heartrate", totals.avg_heart_rate);
     put("max_heartrate", totals.max_heart_rate);
     put("icu_average_watts", totals.avg_power);
+    put("device_max_power", totals.max_power);
     put("average_cadence", totals.avg_cadence);
     put("calories", totals.calories);
     put("average_temp", totals.avg_temperature);

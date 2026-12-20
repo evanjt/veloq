@@ -22,6 +22,31 @@ char *_Nullable veloq_widget_refresh(
 
 void veloq_push_string_free(char *_Nullable text);
 
+/// Open the engine at `db_path` with no credential, leaving an open engine as it
+/// is. False when it will not open.
+bool veloq_engine_open(const char *_Nullable db_path);
+
+/// Hold the Garmin key read out of the keychain for this process, null when the
+/// item was absent. A key the process already holds is not replaced.
+void veloq_push_hold_garmin_key(const char *_Nullable garmin_key);
+
+/// The background Garmin check, after the engine is open and the Garmin key is
+/// held: lists the last two days, stores and announces each new ride within
+/// `deadline_ms`, and answers every entry still owed as the JSON
+/// `{"outcome", "stored", "holdUntil", "token", "owed": [{"key", "title", "body"}]}`,
+/// with the outcome `off` and nothing sent when notifications are off or the
+/// athlete has not chosen the check. `kept_token` is the token the keychain
+/// kept from an earlier check, null for none; `token` in the answer is the one
+/// to keep when it differs. The caller hands a non-null answer to
+/// `veloq_push_string_free`.
+char *_Nullable veloq_garmin_check(const char *_Nullable kept_token, uint32_t deadline_ms);
+
+/// Record that the owed entry for `key` was posted with this title and body.
+void veloq_garmin_confirm_posted(
+    const char *_Nullable key,
+    const char *_Nullable title,
+    const char *_Nullable body);
+
 /// The app entered the background: a suspension may now be prepared.
 void veloq_engine_entered_background(void);
 

@@ -87,6 +87,7 @@ jest.mock('@/features/maps/lib/storage/terrainPreviewCache', () =>
         getTerrainPreviewUri: (id: string, style: string, is3D: boolean) =>
           `file:///snapshots/${mockKey(id, style, is3D)}.jpg`,
         isTerrainCacheInitialised: () => true,
+        getTerrainPreviewPose: () => mockPose,
         onTerrainCacheReady: () => () => {},
         deleteSupersededTerrainPreviews: (...args: unknown[]) => mockDeleteSuperseded(...args),
       }),
@@ -95,6 +96,7 @@ jest.mock('@/features/maps/lib/storage/terrainPreviewCache', () =>
         isTerrainPreviewDowngraded: () => mockDowngraded,
         getTerrainPreviewUri: () => 'file:///standin.jpg',
         isTerrainCacheInitialised: () => true,
+        getTerrainPreviewPose: () => mockPose,
         onTerrainCacheReady: () => () => {},
         deleteSupersededTerrainPreviews: jest.fn(),
       }),
@@ -103,6 +105,7 @@ jest.mock('@/features/maps/lib/storage/terrainPreviewCache', () =>
         isTerrainPreviewDowngraded: () => false,
         getTerrainPreviewUri: () => null,
         isTerrainCacheInitialised: () => true,
+        getTerrainPreviewPose: () => mockPose,
         onTerrainCacheReady: () => () => {},
         deleteSupersededTerrainPreviews: jest.fn(),
         deleteTerrainPreviewsForActivity: jest.fn(async () => {}),
@@ -112,6 +115,7 @@ jest.mock('@/features/maps/lib/storage/terrainPreviewCache', () =>
         isTerrainPreviewDowngraded: () => false,
         getTerrainPreviewUri: (id: string, style: string) => `file:///${id}_${style}.jpg`,
         isTerrainCacheInitialised: () => true,
+        getTerrainPreviewPose: () => mockPose,
         onTerrainCacheReady: () => () => {},
         deleteSupersededTerrainPreviews: (...args: unknown[]) => mockDeleteSuperseded(...args),
       }),
@@ -120,6 +124,7 @@ jest.mock('@/features/maps/lib/storage/terrainPreviewCache', () =>
         isTerrainPreviewDowngraded: () => false,
         getTerrainPreviewUri: () => 'file:///stored.jpg',
         isTerrainCacheInitialised: () => true,
+        getTerrainPreviewPose: () => mockPose,
         onTerrainCacheReady: () => () => {},
         deleteSupersededTerrainPreviews: jest.fn(),
       }),
@@ -129,6 +134,7 @@ jest.mock('@/features/maps/lib/storage/terrainPreviewCache', () =>
         isTerrainPreviewDowngraded: () => false,
         getTerrainPreviewUri: () => 'file:///cached.jpg',
         isTerrainCacheInitialised: () => true,
+        getTerrainPreviewPose: () => mockPose,
         onTerrainCacheReady: () => () => {},
         deleteSupersededTerrainPreviews: jest.fn(),
         deleteTerrainPreview: jest.fn(async (id: string, style: string, is3D: boolean) => {
@@ -140,6 +146,7 @@ jest.mock('@/features/maps/lib/storage/terrainPreviewCache', () =>
         isTerrainPreviewDowngraded: () => false,
         getTerrainPreviewUri: () => 'file:///nothing.jpg',
         isTerrainCacheInitialised: () => true,
+        getTerrainPreviewPose: () => mockPose,
         onTerrainCacheReady: () => () => {},
         deleteSupersededTerrainPreviews: jest.fn(),
       }),
@@ -251,6 +258,13 @@ jest.mock('@/features/activity/hooks/useMapPreviewCoordinates', () =>
           isLoading: read.isLoading,
         }),
       }),
+      () => ({
+        useMapPreviewCoordinates: () => ({
+          coordinates: ALPINE_TRACK,
+          altitude: [400, 410, 420],
+          isLoading: false,
+        }),
+      }),
     ]
   )
 );
@@ -305,6 +319,7 @@ let mockSnapshotLanded: (() => void) | null = null;
 let mockTerrain3DMode = 'never';
 
 const mockCached = new Set<string>();
+let mockPose: { bearing: number; pitch: number } | null = null;
 
 const mockKey = (id: string, style: string, is3D: boolean) =>
   is3D ? `${id}_${style}_3d` : `${id}_${style}`;
@@ -1362,6 +1377,102 @@ describe('ActivityMapPreview', () => {
         mockFallback = 'dark';
         expect(await requestedStyle(false)).toBe('dark');
       });
+    });
+  });
+
+  describe('ActivityMapPreview.reliefCardCompass', () => {
+    beforeAll(() => {
+      useVariant('@/shared/native/engine', 0);
+      useVariant('@/features/settings/stores/MapPreferencesContext', 0);
+      useVariant('@/features/maps/lib/storage/terrainPreviewCache', 0);
+      useVariant('@/features/maps/lib/terrainSnapshotEvents', 0);
+      useVariant('@/features/activity/hooks/useMapPreviewCoordinates', 8);
+      useVariant('veloqrs', 0);
+      useVariant('react-native-iap', 0);
+      useVariant('@/shared/storage', 0);
+      useVariant('@/shared/app/NetworkContext', 0);
+    });
+
+    beforeEach(() => {
+      mockMapStyle = 'light';
+      mockTerrain3DMode = 'smart';
+      mockCameraOverride = null;
+      mockHasOverride = false;
+      mockSnapshotLanded = null;
+      mockCached.clear();
+      mockCached.add(mockKey('demo-1', 'light', false));
+      mockGetEngine.mockReturnValue({
+        getSyncStatus: jest.fn(() => ({
+          state: 0,
+          inFlight: 0,
+          completed: 0,
+          total: 3,
+        })),
+        subscribe: jest.fn(() => () => {}),
+      } as unknown as ReturnType<typeof getEngine>);
+    });
+
+    /**
+     * Scenario: a ride with 20 m of relief in smart mode. Smart mode draws 3D only
+     * above 30 m, so the card is the flat basemap, drawn north-up.
+     *
+     * Expected behaviour: no compass, because the picture faces north. The camera
+     * the analysis produced for the flat verdict still has a bearing, and the compass
+     * must not read it.
+     */
+    it('draws no compass over a flat snapshot of a ride below the 3D relief', async () => {
+      const { queryByTestId } = await render(<ActivityMapPreview activity={activity} />);
+
+      expect(queryByTestId('activity-map-preview-ready-demo-1')).toBeTruthy();
+      expect(queryByTestId('activity-map-preview-compass')).toBeNull();
+    });
+  });
+
+  describe('ActivityMapPreview.reliefCard3DCompass', () => {
+    beforeAll(() => {
+      useVariant('@/shared/native/engine', 0);
+      useVariant('@/features/settings/stores/MapPreferencesContext', 0);
+      useVariant('@/features/maps/lib/storage/terrainPreviewCache', 0);
+      useVariant('@/features/maps/lib/terrainSnapshotEvents', 0);
+      useVariant('@/features/activity/hooks/useMapPreviewCoordinates', 1);
+      useVariant('veloqrs', 0);
+      useVariant('react-native-iap', 0);
+      useVariant('@/shared/storage', 0);
+      useVariant('@/shared/app/NetworkContext', 0);
+    });
+
+    beforeEach(() => {
+      mockMapStyle = 'light';
+      mockTerrain3DMode = 'smart';
+      mockCameraOverride = null;
+      mockHasOverride = false;
+      mockSnapshotLanded = null;
+      mockCached.clear();
+      mockCached.add(mockKey('demo-1', 'light', true));
+      mockGetEngine.mockReturnValue({
+        getSyncStatus: jest.fn(() => ({
+          state: 0,
+          inFlight: 0,
+          completed: 0,
+          total: 3,
+        })),
+        subscribe: jest.fn(() => () => {}),
+      } as unknown as ReturnType<typeof getEngine>);
+    });
+
+    /** A ride with 1100 m of relief draws in 3D, so its compass turns with the camera. */
+    it('draws the compass of a 3D snapshot that turns with its camera', async () => {
+      mockPose = { bearing: 96, pitch: 35 };
+      const { getByTestId } = await render(<ActivityMapPreview activity={activity} />);
+
+      expect(getByTestId('activity-map-preview-compass')).toBeTruthy();
+    });
+
+    it('draws no compass on a 3D snapshot that reported no angle', async () => {
+      mockPose = null;
+      const { queryByTestId } = await render(<ActivityMapPreview activity={activity} />);
+
+      expect(queryByTestId('activity-map-preview-compass')).toBeNull();
     });
   });
 });

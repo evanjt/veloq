@@ -34,6 +34,7 @@ import { composeAccessibilityLabel } from './accessibilityLabel';
 import { DENSE_TEXT_SCALE } from './DenseText';
 import { FitText } from './FitText';
 import { GoldShine } from './GoldShine';
+import { hiddenFromScreenReader } from './Icon';
 
 export interface SegmentedSwitchOption<T extends string> {
   value: T;
@@ -163,6 +164,44 @@ const DISABLED_OPACITY = opacity.disabled;
 
 const SEGMENT_SLOP = slopToMinTapTarget(controlHeight.chip);
 
+/** How far below its track a segment still takes a press, for a surface drawn under one. */
+export const SEGMENT_REACH = SEGMENT_SLOP.bottom - spacing.xxs;
+
+/**
+ * A line of content on a switch's own track, in place of its segments and at
+ * their height, for a control that states something while it is not choosing.
+ */
+export function SegmentTrackLine({
+  children,
+  testID,
+}: {
+  children: React.ReactNode;
+  testID?: string;
+}) {
+  const { isDark } = useTheme();
+  const palette = isDark ? darkColors : colors;
+  return (
+    <View
+      testID={testID}
+      style={[styles.track, styles.trackFill, { backgroundColor: palette.fillNeutral }]}
+    >
+      <View style={[styles.segment, styles.line]}>
+        {/* Holds the line as tall as a segment's label at every text scale. */}
+        <Text
+          maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+          style={styles.label}
+          {...hiddenFromScreenReader}
+        >
+          {ZERO_WIDTH_SPACE}
+        </Text>
+        {children}
+      </View>
+    </View>
+  );
+}
+
+const ZERO_WIDTH_SPACE = '\u200B';
+
 const styles = StyleSheet.create({
   track: {
     flexDirection: 'row',
@@ -192,6 +231,10 @@ const styles = StyleSheet.create({
     // Every segment carries the raised edge's width, so choosing one does not move the row.
     borderWidth: stroke.one,
     borderColor: 'transparent',
+  },
+  line: {
+    justifyContent: 'flex-start',
+    gap: 0,
   },
   // The shine fills the segment and lays its contents out as the segment does.
   shine: {

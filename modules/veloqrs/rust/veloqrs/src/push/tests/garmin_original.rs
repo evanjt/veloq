@@ -180,6 +180,13 @@ impl GarminServer {
     }
 }
 
+/// The instant the Garmin rides, dated March 2026, are read against.
+fn garmin_now() -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339("2026-03-14T12:00:00Z")
+        .expect("a fixed instant")
+        .with_timezone(&Utc)
+}
+
 /// One push for `id`, in the library it started in: the sentence, or why there
 /// is none.
 fn push(id: &str) -> Result<Entry, Quiet> {
@@ -187,11 +194,13 @@ fn push(id: &str) -> Result<Entry, Quiet> {
         crate::persistence::engine_install(),
         id,
         ATHLETE,
-        false,
-        false,
+        &test_gate(false, false),
+        garmin_now(),
     )
     .expect("the push ran")
     .expect("the library was not the one the push started in")
+    .run
+    .answer
 }
 
 fn track_len(key: &str) -> usize {
@@ -525,6 +534,104 @@ fn a_served_push_for_a_linked_row_is_stored_on_that_row() {
 
     assert_eq!(name_of(&key).as_deref(), Some("Morning ride"));
     assert_eq!(body_named("i900"), None, "no second body under the id");
+    assert_eq!(claimed_by("i900").as_deref(), Some(key.as_str()));
+    drop(held);
+}
+
+/// Scenario: the Garmin original is stored, linked to the intervals.icu
+/// activity and announced, and the app presented its entry. The webhook for
+/// the intervals.icu id then arrives with the stub.
+///
+/// Expected behaviour: the run settles under the row that holds the ride, so
+/// it finds the entry the tray already holds and withholds it, and its answer
+/// names that row as the tap target.
+#[test]
+fn a_webhook_after_the_announced_original_posts_nothing() {
+    let _guard = serial_global_state();
+    let held = library();
+    let install = crate::persistence::engine_install();
+    let icu = MockServer::start();
+    let _base = crate::net::sync::test_base_url(icu.base_url());
+    serve_detail(&icu, "i900", stub("i900", GARMIN_RIDE));
+    serve_nothing_else(&icu);
+    let garmin = GarminServer::start();
+    garmin.token();
+    garmin.original(GARMIN_RIDE);
+    garmin.hold_key();
+    let _ = push("i900");
+    let key = garmin_source_key(GARMIN_RIDE);
+    assert_eq!(claimed_by("i900").as_deref(), Some(key.as_str()));
+    let name = name_of(&key).unwrap_or_default();
+    assert!(crate::push::announce_pulled_ride(
+        install,
+        &key,
+        &name,
+        crate::push::Arrival {
+            path: crate::push::claims::ClaimPath::GarminPull,
+            settled: None,
+        }
+    ));
+    let shown = crate::push::recorded_entry(&key).expect("the pulled entry");
+    crate::push::confirm_pulled_ride_posted(install, &key, &shown.title, &shown.body);
+
+    let answer: serde_json::Value = serde_json::from_str(
+        &activity_push_json_at("i900", ATHLETE, garmin_now())
+            .expect("an answer")
+            .expect("an entry"),
+    )
+    .expect("json");
+
+    assert_eq!(answer["repeat"], true, "{answer}");
+    assert_eq!(answer["key"], key.as_str(), "{answer}");
+    let posted: i64 = crate::persistence::with_persistent_engine(|engine| {
+        engine
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM push_runs WHERE posted_title IS NOT NULL",
+                [],
+                |row| row.get(0),
+            )
+            .expect("the count")
+    })
+    .expect("the engine");
+    assert_eq!(posted, 1, "the ride alerted once");
+    drop(held);
+}
+
+/// Scenario: a stub of a Garmin ride from March is completed from its original
+/// on a push that runs in September, when the ride is no longer news.
+///
+/// Expected behaviour: the original is linked to the stub as it is for a recent
+/// ride, and the run is recorded as not news, so nothing is announced.
+#[test]
+fn a_stub_of_an_old_garmin_ride_is_linked_and_not_announced() {
+    let _guard = serial_global_state();
+    let held = library();
+    let icu = MockServer::start();
+    let _base = crate::net::sync::test_base_url(icu.base_url());
+    let _detail = serve_detail(&icu, "i900", stub("i900", GARMIN_RIDE));
+    serve_nothing_else(&icu);
+    let garmin = GarminServer::start();
+    garmin.token();
+    garmin.original(GARMIN_RIDE);
+    garmin.hold_key();
+
+    let pushed = activity_push_run(
+        crate::persistence::engine_install(),
+        "i900",
+        ATHLETE,
+        &test_gate(false, false),
+        test_now(),
+    )
+    .expect("the push ran")
+    .expect("the library it started in");
+
+    assert_eq!(
+        pushed.run.answer.err().map(|quiet| quiet.outcome),
+        Some(PushRunOutcome::NotNews)
+    );
+    let key = garmin_source_key(GARMIN_RIDE);
+    assert_eq!(pushed.key, key);
     assert_eq!(claimed_by("i900").as_deref(), Some(key.as_str()));
     drop(held);
 }

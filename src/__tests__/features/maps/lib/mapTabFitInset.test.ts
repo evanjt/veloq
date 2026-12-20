@@ -56,6 +56,22 @@ describe('mapTabFitInset', () => {
   });
 });
 
+describe('visibleMapInset at a half-height sheet', () => {
+  it('keeps the fit above the sheet and below the header, with room between', () => {
+    const inset = visibleMapInset({
+      width: 411,
+      height: 905,
+      coveredTop: 102,
+      coveredBottom: 588,
+      coveredRight: 64,
+    });
+
+    expect(inset.bottom).toBeGreaterThanOrEqual(588);
+    expect(inset.top).toBeGreaterThanOrEqual(102);
+    expect(905 - inset.top - inset.bottom).toBeGreaterThan(0);
+  });
+});
+
 vaultDescribe('visibleMapInset', () => {
   /**
    * Scenario: the hero's name and stats, the control column and the header each cover part of a map.

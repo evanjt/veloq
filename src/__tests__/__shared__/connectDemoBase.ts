@@ -375,6 +375,7 @@ export function card(a: DemoActivity): Result<'feed.page'>['cards'][number] {
     figuresOrigin: 'intervals',
     computedHere: false,
     source: 'intervals',
+    terrainPose: null,
   };
 }
 
@@ -704,6 +705,7 @@ const MAP: Result<'map.screen'> = {
     sections: null,
     emptyReason: null,
     unmapped: { withoutGps: ACTIVITIES.length - withTrack.length, downloading: 0 },
+    heatmapToken: null,
   },
   routeGeneration: 1,
   sectionStamp: 1,
@@ -721,6 +723,7 @@ export function routeGroups(): Result<'routes.screen'>['groups'] {
     sportTypes: [ROUTE_SPORT[index] ?? 'Ride'],
     bestTime: 600 + index * 120,
     nearbyDistanceMeters: null,
+    usualTimeS: 700 + index * 120,
   }));
 }
 
@@ -752,6 +755,8 @@ export function sectionRows(): Result<'routes.screen'>['sections'] {
       elevationLossM: 5,
       avgGradePercent: 4 + index,
       maxGradePercent: 9 + index,
+      elevationM: 40 + index * 25,
+      elevationIsLoss: false,
       klass: null,
       isLift: false,
       rankScore: 1 - index / 10,
@@ -780,6 +785,13 @@ const ROUTES: Result<'routes.screen'> = {
   groupsHold: null,
   filteredGroupCount: LOOPS.length,
   filteredSectionCount: LOOPS.length,
+  sectionLengthMinM: 500,
+  sectionLengthMaxM: 12_000,
+  routeLengthMinM: 500,
+  routeLengthMaxM: 12_000,
+  routeUsualTimeMinS: 700,
+  routeUsualTimeMaxS: 700 + (LOOPS.length - 1) * 120,
+  routeSportFamilies: ['ride', 'run', 'foot'],
   unacceptedAutoCount: AWAITING_REVIEW,
   acceptedAutoCount: LOOPS.length - AWAITING_REVIEW,
   customCount: 0,
@@ -965,6 +977,7 @@ function fitnessScreen(): Result<'fitness.screen'> {
     countedImports: 0,
     uncountedImports: 0,
     figuresWithheld: false,
+    fitnessSourceChange: null,
     veloqScoredRides: 0,
     servedRides: 0,
     months: months(),
@@ -1032,6 +1045,12 @@ function wellnessDays(): Result<'fitness.wellness'>['days'] {
     bodySource: null,
     hrvMethod: null,
     loadComputed: false,
+    steps: null,
+    stepsSource: null,
+    vo2max: null,
+    vo2maxSource: null,
+    bodyFat: null,
+    garmin: null,
   }));
 }
 
@@ -1445,21 +1464,6 @@ export function baseResults() {
       ridesNotOnIntervals: 0,
       wellnessUnprotected: [],
       catchUp: null,
-    },
-    'status.backgroundJobs': {
-      runs: [],
-      running: [],
-      history: [],
-      detectionAwaiting: null,
-      cutoverOwed: false,
-      streamDaysToFinish: null,
-      backfillDayShare: null,
-      garminPull: null,
-      downloadsHeldUntilMs: null,
-      downloadsHeldCause: null,
-      dailyLimit: null,
-      passRecountRunning: false,
-      stagedHistory: null,
     },
     'status.jobsList': { rows: [], dailyLimit: null, history: [], stagedHistory: null },
   } satisfies Partial<DemoResults>;

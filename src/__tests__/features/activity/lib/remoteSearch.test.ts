@@ -23,6 +23,8 @@ const NONE: FeedFilter = {
   range: null,
   distance: null,
   duration: null,
+  climb: null,
+  climbPerKm: null,
   labels: new Set(),
   importRun: null,
 };
@@ -34,6 +36,18 @@ const settled = {
   fetchingMore: false,
   failed: false,
 };
+
+describe('canSearchAccount', () => {
+  it('offers nothing for a name beside a climb range, which the account cannot judge', () => {
+    expect(canSearchAccount({ ...NONE, searchText: 'ferry' })).toBe(true);
+    expect(canSearchAccount({ ...NONE, searchText: 'ferry', climb: { low: 200, high: 800 } })).toBe(
+      false
+    );
+    expect(
+      canSearchAccount({ ...NONE, searchText: 'ferry', climbPerKm: { low: 12, high: 30 } })
+    ).toBe(false);
+  });
+});
 
 describe('shouldOfferRemoteSearch', () => {
   it('offers nothing when the held source has no search, however the local list ends', () => {

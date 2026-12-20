@@ -25,12 +25,16 @@ afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
 });
 
+/** A guard script that has not answered by now is hung, and fails the case rather than the job. */
+const GUARD_SCRIPT_TIMEOUT_MS = 60_000;
+
 function run(args: string[]): { status: number; output: string } {
   try {
     const output = execFileSync('node', [SCRIPT, ...args], {
       cwd: REPO,
       encoding: 'utf8',
       env: gitFreeEnv(),
+      timeout: GUARD_SCRIPT_TIMEOUT_MS,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
     return { status: 0, output };

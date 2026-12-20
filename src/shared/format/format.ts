@@ -396,6 +396,16 @@ export function formatElevation(meters: number | undefined | null, isMetric: boo
   return `${formatDecimal(value, 0)} ${isMetric ? 'm' : 'ft'}`;
 }
 
+/** Metres climbed per kilometre as whole metres per kilometre, or feet per mile when imperial. */
+export function climbRateValue(metresPerKm: number, isMetric: boolean): number {
+  return Math.round(isMetric ? metresPerKm : (metresPerKm * M_TO_FT) / KM_TO_MI);
+}
+
+/** A climb per distance with its unit, `12 m/km` or `63 ft/mi`. */
+export function formatClimbRate(metresPerKm: number, isMetric: boolean): string {
+  return `${formatDecimal(climbRateValue(metresPerKm, isMetric), 0)} ${isMetric ? 'm/km' : 'ft/mi'}`;
+}
+
 /** The whole metres, or feet when imperial, `formatElevation` prints. Null for no value. */
 export function elevationValue(
   meters: number | undefined | null,

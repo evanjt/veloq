@@ -2,6 +2,31 @@
 
 use super::*;
 use crate::persistence::PersistentEngine;
+use preferences::NotificationTypes;
+
+/// The gate with the PR and fitness milestone kinds as given.
+fn gate(section_pr: bool, fitness_milestone: bool) -> NotificationGate {
+    NotificationGate::from(NotificationTypes {
+        section_pr,
+        fitness_milestone,
+        ..NotificationTypes::default()
+    })
+}
+
+/// Every kind on but the slower one.
+fn without_slower() -> NotificationGate {
+    NotificationGate::from(NotificationTypes {
+        slower_than_usual: false,
+        ..NotificationTypes::default()
+    })
+}
+
+/// The gate with every kind on except the ones `change` turns off.
+fn gate_without_kind(change: impl FnOnce(&mut NotificationTypes)) -> NotificationGate {
+    let mut types = NotificationTypes::default();
+    change(&mut types);
+    NotificationGate::from(types)
+}
 
 /// The real `en-AU` bundle, so a length assertion means something.
 fn english() -> Templates {
@@ -14,15 +39,19 @@ fn english() -> Templates {
         route_pr_delta: "Route PR on {{name}} ({{delta}} faster)".into(),
         route_pr_unnamed: "Route PR".into(),
         route_pr_unnamed_delta: "Route PR ({{delta}} faster)".into(),
-        section_pr: "PR on {{name}}".into(),
-        section_pr_delta: "PR on {{name}} ({{delta}} faster)".into(),
+        section_pr: "Section PR on {{name}}".into(),
+        section_pr_delta: "Section PR on {{name}} ({{delta}} faster)".into(),
+        section_pr_estimated: Some("Section PR on {{name}} (about {{delta}} faster)".into()),
         section_pr_count: "PR on {{count}} sections".into(),
-        section_pr_many: "PR on {{name}} and {{count}} more".into(),
-        section_pr_many_one: "PR on {{name}} and one more".into(),
-        faster_on_route: "Faster than usual on {{name}}".into(),
-        faster_on_route_delta: "Faster than usual on {{name}} ({{delta}} faster)".into(),
+        section_pr_many: "Section PR on {{name}} and {{count}} more".into(),
+        section_pr_many_one: "Section PR on {{name}} and one more".into(),
+        faster_on_route: "Faster than usual on route {{name}}".into(),
+        faster_on_route_delta: "Faster than usual on route {{name}} ({{delta}} faster)".into(),
+        pr_attempts: Some(", fastest of {{count}}".into()),
+        pr_attempts_stored: Some(", fastest of {{count}} stored".into()),
         ftp_milestone: "Cycling eFTP: {{current}}W (+{{change}}W)".into(),
-        pace_milestone: "Pace improved {{delta}}".into(),
+        pace_milestone: Some("Critical speed: {{current}} ({{delta}} faster)".into()),
+        swim_pace_milestone: Some("Swim CSS: {{current}} ({{delta}} faster)".into()),
         seconds_value: "{{value}} s".into(),
         strength_muscles: Some("Worked {{muscles}}".into()),
         muscle_names: english_muscle_names(),
@@ -35,6 +64,15 @@ fn english() -> Templates {
         }),
         month_day: Some(english_date(false)),
         month_day_year: Some(english_date(true)),
+        usual: Some(UsualTemplates {
+            section_summary: "{{faster}} of {{total}} sections faster".into(),
+            section_summary_slower: "{{faster}} of {{total}} sections faster, {{slower}} slower"
+                .into(),
+            slower_on_route: "{{name}} route: {{delta}} slower than usual".into(),
+            slower_on_section: "{{name}} section: {{delta}} slower than usual".into(),
+            new_section: "New section found: {{name}}".into(),
+            new_section_unnamed: "New section found".into(),
+        }),
     }
 }
 
@@ -89,22 +127,114 @@ fn route(
         is_pr,
         trend,
         trend_seconds: gain.map(|g| -f64::from(g)),
+        usual_gap_seconds: (trend > 0).then(|| gain.map_or(0.0, f64::from)),
+        usual_loss_seconds: (trend < 0).then(|| gain.map_or(0.0, |g| -f64::from(g))),
         time_delta_seconds: Some(20),
         pr_improvement_seconds: pr_improvement,
     }
 }
 
-fn prs(count: u32, name: &str, named: bool, improvement: Option<u32>) -> SectionPrs {
-    SectionPrs {
+fn prs(count: u32, name: &str, named: bool, improvement: Option<u32>) -> SectionFindings {
+    SectionFindings {
         count,
         first_name: name.into(),
         first_named: named,
         first_improvement_seconds: improvement,
+        ..SectionFindings::default()
     }
+}
+
+/// An activity over `total` sections with no record on any, `faster` and
+/// `slower` of them against usual, the first slower one named as given.
+fn against_usual(
+    total: u32,
+    faster: u32,
+    slower: u32,
+    first_slower: Option<(&str, u32)>,
+) -> SectionFindings {
+    SectionFindings {
+        total,
+        faster,
+        slower,
+        first_slower: first_slower.map(|(name, gap)| (name.to_string(), gap)),
+        ..SectionFindings::default()
+    }
+}
+
+#[test]
+fn a_pr_names_what_it_is_the_fastest_of() {
+    let pr = |attempts, partial| Highlight::RoutePr {
+        route_name: "River Loop".into(),
+        improvement_seconds: Some(55),
+        scope: PrScope { attempts, partial },
+    };
+    assert_eq!(
+        body_of(&pr(9, false), ""),
+        "Route PR on River Loop (55 s faster), fastest of 9"
+    );
+    assert_eq!(
+        body_of(&pr(9, true), ""),
+        "Route PR on River Loop (55 s faster), fastest of 9 stored"
+    );
+    assert_eq!(
+        body_of(&pr(0, true), ""),
+        "Route PR on River Loop (55 s faster)",
+        "no count, no claim about it"
+    );
+}
+
+#[test]
+fn a_bundle_without_the_count_clauses_words_the_pr_as_before() {
+    let strings = Templates {
+        pr_attempts: None,
+        pr_attempts_stored: None,
+        ..english()
+    };
+    let highlight = Highlight::RoutePrUnnamed {
+        improvement_seconds: None,
+        scope: PrScope {
+            attempts: 4,
+            partial: true,
+        },
+    };
+    assert_eq!(notification_for(&highlight, "", &strings).body, "Route PR");
 }
 
 fn body_of(highlight: &Highlight, activity_name: &str) -> String {
     notification_for(highlight, activity_name, &english()).body
+}
+
+fn section_pr(improvement: Option<u32>, estimated: bool) -> Highlight {
+    Highlight::SectionPr {
+        section_name: "Climb 1".into(),
+        named: true,
+        improvement_seconds: improvement,
+        estimated,
+        scope: PrScope::default(),
+    }
+}
+
+#[test]
+fn a_section_gain_measured_on_estimated_laps_is_worded_as_an_estimate() {
+    let body = body_of(&section_pr(Some(3), true), "Ride");
+    assert!(
+        body.starts_with("Section PR on Climb 1 (about 3 s faster)"),
+        "{body}"
+    );
+    let timed = body_of(&section_pr(Some(3), false), "Ride");
+    assert!(
+        timed.starts_with("Section PR on Climb 1 (3 s faster)"),
+        "{timed}"
+    );
+}
+
+#[test]
+fn an_estimated_gain_with_no_estimate_template_states_no_gain() {
+    let mut strings = english();
+    strings.section_pr_estimated = None;
+    let body = notification_for(&section_pr(Some(3), true), "Ride", &strings).body;
+    assert!(body.starts_with("Section PR on Climb 1"), "{body}");
+    assert!(!body.contains("faster"), "{body}");
 }
 
 const LONG_ACTIVITY: &str = "Wednesday evening chaingang with the Thursday club, long version";
@@ -115,12 +245,11 @@ const LONG_ROUTE: &str = "The long way round past the reservoir and back over th
 // ============================================================================
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_named_route_pr_beats_everything() {
     let picked = pick_highlight(
         Some(&route("Lake Loop", true, 1, None, None)),
         &prs(1, "Climb", true, None),
-        true,
+        &gate(true, true),
         Some(Highlight::FtpMilestone {
             current_watts: 285,
             change_watts: 12,
@@ -132,27 +261,31 @@ fn a_named_route_pr_beats_everything() {
         Highlight::RoutePr {
             route_name: "Lake Loop".into(),
             improvement_seconds: None,
+            scope: PrScope::default(),
         }
     );
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_single_section_pr_names_the_section() {
-    let picked = pick_highlight(None, &prs(1, "Climb", true, Some(8)), true, None);
+    let picked = pick_highlight(
+        None,
+        &prs(1, "Climb", true, Some(8)),
+        &gate(true, true),
+        None,
+    );
 
     assert_eq!(
         body_of(&picked, "Morning Ride"),
-        "PR on Climb (8 s faster) - Morning Ride"
+        "Section PR on Climb (8 s faster) - Morning Ride"
     );
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn several_section_prs_name_the_first_and_count_the_rest() {
-    let picked = pick_highlight(None, &prs(3, "Climb", true, None), true, None);
+    let picked = pick_highlight(None, &prs(3, "Climb", true, None), &gate(true, true), None);
 
-    assert_eq!(body_of(&picked, ""), "PR on Climb and 2 more");
+    assert_eq!(body_of(&picked, ""), "Section PR on Climb and 2 more");
 }
 
 #[test]
@@ -163,8 +296,8 @@ fn two_section_prs_use_the_count_of_one_form() {
         section_pr_many_one: "PR sur {{name}} et un autre".into(),
         ..english()
     };
-    let two = pick_highlight(None, &prs(2, "Climb", true, None), true, None);
-    let three = pick_highlight(None, &prs(3, "Climb", true, None), true, None);
+    let two = pick_highlight(None, &prs(2, "Climb", true, None), &gate(true, true), None);
+    let three = pick_highlight(None, &prs(3, "Climb", true, None), &gate(true, true), None);
 
     assert_eq!(
         highlight_detail(&two, &french).as_deref(),
@@ -189,27 +322,136 @@ fn unnamed_section_prs_read_as_a_section_or_a_count() {
         (
             "one_unnamed_section_pr_reads_as_a_section",
             1,
-            "PR on a section",
+            "Section PR on a section",
         ),
     ];
     for (label, sections, expected) in cases {
-        let picked = pick_highlight(None, &prs(sections, "", false, None), true, None);
+        let picked = pick_highlight(
+            None,
+            &prs(sections, "", false, None),
+            &gate(true, true),
+            None,
+        );
 
         assert_eq!(body_of(&picked, ""), expected, "{label}");
     }
 }
 
+/// Scenario: a named section's personal best, in the English bundle the app
+/// ships, with a 28-character name that the place cap shortens.
+///
+/// Expected behaviour: the clause says it is a section, the delta survives the
+/// cap, and the body fits. A bare "PR on" reads the same whether the place is a
+/// route, a section or a segment of the activity.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_named_section_pr_says_section_in_the_english_bundle() {
+    let (_, strings) = every_locale()
+        .into_iter()
+        .find(|(locale, _)| locale == "en-GB")
+        .expect("the en-GB bundle");
+    let highlight = Highlight::SectionPr {
+        section_name: "Hilltop Quarry Climb Segment".into(),
+        named: true,
+        improvement_seconds: Some(12),
+        estimated: false,
+        scope: PrScope::default(),
+    };
+
+    let body = notification_for(&highlight, "", &strings).body;
+
+    assert!(body.starts_with("Section PR on "), "{body}");
+    assert!(body.ends_with("(12 s faster)"), "{body}");
+    assert!(units(&body) <= NOTIFICATION_BODY_MAX, "{body}");
+}
+
+#[test]
 fn an_unnamed_route_pr_still_reads_as_a_pr() {
     let picked = pick_highlight(
         Some(&route("", true, 1, Some(75), None)),
-        &SectionPrs::default(),
-        true,
+        &SectionFindings::default(),
+        &gate(true, true),
         None,
     );
 
     assert_eq!(body_of(&picked, ""), "Route PR (1:15 faster)");
+}
+
+/// The gate with every kind on and the options as given.
+fn gate_with(options: preferences::NotificationOptions) -> NotificationGate {
+    NotificationGate::new(NotificationTypes::default(), options)
+}
+
+fn pr_source(source: preferences::PrSource) -> preferences::NotificationOptions {
+    preferences::NotificationOptions {
+        pr_source: source,
+        ..Default::default()
+    }
+}
+
+/// Scenario: an activity holds a named route PR and one section PR.
+///
+/// Expected behaviour: `sections` announces the section, `routes` the route,
+/// and a source with nothing to announce falls to the next rung.
+#[test]
+fn the_pr_source_picks_which_pr_is_announced() {
+    use preferences::PrSource;
+    let pick = |source, route_pr: bool, section_count| {
+        pick_highlight(
+            Some(&route("Lake Loop", route_pr, 1, Some(12), Some(30))),
+            &prs(section_count, "Climb", true, Some(8)),
+            &gate_with(pr_source(source)),
+            None,
+        )
+    };
+
+    assert!(matches!(
+        pick(PrSource::Both, true, 1),
+        Highlight::RoutePr { .. }
+    ));
+    assert!(matches!(
+        pick(PrSource::Sections, true, 1),
+        Highlight::SectionPr { .. }
+    ));
+    assert!(matches!(
+        pick(PrSource::Routes, true, 1),
+        Highlight::RoutePr { .. }
+    ));
+    assert!(matches!(
+        pick(PrSource::Routes, false, 1),
+        Highlight::FasterOnRoute { .. }
+    ));
+    assert!(matches!(
+        pick(PrSource::Sections, true, 0),
+        Highlight::FasterOnRoute { .. }
+    ));
+    assert!(matches!(
+        pick(PrSource::Sections, true, 3),
+        Highlight::SectionPrMany { .. }
+    ));
+}
+
+/// Scenario: a route PR with no name, and `sections` chosen.
+///
+/// Expected behaviour: the unnamed route PR is a route PR, so it is skipped.
+#[test]
+fn an_unnamed_route_pr_is_a_route_pr_for_the_source() {
+    let picked = pick_highlight(
+        Some(&route("", true, 0, Some(12), None)),
+        &SectionFindings::default(),
+        &gate_with(pr_source(preferences::PrSource::Sections)),
+        None,
+    );
+    assert_eq!(picked, Highlight::None);
+}
+
+#[test]
+fn the_defaults_announce_every_pr_and_family() {
+    let options = preferences::NotificationOptions::default();
+    assert_eq!(options.pr_source, preferences::PrSource::Both);
+    assert!(options.milestone_families.ftp);
+    assert!(options.milestone_families.run_pace);
+    assert!(options.milestone_families.swim_pace);
 }
 
 #[test]
@@ -218,64 +460,265 @@ fn the_pr_category_off_suppresses_prs_but_keeps_route_identity() {
     let picked = pick_highlight(
         Some(&route("Lake Loop", true, 1, Some(12), None)),
         &prs(2, "Climb", true, None),
-        false,
+        &gate(false, true),
         None,
     );
 
-    assert_eq!(body_of(&picked, ""), "Faster than usual on Lake Loop");
+    assert_eq!(body_of(&picked, ""), "Faster than usual on route Lake Loop");
 }
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn an_upward_trend_without_a_pr_reads_faster_than_usual() {
     let picked = pick_highlight(
         Some(&route("Lake Loop", false, 1, None, Some(45))),
-        &SectionPrs::default(),
-        true,
+        &SectionFindings::default(),
+        &gate(true, true),
         None,
     );
 
     assert_eq!(
         body_of(&picked, ""),
-        "Faster than usual on Lake Loop (45 s faster)"
+        "Faster than usual on route Lake Loop (45 s faster)"
     );
 }
 
-/// The gain is the change between the median windows, so a zero or negative
-/// one is not a gain and the plain form is what is true.
+/// Scenario: the route's recent window beats the previous one, but this
+/// attempt was no quicker than the attempts before it.
+///
+/// Expected behaviour: nothing is announced, because there is no gain over
+/// usual to state.
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_trend_rung_never_claims_a_time_it_does_not_have() {
+fn the_trend_rung_is_not_claimed_for_an_attempt_that_was_not_quicker() {
+    let mut slower = route("Lake Loop", false, 1, None, None);
+    slower.usual_gap_seconds = None;
     let picked = pick_highlight(
-        Some(&route("Lake Loop", false, 1, None, Some(-30))),
-        &SectionPrs::default(),
-        true,
-        None,
-    );
-
-    assert_eq!(body_of(&picked, ""), "Faster than usual on Lake Loop");
-}
-
-#[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn a_downward_trend_is_never_surfaced() {
-    let picked = pick_highlight(
-        Some(&route("Lake Loop", false, -1, None, None)),
-        &SectionPrs::default(),
-        true,
+        Some(&slower),
+        &SectionFindings::default(),
+        &gate(true, true),
         None,
     );
 
     assert_eq!(picked, Highlight::None);
 }
 
+/// Scenario: a named route with an upward trend and a gain over usual, no PR,
+/// and the faster-than-usual switch off.
+///
+/// Expected behaviour: the rung is skipped, so a fitness milestone the ride
+/// caused is announced, and with none there is nothing to announce.
+#[test]
+fn faster_than_usual_off_falls_through_the_ladder() {
+    let off = gate_without_kind(|types| types.faster_than_usual = false);
+    let ride = route("Lake Loop", false, 1, None, Some(45));
+    let milestone = Highlight::FtpMilestone {
+        current_watts: 260,
+        change_watts: 5,
+    };
+
+    assert_eq!(
+        pick_highlight(
+            Some(&ride),
+            &SectionFindings::default(),
+            &off,
+            Some(milestone.clone())
+        ),
+        milestone
+    );
+    assert_eq!(
+        pick_highlight(Some(&ride), &SectionFindings::default(), &off, None),
+        Highlight::None
+    );
+}
+
+/// Under a second there is no claim, so a slower verdict with no whole second
+/// in it says nothing.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_slower_route_with_no_whole_second_claims_nothing() {
+    for gap in [None, Some(0)] {
+        let picked = pick_highlight(
+            Some(&route("Lake Loop", false, -1, None, gap)),
+            &SectionFindings::default(),
+            &gate(true, true),
+            None,
+        );
+        assert_eq!(picked, Highlight::None);
+    }
+}
+
+/// Scenario: no record, no section faster out of seven, and the named route
+/// twenty seconds slower than usual.
+///
+/// Expected behaviour: the slower finding names the route and says how far
+/// off it was; with the slower kind off it is the plain entry.
+#[test]
+fn a_slower_named_route_says_how_far_off_unless_switched_off() {
+    let coast = route("Coast Loop", false, -1, None, Some(-20));
+    let sections = against_usual(7, 0, 4, Some(("Ridge Road", 8)));
+
+    let picked = pick_highlight(Some(&coast), &sections, &gate(true, true), None);
+    assert_eq!(
+        body_of(&picked, ""),
+        "Coast Loop route: 20 s slower than usual"
+    );
+    assert_eq!(picked.tier(), Tier::Recorded);
+
+    let picked = pick_highlight(Some(&coast), &sections, &without_slower(), None);
+    assert_eq!(picked, Highlight::None);
+    assert_eq!(body_of(&picked, "Morning Ride"), "");
+}
+
+/// Scenario: no route, four of seven sections slower and none faster.
+///
+/// Expected behaviour: the first named slower section is the finding, and
+/// with the slower kind off nothing is.
+#[test]
+fn a_slower_section_says_how_far_off_unless_switched_off() {
+    let sections = against_usual(7, 0, 4, Some(("Ridge Road", 8)));
+
+    let picked = pick_highlight(None, &sections, &gate(true, true), None);
+    assert_eq!(
+        body_of(&picked, ""),
+        "Ridge Road section: 8 s slower than usual"
+    );
+    assert_eq!(
+        pick_highlight(None, &sections, &without_slower(), None),
+        Highlight::None
+    );
+}
+
+/// Scenario: three of seven sections faster, none slower, and then four
+/// slower beside them with the slower kind on and off.
+///
+/// Expected behaviour: the summary is the finding, and its slower count is
+/// written only while the slower kind is on.
+#[test]
+fn faster_on_three_of_seven_sections_is_the_summary() {
+    let picked = pick_highlight(None, &against_usual(7, 3, 0, None), &gate(true, true), None);
+    assert_eq!(body_of(&picked, ""), "3 of 7 sections faster");
+
+    let sections = against_usual(7, 3, 4, Some(("Ridge Road", 8)));
+    let picked = pick_highlight(None, &sections, &gate(true, true), None);
+    assert_eq!(body_of(&picked, ""), "3 of 7 sections faster, 4 slower");
+    let picked = pick_highlight(None, &sections, &without_slower(), None);
+    assert_eq!(body_of(&picked, ""), "3 of 7 sections faster");
+}
+
+/// A summary of nothing faster is never written, and one section is the
+/// section itself rather than a summary.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_summary_needs_a_faster_section_out_of_two_or_more() {
+    assert_eq!(
+        against_usual(7, 0, 4, None).summary(&gate(true, true)),
+        None
+    );
+    assert_eq!(
+        against_usual(1, 1, 0, None).summary(&gate(true, true)),
+        None
+    );
+    assert_eq!(
+        against_usual(2, 1, 1, None).summary(&gate(true, true)),
+        Some(SectionSummary {
+            faster: 1,
+            slower: 1,
+            total: 2
+        })
+    );
+}
+
+/// Scenario: a section PR on a ride that was also faster than usual on three
+/// of its seven sections.
+///
+/// Expected behaviour: the summary follows the finding where there is room,
+/// ahead of the activity name, and the sentence carries it whole.
+#[test]
+fn the_summary_follows_the_finding_when_there_is_room() {
+    let finding = Highlight::SectionPr {
+        section_name: "Ridge Road".into(),
+        named: true,
+        improvement_seconds: None,
+        estimated: false,
+        scope: PrScope::default(),
+    };
+    let summary = against_usual(7, 3, 4, None)
+        .summary(&gate(true, true))
+        .unwrap();
+    let posted = notification_with_summary(&finding, Some(&summary), "Morning Ride", &english());
+    assert_eq!(
+        posted.body,
+        "Section PR on Ridge Road · 3 of 7 sections faster, 4 slower"
+    );
+    assert!(units(&posted.body) <= NOTIFICATION_BODY_MAX);
+    assert_eq!(
+        posted.sentence.as_deref(),
+        Some("Section PR on Ridge Road · 3 of 7 sections faster, 4 slower")
+    );
+
+    let long = Highlight::SectionPr {
+        section_name: "Ridge".into(),
+        named: true,
+        improvement_seconds: Some(154),
+        estimated: false,
+        scope: PrScope::default(),
+    };
+    let posted = notification_with_summary(&long, Some(&summary), "", &english());
+    assert_eq!(
+        posted.body, "Section PR on Ridge (2:34 faster) · 3 of 7 sections faster",
+        "the slower count gives way before the summary does"
+    );
+}
+
+/// Scenario: a fitness step on a ride that was also faster than usual on its
+/// named route and on most of its sections, and slower on another.
+///
+/// Expected behaviour: the order is record, milestone, faster than usual,
+/// summary, slower than usual, new section.
+#[test]
+fn the_rungs_come_in_the_owners_order() {
+    let step = || {
+        Some(Highlight::FtpMilestone {
+            current_watts: 285,
+            change_watts: 12,
+        })
+    };
+    let faster_route = route("Lake Loop", false, 1, None, Some(45));
+    let mut sections = against_usual(7, 3, 4, Some(("Ridge Road", 8)));
+    sections.new_section = Some(("Quarry Lane".into(), true));
+    let all = gate(true, true);
+
+    assert!(matches!(
+        pick_highlight(Some(&faster_route), &sections, &all, step()),
+        Highlight::FtpMilestone { .. }
+    ));
+    assert!(matches!(
+        pick_highlight(Some(&faster_route), &sections, &all, None),
+        Highlight::FasterOnRoute { .. }
+    ));
+    assert!(matches!(
+        pick_highlight(None, &sections, &all, None),
+        Highlight::SectionSummary(_)
+    ));
+    sections.faster = 0;
+    assert!(matches!(
+        pick_highlight(None, &sections, &all, None),
+        Highlight::SlowerOnSection { .. }
+    ));
+    let found = pick_highlight(None, &sections, &without_slower(), None);
+    assert_eq!(body_of(&found, ""), "New section found: Quarry Lane");
+    sections.new_section = None;
+    assert_eq!(
+        pick_highlight(None, &sections, &without_slower(), None),
+        Highlight::None
+    );
+}
+
+#[test]
 fn a_milestone_is_the_last_rung_there_is() {
     let picked = pick_highlight(
         None,
-        &SectionPrs::default(),
-        true,
+        &SectionFindings::default(),
+        &gate(true, true),
         Some(Highlight::FtpMilestone {
             current_watts: 285,
             change_watts: 12,
@@ -294,7 +737,7 @@ fn a_milestone_is_the_last_rung_there_is() {
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_ride_with_nothing_in_it_says_nothing() {
-    let picked = pick_highlight(None, &SectionPrs::default(), true, None);
+    let picked = pick_highlight(None, &SectionFindings::default(), &gate(true, true), None);
 
     assert_eq!(picked, Highlight::None);
     assert_eq!(body_of(&picked, LONG_ACTIVITY), "");
@@ -313,8 +756,8 @@ fn a_ride_with_nothing_in_it_says_nothing() {
 fn the_whole_route_pr_clause_and_its_delta_stay_inside_the_cap() {
     let picked = pick_highlight(
         Some(&route(LONG_ROUTE, true, 1, Some(12), None)),
-        &SectionPrs::default(),
-        true,
+        &SectionFindings::default(),
+        &gate(true, true),
         None,
     );
 
@@ -330,8 +773,8 @@ fn the_whole_route_pr_clause_and_its_delta_stay_inside_the_cap() {
 fn the_route_name_is_truncated_and_the_delta_never_is() {
     let picked = pick_highlight(
         Some(&route(LONG_ROUTE, true, 1, Some(12), None)),
-        &SectionPrs::default(),
-        true,
+        &SectionFindings::default(),
+        &gate(true, true),
         None,
     );
 
@@ -347,8 +790,8 @@ fn the_route_name_is_truncated_and_the_delta_never_is() {
 fn the_activity_name_is_dropped_rather_than_cutting_into_the_finding() {
     let picked = pick_highlight(
         Some(&route(LONG_ROUTE, true, 1, Some(12), None)),
-        &SectionPrs::default(),
-        true,
+        &SectionFindings::default(),
+        &gate(true, true),
         None,
     );
 
@@ -365,8 +808,8 @@ fn the_activity_name_is_dropped_rather_than_cutting_into_the_finding() {
 fn an_unremarkable_ride_on_a_named_route_raises_nothing() {
     let picked = pick_highlight(
         Some(&route("Work", false, 0, None, None)),
-        &SectionPrs::default(),
-        true,
+        &SectionFindings::default(),
+        &gate(true, true),
         None,
     );
 
@@ -378,14 +821,14 @@ fn an_unremarkable_ride_on_a_named_route_raises_nothing() {
 fn a_short_name_is_kept_when_there_is_room_for_it() {
     let picked = pick_highlight(
         Some(&route("Lake Loop", false, 1, None, None)),
-        &SectionPrs::default(),
-        true,
+        &SectionFindings::default(),
+        &gate(true, true),
         None,
     );
 
     assert_eq!(
         body_of(&picked, "Ride"),
-        "Faster than usual on Lake Loop - Ride"
+        "Faster than usual on route Lake Loop - Ride"
     );
 }
 
@@ -394,11 +837,11 @@ fn a_short_name_is_kept_when_there_is_room_for_it() {
 fn a_name_that_lands_exactly_on_the_cap_is_kept_whole() {
     let picked = pick_highlight(
         Some(&route("Lake Loop", false, 1, None, None)),
-        &SectionPrs::default(),
-        true,
+        &SectionFindings::default(),
+        &gate(true, true),
         None,
     );
-    let detail = "Faster than usual on Lake Loop - ";
+    let detail = "Faster than usual on route Lake Loop - ";
     let name = "x".repeat(NOTIFICATION_BODY_MAX - detail.len());
 
     let body = body_of(&picked, &name);
@@ -415,8 +858,8 @@ fn a_name_that_lands_exactly_on_the_cap_is_kept_whole() {
 fn a_name_with_less_than_a_tail_of_room_is_dropped_rather_than_left_a_fragment() {
     let picked = pick_highlight(
         Some(&route(LONG_ROUTE, true, 1, Some(3665), None)),
-        &SectionPrs::default(),
-        true,
+        &SectionFindings::default(),
+        &gate(true, true),
         None,
     );
 
@@ -439,8 +882,8 @@ fn a_longer_translation_gives_up_the_place_name_and_keeps_the_delta() {
         "Mais rapido do que o habitual em {{name}} ({{delta}} do recorde)".into();
     let picked = pick_highlight(
         Some(&route(LONG_ROUTE, false, 1, None, Some(154))),
-        &SectionPrs::default(),
-        true,
+        &SectionFindings::default(),
+        &gate(true, true),
         None,
     );
 
@@ -463,8 +906,8 @@ fn a_clause_with_no_name_left_to_give_is_cut_rather_than_collapsed() {
         "On the route known to everyone in the whole club as {{name}}, once again".into();
     let picked = pick_highlight(
         Some(&route(LONG_ROUTE, false, 1, None, None)),
-        &SectionPrs::default(),
-        true,
+        &SectionFindings::default(),
+        &gate(true, true),
         None,
     );
 
@@ -491,18 +934,18 @@ fn a_clause_with_no_name_left_to_give_is_cut_rather_than_collapsed() {
 fn a_nameless_activity_is_the_finding_alone_with_no_dangling_separator() {
     let picked = pick_highlight(
         Some(&route("Lake Loop", false, 1, None, None)),
-        &SectionPrs::default(),
-        true,
+        &SectionFindings::default(),
+        &gate(true, true),
         None,
     );
 
-    assert_eq!(body_of(&picked, ""), "Faster than usual on Lake Loop");
+    assert_eq!(body_of(&picked, ""), "Faster than usual on route Lake Loop");
 }
 
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_nameless_activity_with_no_finding_is_empty() {
-    let picked = pick_highlight(None, &SectionPrs::default(), true, None);
+    let picked = pick_highlight(None, &SectionFindings::default(), &gate(true, true), None);
 
     assert_eq!(body_of(&picked, ""), "");
 }
@@ -517,18 +960,18 @@ fn the_four_pr_rungs_are_titled_as_prs() {
     for picked in [
         pick_highlight(
             Some(&route("Lake Loop", true, 1, None, None)),
-            &SectionPrs::default(),
-            true,
+            &SectionFindings::default(),
+            &gate(true, true),
             None,
         ),
         pick_highlight(
             Some(&route("", true, 1, None, None)),
-            &SectionPrs::default(),
-            true,
+            &SectionFindings::default(),
+            &gate(true, true),
             None,
         ),
-        pick_highlight(None, &prs(1, "Climb", true, None), true, None),
-        pick_highlight(None, &prs(4, "Climb", true, None), true, None),
+        pick_highlight(None, &prs(1, "Climb", true, None), &gate(true, true), None),
+        pick_highlight(None, &prs(4, "Climb", true, None), &gate(true, true), None),
     ] {
         assert_eq!(
             notification_for(&picked, "Ride", &english()).title,
@@ -543,8 +986,8 @@ fn the_four_pr_rungs_are_titled_as_prs() {
 fn the_trend_rung_is_titled_faster_than_usual() {
     let picked = pick_highlight(
         Some(&route("Lake Loop", false, 1, None, None)),
-        &SectionPrs::default(),
-        true,
+        &SectionFindings::default(),
+        &gate(true, true),
         None,
     );
 
@@ -559,19 +1002,11 @@ fn route_identity_milestones_and_nothing_are_all_titled_recorded() {
     for picked in [
         pick_highlight(
             Some(&route("Lake Loop", false, 0, None, None)),
-            &SectionPrs::default(),
-            true,
+            &SectionFindings::default(),
+            &gate(true, true),
             None,
         ),
-        pick_highlight(
-            None,
-            &SectionPrs::default(),
-            true,
-            Some(Highlight::PaceMilestone {
-                delta: "12s/km".into(),
-            }),
-        ),
-        pick_highlight(None, &SectionPrs::default(), true, None),
+        pick_highlight(None, &SectionFindings::default(), &gate(true, true), None),
     ] {
         let built = notification_for(&picked, "Ride", &english());
         assert_eq!(built.tier, "recorded", "{picked:?}");
@@ -587,13 +1022,13 @@ fn suppressing_prs_drops_the_title_to_the_tier_the_body_came_from() {
     let picked = pick_highlight(
         Some(&route("Lake Loop", true, 1, Some(12), None)),
         &prs(2, "Climb", true, None),
-        false,
+        &gate(false, true),
         None,
     );
 
     let built = notification_for(&picked, "Ride", &english());
     assert_eq!(built.tier, "faster");
-    assert_eq!(built.body, "Faster than usual on Lake Loop - Ride");
+    assert_eq!(built.body, "Faster than usual on route Lake Loop - Ride");
 }
 
 // ============================================================================
@@ -606,8 +1041,8 @@ fn suppressing_prs_drops_the_title_to_the_tier_the_body_came_from() {
 fn the_sentence_gives_up_no_part_of_the_place_name() {
     let picked = pick_highlight(
         Some(&route(LONG_ROUTE, true, 1, Some(12), None)),
-        &SectionPrs::default(),
-        true,
+        &SectionFindings::default(),
+        &gate(true, true),
         None,
     );
 
@@ -627,7 +1062,6 @@ fn the_sentence_gives_up_no_part_of_the_place_name() {
 // ============================================================================
 
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_delta_under_a_minute_is_seconds_and_above_it_is_m_ss() {
     let t = english();
     assert_eq!(format_duration_delta(0, &t), "0 s");
@@ -643,7 +1077,6 @@ fn a_delta_under_a_minute_is_seconds_and_above_it_is_m_ss() {
 ///
 /// Expected behaviour: the seconds take the unit the pushed bundle carries.
 #[test]
-#[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_delta_in_seconds_takes_the_unit_the_bundle_carries() {
     let japanese = Templates {
         route_pr_delta: "{{name}}のルートPR（{{delta}}短縮）".into(),
@@ -652,8 +1085,8 @@ fn a_delta_in_seconds_takes_the_unit_the_bundle_carries() {
     };
     let picked = pick_highlight(
         Some(&route("Lake Loop", true, 1, Some(12), None)),
-        &SectionPrs::default(),
-        true,
+        &SectionFindings::default(),
+        &gate(true, true),
         None,
     );
 
@@ -678,6 +1111,45 @@ fn a_bundle_without_the_seconds_unit_still_renders() {
 
     let strings = templates_from_stored(&stored).expect("the bundle");
     assert_eq!(strings.seconds_value, "{{value}} s");
+}
+
+/// Scenario: a bundle stored by a release from before the findings against
+/// usual joined it, read by a handler woken before the app is next opened.
+///
+/// Expected behaviour: the other findings still render, and one against usual
+/// leaves the plain entry rather than a dotted path.
+#[test]
+fn a_bundle_without_the_clauses_against_usual_leaves_the_plain_entry() {
+    let mut pairs = stored_pairs();
+    pairs.retain(|(key, _)| !USUAL_KEYS.contains(&key.as_str()));
+    let stored = crate::persistence::settings::NotificationTemplates {
+        locale: "en-AU".into(),
+        templates: pairs.into_iter().collect(),
+    };
+
+    let strings = templates_from_stored(&stored).expect("the bundle");
+    assert_eq!(strings.usual, None);
+    let slower = Highlight::SlowerOnSection {
+        section_name: "Ridge Road".into(),
+        gap_seconds: 8,
+    };
+    assert_eq!(notification_for(&slower, "Morning Ride", &strings).body, "");
+    let pr = Highlight::SectionPr {
+        section_name: "Ridge Road".into(),
+        named: true,
+        improvement_seconds: None,
+        estimated: false,
+        scope: PrScope::default(),
+    };
+    let summary = SectionSummary {
+        faster: 3,
+        slower: 4,
+        total: 7,
+    };
+    assert_eq!(
+        notification_with_summary(&pr, Some(&summary), "", &strings).body,
+        "Section PR on Ridge Road"
+    );
 }
 
 /// Every cap here was sized against JavaScript's `String.length`, which counts
@@ -744,7 +1216,7 @@ fn no_stored_bundle_means_no_notification_rather_than_raw_keys() {
         PersistentEngine::new(&tmp.path().join("routes.db").to_string_lossy()).expect("the engine");
 
     assert_eq!(
-        build_notification_pooled(&engine.db, "a1", "Ride", true, false),
+        build_notification_pooled(&engine.db, "a1", "Ride", &gate(true, false)),
         None
     );
 }
@@ -767,9 +1239,85 @@ fn a_bundle_missing_a_key_reads_as_none_rather_than_a_dotted_path() {
     assert_eq!(templates_from_stored(&stored), None);
 }
 
+/// Scenario: an athlete upgrades and a push arrives before the app opens, so
+/// the stored bundle is the previous release's, written before bundles carried
+/// a stamp.
+///
+/// Expected behaviour: the bundle is refused and no stored wording is rendered
+/// over this release's numbers.
+#[test]
+fn a_bundle_from_another_release_is_refused() {
+    let stamped: std::collections::BTreeMap<String, String> = stored_pairs().into_iter().collect();
+    assert!(
+        templates_from_stored(&crate::persistence::settings::NotificationTemplates {
+            locale: "en-GB".into(),
+            templates: stamped.clone(),
+        })
+        .is_some()
+    );
+
+    let mut unstamped = stamped.clone();
+    unstamped.remove(RELEASE_KEY);
+    unstamped.insert(
+        "notifications.activityBody.fasterOnRouteDelta".into(),
+        "{{name}} ({{delta}} off PR)".into(),
+    );
+    assert_eq!(
+        templates_from_stored(&crate::persistence::settings::NotificationTemplates {
+            locale: "en-GB".into(),
+            templates: unstamped,
+        }),
+        None
+    );
+
+    let mut older = stamped;
+    older.insert(RELEASE_KEY.into(), "0.0.1".into());
+    assert_eq!(
+        templates_from_stored(&crate::persistence::settings::NotificationTemplates {
+            locale: "en-GB".into(),
+            templates: older,
+        }),
+        None
+    );
+}
+
+/// Scenario: a handler cold-starts a process whose name words are the
+/// defaults, and the stored bundle carries the athlete's locale's words.
+///
+/// Expected behaviour: the push path reads the bundle's words before it reads
+/// any name, so an unnamed section reads as the screen reads it.
+#[test]
+fn the_push_path_takes_the_name_words_from_the_bundle() {
+    let tmp = tempfile::TempDir::new().expect("tempdir");
+    let engine =
+        PersistentEngine::new(&tmp.path().join("routes.db").to_string_lossy()).expect("the engine");
+    let mut pairs = stored_pairs();
+    pairs.push((ROUTE_WORD_KEY.to_string(), "Strecke".to_string()));
+    pairs.push((SECTION_WORD_KEY.to_string(), "Abschnitt".to_string()));
+    engine
+        .set_notification_templates("de-DE", &pairs)
+        .expect("the write");
+    {
+        let mut words = crate::persistence::NAME_TRANSLATIONS.write().unwrap();
+        words.route_word = "Route".to_string();
+        words.section_word = "Section".to_string();
+    }
+
+    build_notification_pooled(&engine.db, "a1", "Morning Ride", &gate(true, false));
+
+    let words = crate::persistence::NAME_TRANSLATIONS.read().unwrap();
+    assert_eq!(words.section_word, "Abschnitt");
+    assert_eq!(words.route_word, "Strecke");
+}
+
 /// The keys the push site resolves, as it stores them.
 fn stored_pairs() -> Vec<(String, String)> {
-    let t = english();
+    pairs_of(english())
+}
+
+/// The keys a bundle's templates are stored under, with the optional ones left
+/// out when the bundle has none.
+pub(super) fn pairs_of(t: Templates) -> Vec<(String, String)> {
     [
         ("notifications.activityPr.title", t.title_pr),
         ("notifications.activityFaster.title", t.title_faster),
@@ -811,11 +1359,25 @@ fn stored_pairs() -> Vec<(String, String)> {
             t.faster_on_route_delta,
         ),
         ("insights.ftpIncrease", t.ftp_milestone),
-        ("insights.paceImproved", t.pace_milestone),
+        ("insights.paceImproved", t.pace_milestone.unwrap()),
+        ("insights.swimPaceImproved", t.swim_pace_milestone.unwrap()),
         (SECONDS_VALUE_KEY, t.seconds_value),
-        (STRENGTH_MUSCLES_KEY, t.strength_muscles.unwrap()),
     ]
     .into_iter()
+    .map(|(k, v)| (k, Some(v)))
+    .chain([
+        (
+            "notifications.activityBody.sectionPrEstimated",
+            t.section_pr_estimated,
+        ),
+        ("notifications.activityBody.prAttempts", t.pr_attempts),
+        (
+            "notifications.activityBody.prAttemptsStored",
+            t.pr_attempts_stored,
+        ),
+        (STRENGTH_MUSCLES_KEY, t.strength_muscles),
+    ])
+    .filter_map(|(k, v)| Some((k, v?)))
     .chain(
         STRENGTH_RECORD_KEYS
             .into_iter()
@@ -829,17 +1391,36 @@ fn stored_pairs() -> Vec<(String, String)> {
                 ]
             })),
     )
+    .chain(
+        USUAL_KEYS
+            .into_iter()
+            .zip(t.usual.map_or_else(Vec::new, |u| {
+                vec![
+                    u.section_summary,
+                    u.section_summary_slower,
+                    u.slower_on_route,
+                    u.slower_on_section,
+                    u.new_section,
+                    u.new_section_unnamed,
+                ]
+            })),
+    )
     .chain([
         (
             MONTH_DAY_KEY,
-            serde_json::to_string(&english_date(false)).expect("the pattern"),
+            serde_json::to_string(&t.month_day.expect("a short date")).expect("the pattern"),
         ),
         (
             MONTH_DAY_YEAR_KEY,
-            serde_json::to_string(&english_date(true)).expect("the pattern"),
+            serde_json::to_string(&t.month_day_year.expect("a dated short date"))
+                .expect("the pattern"),
         ),
     ])
     .map(|(k, v)| (k.to_string(), v))
+    .chain([(
+        RELEASE_KEY.to_string(),
+        env!("CARGO_PKG_VERSION").to_string(),
+    )])
     .chain(
         t.muscle_names
             .into_iter()
@@ -860,8 +1441,8 @@ fn the_ladder_answers_nothing_for_an_activity_the_engine_does_not_hold() {
         .set_notification_templates("en-AU", &stored_pairs())
         .expect("the write");
 
-    let built =
-        build_notification_pooled(&engine.db, "a1", "Morning Ride", true, false).expect("a built");
+    let built = build_notification_pooled(&engine.db, "a1", "Morning Ride", &gate(true, false))
+        .expect("a built");
 
     assert_eq!(built.body, "");
     assert_eq!(built.tier, "recorded");
@@ -933,7 +1514,7 @@ fn fallback_chains() -> std::collections::HashMap<String, Vec<String>> {
 ///
 /// A missing directory fails rather than skipping: a guard that goes quiet
 /// when it cannot find its input is worth less than no guard at all.
-fn every_locale() -> Vec<(String, Templates)> {
+pub(super) fn every_locale() -> Vec<(String, Templates)> {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/i18n/locales");
     let entries = std::fs::read_dir(&dir)
         .unwrap_or_else(|e| panic!("the locale bundles at {}: {e}", dir.display()));
@@ -988,13 +1569,17 @@ fn every_locale() -> Vec<(String, Templates)> {
                 route_pr_unnamed_delta: body("routePrUnnamedDelta"),
                 section_pr: body("sectionPr"),
                 section_pr_delta: body("sectionPrDelta"),
+                section_pr_estimated: None,
                 section_pr_count: body("sectionPrCount"),
                 section_pr_many: body("sectionPrMany"),
                 section_pr_many_one: body("sectionPrManyOne"),
                 faster_on_route: body("fasterOnRoute"),
                 faster_on_route_delta: body("fasterOnRouteDelta"),
+                pr_attempts: Some(body("prAttempts")),
+                pr_attempts_stored: Some(body("prAttemptsStored")),
                 ftp_milestone: at(&["insights", "ftpIncrease"]),
-                pace_milestone: at(&["insights", "paceImproved"]),
+                pace_milestone: Some(at(&["insights", "paceImproved"])),
+                swim_pace_milestone: Some(at(&["insights", "swimPaceImproved"])),
                 seconds_value: at(&["units", "secondsValue"]),
                 strength_muscles: Some(body("strengthMuscles")),
                 muscle_names: MUSCLES
@@ -1016,6 +1601,14 @@ fn every_locale() -> Vec<(String, Templates)> {
                 // cap is held to the worst.
                 month_day: Some(long_date(false)),
                 month_day_year: Some(long_date(true)),
+                usual: Some(UsualTemplates {
+                    section_summary: body("sectionSummary"),
+                    section_summary_slower: body("sectionSummarySlower"),
+                    slower_on_route: body("slowerOnRoute"),
+                    slower_on_section: body("slowerOnSection"),
+                    new_section: body("newSection"),
+                    new_section_unnamed: body("newSectionUnnamed"),
+                }),
             },
         ));
     }
@@ -1047,6 +1640,7 @@ fn every_rung() -> Vec<(&'static str, Highlight, bool)> {
             Highlight::RoutePr {
                 route_name: LONG_PLACE.into(),
                 improvement_seconds: Some(154),
+                scope: PrScope::default(),
             },
             true,
         ),
@@ -1055,6 +1649,7 @@ fn every_rung() -> Vec<(&'static str, Highlight, bool)> {
             Highlight::RoutePr {
                 route_name: LONG_PLACE.into(),
                 improvement_seconds: None,
+                scope: PrScope::default(),
             },
             false,
         ),
@@ -1062,6 +1657,7 @@ fn every_rung() -> Vec<(&'static str, Highlight, bool)> {
             "routePrUnnamedDelta",
             Highlight::RoutePrUnnamed {
                 improvement_seconds: Some(154),
+                scope: PrScope::default(),
             },
             true,
         ),
@@ -1069,6 +1665,7 @@ fn every_rung() -> Vec<(&'static str, Highlight, bool)> {
             "routePrUnnamed",
             Highlight::RoutePrUnnamed {
                 improvement_seconds: None,
+                scope: PrScope::default(),
             },
             false,
         ),
@@ -1078,6 +1675,8 @@ fn every_rung() -> Vec<(&'static str, Highlight, bool)> {
                 section_name: LONG_PLACE.into(),
                 named: true,
                 improvement_seconds: Some(154),
+                estimated: false,
+                scope: PrScope::default(),
             },
             true,
         ),
@@ -1087,6 +1686,8 @@ fn every_rung() -> Vec<(&'static str, Highlight, bool)> {
                 section_name: LONG_PLACE.into(),
                 named: true,
                 improvement_seconds: None,
+                estimated: false,
+                scope: PrScope::default(),
             },
             false,
         ),
@@ -1096,6 +1697,8 @@ fn every_rung() -> Vec<(&'static str, Highlight, bool)> {
                 section_name: String::new(),
                 named: false,
                 improvement_seconds: None,
+                estimated: false,
+                scope: PrScope::default(),
             },
             false,
         ),
@@ -1144,9 +1747,20 @@ fn every_rung() -> Vec<(&'static str, Highlight, bool)> {
         (
             "paceMilestone",
             Highlight::PaceMilestone {
-                delta: "154s/km".into(),
+                swim: false,
+                current: "10:05 /mi".into(),
+                saved_seconds: 154,
             },
-            false,
+            true,
+        ),
+        (
+            "swimPaceMilestone",
+            Highlight::PaceMilestone {
+                swim: true,
+                current: "2:05 /100yd".into(),
+                saved_seconds: 154,
+            },
+            true,
         ),
         (
             "strengthMuscles",
@@ -1168,6 +1782,47 @@ fn every_rung() -> Vec<(&'static str, Highlight, bool)> {
         (
             "strengthMonthVolume",
             strength_record(StrengthScope::Month, None),
+            false,
+        ),
+        (
+            "sectionSummarySlower",
+            Highlight::SectionSummary(SectionSummary {
+                faster: 12,
+                slower: 14,
+                total: 31,
+            }),
+            false,
+        ),
+        (
+            "slowerOnRoute",
+            Highlight::SlowerOnRoute {
+                route_name: LONG_PLACE.into(),
+                gap_seconds: 154,
+            },
+            true,
+        ),
+        (
+            "slowerOnSection",
+            Highlight::SlowerOnSection {
+                section_name: LONG_PLACE.into(),
+                gap_seconds: 154,
+            },
+            true,
+        ),
+        (
+            "newSection",
+            Highlight::NewSection {
+                section_name: LONG_PLACE.into(),
+                named: true,
+            },
+            false,
+        ),
+        (
+            "newSectionUnnamed",
+            Highlight::NewSection {
+                section_name: String::new(),
+                named: false,
+            },
             false,
         ),
     ]
@@ -1241,6 +1896,64 @@ fn giving_the_place_name_back_makes_every_rung_fit_in_every_locale() {
     }
 }
 
+/// Scenario: a PR over a 3-digit count of stored attempts, in the longest
+/// sentence of each locale.
+///
+/// Expected behaviour: the count clause stays and fits the cap, giving up the
+/// delta when it must.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_scoped_pr_keeps_its_count_inside_the_cap_in_every_locale() {
+    let scope = PrScope {
+        attempts: 999,
+        partial: true,
+    };
+    for (locale, strings) in every_locale() {
+        let count = scope.clause(&strings);
+        assert!(count.contains("999"), "{locale}: {count}");
+        for (rung, highlight, _) in every_rung() {
+            let highlight = match highlight {
+                Highlight::RoutePr {
+                    route_name,
+                    improvement_seconds,
+                    ..
+                } => Highlight::RoutePr {
+                    route_name,
+                    improvement_seconds,
+                    scope,
+                },
+                Highlight::SectionPr {
+                    section_name,
+                    named,
+                    improvement_seconds,
+                    estimated,
+                    ..
+                } => Highlight::SectionPr {
+                    section_name,
+                    named,
+                    improvement_seconds,
+                    estimated,
+                    scope,
+                },
+                Highlight::RoutePrUnnamed {
+                    improvement_seconds,
+                    ..
+                } => Highlight::RoutePrUnnamed {
+                    improvement_seconds,
+                    scope,
+                },
+                _ => continue,
+            };
+            let detail = highlight_detail(&highlight, &strings).expect("a clause");
+            assert!(
+                units(&detail) <= NOTIFICATION_BODY_MAX && detail.contains("999"),
+                "{locale}/{rung}: {} units, {detail}",
+                units(&detail)
+            );
+        }
+    }
+}
+
 /// And the body that carries it, with an activity name and without one.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
@@ -1283,8 +1996,8 @@ fn every_rung_with_a_delta_keeps_it_in_every_locale() {
 
 /// The pooled reader uses committed rows and the athlete's section names.
 mod pooled_highlight {
-    use super::english;
-    use crate::notifications::{notification_for, resolve_highlight_pooled, section_prs_from};
+    use super::{english, gate};
+    use crate::notifications::{notification_for, resolve_highlight_pooled, section_findings_from};
     use crate::persistence::PersistentEngine;
     use crate::test_globals::serial_global_state;
     use rusqlite::params;
@@ -1372,14 +2085,14 @@ mod pooled_highlight {
         let _serial = serial_global_state();
         let tmp = TempDir::new().unwrap();
         let engine = engine_with_a_section_pr(&tmp);
-        let announced = resolve_highlight_pooled(&engine.db, "a1", true, false);
+        let announced = resolve_highlight_pooled(&engine.db, "a1", &gate(true, false));
         assert_eq!(
             announced,
             crate::notifications::Highlight::None,
             "the first outing has no rival to beat"
         );
         assert_eq!(
-            resolve_highlight_pooled(&engine.db, "a1", false, false),
+            resolve_highlight_pooled(&engine.db, "a1", &gate(false, false)),
             crate::notifications::Highlight::None
         );
     }
@@ -1390,7 +2103,7 @@ mod pooled_highlight {
         let tmp = TempDir::new().unwrap();
         let mut engine = engine_with_a_section_pr(&tmp);
         let sections = engine.get_sections_for_activity("a1");
-        let prs = section_prs_from(&sections, "a1", |id| engine.get_section_performances(id));
+        let prs = section_findings_from(&sections, "a1", |id| engine.get_section_performances(id));
         assert_eq!(prs.count, 0);
     }
 
@@ -1480,7 +2193,7 @@ mod pooled_highlight {
 
         let sections = engine.get_sections_for_activity("a1");
         assert_eq!(sections[0].id, "s0", "most visited across sports");
-        let prs = section_prs_from(&sections, "a1", |id| {
+        let prs = section_findings_from(&sections, "a1", |id| {
             engine.get_section_performances_filtered(id, Some("Ride"))
         });
         assert_eq!(prs.count, 2);
@@ -1495,14 +2208,15 @@ mod pooled_highlight {
         let old_time = engine.get_section_performances("s0").records[0].best_time;
         add_section_outing(&mut engine, "a2", "same", old_time - 1.0);
         let sections = engine.get_sections_for_activity("a2");
-        let beat = section_prs_from(&sections, "a2", |id| engine.get_section_performances(id));
+        let beat = section_findings_from(&sections, "a2", |id| engine.get_section_performances(id));
         assert_eq!(beat.count, 1);
 
         add_section_outing(&mut engine, "a3", "same", old_time - 1.0);
-        let tied = section_prs_from(&sections, "a2", |id| engine.get_section_performances(id));
+        let tied = section_findings_from(&sections, "a2", |id| engine.get_section_performances(id));
         assert_eq!(tied.count, 0, "the earlier of two tied efforts");
         let sections = engine.get_sections_for_activity("a3");
-        let later = section_prs_from(&sections, "a3", |id| engine.get_section_performances(id));
+        let later =
+            section_findings_from(&sections, "a3", |id| engine.get_section_performances(id));
         assert_eq!(later.count, 0, "the later of two tied efforts");
     }
 
@@ -1514,7 +2228,7 @@ mod pooled_highlight {
         let mut engine = engine_with_a_section_pr(&tmp);
         add_section_outing(&mut engine, "a2", "reverse", 2.0);
         let sections = engine.get_sections_for_activity("a2");
-        let prs = section_prs_from(&sections, "a2", |id| engine.get_section_performances(id));
+        let prs = section_findings_from(&sections, "a2", |id| engine.get_section_performances(id));
         assert_eq!(prs.count, 0);
     }
 
@@ -1534,13 +2248,12 @@ mod pooled_highlight {
             .unwrap();
         add_section_outing(&mut engine, "a2", "same", old_time - 1.0);
         let sections = engine.get_sections_for_activity("a2");
-        let prs = section_prs_from(&sections, "a2", |id| engine.get_section_performances(id));
+        let prs = section_findings_from(&sections, "a2", |id| engine.get_section_performances(id));
         assert_eq!(prs.count, 1);
         assert_eq!(prs.first_improvement_seconds, Some(1));
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn test_section_notification_sub_second_pr_counts_without_a_delta() {
         let _serial = serial_global_state();
         let tmp = TempDir::new().unwrap();
@@ -1548,7 +2261,7 @@ mod pooled_highlight {
         let old_time = engine.get_section_performances("s0").records[0].best_time;
         add_section_outing(&mut engine, "a2", "same", old_time - 0.4);
         let sections = engine.get_sections_for_activity("a2");
-        let prs = section_prs_from(&sections, "a2", |id| engine.get_section_performances(id));
+        let prs = section_findings_from(&sections, "a2", |id| engine.get_section_performances(id));
         assert_eq!(prs.count, 1, "a sub-second win is still a PR");
         assert_eq!(prs.first_improvement_seconds, None);
     }
@@ -1562,16 +2275,15 @@ mod pooled_highlight {
         let old_time = engine.get_section_performances("s0").records[0].best_time;
         add_section_outing(&mut engine, "a2", "same", old_time - 0.4);
         let sections = engine.get_sections_for_activity("a2");
-        let prs = section_prs_from(&sections, "a2", |id| engine.get_section_performances(id));
-        let highlight = crate::notifications::pick_highlight(None, &prs, true, None);
+        let prs = section_findings_from(&sections, "a2", |id| engine.get_section_performances(id));
+        let highlight = crate::notifications::pick_highlight(None, &prs, &gate(true, true), None);
         let body = notification_for(&highlight, "Morning Ride", &english()).body;
-        assert!(body.starts_with("PR on Climb 1"), "{body}");
+        assert!(body.starts_with("Section PR on Climb 1"), "{body}");
         assert!(!body.contains("faster"), "{body}");
         assert!(!body.contains("0 s"), "{body}");
     }
 
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn test_section_notification_gap_rounds_to_whole_seconds() {
         let _serial = serial_global_state();
         let tmp = TempDir::new().unwrap();
@@ -1579,7 +2291,7 @@ mod pooled_highlight {
         let old_time = engine.get_section_performances("s0").records[0].best_time;
         add_section_outing(&mut engine, "a2", "same", old_time - 1.9);
         let sections = engine.get_sections_for_activity("a2");
-        let prs = section_prs_from(&sections, "a2", |id| engine.get_section_performances(id));
+        let prs = section_findings_from(&sections, "a2", |id| engine.get_section_performances(id));
         assert_eq!(prs.first_improvement_seconds, Some(2));
     }
 
@@ -1593,7 +2305,7 @@ mod pooled_highlight {
         crate::persistence::read_pool::bind(db_path);
         let engine = PersistentEngine::new(db_path).unwrap();
         assert_eq!(
-            resolve_highlight_pooled(&engine.db, "a1", true, false),
+            resolve_highlight_pooled(&engine.db, "a1", &gate(true, false)),
             crate::notifications::Highlight::None
         );
     }
@@ -1612,11 +2324,90 @@ mod pooled_highlight {
         engine
             .set_section_name("s0", Some("Col de la Forclaz"))
             .unwrap();
-        let announced = resolve_highlight_pooled(&engine.db, "a1", true, false);
+        let announced = resolve_highlight_pooled(&engine.db, "a1", &gate(true, false));
         assert!(
             format!("{announced:?}").contains("Col de la Forclaz"),
             "the overlay name reaches the tray: {announced:?}"
         );
+    }
+
+    /// Scenario: a ride holds a section PR, and the PR kind is scoped away
+    /// from one sport family.
+    ///
+    /// Expected behaviour: the family in the list falls to the plain entry, a
+    /// ride of another family keeps the PR.
+    #[test]
+    fn a_family_scoped_out_of_personal_bests_announces_no_section_pr() {
+        use crate::FfiSportFamily::{Foot, Ride};
+        use crate::notifications::preferences::NotificationOptions;
+        use crate::notifications::{Highlight, NotificationGate};
+        let _serial = serial_global_state();
+        let tmp = TempDir::new().unwrap();
+        let mut engine = engine_with_a_section_pr(&tmp);
+        let old_time = engine.get_section_performances("s0").records[0].best_time;
+        add_section_outing(&mut engine, "a0", "same", old_time + 1.0);
+        let scoped = |pr_sports| {
+            NotificationGate::new(
+                Default::default(),
+                NotificationOptions {
+                    pr_sports,
+                    ..Default::default()
+                },
+            )
+        };
+        let resolve = |pr_sports| resolve_highlight_pooled(&engine.db, "a1", &scoped(pr_sports));
+        assert!(matches!(resolve(vec![]), Highlight::SectionPr { .. }));
+        assert!(matches!(resolve(vec![Foot]), Highlight::SectionPr { .. }));
+        assert_eq!(resolve(vec![Ride]), Highlight::None);
+    }
+
+    /// Scenario: the account holds an older activity the device has not
+    /// stored, and the section has two stored outings, the newer one fastest.
+    ///
+    /// Expected behaviour: the PR is worded with the laps it was judged over
+    /// and says they are the stored ones. With the history held it says the
+    /// count alone.
+    #[test]
+    fn a_section_pr_says_what_it_is_the_fastest_of() {
+        use crate::notifications::{Highlight, PrScope};
+        let _serial = serial_global_state();
+        let tmp = TempDir::new().unwrap();
+        let mut engine = engine_with_a_section_pr(&tmp);
+        let old_time = engine.get_section_performances("s0").records[0].best_time;
+        add_section_outing(&mut engine, "a0", "same", old_time + 1.0);
+        let scope = |highlight: Highlight| match highlight {
+            Highlight::SectionPr { scope, .. } => scope,
+            other => panic!("expected a section PR: {other:?}"),
+        };
+        assert_eq!(
+            scope(resolve_highlight_pooled(
+                &engine.db,
+                "a1",
+                &gate(true, false)
+            )),
+            PrScope {
+                attempts: 2,
+                partial: false
+            }
+        );
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_census (athlete_id, intervals_id, start_date_local)
+                 VALUES ('athlete', 'older', '2020-01-01T08:00:00')",
+                [],
+            )
+            .unwrap();
+        let announced = resolve_highlight_pooled(&engine.db, "a1", &gate(true, false));
+        assert_eq!(
+            scope(announced.clone()),
+            PrScope {
+                attempts: 2,
+                partial: true
+            }
+        );
+        let body = notification_for(&announced, "Morning Ride", &english()).body;
+        assert!(body.contains("fastest of 2 stored"), "{body}");
     }
 
     #[test]
@@ -1627,27 +2418,27 @@ mod pooled_highlight {
         let old_time = engine.get_section_performances("s0").records[0].best_time;
         add_section_outing(&mut engine, "a0", "same", old_time + 1.0);
         assert_ne!(
-            resolve_highlight_pooled(&engine.db, "a1", true, false),
+            resolve_highlight_pooled(&engine.db, "a1", &gate(true, false)),
             crate::notifications::Highlight::None,
             "the section PR is announced while detection is on"
         );
         engine.set_detection_enabled(false).unwrap();
         assert_eq!(
-            resolve_highlight_pooled(&engine.db, "a1", true, false),
+            resolve_highlight_pooled(&engine.db, "a1", &gate(true, false)),
             crate::notifications::Highlight::None
         );
     }
 
-    /// Scenario: eFTP steps from 250 W to 256 W on the day of a ride that sets
-    /// a section PR. The next day's ride sets nothing, and so does the one
-    /// after.
+    /// Scenario: a ride that sets a section PR, and the next day's ride, which
+    /// sets nothing but is the one the engine recorded as moving eFTP from 250 W
+    /// to 256 W. The ride after it sets nothing and moved nothing.
     ///
-    /// Expected behaviour: the crossing day's sentence is the PR and records
-    /// no step; the next day's ride carries the step, reads it the same on a
-    /// second build, and the day after that has nothing left to announce once
-    /// the step is recorded.
+    /// Expected behaviour: the PR ride's sentence is the PR and records no
+    /// step; the eFTP ride carries the step, reads it the same on a second
+    /// build, and the ride after it carries no step, only how far it was off
+    /// its usual on the section.
     #[test]
-    fn a_pr_on_the_crossing_day_leaves_the_ftp_step_owed_to_the_next_ride() {
+    fn the_ride_that_moved_eftp_carries_the_step_beside_a_pr_on_the_day_before() {
         use crate::notifications::{Highlight, record_milestone, resolve_highlight_marked_pooled};
         let _serial = serial_global_state();
         let tmp = TempDir::new().unwrap();
@@ -1666,24 +2457,13 @@ mod pooled_highlight {
                 )
                 .unwrap();
         }
-        for offset in -45..=3_i64 {
-            let day = chrono::DateTime::from_timestamp(first_day + offset * 86_400, 0)
-                .unwrap()
-                .format("%Y-%m-%d")
-                .to_string();
-            let eftp = if offset >= 0 { 256 } else { 250 };
-            engine
-                .db
-                .execute(
-                    "INSERT INTO wellness (date, raw) VALUES (?, ?)",
-                    params![
-                        day,
-                        format!(r#"{{"sportInfo":[{{"type":"Ride","eftp":{eftp}}}]}}"#)
-                    ],
-                )
-                .unwrap();
-        }
-        let resolve = |id: &str| resolve_highlight_marked_pooled(&engine.db, id, true, true);
+        engine
+            .set_eftp_change("a3", first_day + 86_400, 256.0, 6.0, "a3")
+            .unwrap();
+        let resolve = |id: &str| {
+            let resolved = resolve_highlight_marked_pooled(&engine.db, id, &gate(true, true));
+            (resolved.highlight, resolved.mark)
+        };
 
         let (crossing, mark) = resolve("a2");
         assert!(
@@ -1709,12 +2489,281 @@ mod pooled_highlight {
             "the ride that announced it reads it again"
         );
 
-        assert_eq!(resolve("a4"), (Highlight::None, None));
+        assert_eq!(
+            resolve("a4"),
+            (
+                Highlight::SlowerOnSection {
+                    section_name: "Climb 1".into(),
+                    gap_seconds: 6
+                },
+                None
+            )
+        );
+    }
+}
+
+/// How an activity did against usual on every section it crossed, from the
+/// engine's own rows.
+mod against_usual {
+    use super::{english, gate};
+    use crate::notifications::{notification_for, resolve_highlight_pooled};
+    use crate::persistence::PersistentEngine;
+    use crate::test_globals::serial_global_state;
+    use rusqlite::params;
+    use tempfile::TempDir;
+    use tracematch::GpsPoint;
+
+    /// Six rides a day apart, the last of them `today`, each over every
+    /// section. `times[k]` holds section `k`'s six lap times, oldest first.
+    fn engine_with_history(tmp: &TempDir, times: &[[f64; 6]]) -> PersistentEngine {
+        let db = tmp.path().join("notification_against_usual.db");
+        let db_path = db.to_str().unwrap();
+        crate::persistence::read_pool::bind(db_path);
+        let mut engine = PersistentEngine::new(db_path).unwrap();
+        let coords: Vec<GpsPoint> = (0..8)
+            .map(|i| GpsPoint::new(46.2 + f64::from(i) * 0.001, 7.3))
+            .collect();
+        let polyline = serde_json::to_string(
+            &coords
+                .iter()
+                .map(|p| [p.latitude, p.longitude])
+                .collect::<Vec<[f64; 2]>>(),
+        )
+        .unwrap();
+        let rides = ["d0", "d1", "d2", "d3", "d4", "today"];
+        for (day, id) in rides.iter().enumerate() {
+            engine
+                .add_activity((*id).to_string(), coords.clone(), "Ride".to_string())
+                .unwrap();
+            engine
+                .set_activity_metrics(vec![crate::ActivityMetrics {
+                    activity_id: (*id).to_string(),
+                    name: (*id).to_string(),
+                    date: 1_700_000_000 + day as i64 * 86_400,
+                    distance: 400.0,
+                    moving_time: 100,
+                    elapsed_time: 100,
+                    elevation_gain: 0.0,
+                    avg_hr: None,
+                    avg_power: None,
+                    sport_type: "Ride".to_string(),
+                    training_load: None,
+                    ftp: None,
+                    power_zone_times: None,
+                    hr_zone_times: None,
+                }])
+                .unwrap();
+        }
+        for (k, laps) in times.iter().enumerate() {
+            let section = format!("s{k}");
+            engine
+                .db
+                .execute(
+                    "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                        distance_meters, is_user_defined, version, created_at,
+                        bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng)
+                     VALUES (?1, 'auto', ?2, 'Ride', ?3, 400.0, 0, 1,
+                        '2026-01-01T00:00:00Z', 46.2, 46.21, 7.3, 7.31)",
+                    params![section, format!("Hill {k}"), polyline],
+                )
+                .unwrap();
+            for (id, lap) in rides.iter().zip(laps) {
+                engine
+                    .db
+                    .execute(
+                        "INSERT INTO section_activities (section_id, activity_id, direction,
+                            start_index, end_index, distance_meters, lap_time, lap_pace)
+                         VALUES (?1, ?2, 'same', 1, 8, 400.0, ?3, ?4)",
+                        params![section, id, lap, 400.0 / lap],
+                    )
+                    .unwrap();
+            }
+        }
+        engine
+    }
+
+    /// Today against the median of the three rides before it, the usual a
+    /// route's "faster than usual" is judged by.
+    const FASTER: [f64; 6] = [100.0, 100.0, 100.0, 85.0, 100.0, 90.0];
+    const SLOWER: [f64; 6] = [100.0, 100.0, 100.0, 100.0, 100.0, 110.0];
+    const STEADY: [f64; 6] = [100.0; 6];
+
+    fn body(engine: &PersistentEngine, gate: &crate::notifications::NotificationGate) -> String {
+        let highlight = resolve_highlight_pooled(&engine.db, "today", gate);
+        notification_for(&highlight, "", &english()).body
+    }
+
+    /// Scenario: no record anywhere, three of seven sections faster than
+    /// usual and four slower.
+    ///
+    /// Expected behaviour: the summary is the headline, with the slower count.
+    #[test]
+    fn three_of_seven_sections_faster_is_the_summary() {
+        let _serial = serial_global_state();
+        let tmp = TempDir::new().unwrap();
+        let engine = engine_with_history(
+            &tmp,
+            &[FASTER, FASTER, FASTER, SLOWER, SLOWER, SLOWER, SLOWER],
+        );
+        assert_eq!(
+            body(&engine, &gate(true, false)),
+            "3 of 7 sections faster, 4 slower"
+        );
+        let resolved = crate::notifications::resolve_highlight_marked_pooled(
+            &engine.db,
+            "today",
+            &gate(true, false),
+        );
+        assert_eq!(resolved.highlight.rung(), "section_summary");
+        assert_eq!(
+            resolved.facts.usual,
+            Some(crate::notifications::UsualFacts {
+                announce_slower: true,
+                total: 7,
+                faster: 3,
+                slower: 4,
+                new_section: None,
+            }),
+            "the claim records the counts it stated"
+        );
+    }
+
+    /// Scenario: no record and no section faster, four of seven slower.
+    ///
+    /// Expected behaviour: the slower finding names the section and how far
+    /// off usual it was; no "0 of 7 faster" is ever written.
+    #[test]
+    fn nothing_faster_and_a_slower_section_says_how_far_off() {
+        let _serial = serial_global_state();
+        let tmp = TempDir::new().unwrap();
+        let engine = engine_with_history(
+            &tmp,
+            &[STEADY, STEADY, STEADY, SLOWER, SLOWER, SLOWER, SLOWER],
+        );
+        assert_eq!(
+            body(&engine, &gate(true, false)),
+            "Hill 3 section: 10 s slower than usual"
+        );
+    }
+
+    /// Scenario: the same ride with the slower kind switched off.
+    ///
+    /// Expected behaviour: the plain entry, and a summary keeps its faster
+    /// count without the slower one.
+    #[test]
+    fn the_slower_switch_off_leaves_the_plain_entry() {
+        let _serial = serial_global_state();
+        let tmp = TempDir::new().unwrap();
+        let engine = engine_with_history(
+            &tmp,
+            &[STEADY, STEADY, STEADY, SLOWER, SLOWER, SLOWER, SLOWER],
+        );
+        assert_eq!(body(&engine, &super::without_slower()), "");
+        drop(engine);
+
+        let tmp = TempDir::new().unwrap();
+        let engine = engine_with_history(
+            &tmp,
+            &[FASTER, FASTER, FASTER, SLOWER, SLOWER, SLOWER, SLOWER],
+        );
+        assert_eq!(
+            body(&engine, &super::without_slower()),
+            "3 of 7 sections faster"
+        );
+    }
+
+    /// Every ride arrived the day before, today's a minute ago, and the
+    /// section was cut a moment after today's arrived.
+    fn found_by_today(engine: &PersistentEngine, name: Option<&str>) {
+        let now = chrono::Utc::now().timestamp();
+        engine
+            .db
+            .execute(
+                "UPDATE activities SET created_at = ?1 WHERE id != 'today'",
+                [now - 86_400],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "UPDATE activities SET created_at = ?1 WHERE id = 'today'",
+                [now - 60],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "UPDATE sections SET created_at = ?1, name = ?2 WHERE id = 's0'",
+                params![
+                    crate::persistence::sections::stamp(chrono::Utc::now()),
+                    name
+                ],
+            )
+            .unwrap();
+    }
+
+    /// Scenario: a section cut a moment after this ride arrived, over ground
+    /// the rides before it had covered a day earlier.
+    ///
+    /// Expected behaviour: the ride found it, by name or as a new section.
+    #[test]
+    fn a_section_cut_after_this_ride_arrived_is_found_by_it() {
+        let _serial = serial_global_state();
+        let tmp = TempDir::new().unwrap();
+        let engine = engine_with_history(&tmp, &[STEADY, STEADY]);
+        found_by_today(&engine, Some("Quarry Lane"));
+        assert_eq!(
+            body(&engine, &gate(true, false)),
+            "New section found: Quarry Lane"
+        );
+        // An unnamed section reads as the word the screens give it.
+        found_by_today(&engine, None);
+        let word = engine
+            .get_sections_for_activity("today")
+            .into_iter()
+            .find(|section| section.id == "s0")
+            .and_then(|section| section.name)
+            .unwrap();
+        assert_eq!(
+            body(&engine, &gate(true, false)),
+            format!("New section found: {word}")
+        );
+    }
+
+    /// Scenario: a restore stores every ride at once and detection cuts the
+    /// sections a moment later; and a section cut long before this ride.
+    ///
+    /// Expected behaviour: neither was found by this ride.
+    #[test]
+    fn a_restore_or_an_old_section_finds_nothing() {
+        let _serial = serial_global_state();
+        let tmp = TempDir::new().unwrap();
+        let engine = engine_with_history(&tmp, &[STEADY, STEADY]);
+        engine
+            .db
+            .execute(
+                "UPDATE sections SET created_at = ?1",
+                [crate::persistence::sections::stamp(chrono::Utc::now())],
+            )
+            .unwrap();
+        assert_eq!(body(&engine, &gate(true, false)), "");
+
+        found_by_today(&engine, Some("Quarry Lane"));
+        engine
+            .db
+            .execute(
+                "UPDATE sections SET created_at = '2026-01-01T00:00:00Z'",
+                [],
+            )
+            .unwrap();
+        assert_eq!(body(&engine, &gate(true, false)), "");
     }
 }
 
 /// The fitness step a ride caused, found by the engine from its own rows.
 mod fitness_milestone {
+    use super::{gate, store_significance};
+    use crate::notifications::preferences;
     use crate::notifications::{
         Highlight, MilestoneMark, fitness_milestone_pooled, record_milestone,
         resolve_highlight_pooled,
@@ -1757,109 +2806,169 @@ mod fitness_milestone {
             .to_string()
     }
 
-    /// One eFTP per day from `days_before` days before the ride to `days_after`
-    /// after it, the value given by `eftp_on(offset)`.
-    fn write_eftp(
-        engine: &PersistentEngine,
-        days_before: i64,
-        days_after: i64,
-        eftp_on: impl Fn(i64) -> u32,
-    ) {
-        for offset in -days_before..=days_after {
-            let raw = format!(
-                r#"{{"sportInfo":[{{"type":"Ride","eftp":{}}}]}}"#,
-                eftp_on(offset)
-            );
+    fn record_step(engine: &PersistentEngine, id: &str, date: i64, eftp: f64, delta: f64) {
+        engine.set_eftp_change(id, date, eftp, delta, id).unwrap();
+    }
+
+    /// Scenario: an athlete rides and the push stores the ride's detail body,
+    /// which names the eFTP intervals.icu accepted after it, 262 W, and the
+    /// step it was, 6 W. No list window has run and wellness holds nothing.
+    ///
+    /// Expected behaviour: the body's figures are the ride's recorded step, and
+    /// the ride carries the milestone with them.
+    #[test]
+    fn a_pushed_ride_states_the_step_its_own_body_names() {
+        let mut engine = engine_with_rides(&[]);
+        let body = r#"{"type":"Ride","name":"Lunch ride","start_date_local":"2023-11-14T12:00:00",
+            "icu_rolling_ftp":262,"icu_rolling_ftp_delta":6}"#;
+        engine
+            .store_activity_detail_body("ride", RIDE_DATE + 3_600, body)
+            .unwrap();
+        let (eftp, delta, name) =
+            crate::persistence::fitness::derivations::eftp_change_from_detail_body(body).unwrap();
+        engine
+            .set_eftp_change("ride", RIDE_DATE + 3_600, eftp, delta, &name)
+            .unwrap();
+
+        assert_eq!(
+            fitness_milestone_pooled(&engine.db, "ride"),
+            Some(Highlight::FtpMilestone {
+                current_watts: 262,
+                change_watts: 6
+            })
+        );
+        let step = crate::persistence::fitness::derivations::pooled::activity_fitness_step(
+            &engine.db, "ride",
+        )
+        .unwrap();
+        assert_eq!(
+            (step.before, step.after, step.unit.as_str()),
+            (256.0, 262.0, "W")
+        );
+    }
+
+    /// Scenario: detail bodies that record no eFTP step of a ride.
+    ///
+    /// Expected behaviour: none is read from a run's body, from a body whose
+    /// delta is zero or absent, or from text that is not a body.
+    #[test]
+    fn a_body_with_no_ride_step_records_none() {
+        use crate::persistence::fitness::derivations::eftp_change_from_detail_body as read;
+        assert_eq!(
+            read(r#"{"type":"Run","icu_rolling_ftp":262,"icu_rolling_ftp_delta":6}"#),
+            None
+        );
+        assert_eq!(
+            read(r#"{"type":"Ride","icu_rolling_ftp":262,"icu_rolling_ftp_delta":0}"#),
+            None
+        );
+        assert_eq!(read(r#"{"type":"Ride","icu_rolling_ftp":262}"#), None);
+        assert_eq!(read("not json"), None);
+    }
+
+    /// Scenario: wellness reads 262 W today against 256 W thirty days ago, and
+    /// the ride's own recorded step is 255 W after a 2 W rise.
+    ///
+    /// Expected behaviour: the ride states its own step, 2 W, which is under
+    /// the milestone step, so there is none. The wellness trend does not
+    /// speak for it.
+    #[test]
+    fn the_wellness_trend_does_not_state_a_rides_step() {
+        let engine = engine_with_rides(&[("ride", "Ride", RIDE_DATE + 3_600)]);
+        for (offset, eftp) in [(-30, 256), (-1, 256), (0, 262)] {
             engine
                 .db
                 .execute(
                     "INSERT INTO wellness (date, raw) VALUES (?, ?)",
-                    rusqlite::params![day_string(offset), raw],
+                    rusqlite::params![
+                        day_string(offset),
+                        format!(r#"{{"sportInfo":[{{"type":"Ride","eftp":{eftp}}}]}}"#)
+                    ],
                 )
                 .unwrap();
         }
+        record_step(&engine, "ride", RIDE_DATE + 3_600, 255.0, 2.0);
+
+        assert_eq!(fitness_milestone_pooled(&engine.db, "ride"), None);
     }
 
-    /// Scenario: eFTP sat at 250 W for six weeks and reads 256 W on the day of
-    /// the ride, a six watt rise on thirty days earlier.
+    /// Scenario: a ride crosses a 6 W step, with the athlete's step at 10 W
+    /// and then at 6 W.
     ///
-    /// Expected behaviour: that ride carries the milestone with the current
-    /// figure and the rise, and a ride the next day, with the same rise still
-    /// standing, does not announce it a second time.
+    /// Expected behaviour: 10 W withholds the milestone, 6 W announces it.
     #[test]
-    fn the_ride_that_crosses_the_ftp_step_carries_it_once() {
-        let engine = engine_with_rides(&[
-            ("crossing", "Ride", RIDE_DATE + 3_600),
-            ("next-day", "Ride", RIDE_DATE + DAY + 3_600),
-        ]);
-        write_eftp(&engine, 45, 1, |offset| if offset >= 0 { 256 } else { 250 });
+    fn the_ftp_step_is_the_athletes_setting() {
+        let engine = engine_with_rides(&[("ride", "Ride", RIDE_DATE + 3_600)]);
+        record_step(&engine, "ride", RIDE_DATE + 3_600, 256.0, 6.0);
+        let with_step = |watts| {
+            store_significance(
+                &engine,
+                preferences::Significance {
+                    ftp_step_watts: watts,
+                    ..Default::default()
+                },
+            );
+            fitness_milestone_pooled(&engine.db, "ride")
+        };
 
-        assert_eq!(
-            fitness_milestone_pooled(&engine.db, "crossing"),
-            Some(Highlight::FtpMilestone {
-                current_watts: 256,
-                change_watts: 6
-            })
-        );
-        record_milestone(
-            &engine.db,
-            &MilestoneMark {
-                family: "cycling",
-                step_day: day_string(0),
-                activity_id: "crossing".into(),
+        assert_eq!(with_step(10), None);
+        assert!(matches!(with_step(6), Some(Highlight::FtpMilestone { .. })));
+    }
+
+    /// Scenario: a cycling ride crosses the FTP step with the FTP family off.
+    ///
+    /// Expected behaviour: the ride carries no milestone, and with it on the
+    /// same ride carries it.
+    #[test]
+    fn a_family_switched_off_announces_no_step() {
+        use crate::notifications::preferences::{MilestoneFamilies, NotificationOptions};
+        let engine = engine_with_rides(&[("crossing", "Ride", RIDE_DATE + 3_600)]);
+        record_step(&engine, "crossing", RIDE_DATE + 3_600, 256.0, 6.0);
+        let families = |ftp| NotificationOptions {
+            milestone_families: MilestoneFamilies {
+                ftp,
+                ..Default::default()
             },
-        )
-        .unwrap();
-        assert_eq!(fitness_milestone_pooled(&engine.db, "next-day"), None);
-        assert!(
-            fitness_milestone_pooled(&engine.db, "crossing").is_some(),
-            "the ride that announced it reads it again"
-        );
+            ..Default::default()
+        };
+        let resolve = |ftp| {
+            resolve_highlight_pooled(
+                &engine.db,
+                "crossing",
+                &crate::notifications::NotificationGate::new(Default::default(), families(ftp)),
+            )
+        };
+
+        assert!(matches!(resolve(true), Highlight::FtpMilestone { .. }));
+        assert!(!matches!(resolve(false), Highlight::FtpMilestone { .. }));
     }
 
-    /// Scenario: eFTP rose to 256 W on the day of a ride that nothing
-    /// announced, and a ride the next day finds the rise standing.
+    /// Scenario: a ride whose step is 6 W, announced, and a next-day ride.
     ///
-    /// Expected behaviour: the next ride carries it, as a step is owed until an
-    /// activity announces it. A rise that has stood past the thirty day
-    /// lookback is no longer news.
+    /// Expected behaviour: the next ride carries nothing, and the ride that
+    /// announced it reads it again.
     #[test]
-    fn a_step_nothing_announced_is_owed_to_the_next_ride() {
+    fn a_step_is_announced_once() {
         let engine = engine_with_rides(&[
             ("crossing", "Ride", RIDE_DATE + 3_600),
             ("next-day", "Ride", RIDE_DATE + DAY + 3_600),
-            ("stale", "Ride", RIDE_DATE + 40 * DAY + 3_600),
         ]);
-        write_eftp(
-            &engine,
-            45,
-            41,
-            |offset| if offset >= 0 { 256 } else { 250 },
-        );
+        record_step(&engine, "crossing", RIDE_DATE + 3_600, 256.0, 6.0);
+        record_step(&engine, "next-day", RIDE_DATE + DAY + 3_600, 256.0, 0.5);
+        let mark = MilestoneMark {
+            family: "cycling",
+            step_day: day_string(0),
+            activity_id: "crossing".into(),
+        };
+        assert!(fitness_milestone_pooled(&engine.db, "crossing").is_some());
+        record_milestone(&engine.db, &mark).unwrap();
 
-        assert!(fitness_milestone_pooled(&engine.db, "next-day").is_some());
-        assert_eq!(fitness_milestone_pooled(&engine.db, "stale"), None);
+        assert_eq!(fitness_milestone_pooled(&engine.db, "next-day"), None);
+        assert!(fitness_milestone_pooled(&engine.db, "crossing").is_some());
     }
 
-    /// Scenario: two rides on the day eFTP steps from 250 W to 256 W.
-    ///
-    /// Expected behaviour: only the earlier ride carries the milestone.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn only_the_earliest_ride_of_the_crossing_day_carries_the_ftp_step() {
-        let engine = engine_with_rides(&[
-            ("later", "Ride", RIDE_DATE + 7_200),
-            ("earlier", "Ride", RIDE_DATE + 3_600),
-        ]);
-        write_eftp(&engine, 45, 0, |offset| if offset >= 0 { 256 } else { 250 });
-
-        assert!(fitness_milestone_pooled(&engine.db, "earlier").is_some());
-        assert_eq!(fitness_milestone_pooled(&engine.db, "later"), None);
-    }
-
-    /// Scenario: a morning ride that did not move eFTP and an afternoon ride
-    /// the engine recorded as the one that raised it, on the day eFTP steps
-    /// from 250 W to 260 W.
+    /// Scenario: a morning ride that moved nothing and an afternoon ride the
+    /// engine recorded as raising eFTP from 250 W to 260 W.
     ///
     /// Expected behaviour: the afternoon ride carries the milestone and the
     /// morning ride does not.
@@ -1869,15 +2978,7 @@ mod fitness_milestone {
             ("morning", "Ride", RIDE_DATE + 3_600),
             ("afternoon", "Ride", RIDE_DATE + 50_000),
         ]);
-        write_eftp(&engine, 45, 0, |offset| if offset >= 0 { 260 } else { 250 });
-        engine
-            .db
-            .execute(
-                "INSERT INTO eftp_changes (activity_id, date, eftp, delta, activity_name) \
-                 VALUES ('afternoon', ?, 260, 10, 'afternoon')",
-                [RIDE_DATE + 50_000],
-            )
-            .unwrap();
+        record_step(&engine, "afternoon", RIDE_DATE + 50_000, 260.0, 10.0);
 
         assert_eq!(fitness_milestone_pooled(&engine.db, "morning"), None);
         assert_eq!(
@@ -1889,86 +2990,24 @@ mod fitness_milestone {
         );
     }
 
-    /// Scenario: eFTP read 250 W thirty one days before the ride, 245 W thirty
-    /// days before, and 250 W on every day since.
-    ///
-    /// Expected behaviour: eFTP did not rise on the ride's day, so no
-    /// milestone is announced, although the thirty day baseline moved by 5 W.
     #[test]
-    fn a_moving_baseline_with_unchanged_eftp_is_not_a_step() {
-        let engine = engine_with_rides(&[("ride", "Ride", RIDE_DATE + 3_600)]);
-        write_eftp(
-            &engine,
-            31,
-            0,
-            |offset| if offset == -30 { 245 } else { 250 },
-        );
-
-        assert_eq!(fitness_milestone_pooled(&engine.db, "ride"), None);
-    }
-
-    /// Scenario: a ride and a run on the crossing day, the run earlier.
-    ///
-    /// Expected behaviour: the run does not take the ride's milestone.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn an_earlier_activity_of_another_family_does_not_take_the_ftp_step() {
-        let engine = engine_with_rides(&[
-            ("run", "Run", RIDE_DATE + 1_800),
-            ("ride", "Ride", RIDE_DATE + 3_600),
-        ]);
-        write_eftp(&engine, 45, 0, |offset| if offset >= 0 { 256 } else { 250 });
-
-        assert!(fitness_milestone_pooled(&engine.db, "ride").is_some());
-    }
-
-    /// Expected behaviour: of two runs on the day of an improving snapshot,
-    /// only the earlier carries the pace step.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn only_the_earliest_run_of_the_snapshot_day_carries_the_pace_step() {
-        let engine = engine_with_rides(&[
-            ("later", "Run", RIDE_DATE + 7_200),
-            ("earlier", "Run", RIDE_DATE + 3_600),
-        ]);
-        engine.save_pace_snapshot("Run", 4.00, None, None, RIDE_DATE - 7 * DAY, 42);
-        engine.save_pace_snapshot("Run", 4.10, None, None, RIDE_DATE + 1_800, 42);
-
-        assert!(fitness_milestone_pooled(&engine.db, "earlier").is_some());
-        assert_eq!(fitness_milestone_pooled(&engine.db, "later"), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn ftp_steps_that_are_not_a_cycling_milestone_are_not_milestones() {
-        // (label, activity id, sport, eFTP from the day on, eFTP before it)
-        let cases: [(&str, &str, &str, u32, u32); 3] = [
+        // (label, sport, eFTP after, delta)
+        let cases: [(&str, &str, f64, f64); 3] = [
             (
                 "a_rise_under_the_step_is_not_a_milestone",
-                "ride",
                 "Ride",
-                254,
-                250,
+                254.0,
+                4.0,
             ),
-            ("a_fall_in_ftp_is_not_a_milestone", "ride", "Ride", 240, 250),
-            (
-                "a_run_does_not_carry_the_cycling_step",
-                "run",
-                "Run",
-                256,
-                250,
-            ),
+            ("a_fall_in_ftp_is_not_a_milestone", "Ride", 240.0, -10.0),
+            ("a_run_does_not_carry_the_cycling_step", "Run", 256.0, 6.0),
         ];
-        for (label, id, sport, after, before) in cases {
-            let engine = engine_with_rides(&[(id, sport, RIDE_DATE + 3_600)]);
-            write_eftp(
-                &engine,
-                45,
-                0,
-                |offset| if offset >= 0 { after } else { before },
-            );
+        for (label, sport, after, delta) in cases {
+            let engine = engine_with_rides(&[("a", sport, RIDE_DATE + 3_600)]);
+            record_step(&engine, "a", RIDE_DATE + 3_600, after, delta);
 
-            assert_eq!(fitness_milestone_pooled(&engine.db, id), None, "{label}");
+            assert_eq!(fitness_milestone_pooled(&engine.db, "a"), None, "{label}");
         }
     }
 
@@ -1976,8 +3015,6 @@ mod fitness_milestone {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn an_unknown_activity_has_no_milestone() {
         let engine = engine_with_rides(&[]);
-        write_eftp(&engine, 45, 0, |offset| if offset >= 0 { 256 } else { 250 });
-
         assert_eq!(fitness_milestone_pooled(&engine.db, "missing"), None);
     }
 
@@ -1988,153 +3025,178 @@ mod fitness_milestone {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn the_switch_gates_the_milestone_in_the_ladder() {
         let engine = engine_with_rides(&[("ride", "Ride", RIDE_DATE + 3_600)]);
-        write_eftp(&engine, 45, 0, |offset| if offset >= 0 { 256 } else { 250 });
+        record_step(&engine, "ride", RIDE_DATE + 3_600, 256.0, 6.0);
 
         assert!(matches!(
-            resolve_highlight_pooled(&engine.db, "ride", true, true),
+            resolve_highlight_pooled(&engine.db, "ride", &gate(true, true)),
             Highlight::FtpMilestone { .. }
         ));
         assert_eq!(
-            resolve_highlight_pooled(&engine.db, "ride", true, false),
+            resolve_highlight_pooled(&engine.db, "ride", &gate(true, false)),
             Highlight::None
         );
     }
 
-    /// Scenario: the sync's snapshot on the day of a run raised critical
-    /// speed from 4.00 to 4.10 m/s, about six seconds off the kilometre.
+    fn pace_snapshot(engine: &PersistentEngine, sport: &str, speed: f64, day: i64, by: &str) {
+        engine.save_pace_snapshot(sport, speed, None, None, RIDE_DATE + day * DAY, 42);
+        if !by.is_empty() {
+            engine
+                .db
+                .execute(
+                    "UPDATE pace_history SET activity_id = ?1 WHERE sport_type = ?2 AND date = ?3",
+                    rusqlite::params![by, sport, RIDE_DATE + day * DAY],
+                )
+                .unwrap();
+        }
+    }
+
+    /// Scenario: a morning run and an afternoon run on one day, and a swim.
+    /// The day's critical speed snapshot rose from 3.70 to 3.75 m/s and names
+    /// the afternoon run as the one that moved it; the swim's day's CSS rose
+    /// from 1.00 to 1.05 m/s and names the swim.
     ///
-    /// Expected behaviour: that run carries the pace milestone with the saving
-    /// in seconds per kilometre. A run the next day, with no newer snapshot,
-    /// does not, and neither does a run on a day the snapshot got slower.
+    /// Expected behaviour: the afternoon run states critical speed at its new
+    /// pace and the seconds a kilometre it gained, 4:30 to 4:27, as the screen
+    /// rounds each; the swim states CSS, 1:40 to 1:35 a hundred metres. The
+    /// morning run carries nothing.
     #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_run_on_the_day_of_an_improving_snapshot_carries_the_pace_step() {
+    fn the_activity_a_pace_snapshot_names_states_its_step() {
         let engine = engine_with_rides(&[
-            ("run", "Run", RIDE_DATE + 3_600),
-            ("next-day", "Run", RIDE_DATE + DAY + 3_600),
-        ]);
-        engine.save_pace_snapshot("Run", 4.00, None, None, RIDE_DATE - 7 * DAY, 42);
-        engine.save_pace_snapshot("Run", 4.10, None, None, RIDE_DATE + 1_800, 42);
-
-        assert_eq!(
-            fitness_milestone_pooled(&engine.db, "run"),
-            Some(Highlight::PaceMilestone {
-                delta: "6s/km".into()
-            })
-        );
-        record_milestone(
-            &engine.db,
-            &MilestoneMark {
-                family: "run",
-                step_day: day_string(0),
-                activity_id: "run".into(),
-            },
-        )
-        .unwrap();
-        assert_eq!(fitness_milestone_pooled(&engine.db, "next-day"), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_fitness_milestone_imperial_run_notification() {
-        let engine = engine_with_rides(&[("run", "Run", RIDE_DATE + 3_600)]);
-        engine
-            .set_setting("veloq-unit-preference", "imperial")
-            .unwrap();
-        engine.save_pace_snapshot("Run", 4.00, None, None, RIDE_DATE - 7 * DAY, 42);
-        engine.save_pace_snapshot("Run", 4.10, None, None, RIDE_DATE + 1_800, 42);
-
-        let highlight = fitness_milestone_pooled(&engine.db, "run").unwrap();
-        assert_eq!(
-            crate::notifications::notification_for(&highlight, "Morning Run", &super::english())
-                .body,
-            "Pace improved 10s/mi - Morning Run"
-        );
-    }
-
-    /// Scenario: the athlete's intervals.icu body says feet, the choice is `auto`, and
-    /// no resolved row was ever written.
-    ///
-    /// Expected behaviour: the pace reads per mile.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn the_notification_pace_unit_follows_the_profile_on_auto() {
-        let engine = engine_with_rides(&[("run", "Run", RIDE_DATE + 3_600)]);
-        engine
-            .set_athlete_profile(r#"{"measurement_preference":"feet"}"#)
-            .unwrap();
-        engine.save_pace_snapshot("Run", 4.00, None, None, RIDE_DATE - 7 * DAY, 42);
-        engine.save_pace_snapshot("Run", 4.10, None, None, RIDE_DATE + 1_800, 42);
-
-        let highlight = fitness_milestone_pooled(&engine.db, "run").unwrap();
-        assert_eq!(
-            crate::notifications::notification_for(&highlight, "Morning Run", &super::english())
-                .body,
-            "Pace improved 10s/mi - Morning Run"
-        );
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn test_fitness_milestone_imperial_swim_notification() {
-        let engine = engine_with_rides(&[("swim", "Swim", RIDE_DATE + 3_600)]);
-        engine
-            .set_setting("veloq-unit-preference", "imperial")
-            .unwrap();
-        engine.save_pace_snapshot("Swim", 1.00, None, None, RIDE_DATE - 7 * DAY, 42);
-        engine.save_pace_snapshot("Swim", 1.05, None, None, RIDE_DATE + 1_800, 42);
-
-        let highlight = fitness_milestone_pooled(&engine.db, "swim").unwrap();
-        assert_eq!(
-            crate::notifications::notification_for(&highlight, "Pool Swim", &super::english()).body,
-            "Pace improved 4s/100yd - Pool Swim"
-        );
-    }
-
-    /// Scenario: critical speed rose 4.00 to 4.03 m/s, about 0.75 %, under the
-    /// trend table's three seconds a kilometre.
-    ///
-    /// Expected behaviour: the arrow reads flat, so no pace milestone is
-    /// pushed; a swim at the same relative gain likewise.
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_gain_inside_the_trend_deadband_is_not_a_pace_milestone() {
-        let engine = engine_with_rides(&[
-            ("run", "Run", RIDE_DATE + 3_600),
+            ("morning", "Run", RIDE_DATE + 3_600),
+            ("afternoon", "Run", RIDE_DATE + 50_000),
             ("swim", "Swim", RIDE_DATE + 3_600),
         ]);
-        engine.save_pace_snapshot("Run", 4.00, None, None, RIDE_DATE - 7 * DAY, 42);
-        engine.save_pace_snapshot("Run", 4.03, None, None, RIDE_DATE + 1_800, 42);
-        engine.save_pace_snapshot("Swim", 1.00, None, None, RIDE_DATE - 7 * DAY, 42);
-        engine.save_pace_snapshot("Swim", 1.0075, None, None, RIDE_DATE + 1_800, 42);
+        pace_snapshot(&engine, "Run", 3.70, -1, "");
+        pace_snapshot(&engine, "Run", 3.75, 0, "afternoon");
+        pace_snapshot(&engine, "Swim", 1.00, -1, "");
+        pace_snapshot(&engine, "Swim", 1.05, 0, "swim");
 
-        assert_eq!(fitness_milestone_pooled(&engine.db, "run"), None);
-        assert_eq!(fitness_milestone_pooled(&engine.db, "swim"), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_slower_snapshot_is_not_a_pace_milestone() {
-        let engine = engine_with_rides(&[("run", "Run", RIDE_DATE + 3_600)]);
-        engine.save_pace_snapshot("Run", 4.10, None, None, RIDE_DATE - 7 * DAY, 42);
-        engine.save_pace_snapshot("Run", 4.00, None, None, RIDE_DATE + 1_800, 42);
-
-        assert_eq!(fitness_milestone_pooled(&engine.db, "run"), None);
-    }
-
-    #[test]
-    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-    fn a_swim_reports_its_saving_per_hundred_metres() {
-        let engine = engine_with_rides(&[("swim", "Swim", RIDE_DATE + 3_600)]);
-        engine.save_pace_snapshot("Swim", 1.00, None, None, RIDE_DATE - 7 * DAY, 42);
-        engine.save_pace_snapshot("Swim", 1.05, None, None, RIDE_DATE + 1_800, 42);
-
+        assert_eq!(fitness_milestone_pooled(&engine.db, "morning"), None);
+        assert_eq!(
+            fitness_milestone_pooled(&engine.db, "afternoon"),
+            Some(Highlight::PaceMilestone {
+                swim: false,
+                current: "4:27 /km".into(),
+                saved_seconds: 3,
+            })
+        );
         assert_eq!(
             fitness_milestone_pooled(&engine.db, "swim"),
             Some(Highlight::PaceMilestone {
-                delta: "5s/100m".into()
+                swim: true,
+                current: "1:35 /100m".into(),
+                saved_seconds: 5,
             })
         );
+        let step = crate::persistence::fitness::derivations::pooled::activity_fitness_step(
+            &engine.db,
+            "afternoon",
+        )
+        .unwrap();
+        assert_eq!(
+            (step.before, step.after, step.unit.as_str()),
+            (3.70, 3.75, "m/s")
+        );
+    }
+
+    /// Scenario: an athlete who reads imperial swims, and the CSS snapshot
+    /// naming the swim rose from 0.50 to 1.00 m/s.
+    ///
+    /// Expected behaviour: the pace is a hundred yards' and the gain over a
+    /// minute is written as minutes and seconds.
+    #[test]
+    fn a_pace_step_is_stated_in_the_athletes_unit() {
+        let engine = engine_with_rides(&[("swim", "Swim", RIDE_DATE + 3_600)]);
+        engine
+            .set_setting(
+                crate::persistence::settings::UNIT_PREFERENCE_KEY,
+                "imperial",
+            )
+            .unwrap();
+        pace_snapshot(&engine, "Swim", 0.50, -1, "");
+        pace_snapshot(&engine, "Swim", 1.00, 0, "swim");
+
+        let highlight = fitness_milestone_pooled(&engine.db, "swim").unwrap();
+        assert_eq!(
+            highlight,
+            Highlight::PaceMilestone {
+                swim: true,
+                current: "1:31 /100yd".into(),
+                saved_seconds: 92,
+            }
+        );
+        assert_eq!(
+            crate::notifications::highlight_sentence(&highlight, &super::english()).as_deref(),
+            Some("Swim CSS: 1:31 /100yd (1:32 faster)")
+        );
+    }
+
+    /// Scenario: pace snapshots that are not a step this run caused: a rise
+    /// naming no activity, a rise inside the trend's deadband, a fall, and a
+    /// rise over a gap that held another run.
+    ///
+    /// Expected behaviour: none is a milestone.
+    #[test]
+    fn a_pace_snapshot_that_is_not_this_runs_step_is_not_stated() {
+        let cases: [(&str, f64, f64, &str, bool); 4] = [
+            ("a rise naming no activity", 3.70, 3.80, "", false),
+            ("a rise inside the deadband", 3.70, 3.715, "run", false),
+            ("a fall", 3.80, 3.70, "run", false),
+            (
+                "another run since the last snapshot",
+                3.70,
+                3.80,
+                "run",
+                true,
+            ),
+        ];
+        for (label, before, after, by, between) in cases {
+            let mut rides = vec![("run", "Run", RIDE_DATE + 3_600)];
+            if between {
+                rides.push(("between", "Run", RIDE_DATE - 2 * DAY + 3_600));
+            }
+            let engine = engine_with_rides(&rides);
+            pace_snapshot(&engine, "Run", before, -4, "");
+            pace_snapshot(&engine, "Run", after, 0, by);
+
+            assert_eq!(fitness_milestone_pooled(&engine.db, "run"), None, "{label}");
+        }
+    }
+
+    /// Scenario: a run's critical speed step, announced, then read again.
+    ///
+    /// Expected behaviour: the ladder marks it under the run family and
+    /// records the critical speed either side of it as the claim's figures,
+    /// and once recorded the run that announced it still reads it.
+    #[test]
+    fn a_pace_step_is_marked_for_its_family() {
+        let engine = engine_with_rides(&[("run", "Run", RIDE_DATE + 3_600)]);
+        pace_snapshot(&engine, "Run", 3.70, -1, "");
+        pace_snapshot(&engine, "Run", 3.75, 0, "run");
+
+        let resolved = crate::notifications::resolve_highlight_marked_pooled(
+            &engine.db,
+            "run",
+            &gate(true, true),
+        );
+        let highlight = resolved.highlight;
+        assert!(matches!(highlight, Highlight::PaceMilestone { .. }));
+        assert_eq!(
+            resolved.facts.milestone,
+            Some(crate::notifications::MilestoneFacts::Pace {
+                swim: false,
+                before_metres_per_second: 3.70,
+                after_metres_per_second: 3.75,
+                day: day_string(0),
+            })
+        );
+        let mark = resolved.mark.expect("the step is the sentence");
+        assert_eq!(
+            (mark.family, mark.step_day.as_str()),
+            ("run", day_string(0).as_str())
+        );
+        record_milestone(&engine.db, &mark).unwrap();
+        assert_eq!(fitness_milestone_pooled(&engine.db, "run"), Some(highlight));
     }
 }
 
@@ -2186,14 +3248,13 @@ fn a_strength_session_names_the_muscles_its_sets_worked() {
             &engine.db,
             "lift",
             "Push day",
-            announce_prs,
-            announce_milestones,
+            &gate(announce_prs, announce_milestones),
         )
         .expect("a bundle is stored");
         assert_eq!(built.body, "Worked Chest, Triceps - Push day");
         assert_eq!(built.sentence.as_deref(), Some("Worked Chest, Triceps"));
     }
-    let bare = build_notification_pooled(&engine.db, "bare", "Push day", true, true)
+    let bare = build_notification_pooled(&engine.db, "bare", "Push day", &gate(true, true))
         .expect("a bundle is stored");
     assert_eq!(bare.body, "");
 }
@@ -2276,6 +3337,38 @@ fn lift_engine() -> (tempfile::TempDir, PersistentEngine) {
     (tmp, engine)
 }
 
+/// Scenario: a strength session that worked a muscle and set no record, with
+/// the strength-session switch off, then on.
+///
+/// Expected behaviour: off, the entry is the plain one; on, it names the muscle.
+/// A record the session set stays under the personal-best switch.
+#[test]
+fn strength_session_off_posts_the_plain_entry() {
+    let (_tmp, engine) = lift_engine();
+    curl_session(&engine, "today", 0, 30.0);
+    let off = gate_without_kind(|types| types.strength_session = false);
+
+    assert_eq!(
+        resolve_highlight_pooled(&engine.db, "today", &off),
+        Highlight::None
+    );
+    assert_eq!(
+        resolve_highlight_pooled(&engine.db, "today", &gate(true, true)),
+        Highlight::StrengthMuscles {
+            muscles: vec!["biceps".into()]
+        }
+    );
+
+    for (id, days) in [("a", 70), ("b", 50), ("c", 30), ("d", 10)] {
+        curl_session(&engine, id, days, 20.0);
+    }
+    curl_session(&engine, "record", 0, 40.0);
+    assert!(matches!(
+        resolve_highlight_pooled(&engine.db, "record", &off),
+        Highlight::StrengthRecord { .. }
+    ));
+}
+
 /// Scenario: twelve weeks ago a session curled 900 kg; four sessions since,
 /// all inside the last ten weeks, curled 400 kg each and squatted far more than
 /// today. Today curls 750 kg and squats little.
@@ -2314,14 +3407,14 @@ fn a_muscle_record_names_the_last_session_that_beat_it() {
     );
 
     assert_eq!(
-        resolve_highlight_pooled(&engine.db, "today", true, true),
+        resolve_highlight_pooled(&engine.db, "today", &gate(true, true)),
         Highlight::StrengthRecord {
             scope: StrengthScope::Muscle("biceps".into()),
             on: day_of(LIFT_DAY),
             since: Some(day_of(LIFT_DAY - 84 * DAY)),
         }
     );
-    let built = build_notification_pooled(&engine.db, "today", "Arm day", true, true)
+    let built = build_notification_pooled(&engine.db, "today", "Arm day", &gate(true, true))
         .expect("a bundle is stored");
     assert_eq!(built.title, "New PR");
     assert_eq!(built.body, "Biceps: most volume since 23 Mar - Arm day");
@@ -2333,6 +3426,56 @@ fn a_muscle_record_names_the_last_session_that_beat_it() {
 /// Curls of `weight` kg, ten reps, `days_before` the session under test.
 fn curl_session(engine: &PersistentEngine, id: &str, days_before: i64, weight: f64) {
     store_lift(engine, id, days_before, &[(CURL, weight, 10)]);
+}
+
+/// Store the athlete's significance choices on `engine`.
+fn store_significance(engine: &PersistentEngine, significance: preferences::Significance) {
+    preferences::write(
+        &engine.db,
+        &preferences::NotificationPreferences {
+            enabled: true,
+            options: preferences::NotificationOptions {
+                significance,
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    )
+    .unwrap();
+}
+
+/// Scenario: four sessions over ten weeks, then one that lifts more than any,
+/// with the athlete's reach set to twelve weeks and then to six.
+///
+/// Expected behaviour: the record reaches back ten weeks, so twelve weeks
+/// withholds it and six announces it. The strength screen's sentence moves
+/// with it.
+#[test]
+fn the_strength_record_reach_is_the_athletes_setting() {
+    let (_tmp, engine) = lift_engine();
+    for (id, days) in [("a", 70), ("b", 50), ("c", 30), ("d", 10)] {
+        curl_session(&engine, id, days, 20.0);
+    }
+    curl_session(&engine, "today", 0, 30.0);
+    let announced = |weeks| {
+        store_significance(
+            &engine,
+            preferences::Significance {
+                strength_record_weeks: weeks,
+                ..Default::default()
+            },
+        );
+        (
+            matches!(
+                resolve_highlight_pooled(&engine.db, "today", &gate(true, true)),
+                Highlight::StrengthRecord { .. }
+            ),
+            strength_record_sentence_pooled(&engine.db, "today").is_some(),
+        )
+    };
+
+    assert_eq!(announced(12), (false, false));
+    assert_eq!(announced(6), (true, true));
 }
 
 /// Scenario: four sessions over ten weeks, then one that lifts more than any.
@@ -2348,7 +3491,7 @@ fn a_session_that_lifts_more_than_any_before_is_a_session_record() {
     }
     curl_session(&engine, "today", 0, 30.0);
 
-    let built = build_notification_pooled(&engine.db, "today", "Arm day", true, true)
+    let built = build_notification_pooled(&engine.db, "today", "Arm day", &gate(true, true))
         .expect("a bundle is stored");
     assert_eq!(built.body, "Most volume in a session - Arm day");
 }
@@ -2369,7 +3512,7 @@ fn a_record_over_too_short_a_history_is_not_announced() {
         curl_session(&engine, "today", 0, 30.0);
 
         assert_eq!(
-            resolve_highlight_pooled(&engine.db, "today", true, true),
+            resolve_highlight_pooled(&engine.db, "today", &gate(true, true)),
             Highlight::StrengthMuscles {
                 muscles: vec!["biceps".into()]
             },
@@ -2391,7 +3534,7 @@ fn a_record_falls_back_to_the_muscles_when_it_cannot_be_announced() {
     }
     curl_session(&engine, "today", 0, 30.0);
 
-    let off = build_notification_pooled(&engine.db, "today", "Arm day", false, true)
+    let off = build_notification_pooled(&engine.db, "today", "Arm day", &gate(false, true))
         .expect("a bundle is stored");
     assert_eq!(off.body, "Worked Biceps - Arm day");
 
@@ -2400,7 +3543,7 @@ fn a_record_falls_back_to_the_muscles_when_it_cannot_be_announced() {
     engine
         .set_notification_templates("en-AU", &pairs)
         .expect("the write");
-    let older = build_notification_pooled(&engine.db, "today", "Arm day", true, true)
+    let older = build_notification_pooled(&engine.db, "today", "Arm day", &gate(true, true))
         .expect("an older bundle reads");
     assert_eq!(older.body, "Worked Biceps - Arm day");
 }
@@ -2423,7 +3566,7 @@ fn the_session_that_crosses_the_month_record_announces_it_once() {
 
     let month = |id: &str| {
         matches!(
-            resolve_highlight_pooled(&engine.db, id, true, true),
+            resolve_highlight_pooled(&engine.db, id, &gate(true, true)),
             Highlight::StrengthRecord {
                 scope: StrengthScope::Month,
                 since: None,
@@ -2434,7 +3577,7 @@ fn the_session_that_crosses_the_month_record_announces_it_once() {
     assert!(!month("first"));
     assert!(month("today"));
     assert!(!month("third"));
-    let built = build_notification_pooled(&engine.db, "today", "Arm day", true, true)
+    let built = build_notification_pooled(&engine.db, "today", "Arm day", &gate(true, true))
         .expect("a bundle is stored");
     assert_eq!(built.body, "Most volume in a month - Arm day");
 }

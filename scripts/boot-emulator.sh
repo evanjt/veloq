@@ -34,6 +34,13 @@
 # existing data image keeps the size it was made at. An image at or above the
 # floor is never wiped.
 #
+# VELOQ_EMULATOR_DEDICATED=1 is for a long run that must not share the host's
+# emulator, such as a week of background measurement. It needs an image of its
+# own, reuses a running emulator of that image, else launches it writable on
+# the first free port pair from 5562, whatever else runs and whatever the
+# per-host limit. Its data partition is left as the image made it and it is
+# never wiped.
+#
 # It launches headless, as CI does. Options after the image are passed to the
 # emulator as they are.
 
@@ -113,7 +120,23 @@ idle() {
 port=""
 extra=""
 running=$(emulators)
-if [ "$limit" -gt 1 ]; then
+dedicated=${VELOQ_EMULATOR_DEDICATED:-}
+if [ -n "$dedicated" ]; then
+  if [ -z "$avd" ]; then
+    echo "boot-emulator: a dedicated emulator needs the image it runs: boot-emulator.sh <avd>." >&2
+    exit 2
+  fi
+  for serial in $running; do
+    if booted "$serial" && [ "$(image_of "$serial")" = "$avd" ]; then
+      echo "$serial"
+      exit 0
+    fi
+  done
+  port=5562
+  while printf '%s\n' "$running" | grep -qx "emulator-$port"; do port=$((port + 2)); done
+  extra="-port $port"
+  running=""
+elif [ "$limit" -gt 1 ]; then
   for serial in $running; do
     until booted "$serial" || past_deadline; do sleep "$poll"; done
   done
@@ -197,7 +220,7 @@ config_of() {
 want_mb=${VELOQ_EMULATOR_DATA_MB:-12288}
 wipe=""
 config=$(config_of "$avd")
-if [ -f "$config" ] && [ "$(data_mb "$config")" -lt "$want_mb" ]; then
+if [ -z "$dedicated" ] && [ -f "$config" ] && [ "$(data_mb "$config")" -lt "$want_mb" ]; then
   tmp="$config.new.$$"
   awk -v want="$((want_mb * 1048576))" '
     $0 ~ /^[[:space:]]*disk\.dataPartition\.size[[:space:]]*=/ { print "disk.dataPartition.size = " want; seen = 1; next }
@@ -219,8 +242,10 @@ fi
 printf 'pid=%s avd=%s dir=%s since=%s\n' "$$" "$avd" "$PWD" \
   "$(date '+%Y-%m-%dT%H:%M:%S')" >"$lock"
 
-log="$(dirname "$lock")/veloq-emulator.log"
-exited="$(dirname "$lock")/veloq-emulator.exit"
+suffix=""
+[ -z "$dedicated" ] || suffix="-$avd"
+log="$(dirname "$lock")/veloq-emulator$suffix.log"
+exited="$(dirname "$lock")/veloq-emulator$suffix.exit"
 rm -f "$exited"
 # Its own session, so the caller's terminal closing or an interrupt to this
 # script does not take the emulator down with it. Its exit status lands in a

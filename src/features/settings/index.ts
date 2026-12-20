@@ -106,6 +106,10 @@ export {
   MapOverrideChoices,
   ExploreMapStyleChoices,
   NotificationSection,
+  NotificationRecordsPage,
+  NotificationMilestonesPage,
+  NotificationKindLink,
+  InsightCategoryPage,
   ProfileAccountSection,
   LibraryActionsSection,
   DemoLeaveSection,
@@ -124,7 +128,7 @@ export {
   dismissLinkWakeNotifications,
 } from './lib/notifications/notificationService';
 export { GarminConnector } from './components/GarminConnector';
-export { GARMIN_KEY_PAGE, restoreGarminKey } from './lib/garmin/garminConnector';
+export { GARMIN_KEY_PAGE, connectGarminKey, restoreGarminKey } from './lib/garmin/garminConnector';
 export { useAccountScreen } from './hooks/useAccountScreen';
 export { LinkedDevices } from './components/LinkedDevices';
 export { LinkedDeviceScreen } from './components/LinkedDeviceScreen';

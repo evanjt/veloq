@@ -86,6 +86,8 @@ interface RegionalSourceInput {
   heatmapBase: MapBase;
   /** How many tile passes have finished, which versions the source's URL. */
   heatmapGeneration?: number;
+  /** The engine's name for the filter the heat is drawn under; none draws the whole library. */
+  heatmapToken?: string | undefined;
 }
 
 export function buildRegionalSources(input: RegionalSourceInput): Record<string, MapSourceSpec> {
@@ -113,7 +115,8 @@ export function buildRegionalSources(input: RegionalSourceInput): Record<string,
   if (input.heatmapEnabled) {
     sources[HEATMAP_SOURCE_ID] = heatmapRasterSource(
       input.heatmapBase,
-      input.heatmapGeneration ?? 0
+      input.heatmapGeneration ?? 0,
+      input.heatmapToken
     );
   }
 

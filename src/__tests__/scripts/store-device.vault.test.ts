@@ -36,6 +36,7 @@ function tools(options: {
   appearance?: string;
   device?: string;
   fail?: string;
+  maestroSeconds?: number;
 }) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'store-capture-run-'));
   const bin = path.join(root, 'bin');
@@ -78,6 +79,7 @@ function tools(options: {
       `echo "maestro $*" >> '${log}'`,
       `if [ -e '${data}/Documents/marker' ]; then echo "app data present" >> '${log}'; fi`,
       `touch '${data}/Documents/marker'`,
+      `sleep ${options.maestroSeconds ?? 0}`,
       `case "$*" in *"STORE_LANGUAGE=${options.fail ?? '-'}"*) exit 1 ;; esac`,
       `mkdir -p screenshots/store-capture`,
       `for s in 01-feed 02-activity; do echo "$*" > "screenshots/store-capture/$s.png"; done`,
@@ -91,6 +93,7 @@ function tools(options: {
     VELOQ_SIM_LOCK_HELD: UDID,
     VELOQ_STORE_MAESTRO: path.join(bin, 'maestro-run'),
     VELOQ_STORE_RAW: raw,
+    VELOQ_STORE_TRACK_REPLAY: '0.2',
   };
   const calls = () => fs.readFileSync(log, 'utf8').trim().split('\n');
   return { env, raw, calls };
@@ -217,6 +220,21 @@ describe('storeCaptureRun', () => {
       expect(calls().filter((l) => l.startsWith('maestro'))).toHaveLength(2);
     });
 
+    it('replays the track while the flow runs, so the recording step is reached with the ride moving', () => {
+      const { env, calls } = tools({ maestroSeconds: 1.5 });
+      expect(spawnSync(captureIos, [UDID, 'en-US=en-US'], { env }).status).toBe(0);
+      const starts = calls().filter((l) => l.startsWith(`xcrun simctl location ${UDID} start`));
+      expect(starts.length).toBeGreaterThan(2);
+    });
+
+    it('stops replaying the track once the pass ends', () => {
+      const { env, calls } = tools({});
+      expect(spawnSync(captureIos, [UDID, 'en-US=en-US'], { env }).status).toBe(0);
+      const before = calls().length;
+      spawnSync('sleep', ['0.6']);
+      expect(calls()).toHaveLength(before);
+    });
+
     it('files an iPad simulator captures apart from the iPhone ones', () => {
       const { env, raw } = tools({ device: 'iPad Pro 13-inch (M4)' });
       expect(spawnSync(captureIos, [UDID, 'en-US=en-US'], { env }).status).toBe(0);
@@ -297,5 +315,97 @@ describe('store variants', () => {
     for (const stop of [storePalette.stageTop, storePalette.stageBottom]) {
       expect(contrast(storePalette.cap, stop)).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+const realRoot = fs.realpathSync(projectRoot);
+
+const cleanupDirs: string[] = [];
+afterAll(() => {
+  for (const dir of cleanupDirs) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function cleanupDerivedData(home: string, hash: string, iosDir: string): string {
+  const dir = path.join(home, 'Library/Developer/Xcode/DerivedData', `VeloqDev-${hash}`);
+  fs.mkdirSync(path.join(dir, 'Build/Products/Release-iphonesimulator'), { recursive: true });
+  fs.writeFileSync(
+    path.join(dir, 'info.plist'),
+    `<plist version="1.0"><dict>
+<key>WorkspacePath</key>
+<string>${path.join(iosDir, 'VeloqDev.xcworkspace')}</string>
+</dict></plist>
+`
+  );
+  return dir;
+}
+
+function runCaptureCleanup(options: { maestroStatus: number; keep?: boolean }) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'store-capture-cleanup-'));
+  cleanupDirs.push(root);
+  const home = path.join(root, 'home');
+  const bin = path.join(root, 'bin');
+  const app = path.join(root, 'app');
+  const data = path.join(root, 'data');
+  for (const dir of [home, bin, app, data]) fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(app, 'main.jsbundle'), '');
+
+  const own = cleanupDerivedData(home, 'own', path.join(realRoot, 'ios'));
+  const other = cleanupDerivedData(home, 'other', path.join(root, 'elsewhere', 'ios'));
+
+  const tool = (name: string, body: string) =>
+    fs.writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+  tool('uname', 'echo Darwin');
+  tool('npx', 'exit 0');
+  tool(
+    'xcrun',
+    `case "$*" in
+"simctl get_app_container ${UDID} "*" app") echo '${app}' ;;
+"simctl get_app_container ${UDID} "*" data") echo '${data}' ;;
+esac
+exit 0`
+  );
+  const maestro = path.join(bin, 'maestro');
+  tool(
+    'maestro',
+    `while [ "$#" -gt 0 ]; do [ "$1" = --test-output-dir ] && out=$2; shift; done
+mkdir -p "$out/takeScreenshot" && : > "$out/takeScreenshot/shot.png"
+exit ${options.maestroStatus}`
+  );
+
+  const result = spawnSync('sh', [captureIos, UDID, 'en-AU=en-AU'], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      HOME: home,
+      PATH: `${bin}:${process.env.PATH}`,
+      VELOQ_SIM_LOCK_HELD: UDID,
+      VELOQ_STORE_MAESTRO: maestro,
+      VELOQ_STORE_RAW: path.join(root, 'raw'),
+      ...(options.keep ? { VELOQ_STORE_KEEP_BUILD: '1' } : {}),
+    },
+  });
+  return { result, own, other };
+}
+
+/** The checkout's build output is removed when a run ends, pass or fail. */
+describe('the iOS store capture exit path', () => {
+  it('removes the checkout build output when the run passes', () => {
+    const { result, own, other } = runCaptureCleanup({ maestroStatus: 0 });
+    expect(result.status).toBe(0);
+    expect(fs.existsSync(own)).toBe(false);
+    expect(fs.existsSync(other)).toBe(true);
+  });
+
+  it('removes the checkout build output when the run fails', () => {
+    const { result, own, other } = runCaptureCleanup({ maestroStatus: 1 });
+    expect(result.status).not.toBe(0);
+    expect(fs.existsSync(own)).toBe(false);
+    expect(fs.existsSync(other)).toBe(true);
+  });
+
+  it('keeps the build output when asked to', () => {
+    const { result, own } = runCaptureCleanup({ maestroStatus: 0, keep: true });
+    expect(result.status).toBe(0);
+    expect(fs.existsSync(own)).toBe(true);
   });
 });

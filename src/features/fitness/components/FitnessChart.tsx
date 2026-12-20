@@ -46,7 +46,7 @@ import {
   type SummarySeries,
 } from '@/shared/charts';
 import type { WellnessData } from '@/types';
-import { useLinkedDateSelection } from '../hooks/useLinkedDateSelection';
+import { useLinkedDateSelection } from '@/shared/charts/useLinkedDateSelection';
 import { displayedDay, headerDay } from '../lib/pinnedDay';
 import { formZoneColor, formZoneLabel, type FormZone } from '../lib';
 import { eftpChangesOn, formatEftpChange, type EftpChange } from '../lib/eftpChanges';

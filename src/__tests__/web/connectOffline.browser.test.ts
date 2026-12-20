@@ -132,7 +132,7 @@ describeWithChromium('the connect page with its host down', () => {
       const started = Date.now();
       for (;;) {
         try {
-          if (await evaluate<boolean>(`Boolean(${expression})`)) return;
+          if (await evaluate<boolean>(`(async () => Boolean(await (${expression})))()`)) return;
         } catch {
           // The page is still loading.
         }
@@ -153,7 +153,7 @@ describeWithChromium('the connect page with its host down', () => {
       // The worker opens its cache before it has fetched the files, and takes the page only once
       // every one is kept, so the host stays up until the page is controlled and the cache holds files.
       await first.until(
-        `navigator.serviceWorker.ready.then(async () => navigator.serviceWorker.controller !== null && (await Promise.all((await caches.keys()).map(async (name) => (await (await caches.open(name)).keys()).length))).some((count) => count > 0))`
+        `navigator.serviceWorker.ready.then(async (registration) => registration.active?.state === 'activated' && navigator.serviceWorker.controller !== null && (await Promise.all((await caches.keys()).map(async (name) => (await (await caches.open(name)).keys()).length))).some((count) => count > 0))`
       );
       await first.close();
 

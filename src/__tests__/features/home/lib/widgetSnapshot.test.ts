@@ -536,6 +536,11 @@ describe('widgetSnapshot', () => {
           });
         });
 
+        it('are the list the engine filtered, in its order, with no row added back', () => {
+          const filtered = [ranked[2], ranked[0]];
+          expect(compose(filtered).map((i) => i.id)).toEqual(['c', 'a']);
+        });
+
         it('are empty with no ranked insights', () => {
           expect(compose([])).toEqual([]);
         });

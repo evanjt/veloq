@@ -1040,7 +1040,6 @@ fn sample_params(method: &str) -> &'static str {
         | "settings.preferences"
         | "settings.thresholds"
         | "settings.thresholdHistory"
-        | "status.backgroundJobs"
         | "status.jobsList"
         | "status.cache"
         | "status.library"
@@ -2318,6 +2317,14 @@ fn totals_answer_through_the_dispatcher_and_a_window_ending_before_it_starts_is_
     assert!(got["coverage"].is_string(), "{got}");
     assert!(got["cumulative"].is_array());
 
+    let all_time = result_of(
+        &engine,
+        "fitness.totals",
+        r#"{"startTs":null,"endTs":1738281600,"bucket":"month","sportFamilies":["ride"]}"#,
+    );
+    assert!(all_time["buckets"].is_array(), "{all_time}");
+    assert!(all_time["cumulative"].is_array(), "{all_time}");
+
     let refusal = error_of(
         &engine,
         "fitness.totals",
@@ -2845,9 +2852,9 @@ fn each_status_is_the_read_the_phone_screen_makes() {
         )["result"]
             .clone()
     };
-    let jobs = crate::persistence::screens::background_jobs_data(&engine.db).unwrap();
+    let jobs = crate::persistence::screens::jobs_list_data(&engine.db).unwrap();
     assert_eq!(
-        status("status.backgroundJobs"),
+        status("status.jobsList"),
         serde_json::to_value(&jobs).unwrap()
     );
     let cache = crate::persistence::screens::cache_screen_data(&engine.db).unwrap();
@@ -3219,13 +3226,12 @@ fn the_map_screen_is_the_map_read_without_its_layers() {
 
     let read = crate::persistence::screens::pooled::map_screen_data(
         &engine.db,
-        0,
-        2_000_000_000,
-        vec!["Ride".into()],
-        crate::MapDistanceBand::All,
-        true,
+        &crate::FfiMapFilter {
+            sport_types: vec!["Ride".into()],
+            is_metric: true,
+            ..crate::FfiMapFilter::window(0, 2_000_000_000)
+        },
         crate::persistence::screens::pooled::MapLayers::default(),
-        String::new(),
     );
     assert_eq!(
         got["result"]["screen"],
@@ -3388,6 +3394,48 @@ fn an_activity_with_no_line_yet_is_counted_and_not_drawn() {
     assert_eq!(drawn_ids(&got), ["x2", "x0"]);
     assert_eq!(got["result"]["count"], 3);
     assert_eq!(got["result"]["drawn"], 2);
+}
+
+/// Scenario: a browser ask names a sport family and a moving-time range
+/// besides the band, or names the band alone.
+///
+/// Expected behaviour: the new fields narrow the lines and the screen read
+/// through the one filter, and an ask with the band alone keeps everything.
+#[test]
+fn the_browser_asks_take_families_and_ranges_beside_the_band() {
+    let engine = engine_with_mapped_activities(2, 1);
+    let ask = |extra: &str| {
+        format!(
+            r#"{{"id":4,"method":"geo.tracks","params":{{"startDate":0,"endDate":2000000000,"distanceBand":"all","limit":10{extra}}}}}"#
+        )
+    };
+
+    assert_eq!(drawn_ids(&reply(&engine, &ask(""))), ["x2", "x1", "x0"]);
+    assert_eq!(
+        drawn_ids(&reply(&engine, &ask(r#","sportFamilies":["run"]"#))),
+        ["x2"]
+    );
+    assert!(drawn_ids(&reply(&engine, &ask(r#","minMovingTime":301"#))).is_empty());
+    assert_eq!(
+        drawn_ids(&reply(
+            &engine,
+            &ask(r#","maxMovingTime":300,"minDistance":1000"#)
+        ))
+        .len(),
+        3
+    );
+
+    let screen = reply(
+        &engine,
+        r#"{"id":3,"method":"map.screen","params":{"startDate":0,"endDate":2000000000,"distanceBand":"all","sportFamilies":["ride"]}}"#,
+    );
+    assert_eq!(
+        screen["result"]["screen"]["activities"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
 }
 
 #[test]
@@ -8387,7 +8435,6 @@ const NEVER_KEPT: &[&str] = &[
     "heatmap.tile",
     "heatmap.progress",
     "heatmap.underPoint",
-    "status.backgroundJobs",
     "status.jobsList",
     "status.cache",
     "status.library",

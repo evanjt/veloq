@@ -60,14 +60,14 @@ fn read(
     name_needle: &str,
 ) -> crate::FfiMapScreenData {
     engine.map_screen_data(
-        WINDOW_START,
-        WINDOW_END,
-        sport_types,
-        crate::MapDistanceBand::All,
-        true,
+        &crate::FfiMapFilter {
+            sport_types,
+            is_metric: true,
+            name_needle: name_needle.into(),
+            ..crate::FfiMapFilter::window(WINDOW_START, WINDOW_END)
+        },
         false,
         false,
-        name_needle.into(),
     )
 }
 

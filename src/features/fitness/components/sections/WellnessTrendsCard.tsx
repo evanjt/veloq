@@ -42,6 +42,10 @@ interface WellnessTrendsCardProps {
   /** The failed wellness read, which this card names and leaves the others standing. */
   readError: unknown;
   onRetry: () => void;
+  /** The day pinned on the screen. The header date follows it. */
+  selectedDate?: string | null | undefined;
+  onDateSelect?: ((date: string | null) => void) | undefined;
+  onInteractionChange?: ((isActive: boolean) => void) | undefined;
 }
 
 export function WellnessTrendsCard({
@@ -53,6 +57,9 @@ export function WellnessTrendsCard({
   held,
   readError,
   onRetry,
+  selectedDate,
+  onDateSelect,
+  onInteractionChange,
 }: WellnessTrendsCardProps) {
   const { t } = useTranslation();
   const source = useWellnessSource();
@@ -128,6 +135,9 @@ export function WellnessTrendsCard({
           held={held}
           source={source}
           onReadoutDate={setReadoutDate}
+          selectedDate={selectedDate}
+          onDateSelect={onDateSelect}
+          onInteractionChange={onInteractionChange}
         />
       )}
     </ChartCard>

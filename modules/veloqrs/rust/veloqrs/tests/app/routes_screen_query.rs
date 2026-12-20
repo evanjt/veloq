@@ -156,7 +156,9 @@ fn query() -> FfiRoutesScreenQuery {
             recent_record_min_outings: 0,
             only_wellness_links: false,
             mark_wellness_links: false,
+            ..Default::default()
         },
+        route_filters: Default::default(),
         group_sport_type: None,
         section_sport_type: None,
         user_lat: f64::NAN,
@@ -608,6 +610,7 @@ fn a_hidden_filter_narrows_the_page_and_its_total() {
             recent_record_min_outings: 0,
             only_wellness_links: false,
             mark_wellness_links: false,
+            ..Default::default()
         },
         ..query()
     });

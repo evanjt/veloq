@@ -558,6 +558,7 @@ export const UNITS = {
   epoch_millisecond: 'an instant as milliseconds since the Unix epoch',
   joule: 'an energy in joules',
   metre_per_hour: 'a climb rate in metres an hour',
+  metre_per_kilometre: 'a climb over distance, in metres a kilometre',
   second_per_kilometre: 'a pace in seconds a kilometre',
   beat_second_per_kilometre: 'a heart rate in beats a minute times a pace in seconds a kilometre',
   tss_per_day: 'a change in training load a day, in TSS',
@@ -581,7 +582,13 @@ export function splitUnit(text) {
   if (text === undefined) return { description: undefined, unit: undefined };
   const lines = text.split('\n');
   const last = lines.length - 1;
-  const match = UNIT_LINE.exec(lines[last]?.trim() ?? '');
+  const lastLine = lines[last]?.trim() ?? '';
+  const match = UNIT_LINE.exec(lastLine);
+  // A unit line written as prose would otherwise leave the field unitless
+  // without a word.
+  if (!match && lastLine.startsWith('Unit:')) {
+    throw new Error(`\`${lastLine}\` does not name a unit: write \`Unit: name_of_unit.\``);
+  }
   if (!match) return { description: text || undefined, unit: undefined };
   const rest = lines.slice(0, last).join('\n').trim();
   return { description: rest || undefined, unit: match[1] };

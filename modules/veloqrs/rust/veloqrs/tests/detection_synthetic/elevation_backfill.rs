@@ -69,6 +69,7 @@ fn flat_streams(seed: f64) -> serde_json::Value {
 }
 
 fn fast_transport(base: String) -> Transport {
+    veloqrs::net::sync::route_session_to(Some(&base));
     let gov = Arc::new(Governor::new(1000, Box::new(NoopPolicy)).without_backoff_waits());
     Transport::with_governor(base, AuthMethod::ApiKey("k"), gov).expect("transport")
 }
@@ -76,6 +77,7 @@ fn fast_transport(base: String) -> Transport {
 /// The same transport carrying an OAuth token, so the auth method a 401
 /// arrives under is a variable the tests can set.
 fn fast_oauth_transport(base: String) -> Transport {
+    veloqrs::net::sync::route_session_to(Some(&base));
     let gov = Arc::new(Governor::new(1000, Box::new(NoopPolicy)).without_backoff_waits());
     Transport::with_governor(base, AuthMethod::Bearer("t"), gov).expect("transport")
 }

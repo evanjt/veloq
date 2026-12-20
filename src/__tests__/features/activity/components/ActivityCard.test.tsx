@@ -1126,6 +1126,7 @@ describe('ActivityCard', () => {
       id,
       shown,
       anchor,
+      sportFamilies: [],
     });
 
     const STAT = /^activity-card-a1-(distance|duration|elevation)$/;

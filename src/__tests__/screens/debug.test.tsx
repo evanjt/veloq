@@ -43,7 +43,11 @@ jest.mock('veloqrs', () => {
     EngineClient: {
       getInstance: () => ({
         getStats: mockGetStats,
-        dashboardData: () => ({ pushRuns: mockPushRuns(), requestBudget: mockRequestBudget() }),
+        dashboardData: () => ({
+          pushRuns: mockPushRuns(),
+          garminChecks: mockGarminChecks(),
+          requestBudget: mockRequestBudget(),
+        }),
         engineEventDiagnostics: () => ({
           live: true,
           bindingInitError: null,
@@ -78,6 +82,7 @@ jest.mock('@/shared/app/useDonation', () => ({
 const mockGetStats = jest.fn(() => ({ activityCount: 1 }));
 
 const mockPushRuns = jest.fn((): unknown[] => []);
+const mockGarminChecks = jest.fn((): unknown[] => []);
 
 const mockRequestBudget = jest.fn((): unknown => undefined);
 
@@ -85,6 +90,8 @@ beforeEach(() => {
   mockGetStats.mockReset();
   mockGetStats.mockImplementation(() => ({ activityCount: 1 }));
   mockPushRuns.mockReset();
+  mockGarminChecks.mockReset();
+  mockGarminChecks.mockImplementation(() => []);
   mockPushRuns.mockImplementation(() => []);
   mockRequestBudget.mockReset();
   mockRequestBudget.mockImplementation(() => undefined);
@@ -145,12 +152,18 @@ const pushRuns = () => [
     activityId: 'i12345',
     outcome: 'no-string-bundle',
     detail: undefined,
+    postedTitle: undefined,
+    postedBody: undefined,
+    claim: undefined,
   },
   {
     ts: 1_757_999_000,
     activityId: 'i12344',
     outcome: 'failed',
     detail: 'the detail of i12344: offline',
+    postedTitle: undefined,
+    postedBody: undefined,
+    claim: undefined,
   },
 ];
 
@@ -317,6 +330,39 @@ vaultDescribe('the dashboard on the native push worker', () => {
     expect(screen.getByText('i12344 · the detail of i12344: offline')).toBeTruthy();
   });
 
+  it('expands a posted run to its entry and the claim behind it', async () => {
+    mockPushRuns.mockReturnValueOnce([
+      {
+        ts: 1_758_000_000,
+        activityId: 'i12346',
+        outcome: 'posted',
+        detail: undefined,
+        postedTitle: 'New record',
+        postedBody: 'A record on the Quarry Lap',
+        claim: {
+          ts: 1_758_000_000,
+          title: 'New record',
+          body: 'A record on the Quarry Lap',
+          rung: 'section_pr',
+          path: 'webhook',
+          placement: 'post',
+          sportType: 'Run',
+          sentence: 'A record on the Quarry Lap',
+          settled: true,
+          facts: '{"sections":[]}',
+        },
+      },
+    ]);
+    const screen = await openBackgroundNotifications();
+    expect(screen.queryByText('rung: section_pr')).toBeNull();
+
+    await fireEvent.press(screen.getByTestId('debug-push-run-i12346'));
+
+    expect(screen.getByText('posted: New record / A record on the Quarry Lap')).toBeTruthy();
+    expect(screen.getByText('rung: section_pr')).toBeTruthy();
+    expect(screen.getByText('route settled: yes')).toBeTruthy();
+  });
+
   it('separates the worker from the JavaScript task, which writes its own log', async () => {
     const screen = await openBackgroundNotifications();
 
@@ -331,6 +377,52 @@ vaultDescribe('the dashboard on the native push worker', () => {
     const screen = await openBackgroundNotifications();
 
     expect(screen.getByText('No native push runs recorded yet.')).toBeTruthy();
+  });
+});
+
+/**
+ * Scenario: no Garmin alert came and the phone is in hand. The background
+ * check runs with no JavaScript in its process, so the engine's own record is
+ * the only answer.
+ *
+ * Expected behaviour: the Developer Dashboard lists each check beside the push
+ * runs, with how it ended, what it sent and what Garmin answered.
+ */
+vaultDescribe('the dashboard on the background Garmin check', () => {
+  it('names a refusal, the request it met and the retry the answer asked for', async () => {
+    mockGarminChecks.mockImplementation(() => [
+      {
+        ts: 1_758_000_000,
+        outcome: 'refused',
+        detail: '429 on the list request, retry after 600s',
+        trigger: 'background',
+        tookMs: 120,
+        requests: 1,
+        token: 'reused',
+        refusalStatus: 429,
+        refusalRequest: 'list',
+        retryAfterSecs: 600,
+        holdUntil: 1_758_000_600,
+        ridesListed: 0,
+        ridesNew: 0,
+        ridesPosted: 0,
+        fastestPostSecs: undefined,
+        slowestPostSecs: undefined,
+      },
+    ]);
+
+    const screen = await openBackgroundNotifications();
+
+    expect(screen.getByText('Garmin check')).toBeTruthy();
+    expect(screen.getByText('refused')).toBeTruthy();
+    expect(screen.getByText(/429 on the list request, retry after 600s/)).toBeTruthy();
+    expect(screen.getByText(/0 listed, 0 new, 0 posted/)).toBeTruthy();
+  });
+
+  it('says so on an install that has run no check', async () => {
+    const screen = await openBackgroundNotifications();
+
+    expect(screen.getByText('No Garmin checks recorded yet.')).toBeTruthy();
   });
 });
 

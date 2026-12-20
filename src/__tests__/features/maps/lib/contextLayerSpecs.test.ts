@@ -73,6 +73,22 @@ describe('contextLayerSpecs', () => {
       expect((context as { minzoom: number }).minzoom).toBe(HEATMAP_SOURCE_MINZOOM);
     });
 
+    it('names the Map tab filter in the source, and no filter is the plain URL', () => {
+      const plain = heatmapRasterSource('light', 0).tiles[0];
+      const filtered = heatmapRasterSource('light', 0, '1a2b').tiles[0];
+      const regional = buildRegionalSources({
+        heatmapEnabled: true,
+        heatmapBase: 'light',
+        heatmapToken: '1a2b',
+      } as never)['heatmap-tiles'];
+
+      expect(filtered).toContain('/heatmap-light-1a2b/');
+      expect(filtered).not.toBe(plain);
+      expect(plain).toContain('/heatmap-light/');
+      expect(heatmapRasterSource('light', 0, undefined).tiles[0]).toBe(plain);
+      expect(regional).toEqual(heatmapRasterSource('light', 0, '1a2b'));
+    });
+
     it('versions the URL once a tile pass has finished', () => {
       const first = heatmapRasterSource('light', 0).tiles[0];
       const next = heatmapRasterSource('light', 1).tiles[0];

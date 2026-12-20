@@ -92,7 +92,7 @@ describeWithChromium.each(SIZES)('the routes pages at $width by $height', (size)
 
   const open = async (hash: string, ready: string) => {
     await connect.evaluate(`location.hash = ${JSON.stringify(hash)}`);
-    await connect.until(ready, TIMEOUT_MS);
+    await connect.until(ready);
   };
 
   it(
@@ -228,6 +228,9 @@ describeWithChromium.each(SIZES)('the routes pages at $width by $height', (size)
       await click(1, true);
       await connect.until(
         `document.querySelectorAll('#route-attempts tr[aria-selected="true"]').length === 2`
+      );
+      await connect.until(
+        `[...document.querySelectorAll('[data-kit=table-bulk] button')].some((b) => b.textContent === 'Exclude selected')`
       );
       await connect.evaluate(
         `[...document.querySelectorAll('[data-kit=table-bulk] button')].find((b) => b.textContent === 'Exclude selected').click()`

@@ -28,15 +28,20 @@
 mod jni;
 
 mod c;
+pub mod claims;
 pub(crate) mod garmin;
-mod pulled;
+pub(crate) mod garmin_check;
+mod late_section;
+pub(crate) mod pulled;
+pub(crate) use late_section::repost_after_detection;
 pub use pulled::FfiPulledRideEntry;
 pub(crate) use pulled::{
-    announce_pulled_ride, announce_read_ride, confirm_pulled_ride_posted,
-    is_recent as is_recent_ride, present_owed_rides, recorded_entry,
+    Arrival, announce_pulled_ride, announce_read_ride, confirm_pulled_ride_posted,
+    is_recent as is_recent_ride, notifications_on, present_owed_rides, recorded_entry,
 };
 pub mod runs;
 
+pub use claims::FfiNotificationClaim;
 pub use garmin::hold_native_garmin_key;
 pub(crate) use garmin::ready_stored_ride;
 #[cfg(test)]
@@ -44,6 +49,8 @@ use garmin::set_step_limit;
 pub use runs::{FfiPushRun, PushRunOutcome};
 
 use crate::net::Source;
+use crate::notifications::preferences::{NotificationGate, NotificationPreferences};
+use chrono::{DateTime, Utc};
 
 /// Open the engine and set the credential for a caller that arrived without
 /// JavaScript, and say whether a fetch can now be attempted.
@@ -219,6 +226,8 @@ pub fn index_summary_json(summary: &crate::FfiIndexActivitySummary) -> String {
 
 /// Fetch, store and index one activity, and answer with the summary as JSON.
 ///
+/// `Ok(None)` is a ride with no usable track, which has nothing to index.
+///
 /// The error is a sentence the caller logs. It has no screen to put it on and
 /// nothing to retry with that would go differently, so the shapes the JSI path
 /// distinguishes are worth nothing here.
@@ -229,13 +238,13 @@ fn fetch_and_index_json_for(
     install: u64,
     activity_id: &str,
     sport_type: &str,
-) -> Result<String, String> {
+) -> Result<Option<String>, String> {
     crate::net::tracks::run::fetch_and_index_activity_for(
         install,
         activity_id,
         sport_type.to_string(),
     )
-    .map(|summary| index_summary_json(&summary))
+    .map(|summary| summary.as_ref().map(index_summary_json))
     .map_err(|e| e.to_string())
 }
 
@@ -255,26 +264,23 @@ fn fetch_and_index_json_for(
 pub fn activity_notification_outcome(
     activity_id: &str,
     activity_name: &str,
-    announce_prs: bool,
-    announce_milestones: bool,
+    gate: &NotificationGate,
 ) -> Result<Result<String, PushRunOutcome>, String> {
-    activity_notification_entry(
-        activity_id,
-        activity_name,
-        announce_prs,
-        announce_milestones,
-    )
-    .map(|built| built.map(|entry| entry.json(runs::Placement::Post)))
+    activity_notification_entry(activity_id, activity_name, gate).map(|built| {
+        built
+            .map(|entry| entry.json(runs::Placement::Post))
+            .map_err(|quiet| quiet.outcome)
+    })
 }
 
-/// The title and body to post, or why there is none. See
-/// [`activity_notification_outcome`], which hands it on as JSON.
+/// The title and body to post, or why there is none, with what the ladder
+/// read either way. See [`activity_notification_outcome`], which hands it on
+/// as JSON.
 fn activity_notification_entry(
     activity_id: &str,
     activity_name: &str,
-    announce_prs: bool,
-    announce_milestones: bool,
-) -> Result<Result<Entry, PushRunOutcome>, String> {
+    gate: &NotificationGate,
+) -> Result<Result<Entry, Quiet>, String> {
     // Off the engine lock: the handler runs whenever the push lands, which is
     // as often as not while a sync page holds the writer.
     let built = crate::persistence::read_pool::with_read_conn(|conn| {
@@ -282,39 +288,51 @@ fn activity_notification_entry(
             conn,
             activity_id,
             activity_name,
-            announce_prs,
-            announce_milestones,
+            gate,
         )
     })
     .ok_or_else(|| "the engine is not open".to_string())?;
 
-    let Some((notification, mark)) = built else {
+    let Some(built) = built else {
         log::warn!("[push] no string bundle yet for {activity_id}");
-        return Ok(Err(PushRunOutcome::NoStringBundle));
+        return Ok(Err(Quiet::from(PushRunOutcome::NoStringBundle)));
     };
-    if notification.body.is_empty() {
+    let claim = claims::Claim {
+        rung: Some(built.rung),
+        sentence: built.notification.sentence.clone(),
+        locale: Some(built.locale),
+        facts: Some(built.facts),
+        ..claims::Claim::default()
+    };
+    if built.notification.body.is_empty() {
         log::warn!("[push] the ladder found nothing for {activity_id}");
-        return Ok(Err(PushRunOutcome::NothingWorthPosting));
+        return Ok(Err(Quiet {
+            claim: Box::new(claim),
+            ..Quiet::from(PushRunOutcome::NothingWorthPosting)
+        }));
     }
 
     // The step is written down once its sentence is the entry, so a later
     // activity does not announce it again and a step an earlier rung hid stays
     // owed.
-    if let Some(mark) = mark {
+    if let Some(mark) = built.mark {
         runs::record_milestone_for(crate::persistence::engine_install(), activity_id, &mark);
     }
 
     Ok(Ok(Entry {
-        title: notification.title,
-        body: notification.body,
+        title: built.notification.title,
+        body: built.notification.body,
+        claim,
     }))
 }
 
-/// One entry for the tray, as the handler is handed it.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// One entry for the tray, as the handler is handed it, and what the run knew
+/// about the claim it makes.
+#[derive(Debug, Clone, Default, PartialEq)]
 struct Entry {
     title: String,
     body: String,
+    claim: claims::Claim,
 }
 
 impl Entry {
@@ -326,13 +344,23 @@ impl Entry {
     /// iOS extension cannot withhold a visible push, so it reads the title and
     /// body either way and ignores both flags.
     fn json(&self, placement: runs::Placement) -> String {
+        self.json_for(placement, None)
+    }
+
+    /// [`Entry::json`] naming the key the library holds the ride under, which
+    /// is what a tap opens and what the tray entry is tagged by. The push
+    /// arrives under intervals.icu's id, and a ride a recording, a health
+    /// session or a Garmin original already held is stored under that row's
+    /// key instead, so the id alone opens a screen with nothing behind it.
+    fn json_for(&self, placement: runs::Placement, key: Option<&str>) -> String {
         let flag = match placement {
             runs::Placement::Post => "",
             runs::Placement::Withhold => ",\"repeat\":true",
             runs::Placement::Replace => ",\"replace\":true",
         };
+        let key = key.map_or_else(String::new, |key| format!(",\"key\":{}", json_string(key)));
         format!(
-            "{{\"title\":{},\"body\":{}{flag}}}",
+            "{{\"title\":{},\"body\":{}{key}{flag}}}",
             json_string(&self.title),
             json_string(&self.body)
         )
@@ -344,25 +372,28 @@ impl Entry {
 /// a repeated entry is still posted and its run is recorded as posted.
 const REPEAT_POSTS_NOTHING: bool = !cfg!(target_os = "ios");
 
-/// What the preferences row allows: `None` to post nothing, otherwise whether
-/// section PRs and fitness milestones may be announced, in that order.
+/// What the preferences row allows: `None` to post nothing, otherwise the
+/// kinds a push may announce.
 ///
-/// An absent or unreadable row is the store's default, which is off. A
-/// missing category is the store's default for that flag, which is on: the
-/// row is spread over the defaults on read, so a row written before a flag
-/// existed announces it there too.
-pub fn handler_gate(row: Option<&str>) -> Option<(bool, bool)> {
-    let json: serde_json::Value = serde_json::from_str(row?).ok()?;
-    if json.get("enabled").and_then(|v| v.as_bool()) != Some(true) {
-        return None;
-    }
-    let category = |name: &str| {
-        json.get("categories")
-            .and_then(|c| c.get(name))
-            .and_then(|v| v.as_bool())
-            .unwrap_or(true)
-    };
-    Some((category("sectionPr"), category("fitnessMilestone")))
+/// An absent or unreadable row is the default, which is off. A kind the row
+/// does not name is that kind's default, which is on, so a row written before
+/// a kind existed announces it there too.
+pub fn handler_gate(row: Option<&str>) -> Option<NotificationGate> {
+    NotificationPreferences::from_row(row).gate()
+}
+
+/// Whether the stored notification switch reads off, for a caller that has to
+/// decide before any fallback entry is posted. `None` when the engine is not
+/// open or the row cannot be read, and the caller then keeps its fallback.
+pub fn notifications_switch_off() -> Option<bool> {
+    let row = crate::persistence::read_pool::with_read_conn(|conn| {
+        crate::persistence::settings::setting_from(
+            conn,
+            crate::persistence::settings::settings_keys::NOTIFICATION_PREFERENCES,
+        )
+    })?
+    .ok()?;
+    Some(handler_gate(row.as_deref()).is_none())
 }
 
 /// What the detail body gave the push: the name the sentence carries, the
@@ -429,6 +460,25 @@ const PUSH_READIES_ACTIVITY: bool = !cfg!(target_os = "ios");
 /// times that, and leaves most of the 30 s an iOS extension is given.
 const PUSH_REGROUP_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Whether the push runs section detection for the ride before the ladder
+/// reads, so a section the ride completes is one the ladder can name and every
+/// section figure it states is read from the catalogue the opened screen shows.
+///
+/// Not in the iOS notification service extension: adding one activity to a
+/// library of about 1,150 peaked at 99 MB on a host measurement, against a
+/// ceiling of about 24 MB in that process. There the app's own task starts the
+/// run once it readies the ride (`SyncManager::ready_activity_bodies`).
+const PUSH_DETECTS_SECTIONS: bool = !cfg!(target_os = "ios");
+
+/// How long a push waits for the ride's section detection before the ladder
+/// reads without it. The same add took 337 ms at the median and 541 ms at p95
+/// on that host, with a release build on a busy machine. The Android push runs
+/// as expedited work, which has minutes rather than the twenty seconds of the
+/// message callback, so this leaves room for a handset several times slower
+/// and for a run already holding the slot. Past it the run goes on in the
+/// background and applies when it ends, as it did before the push waited.
+const PUSH_DETECTION_LIMIT: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// The title a fallback entry carries when no string bundle has been pushed
 /// yet, so there is nothing to translate with.
 ///
@@ -471,6 +521,7 @@ fn fallback_entry(activity_name: Option<&str>) -> Entry {
     Entry {
         title,
         body: activity_name.unwrap_or_default().to_string(),
+        claim: claims::Claim::default(),
     }
 }
 
@@ -497,10 +548,39 @@ fn fallback_entry(activity_name: Option<&str>) -> Entry {
 /// The gate is read before anything is fetched. An athlete who turned
 /// notifications off gets no fetch on their behalf either, which is what the
 /// JavaScript task did.
+///
+/// `event_type` is the webhook event the platform read off the payload, when
+/// it had one. It is written onto the run's claim record.
 pub fn activity_push_json(
     activity_id: &str,
     incoming_athlete_id: &str,
+    event_type: Option<&str>,
 ) -> Result<Option<String>, String> {
+    activity_push_json_for(activity_id, incoming_athlete_id, event_type, Utc::now())
+}
+
+/// [`activity_push_json_for`] for a push that carried no event.
+#[cfg(test)]
+fn activity_push_json_at(
+    activity_id: &str,
+    incoming_athlete_id: &str,
+    now: DateTime<Utc>,
+) -> Result<Option<String>, String> {
+    activity_push_json_for(activity_id, incoming_athlete_id, None, now)
+}
+
+/// [`activity_push_json`] with the instant a ride's age is read against, so a
+/// test can name it.
+fn activity_push_json_for(
+    activity_id: &str,
+    incoming_athlete_id: &str,
+    event_type: Option<&str>,
+    now: DateTime<Utc>,
+) -> Result<Option<String>, String> {
+    let with_event = |mut entry: Entry| {
+        entry.claim.event_type = event_type.map(str::to_string);
+        entry
+    };
     // Taken before the session is read: every write this run makes is refused
     // once a wipe has moved the install, whatever the session still names.
     let install = crate::persistence::engine_install();
@@ -522,29 +602,24 @@ pub fn activity_push_json(
         Ok(row) => row,
         Err(e) => {
             log::warn!("[push] settings read failed for {activity_id}: {e}");
-            let entry = fallback_entry(None);
+            let entry = with_event(fallback_entry(None));
             return Ok(Some(settle(
                 install,
-                activity_id,
+                &library_key_of(activity_id),
                 PushRunOutcome::Failed,
                 Some(&e),
                 entry,
+                claims::ClaimPath::of_webhook(),
             )));
         }
     };
-    let Some((announce_prs, announce_milestones)) = handler_gate(row.as_deref()) else {
+    let Some(gate) = handler_gate(row.as_deref()) else {
         log::warn!("[push] notifications are off, leaving {activity_id} alone");
         runs::record_for(install, activity_id, PushRunOutcome::NotificationsOff, None);
         return Ok(None);
     };
 
-    match activity_push_run(
-        install,
-        activity_id,
-        incoming_athlete_id,
-        announce_prs,
-        announce_milestones,
-    ) {
+    match activity_push_run(install, activity_id, incoming_athlete_id, &gate, now) {
         // The library is no longer the one this push started in or the
         // incoming athlete's, so nothing was written and the run says nothing:
         // the server's plain notification is what the athlete gets.
@@ -552,93 +627,192 @@ pub fn activity_push_json(
             log::warn!("[push] {activity_id} was dropped: the library changed under it");
             Ok(None)
         }
-        Ok(Some(run)) => {
+        // Stored and not announced. The answer is the skip marker, which posts
+        // nothing beyond what the server sent, and the run records why. The run
+        // is recorded under the ride's library key, as every other run is.
+        Ok(Some(Pushed {
+            key,
+            run:
+                PushRun {
+                    answer: Err(quiet),
+                    sections,
+                },
+        })) if quiet.outcome == PushRunOutcome::NotNews => {
+            let detail = run_detail(None, sections.as_deref());
+            runs::record_for(install, &key, PushRunOutcome::NotNews, detail.as_deref());
+            Ok(None)
+        }
+        Ok(Some(Pushed { key, run })) => {
             let outcome = run
+                .answer
                 .as_ref()
                 .err()
                 .map_or(PushRunOutcome::Posted, |q| q.outcome);
-            let why = run.as_ref().err().and_then(|q| q.detail.clone());
+            let why = run_detail(
+                run.answer.as_ref().err().and_then(|q| q.detail.as_deref()),
+                run.sections.as_deref(),
+            );
             Ok(Some(settle(
                 install,
-                activity_id,
+                &key,
                 outcome,
                 why.as_deref(),
-                entry_for_run(run),
+                with_event(entry_for_run(run.answer)),
+                claims::ClaimPath::of_webhook(),
             )))
         }
         Err(e) => {
             log::warn!("[push] {activity_id} fell back to a plain entry: {e}");
-            let entry = fallback_entry(None);
+            let entry = with_event(fallback_entry(None));
             Ok(Some(settle(
                 install,
-                activity_id,
+                &library_key_of(activity_id),
                 PushRunOutcome::Failed,
                 Some(&e),
                 entry,
+                claims::ClaimPath::of_webhook(),
             )))
         }
     }
 }
 
-/// Record a run that answered with an entry, and hand the entry over marked as
-/// a repeat when the tray already holds it for this ride.
+/// Record a run that answered with an entry, and the claim it makes, and hand
+/// the entry over marked as a repeat when the tray already holds it for this
+/// ride.
+///
+/// `key` is the library key of the ride, never the id the push arrived under,
+/// so a run is compared with every other announcement of the same row and the
+/// answer names the row a tap opens.
 fn settle(
     install: u64,
-    activity_id: &str,
+    key: &str,
     outcome: PushRunOutcome,
     detail: Option<&str>,
     entry: Entry,
+    path: claims::ClaimPath,
 ) -> String {
     settle_with(
         REPEAT_POSTS_NOTHING,
         install,
-        activity_id,
+        key,
         outcome,
         detail,
         entry,
+        path,
     )
 }
 
 /// [`settle`] with the platform's choice passed in, so both are testable on
 /// the host. Where a repeat posts nothing, the run is compared against the
 /// tray and may be withheld. Where the handler delivers every entry it is
-/// handed, the entry is always posted, so it is recorded as posted and the
-/// answer never marks a repeat.
+/// handed, the answer never marks a repeat: a run with nothing to add answers
+/// the entry the tray holds, so the collapsed entry keeps its earlier sentence.
 fn settle_with(
     repeat_posts_nothing: bool,
     install: u64,
-    activity_id: &str,
+    key: &str,
     outcome: PushRunOutcome,
     detail: Option<&str>,
     entry: Entry,
+    path: claims::ClaimPath,
 ) -> String {
+    let posted = runs::Posted {
+        title: &entry.title,
+        body: &entry.body,
+        path,
+        claim: &entry.claim,
+    };
     if !repeat_posts_nothing {
-        runs::record_posted_for(
-            install,
-            activity_id,
-            outcome,
-            detail,
-            &entry.title,
-            &entry.body,
-        );
-        return entry.json(runs::Placement::Post);
+        let (placement, (title, body)) =
+            runs::settle_delivering_for(install, key, outcome, detail, &posted);
+        let delivered = Entry {
+            title,
+            body,
+            claim: entry.claim,
+        };
+        let placement = match placement {
+            runs::Placement::Withhold => runs::Placement::Post,
+            other => other,
+        };
+        return delivered.json_for(placement, Some(key));
     }
-    let placement = runs::settle_for(
-        install,
-        activity_id,
-        outcome,
-        detail,
-        &entry.title,
-        &entry.body,
-    );
-    entry.json(placement)
+    let placement = runs::settle_for(install, key, outcome, detail, &posted);
+    entry.json_for(placement, Some(key))
+}
+
+/// The key the library holds the ride `activity_id` names under, read off the
+/// pool. A library that cannot be read keeps the id.
+fn library_key_of(activity_id: &str) -> String {
+    crate::persistence::read_pool::with_read_conn(|conn| {
+        crate::persistence::ride_sources::library_key(conn, activity_id).ok()
+    })
+    .flatten()
+    .unwrap_or_else(|| activity_id.to_string())
+}
+
+/// A run that got past the gate: the key the ride was stored and judged
+/// under, the sentence or why there is none, and what became of its section
+/// detection.
+struct Pushed {
+    key: String,
+    run: PushRun,
 }
 
 /// What the handler is handed for a run that got past the gate: the sentence,
 /// or for a quiet ride the plain entry carrying the ride's name when the run
 /// learned it.
 fn entry_for_run(run: Result<Entry, Quiet>) -> Entry {
-    run.unwrap_or_else(|quiet| fallback_entry(quiet.activity_name.as_deref()))
+    run.unwrap_or_else(|quiet| Entry {
+        claim: *quiet.claim,
+        ..fallback_entry(quiet.activity_name.as_deref())
+    })
+}
+
+/// What the run row says: the sentence behind a failure, then what became of
+/// the ride's section detection, either alone when the other is absent.
+fn run_detail(failure: Option<&str>, sections: Option<&str>) -> Option<String> {
+    match (failure, sections) {
+        (Some(failure), Some(sections)) => Some(format!("{failure}; {sections}")),
+        (failure, sections) => failure.or(sections).map(str::to_string),
+    }
+}
+
+/// A run that got past the gate: the sentence or why there is none, and what
+/// the run row says about the ride's section detection.
+struct PushRun {
+    answer: Result<Entry, Quiet>,
+    sections: Option<String>,
+}
+
+/// Run the ride's section detection before the ladder reads, where the
+/// platform allows it, and say what became of it for the run row.
+fn detect_before_ladder(install: u64, key: &str) -> Option<String> {
+    if !PUSH_DETECTS_SECTIONS {
+        return None;
+    }
+    sections_line(crate::objects::detection::detect_for_activity(
+        install,
+        key,
+        PUSH_DETECTION_LIMIT,
+    ))
+}
+
+/// The run row's line for how the ride's detection ended. Nothing for a ride
+/// with no track or with route matching switched off, since the ladder reads
+/// no section for either.
+fn sections_line(detection: crate::objects::detection::ActivityDetection) -> Option<String> {
+    use crate::objects::detection::ActivityDetection;
+    let why = match detection {
+        ActivityDetection::Detected => return Some("sections detected first".to_string()),
+        ActivityDetection::NoTrack | ActivityDetection::SwitchedOff => return None,
+        ActivityDetection::Refused(why) => why.to_string(),
+        ActivityDetection::TimedOut => format!(
+            "detection still running after {} s",
+            PUSH_DETECTION_LIMIT.as_secs()
+        ),
+        ActivityDetection::Failed => "the detection run failed".to_string(),
+    };
+    Some(format!("sections left to a later run: {why}"))
 }
 
 /// Why a run produced no sentence, and what it had learned by then.
@@ -646,11 +820,15 @@ fn entry_for_run(run: Result<Entry, Quiet>) -> Entry {
 /// The name is carried out because the fallback entry wants it: a run that got
 /// as far as the detail body knows what the ride is called even when the
 /// ladder had nothing to say about it.
+#[derive(Debug)]
 struct Quiet {
     outcome: PushRunOutcome,
     activity_name: Option<String>,
     /// The sentence recorded beside a `failed` outcome.
     detail: Option<String>,
+    /// What the ladder read when it ran, and the run's circumstances. Boxed,
+    /// so a quiet run is not carried at the size of the figures.
+    claim: Box<claims::Claim>,
 }
 
 impl From<PushRunOutcome> for Quiet {
@@ -659,6 +837,7 @@ impl From<PushRunOutcome> for Quiet {
             outcome,
             activity_name: None,
             detail: None,
+            claim: Box::default(),
         }
     }
 }
@@ -675,29 +854,21 @@ fn activity_push_run(
     install: u64,
     activity_id: &str,
     incoming_athlete_id: &str,
-    announce_prs: bool,
-    announce_milestones: bool,
-) -> Result<Option<Result<Entry, Quiet>>, String> {
+    gate: &NotificationGate,
+    now: DateTime<Utc>,
+) -> Result<Option<Pushed>, String> {
     let session =
         crate::net::sync::current_session().ok_or_else(|| "no credentials set".to_string())??;
-    // The push names the activity by intervals.icu's id. A row that claims that
-    // id, an uploaded recording or a Garmin original linked to it, is the one
-    // the ride lives on, so everything below reads and writes that row's key
-    // and a second body is never kept under the id.
-    let claimed = crate::persistence::read_pool::with_read_conn(|conn| {
-        crate::persistence::activities::pooled::claiming_key(conn, activity_id)
-    })
-    .flatten();
-    let library_key = claimed.as_deref().unwrap_or(activity_id);
     // The upstream id is a read, so it comes off the pool rather than the
-    // engine lock, which a sync page may be holding.
-    let stored = crate::persistence::read_pool::with_read_conn(|conn| {
-        crate::persistence::ride_sources::intervals_ref_of(conn, library_key)
+    // engine lock, which a sync page may be holding. A webhook's id is the
+    // server's own, so with no holder yet it names the ride by the id it
+    // arrived under.
+    let upstream = crate::persistence::read_pool::with_read_conn(|conn| {
+        let held = crate::persistence::activities::pooled::claiming_key(conn, activity_id)?;
+        crate::persistence::ride_sources::intervals_ref_of(conn, &held)
     })
-    .flatten();
-    // A webhook's id is the server's own, so with no holder yet it names the
-    // ride by the id it arrived under.
-    let upstream = stored.unwrap_or_else(|| library_key.to_string());
+    .flatten()
+    .unwrap_or_else(|| activity_id.to_string());
     let body = crate::runtime::block_on(crate::net::source::Source::activity_body(
         &session,
         &upstream,
@@ -712,6 +883,22 @@ fn activity_push_run(
         format!("the detail of {activity_id}: {e}")
     })?;
 
+    // A ride too old to be news is still stored, readied and completed, but it
+    // is not announced. A webhook can arrive for each file of a bulk upload, and
+    // each old file would otherwise post an entry.
+    let news = serde_json::from_str::<crate::net::intervals::wire::ActivityRecord>(&body)
+        .is_ok_and(|record| pulled::is_recent_local(record.start_date_local.as_deref(), now));
+
+    // The push names the activity by intervals.icu's id. The body goes through
+    // the ride door first, so a row that already holds the ride, an uploaded
+    // recording, a health session or a Garmin original, is given the id, and
+    // everything below reads and writes that row's key. A second row is never
+    // kept under the id beside it.
+    let Some(library_key) = place_pushed(install, incoming_athlete_id, activity_id, &body)? else {
+        return Ok(None);
+    };
+    let library_key = library_key.as_str();
+
     if let Ok(record) = serde_json::from_str::<crate::net::intervals::wire::ActivityRecord>(&body) {
         match garmin::complete(install, incoming_athlete_id, library_key, &body, &record) {
             garmin::Step::NotApplicable => {}
@@ -719,13 +906,15 @@ fn activity_push_run(
             garmin::Step::Failed(why) => {
                 log::warn!("[push] {activity_id} was not completed from Garmin: {why}");
             }
-            garmin::Step::Completed { key } => {
-                return Ok(Some(announce_completed(
-                    install,
-                    &key,
-                    announce_prs,
-                    announce_milestones,
-                )?));
+            garmin::Step::Completed { key, settled } => {
+                let mut run = announce_completed(install, &key, gate, news)?;
+                let claim = match &mut run.answer {
+                    Ok(entry) => &mut entry.claim,
+                    Err(quiet) => &mut *quiet.claim,
+                };
+                claim.upstream_id = Some(upstream);
+                claim.settled = settled;
+                return Ok(Some(Pushed { key, run }));
             }
         }
     }
@@ -748,8 +937,10 @@ fn activity_push_run(
     // The index only scheduled the regroup that puts the ride in a route, and
     // the route rungs read committed membership, so the feed and the ladder
     // both wait for it.
-    if readied.is_ok() && !crate::persistence::regroup::settle_regroup(install, PUSH_REGROUP_LIMIT)
-    {
+    let settled = readied
+        .is_ok()
+        .then(|| crate::persistence::regroup::settle_regroup(install, PUSH_REGROUP_LIMIT));
+    if settled == Some(false) {
         log::warn!("[push] {activity_id} is announced before its route settled");
     }
     // The rows are committed whether or not the rest of the bodies landed, so
@@ -760,6 +951,31 @@ fn activity_push_run(
     }
     readied?;
     let detail = stored.detail;
+    // After the regroup and before the ladder, so the section rungs read the
+    // catalogue with this ride in it rather than the one a later run replaces.
+    // A ride too old to be news is detected too: its sections are stored data
+    // the catalogue keeps, and only its announcement is withheld.
+    let sections = detect_before_ladder(install, library_key);
+    if !news {
+        return Ok(Some(Pushed {
+            key: library_key.to_string(),
+            run: PushRun {
+                answer: Err(PushRunOutcome::NotNews.into()),
+                sections,
+            },
+        }));
+    }
+
+    // The pace milestone reads the critical speed snapshot a pace curve
+    // stores, and a push is the first the library hears of this run or swim.
+    // A failed fetch leaves the ladder reading what is stored.
+    if let Err(e) = crate::runtime::block_on(crate::net::sync::ready_pace_curve(
+        install,
+        &session,
+        &detail.sport_type,
+    )) {
+        log::warn!("[push] {activity_id} has no pace curve for its sentence: {e}");
+    }
 
     // A strength session is announced by the muscles its sets worked, and the
     // sets come from the activity's FIT file, which nothing else has fetched
@@ -772,22 +988,96 @@ fn activity_push_run(
         ));
         if let Err(why) = downloaded {
             log::warn!("[push] {activity_id} has no sets for its sentence: {why}");
-            return Ok(Some(Err(Quiet {
-                outcome: PushRunOutcome::Failed,
-                activity_name: Some(detail.name),
-                detail: Some(why),
-            })));
+            return Ok(Some(Pushed {
+                key: library_key.to_string(),
+                run: PushRun {
+                    answer: Err(Quiet {
+                        outcome: PushRunOutcome::Failed,
+                        activity_name: Some(detail.name),
+                        detail: Some(why),
+                        claim: Box::new(claims::Claim {
+                            upstream_id: Some(upstream),
+                            settled,
+                            ..claims::Claim::default()
+                        }),
+                    }),
+                    sections,
+                },
+            }));
         }
     }
 
-    Ok(Some(
-        activity_notification_entry(library_key, &detail.name, announce_prs, announce_milestones)?
-            .map_err(|outcome| Quiet {
-                outcome,
-                activity_name: Some(detail.name.clone()),
-                detail: None,
-            }),
-    ))
+    let mut answer =
+        activity_notification_entry(library_key, &detail.name, gate)?.map_err(|quiet| Quiet {
+            activity_name: Some(detail.name.clone()),
+            ..quiet
+        });
+    let claim = match &mut answer {
+        Ok(entry) => &mut entry.claim,
+        Err(quiet) => &mut *quiet.claim,
+    };
+    claim.upstream_id = Some(upstream);
+    claim.settled = settled;
+    Ok(Some(Pushed {
+        key: library_key.to_string(),
+        run: PushRun { answer, sections },
+    }))
+}
+
+/// Give the pushed activity `activity_id` to the row that already holds its
+/// ride, through the ride door as a sync page does, and answer the key the
+/// library holds it under.
+///
+/// `None` is a library that is not the one the push started in or not the
+/// incoming athlete's, so nothing is linked.
+fn place_pushed(
+    install: u64,
+    incoming_athlete_id: &str,
+    activity_id: &str,
+    body: &str,
+) -> Result<Option<String>, String> {
+    in_incoming_library(install, incoming_athlete_id, |engine| {
+        engine
+            .place_pushed_activity(activity_id, body)
+            .map_err(|e| format!("the placing of {activity_id}: {e}"))
+    })
+}
+
+/// Run `write` under the engine's write lock, in the library the push started
+/// in, only while it is still the incoming athlete's.
+///
+/// `None` is a library that is not the one the push started in or not the
+/// incoming athlete's: the install has moved, or the library names a different
+/// athlete or none, which is what a wipe leaves. The check runs under the lock
+/// the wipe takes, before the first write, so nothing of the ride is written.
+/// Every write a push makes to the library goes through here.
+fn in_incoming_library<T>(
+    install: u64,
+    incoming_athlete_id: &str,
+    write: impl FnOnce(&mut crate::persistence::PersistentEngine) -> Result<T, String>,
+) -> Result<Option<T>, String> {
+    // A plain sign-out keeps the library, so the owner check below cannot see
+    // it: the credential is what says the athlete asked to be forgotten.
+    if !crate::net::sync::still_signed_in(incoming_athlete_id) {
+        return Ok(None);
+    }
+    let taken = crate::persistence::with_persistent_engine_for(install, |engine| {
+        let owner = crate::persistence::library::identity::account_of(
+            &engine.db,
+            crate::persistence::library::sources::FfiSourceKind::Intervals,
+        );
+        if owner.as_deref() != Some(incoming_athlete_id) {
+            return Ok(None);
+        }
+        write(engine).map(Some)
+    });
+    match taken {
+        Some(written) => written,
+        // A closed engine and a moved install both answer `None`. A moved
+        // install is the wipe's doing, not an error to report.
+        None if crate::persistence::engine_install() != install => Ok(None),
+        None => Err("the engine is not open".to_string()),
+    }
 }
 
 /// The sentence for a ride the library holds complete under `key` without
@@ -799,9 +1089,9 @@ fn activity_push_run(
 fn announce_completed(
     install: u64,
     key: &str,
-    announce_prs: bool,
-    announce_milestones: bool,
-) -> Result<Result<Entry, Quiet>, String> {
+    gate: &NotificationGate,
+    news: bool,
+) -> Result<PushRun, String> {
     crate::observer::notify(crate::observer::Announcement::BodyStored {
         kind: "activity_detail".to_string(),
         activity_id: key.to_string(),
@@ -809,16 +1099,21 @@ fn announce_completed(
     if crate::persistence::engine_install() == install {
         crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
     }
+    let sections = detect_before_ladder(install, key);
+    if !news {
+        return Ok(PushRun {
+            answer: Err(PushRunOutcome::NotNews.into()),
+            sections,
+        });
+    }
     let name = garmin::stored_name(key).unwrap_or_default();
-    Ok(
-        activity_notification_entry(key, &name, announce_prs, announce_milestones)?.map_err(
-            |outcome| Quiet {
-                outcome,
-                activity_name: Some(name.clone()),
-                detail: None,
-            },
-        ),
-    )
+    Ok(PushRun {
+        answer: activity_notification_entry(key, &name, gate)?.map_err(|quiet| Quiet {
+            activity_name: Some(name.clone()),
+            ..quiet
+        }),
+        sections,
+    })
 }
 
 /// Bring a strength session's exercise sets into the library before the ladder
@@ -894,7 +1189,9 @@ fn ready_pushed_activity(
     ) {
         // The track's own store and index move the token again, inside the
         // take that does the indexing, so a foreground that already took the
-        // first bump is told about this one too.
+        // first bump is told about this one too. A ride with no track answers
+        // `None` and the ladder reads its metrics, as it does where the stream
+        // fetch readies the activity.
         fetch_and_index_json_for(install, activity_id, &stored.detail.sport_type)?;
     }
     Ok(())
@@ -952,19 +1249,7 @@ fn store_pushed_detail(
     body: &str,
     readies: bool,
 ) -> Result<Option<StoredDetail>, String> {
-    // A plain sign-out keeps the library, so the owner check below cannot see
-    // it: the credential is what says the athlete asked to be forgotten.
-    if !crate::net::sync::still_signed_in(incoming_athlete_id) {
-        return Ok(None);
-    }
-    let taken = crate::persistence::with_persistent_engine_for(install, |engine| {
-        let owner = crate::persistence::library::identity::account_of(
-            &engine.db,
-            crate::persistence::library::sources::FfiSourceKind::Intervals,
-        );
-        if owner.as_deref() != Some(incoming_athlete_id) {
-            return Ok::<_, String>(None);
-        }
+    let taken = in_incoming_library(install, incoming_athlete_id, |engine| {
         let detail = record_activity_detail(engine, activity_id, body)?;
         let owed = engine
             .activity_owing_bodies(activity_id, crate::net::sync::DETAIL_STREAM_TYPES_KEY)
@@ -994,44 +1279,34 @@ fn store_pushed_detail(
         let replaces_track = readies && owed.as_ref().is_some_and(|g| g.streams || g.track);
         if replaces_track || !engine.has_activity(activity_id) {
             note_push_write(engine, activity_id);
-            return Ok(Some((
+            return Ok((
                 StoredDetail {
                     detail,
                     owed,
                     indexed: false,
                 },
                 None,
-            )));
+            ));
         }
         let indexed = engine.index_new_activity(activity_id);
         note_push_write(engine, activity_id);
         let (_, scheduled) = indexed?;
-        Ok(Some((
+        Ok((
             StoredDetail {
                 detail,
                 owed,
                 indexed: true,
             },
             scheduled,
-        )))
-    });
-    match taken {
-        Some(Ok(result)) => {
-            if let Some((stored, scheduled)) = result {
-                if let Some(scheduled) = scheduled {
-                    scheduled.start();
-                }
-                Ok(Some(stored))
-            } else {
-                Ok(None)
-            }
-        }
-        Some(Err(e)) => Err(e),
-        // A closed engine and a moved install both answer `None`. A moved
-        // install is the wipe's doing, not an error to report.
-        None if crate::persistence::engine_install() != install => Ok(None),
-        None => Err("the engine is not open".to_string()),
+        ))
+    })?;
+    let Some((stored, scheduled)) = taken else {
+        return Ok(None);
+    };
+    if let Some(scheduled) = scheduled {
+        scheduled.start();
     }
+    Ok(Some(stored))
 }
 
 /// A JSON string literal. The titles and bodies are translated and carry
@@ -1054,6 +1329,27 @@ fn json_string(value: &str) -> String {
     out
 }
 
+/// The gate with the PR and fitness milestone kinds as given, for the tests
+/// that run a push end to end.
+#[cfg(test)]
+fn test_gate(section_pr: bool, fitness_milestone: bool) -> NotificationGate {
+    NotificationGate::from(crate::notifications::preferences::NotificationTypes {
+        section_pr,
+        fitness_milestone,
+        ..Default::default()
+    })
+}
+
+/// The instant the push tests read a ride's age against. The September fixtures
+/// start a few hours before it, inside the window a ride is news for. The Garmin
+/// tests name their own instant.
+#[cfg(test)]
+fn test_now() -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339("2026-09-18T12:00:00Z")
+        .expect("a fixed instant")
+        .with_timezone(&Utc)
+}
+
 #[cfg(test)]
 #[path = "tests/pushed_activity.rs"]
 mod pushed_activity_tests;
@@ -1065,6 +1361,7 @@ mod garmin_original_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::notifications::preferences::{NotificationType, NotificationTypes};
     use crate::test_globals::serial_global_state;
 
     /// Scenario: an iOS push for a strength session, which has no GPS track,
@@ -1080,6 +1377,46 @@ mod tests {
         assert!(!needs_track_fetch(false, false, "WeightTraining"));
         assert!(!needs_track_fetch(false, true, "Ride"));
         assert!(!needs_track_fetch(true, false, "Ride"));
+    }
+
+    /// Scenario: the ride's section detection did not apply before the
+    /// ladder read: it was held back, outlasted the wait, or failed.
+    ///
+    /// Expected behaviour: the run row says the sections were left to a later
+    /// run and why, beside any failure the run itself recorded, and says
+    /// nothing for a ride the ladder reads no section for.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn the_run_row_says_when_the_ladder_read_before_detection() {
+        use crate::objects::detection::ActivityDetection;
+        assert_eq!(
+            sections_line(ActivityDetection::Detected).as_deref(),
+            Some("sections detected first")
+        );
+        assert_eq!(
+            sections_line(ActivityDetection::TimedOut).as_deref(),
+            Some("sections left to a later run: detection still running after 10 s")
+        );
+        assert_eq!(
+            sections_line(ActivityDetection::Refused("detection is held back")).as_deref(),
+            Some("sections left to a later run: detection is held back")
+        );
+        assert_eq!(
+            sections_line(ActivityDetection::Failed).as_deref(),
+            Some("sections left to a later run: the detection run failed")
+        );
+        assert_eq!(sections_line(ActivityDetection::NoTrack), None);
+        assert_eq!(sections_line(ActivityDetection::SwitchedOff), None);
+
+        assert_eq!(
+            run_detail(Some("no sets"), Some("sections detected first")).as_deref(),
+            Some("no sets; sections detected first")
+        );
+        assert_eq!(
+            run_detail(Some("no sets"), None).as_deref(),
+            Some("no sets")
+        );
+        assert_eq!(run_detail(None, None), None);
     }
 
     #[test]
@@ -1177,13 +1514,14 @@ mod tests {
         let _tmp = crate::test_globals::seeded_global_engine();
 
         assert_eq!(
-            activity_notification_outcome("a1", "Morning Ride", true, false)
+            activity_notification_outcome("a1", "Morning Ride", &test_gate(true, false))
                 .expect("the engine")
                 .ok(),
             None
         );
         assert_eq!(
-            activity_notification_outcome("a1", "Morning Ride", true, false).expect("the engine"),
+            activity_notification_outcome("a1", "Morning Ride", &test_gate(true, false))
+                .expect("the engine"),
             Err(PushRunOutcome::NoStringBundle)
         );
     }
@@ -1205,14 +1543,22 @@ mod tests {
         .expect("the engine");
 
         assert_eq!(
-            activity_notification_outcome("not-an-activity", "Morning Ride", true, false)
-                .expect("the engine")
-                .ok(),
+            activity_notification_outcome(
+                "not-an-activity",
+                "Morning Ride",
+                &test_gate(true, false)
+            )
+            .expect("the engine")
+            .ok(),
             None
         );
         assert_eq!(
-            activity_notification_outcome("not-an-activity", "Morning Ride", true, false)
-                .expect("the engine"),
+            activity_notification_outcome(
+                "not-an-activity",
+                "Morning Ride",
+                &test_gate(true, false)
+            )
+            .expect("the engine"),
             Err(PushRunOutcome::NothingWorthPosting),
             "a quiet ride is not an install with no string bundle"
         );
@@ -1235,9 +1581,8 @@ mod tests {
         .expect("the engine");
 
         let json = entry_for_run(Err(Quiet {
-            outcome: PushRunOutcome::NothingWorthPosting,
             activity_name: Some("Morning Ride".to_string()),
-            detail: None,
+            ..Quiet::from(PushRunOutcome::NothingWorthPosting)
         }))
         .json(runs::Placement::Post);
 
@@ -1257,9 +1602,8 @@ mod tests {
         let _tmp = crate::test_globals::seeded_global_engine();
 
         let json = entry_for_run(Err(Quiet {
-            outcome: PushRunOutcome::NoStringBundle,
             activity_name: Some("Morning Ride".to_string()),
-            detail: None,
+            ..Quiet::from(PushRunOutcome::NoStringBundle)
         }))
         .json(runs::Placement::Post);
 
@@ -1279,42 +1623,73 @@ mod tests {
         assert_eq!(json_string(r"back\slash"), r#""back\\slash""#);
     }
 
-    /// Scenario: the switch and the section PR flag are one JSON row that
-    /// JavaScript's preferences store persists through `setSetting`.
+    /// The gate with every type on except the ones named.
+    fn gate_without(off: &[NotificationType]) -> NotificationGate {
+        let mut types = NotificationTypes::default();
+        for kind in off {
+            types.set(*kind, false);
+        }
+        NotificationGate::from(types)
+    }
+
+    /// Scenario: the switch and the type flags are one JSON row, and every
+    /// release that shipped wrote it in its own shape. 0.3.8 had no
+    /// `pendingUnregisterAthleteId`; 0.4.0 and 0.4.1 wrote it as null.
     ///
-    /// Expected behaviour: an absent row, an unreadable row and `enabled:
-    /// false` all mean post nothing. An enabled row carries the flag, and a
-    /// row written before the categories existed reads as the store's
-    /// default, which is on.
+    /// Expected behaviour: each row resolves to a gate with every type on
+    /// except those it stored false. An absent, unreadable or switched-off row
+    /// posts nothing.
     #[test]
-    fn the_gate_reads_the_row_the_preferences_store_wrote() {
-        assert_eq!(handler_gate(None), None);
+    fn every_released_row_resolves_to_its_gate() {
+        let row_0_3_8 = r#"{"enabled":true,"privacyAccepted":true,"pendingUnregister":false,"categories":{"sectionPr":false,"fitnessMilestone":true}}"#;
+        let row_0_4_0 = r#"{"enabled":true,"privacyAccepted":true,"pendingUnregister":false,"pendingUnregisterAthleteId":null,"categories":{"sectionPr":true,"fitnessMilestone":false}}"#;
+        let row_0_4_1 = r#"{"enabled":true,"privacyAccepted":true,"pendingUnregister":false,"pendingUnregisterAthleteId":null,"categories":{"sectionPr":true,"fitnessMilestone":true}}"#;
+
+        assert_eq!(
+            handler_gate(Some(row_0_3_8)),
+            Some(gate_without(&[NotificationType::SectionPr]))
+        );
+        assert_eq!(
+            handler_gate(Some(row_0_4_0)),
+            Some(gate_without(&[NotificationType::FitnessMilestone]))
+        );
+        assert_eq!(handler_gate(Some(row_0_4_1)), Some(gate_without(&[])));
+
+        assert_eq!(handler_gate(None), None, "no row posts nothing");
         assert_eq!(handler_gate(Some("not json")), None);
-        assert_eq!(
-            handler_gate(Some(r#"{"enabled":false,"categories":{"sectionPr":true}}"#)),
-            None
-        );
-        assert_eq!(
-            handler_gate(Some(r#"{"enabled":true,"categories":{"sectionPr":false}}"#)),
-            Some((false, true))
-        );
-        assert_eq!(
-            handler_gate(Some(r#"{"enabled":true,"categories":{"sectionPr":true}}"#)),
-            Some((true, true))
-        );
+        assert_eq!(handler_gate(Some("[true]")), None);
         assert_eq!(
             handler_gate(Some(
-                r#"{"enabled":true,"categories":{"sectionPr":true,"fitnessMilestone":false}}"#
+                r#"{"enabled":false,"pendingUnregister":true,"pendingUnregisterAthleteId":"i4242","categories":{"sectionPr":true,"fitnessMilestone":true}}"#
             )),
-            Some((true, false))
+            None
+        );
+    }
+
+    /// Scenario: a row a later build wrote, carrying a field and a type this
+    /// build has never heard of, or a row whose categories are not an object.
+    ///
+    /// Expected behaviour: the unknown parts are ignored and every known type
+    /// keeps what was stored, or its default where nothing was.
+    #[test]
+    fn a_field_this_build_does_not_know_is_ignored() {
+        assert_eq!(
+            handler_gate(Some(
+                r#"{"enabled":true,"preset":"quiet","categories":{"sectionPr":false,"someLaterType":false}}"#
+            )),
+            Some(gate_without(&[NotificationType::SectionPr]))
         );
         assert_eq!(
             handler_gate(Some(r#"{"enabled":true}"#)),
-            Some((true, true))
+            Some(gate_without(&[]))
         );
         assert_eq!(
-            handler_gate(Some(r#"{"enabled":true,"categories":{}}"#)),
-            Some((true, true))
+            handler_gate(Some(r#"{"enabled":true,"categories":5}"#)),
+            Some(gate_without(&[]))
+        );
+        assert_eq!(
+            handler_gate(Some(r#"{"enabled":true,"categories":{"sectionPr":"no"}}"#)),
+            Some(gate_without(&[]))
         );
     }
 
@@ -1333,10 +1708,18 @@ mod tests {
         let _tmp = global_engine_with_a_section_pr();
         crate::net::sync::clear_test_credentials();
 
-        assert_eq!(activity_push_json("a1", "i1"), Ok(None), "no row");
+        assert_eq!(
+            activity_push_json_at("a1", "i1", test_now()),
+            Ok(None),
+            "no row"
+        );
 
         write_preferences(r#"{"enabled":false,"categories":{"sectionPr":true}}"#);
-        assert_eq!(activity_push_json("a1", "i1"), Ok(None), "switch off");
+        assert_eq!(
+            activity_push_json_at("a1", "i1", test_now()),
+            Ok(None),
+            "switch off"
+        );
     }
 
     /// Scenario: notifications are on and section PRs are off, and the ride's
@@ -1352,7 +1735,7 @@ mod tests {
         let _tmp = global_engine_with_a_section_pr();
 
         assert_eq!(
-            activity_notification_outcome("a1", "Morning Ride", false, false)
+            activity_notification_outcome("a1", "Morning Ride", &test_gate(false, false))
                 .expect("the engine")
                 .ok(),
             None
@@ -1370,12 +1753,117 @@ mod tests {
         let _guard = serial_global_state();
         let _tmp = global_engine_with_a_section_pr();
 
-        let json = activity_notification_outcome("a1", "Morning Ride", true, false)
+        let json = activity_notification_outcome("a1", "Morning Ride", &test_gate(true, false))
             .expect("the engine")
             .expect("a notification");
 
-        assert!(json.contains("PR on Climb 1"), "{json}");
+        assert!(json.contains("Section PR on Climb 1"), "{json}");
         assert!(json.contains("\"title\":\"New PR\""), "{json}");
+    }
+
+    fn claims_of(activity_id: &str) -> Vec<claims::RecordedClaim> {
+        crate::persistence::with_persistent_engine(|engine| {
+            claims::claims_of(&engine.db, activity_id).expect("the read")
+        })
+        .expect("the engine")
+    }
+
+    /// Scenario: a ride holds the record on one section, beating the one
+    /// earlier outing, and its run posts the section PR sentence after the
+    /// route membership settled.
+    ///
+    /// Expected behaviour: one claim is recorded beside the run, naming the
+    /// section, the sport compared and that the route had settled, with this
+    /// lap and the rival's whose difference is the delta the body states.
+    #[test]
+    fn a_section_pr_push_records_the_numbers_behind_its_delta() {
+        let _guard = serial_global_state();
+        let _tmp = global_engine_with_a_section_pr();
+        let install = crate::persistence::engine_install();
+
+        let mut entry = activity_notification_entry("a1", "Morning Ride", &test_gate(true, false))
+            .expect("the engine")
+            .expect("a sentence");
+        entry.claim.settled = Some(true);
+        entry.claim.upstream_id = Some("a1".to_string());
+        settle(
+            install,
+            "a1",
+            PushRunOutcome::Posted,
+            None,
+            entry,
+            claims::ClaimPath::Webhook,
+        );
+
+        let recorded = claims_of("a1");
+        assert_eq!(recorded.len(), 1, "one claim for the one run");
+        let claim = &recorded[0];
+        assert_eq!(claim.rung, "section_pr");
+        assert_eq!(claim.path, "webhook");
+        assert_eq!(claim.outcome, "posted");
+        assert_eq!(claim.sport_type.as_deref(), Some("Ride"));
+        assert_eq!(claim.settled, Some(true));
+        assert_eq!(claim.upstream_id.as_deref(), Some("a1"));
+        assert_eq!(claim.locale.as_deref(), Some("en-AU"));
+        assert!(claim.delivered_at.is_some(), "the entry went to the tray");
+        let facts: serde_json::Value = serde_json::from_str(&claim.facts).expect("json facts");
+        let section = &facts["sections"][0];
+        assert_eq!(section["sectionId"], "s0", "{facts}");
+        assert_eq!(section["reverse"], false, "{facts}");
+        assert_eq!(section["rivalActivityId"], "a0", "{facts}");
+        let lap = section["lapTime"].as_f64().expect("this lap");
+        let rival = section["rivalTime"].as_f64().expect("the rival lap");
+        let delta = (rival - lap).round() as u32;
+        assert!(delta > 0, "{facts}");
+        assert!(
+            claim.body.contains(&format!("({delta} s faster)")),
+            "the body states rival minus this: {} against {facts}",
+            claim.body
+        );
+    }
+
+    /// Scenario: a ride's run reaches the ladder before the regroup that puts
+    /// it in its route has committed, and the ladder finds nothing, so the
+    /// plain entry is posted.
+    ///
+    /// Expected behaviour: the claim says the route had not settled, so a miss
+    /// from timing is told apart from a ride with nothing in it.
+    #[test]
+    fn a_push_read_before_its_route_settled_records_it_unsettled() {
+        let _guard = serial_global_state();
+        let _tmp = crate::test_globals::seeded_global_engine();
+        crate::persistence::with_persistent_engine(|engine| {
+            engine
+                .set_notification_templates("en-AU", &bundle())
+                .expect("the write");
+        })
+        .expect("the engine");
+        let install = crate::persistence::engine_install();
+
+        let quiet = activity_notification_entry("q1", "Loop", &test_gate(true, false))
+            .expect("the engine")
+            .expect_err("nothing worth a sentence");
+        assert_eq!(quiet.outcome, PushRunOutcome::NothingWorthPosting);
+        let mut entry = entry_for_run(Err(Quiet {
+            activity_name: Some("Loop".to_string()),
+            ..quiet
+        }));
+        entry.claim.settled = Some(false);
+        settle(
+            install,
+            "q1",
+            PushRunOutcome::NothingWorthPosting,
+            None,
+            entry,
+            claims::ClaimPath::Webhook,
+        );
+
+        let recorded = claims_of("q1");
+        assert_eq!(recorded.len(), 1);
+        assert_eq!(recorded[0].settled, Some(false));
+        assert_eq!(recorded[0].rung, "none");
+        assert_eq!(recorded[0].outcome, "nothing-worth-posting");
+        assert_eq!(recorded[0].body, "Loop");
     }
 
     /// The process-wide engine holding one strength session whose FIT file has
@@ -1445,7 +1933,7 @@ mod tests {
             "lift",
             async { panic!("a settled file is not downloaded again") },
         ));
-        let json = activity_notification_outcome("lift", "Push day", true, true)
+        let json = activity_notification_outcome("lift", "Push day", &test_gate(true, true))
             .expect("the engine")
             .expect("a notification");
 
@@ -1478,7 +1966,7 @@ mod tests {
         assert!(why.starts_with("the exercise sets of lift"), "{why}");
         assert!(!fit_processed("lift"));
         assert_eq!(
-            activity_notification_outcome("lift", "Push day", true, true)
+            activity_notification_outcome("lift", "Push day", &test_gate(true, true))
                 .expect("the engine")
                 .ok(),
             None
@@ -1525,7 +2013,7 @@ mod tests {
         crate::net::sync::clear_test_credentials();
         write_preferences(r#"{"enabled":false,"categories":{"sectionPr":true}}"#);
 
-        assert_eq!(activity_push_json("a1", "i1"), Ok(None));
+        assert_eq!(activity_push_json_at("a1", "i1", test_now()), Ok(None));
 
         let recorded = runs::recent();
         assert_eq!(recorded.len(), 1);
@@ -1548,7 +2036,7 @@ mod tests {
         write_preferences(r#"{"enabled":true}"#);
 
         assert!(
-            activity_push_json("a1", "i1")
+            activity_push_json_at("a1", "i1", test_now())
                 .expect("a fallback, not an error")
                 .is_some()
         );
@@ -1573,7 +2061,30 @@ mod tests {
         let _guard = serial_global_state();
         crate::persistence::clear_persistent_engine();
 
-        assert!(activity_push_json("a1", "i1").is_err());
+        assert!(activity_push_json_at("a1", "i1", test_now()).is_err());
+    }
+
+    /// Scenario: a worker with an unreadable credential asks the stored switch
+    /// before it posts a fallback.
+    ///
+    /// Expected behaviour: off and an unwritten row read as off, on reads as on, and a closed engine reads as unknown so the fallback stays.
+    #[test]
+    fn the_stored_switch_reads_off_on_or_unknown() {
+        let _guard = serial_global_state();
+        crate::persistence::clear_persistent_engine();
+        assert_eq!(notifications_switch_off(), None);
+
+        let _tmp = crate::test_globals::init_global_engine("push_switch.db");
+        assert_eq!(
+            notifications_switch_off(),
+            Some(true),
+            "no row is the default, off"
+        );
+        write_preferences(r#"{"enabled":false}"#);
+        assert_eq!(notifications_switch_off(), Some(true));
+        write_preferences(r#"{"enabled":true}"#);
+        assert_eq!(notifications_switch_off(), Some(false));
+        crate::persistence::clear_persistent_engine();
     }
 
     /// What JavaScript's `persist` writes, as `setSetting` hands it to the
@@ -1700,10 +2211,13 @@ mod tests {
                 "notifications.activityBody.routePrUnnamedDelta",
                 "Route PR ({{delta}} faster)",
             ),
-            ("notifications.activityBody.sectionPr", "PR on {{name}}"),
+            (
+                "notifications.activityBody.sectionPr",
+                "Section PR on {{name}}",
+            ),
             (
                 "notifications.activityBody.sectionPrDelta",
-                "PR on {{name}} ({{delta}} faster)",
+                "Section PR on {{name}} ({{delta}} faster)",
             ),
             (
                 "notifications.activityBody.sectionPrCount",
@@ -1711,28 +2225,59 @@ mod tests {
             ),
             (
                 "notifications.activityBody.sectionPrMany",
-                "PR on {{name}} and {{count}} more",
+                "Section PR on {{name}} and {{count}} more",
             ),
             (
                 "notifications.activityBody.sectionPrManyOne",
-                "PR on {{name}} and one more",
+                "Section PR on {{name}} and one more",
             ),
             (
                 "notifications.activityBody.fasterOnRoute",
-                "Faster than usual on {{name}}",
+                "Faster than usual on route {{name}}",
             ),
             (
                 "notifications.activityBody.fasterOnRouteDelta",
-                "Faster than usual on {{name}} ({{delta}} faster)",
+                "Faster than usual on route {{name}} ({{delta}} faster)",
             ),
             (
                 "insights.ftpIncrease",
                 "Cycling eFTP: {{current}}W (+{{change}}W)",
             ),
-            ("insights.paceImproved", "Pace improved {{delta}}"),
+            (
+                "insights.paceImproved",
+                "Critical speed: {{current}} ({{delta}} faster)",
+            ),
+            (
+                "insights.swimPaceImproved",
+                "Swim CSS: {{current}} ({{delta}} faster)",
+            ),
             (
                 "notifications.activityBody.strengthMuscles",
                 "Worked {{muscles}}",
+            ),
+            (
+                "notifications.activityBody.sectionSummary",
+                "{{faster}} of {{total}} sections faster",
+            ),
+            (
+                "notifications.activityBody.sectionSummarySlower",
+                "{{faster}} of {{total}} sections faster, {{slower}} slower",
+            ),
+            (
+                "notifications.activityBody.slowerOnRoute",
+                "{{delta}} slower than usual on route {{name}}",
+            ),
+            (
+                "notifications.activityBody.slowerOnSection",
+                "{{name}} section: {{delta}} slower than usual",
+            ),
+            (
+                "notifications.activityBody.newSection",
+                "New section found: {{name}}",
+            ),
+            (
+                "notifications.activityBody.newSectionUnnamed",
+                "New section found",
             ),
             ("strength.muscles.chest", "Chest"),
             ("strength.muscles.triceps", "Triceps"),
@@ -1876,7 +2421,7 @@ mod tests {
         })
         .expect("the engine");
 
-        assert_eq!(activity_push_json("i9", "i1"), Ok(None));
+        assert_eq!(activity_push_json_at("i9", "i1", test_now()), Ok(None));
     }
 
     /// Scenario: the same push with notifications on, in a process where no
@@ -1898,7 +2443,7 @@ mod tests {
         })
         .expect("the engine");
 
-        let json = activity_push_json("i9", "i1")
+        let json = activity_push_json_at("i9", "i1", test_now())
             .expect("not an error the worker drops")
             .expect("an entry");
 
@@ -1908,6 +2453,37 @@ mod tests {
             Some("no credentials set"),
             "the reason is recorded rather than shown"
         );
+    }
+
+    /// Scenario: a push for an analysed ride reaches the handler with its
+    /// event, and the run ends in the plain entry.
+    ///
+    /// Expected behaviour: the claim row for that ride names the event, and a
+    /// push that carried none leaves it empty.
+    #[test]
+    fn a_push_writes_its_event_type_onto_the_claim() {
+        let _guard = serial_global_state();
+        let _tmp = crate::test_globals::seeded_global_engine();
+        crate::net::sync::clear_test_credentials();
+        crate::persistence::with_persistent_engine(|engine| {
+            engine
+                .set_setting("veloq-notification-preferences", r#"{"enabled":true}"#)
+                .expect("the write");
+        })
+        .expect("the engine");
+
+        activity_push_json_for("i9", "i1", Some("ACTIVITY_ANALYZED"), test_now())
+            .expect("not an error the worker drops")
+            .expect("an entry");
+        activity_push_json_at("i8", "i1", test_now())
+            .expect("not an error the worker drops")
+            .expect("an entry");
+
+        let with = claims_of(&library_key_of("i9"));
+        assert_eq!(with.len(), 1);
+        assert_eq!(with[0].event_type.as_deref(), Some("ACTIVITY_ANALYZED"));
+        let without = claims_of(&library_key_of("i8"));
+        assert_eq!(without[0].event_type, None);
     }
 
     /// Scenario: the uploaded and the analysed event for one ride each reach
@@ -1929,13 +2505,20 @@ mod tests {
         })
         .expect("the engine");
 
-        let first = activity_push_json("i9", "i1")
+        let first = activity_push_json_at("i9", "i1", test_now())
             .expect("an answer")
             .expect("an entry");
-        let second = activity_push_json("i9", "i1")
+        let entry = serde_json::from_str::<serde_json::Value>(&first).expect("json");
+        runs::confirm_push_posted(
+            crate::persistence::engine_install(),
+            "i9",
+            entry["title"].as_str().expect("a title"),
+            entry["body"].as_str().expect("a body"),
+        );
+        let second = activity_push_json_at("i9", "i1", test_now())
             .expect("an answer")
             .expect("an entry");
-        let other = activity_push_json("i8", "i1")
+        let other = activity_push_json_at("i8", "i1", test_now())
             .expect("an answer")
             .expect("an entry");
 
@@ -1965,7 +2548,7 @@ mod tests {
         })
         .expect("engine");
 
-        assert_eq!(activity_push_json("i9", "i1"), Ok(None));
+        assert_eq!(activity_push_json_at("i9", "i1", test_now()), Ok(None));
         assert_eq!(runs::recent()[0].outcome, "athlete-mismatch");
         let stored =
             crate::persistence::with_persistent_engine(|engine| engine.get_activity_body("i9"))
@@ -1983,7 +2566,7 @@ mod tests {
         })
         .expect("engine");
 
-        let json = activity_push_json("i9", "i1")
+        let json = activity_push_json_at("i9", "i1", test_now())
             .expect("fallback")
             .expect("entry");
         assert!(json.contains(FALLBACK_TITLE), "{json}");
@@ -2061,7 +2644,7 @@ mod tests {
         crate::net::sync::clear_test_credentials();
         write_preferences(r#"{"enabled":false,"categories":{"sectionPr":true}}"#);
 
-        assert_eq!(activity_push_json("a1", "i1"), Ok(None));
+        assert_eq!(activity_push_json_at("a1", "i1", test_now()), Ok(None));
     }
 
     fn stamp_library_owner(athlete_id: &str) {
@@ -2280,8 +2863,8 @@ mod tests {
                 crate::persistence::engine_install(),
                 "a1",
                 "1",
-                false,
-                false,
+                &test_gate(false, false),
+                test_now(),
             );
 
             assert!(outcome.is_err(), "a refused detail posts nothing");

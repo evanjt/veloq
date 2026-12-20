@@ -75,6 +75,12 @@ export interface InsightInputData {
   intervalsServed?: boolean;
   /** Stale-PR opportunities, already excluding the sections `recentPRs` covers. */
   stalePrOpportunities?: StalePrOpportunity[];
+  /**
+   * The categories the athlete has hidden on the Insights tab, by layout block id, which is the
+   * category's id. A hidden category's candidates are gated before scoring and the surface cap, so
+   * they take no slot. Absent hides nothing.
+   */
+  hiddenCategories?: ReadonlySet<string>;
   chronicPeriod?: PeriodStats | null;
   /**
    * The weekly totals, oldest first, as the engine cut them.
@@ -311,7 +317,12 @@ export function generateInsights(
   const rejected: { insight: Insight; reason: GateReason }[] = [];
   const passed: Insight[] = [];
 
+  const hidden = data.hiddenCategories ?? new Set<string>();
   for (const insight of candidates) {
+    if (hidden.has(insight.category)) {
+      rejected.push({ insight, reason: 'hidden_category' });
+      continue;
+    }
     const gates = [passesRecency(insight, now), passesRepetition(insight)];
     const failed = gates.find((g) => !g.passed);
     if (failed && failed.reason) {

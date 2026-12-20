@@ -35,24 +35,32 @@ class ActivityPushWorker(context: Context, params: WorkerParameters) : Worker(co
   override fun doWork(): Result {
     val activityId = inputData.getString(KEY_ACTIVITY_ID) ?: return Result.failure()
     val athleteId = inputData.getString(KEY_ATHLETE_ID) ?: return Result.failure()
-    val gate = ActivityPushResponse.gate(NativeWidgetSnapshot.credential(applicationContext), athleteId)
+    val eventType = inputData.getString(KEY_EVENT_TYPE)
+    val dbPath = File(applicationContext.filesDir, DB_FILE).absolutePath
+    val gate = ActivityPushResponse.gate(NativeWidgetSnapshot.credential(applicationContext), athleteId) {
+      PushBridge.open(dbPath)
+      ActivityPushResponse.Switch.of(PushBridge.notificationsOff())
+    }
     if (gate == ActivityPushResponse.Gate.Silent) {
-      Log.w(TAG, "signed out or another athlete's push for $activityId, posting nothing")
+      Log.w(TAG, "signed out, notifications off or another athlete's push for $activityId, posting nothing")
       return Result.success()
     }
     val credential = (gate as? ActivityPushResponse.Gate.Ready)?.credential
-    val dbPath = File(applicationContext.filesDir, DB_FILE).absolutePath
     val ready = if (credential != null) {
       PushBridge.prepare(dbPath, credential.method, credential.secret, credential.athleteId)
     } else {
       PushBridge.open(dbPath)
       false
     }
+    if (!ready && !ActivityPushResponse.fallbackAllowed(ActivityPushResponse.Switch.of(PushBridge.notificationsOff()))) {
+      Log.w(TAG, "notifications off for $activityId, posting nothing")
+      return Result.success()
+    }
     val unavailableReason = if (credential == null) "missing credential"
       else if (!ready) "engine or credential refused"
       else null
     if (ready) PushBridge.holdGarminKey(PushCredential.garminKey(applicationContext))
-    val json = if (ready) PushBridge.activityPush(activityId, athleteId) else null
+    val json = if (ready) PushBridge.activityPush(activityId, athleteId, eventType) else null
     val decision = ActivityPushResponse.resolve(
       json,
       unavailableReason,
@@ -71,14 +79,15 @@ class ActivityPushWorker(context: Context, params: WorkerParameters) : Worker(co
       Log.w(TAG, "notifications off or athlete mismatch for $activityId")
       return Result.success()
     }
-    if (decision.postsWhen { ActivityNotificationPoster.isInTray(applicationContext, activityId) }) {
-      ActivityNotificationPoster.post(
-        applicationContext,
-        activityId,
-        athleteId,
-        notification.optString("title"),
-        notification.optString("body")
-      )
+    val key = decision.keyOr(activityId)
+    if (decision.postsWhen { ActivityNotificationPoster.isInTray(applicationContext, key) }) {
+      val title = notification.optString("title")
+      val body = notification.optString("body")
+      if (ActivityNotificationPoster.post(applicationContext, key, athleteId, title, body)) {
+        PushBridge.confirmPushPosted(key, title, body)
+      } else {
+        Log.w(TAG, "the platform refused the entry for $activityId, recording no announcement")
+      }
     } else {
       Log.w(TAG, "the tray already holds the entry for $activityId, posting nothing")
     }
@@ -106,6 +115,7 @@ class ActivityPushWorker(context: Context, params: WorkerParameters) : Worker(co
     private const val TAG = "VeloqPush"
     private const val KEY_ACTIVITY_ID = "activityId"
     private const val KEY_ATHLETE_ID = "athleteId"
+    private const val KEY_EVENT_TYPE = "eventType"
 
     /** The app's database, the same file the widget snapshot sits beside. */
     const val DB_FILE = "routes.db"
@@ -116,11 +126,12 @@ class ActivityPushWorker(context: Context, params: WorkerParameters) : Worker(co
      * twice, cost one run.
      */
     @JvmStatic
-    fun enqueue(context: Context, activityId: String, athleteId: String) {
+    fun enqueue(context: Context, activityId: String, athleteId: String, eventType: String? = null) {
       val request = OneTimeWorkRequest.Builder(ActivityPushWorker::class.java)
         .setInputData(Data.Builder()
           .putString(KEY_ACTIVITY_ID, activityId)
           .putString(KEY_ATHLETE_ID, athleteId)
+          .putString(KEY_EVENT_TYPE, eventType)
           .build())
       if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         request.setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)

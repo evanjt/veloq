@@ -1,0 +1,17 @@
+# The checks a push to main runs on GitHub that need no device, one per line: label, directory
+# under the root, command, separated by tabs. scripts/push-gate.sh runs them in this order, and the
+# tooling test pushGate.test.ts reads each command back out of the workflow that runs it, so a step
+# edited in one place and not the other fails there. A command here is the workflow's command
+# without its shard or partition flag: a local run covers every shard.
+types	.	npm run typecheck
+lint	.	npm run lint
+format	.	npm run format:check
+tooling	.	npm run test:tooling
+guards	.	node scripts/run-guards.mjs --set all
+jest	.	npm test
+rust-fmt	modules/veloqrs/rust	cargo fmt -p veloqrs -p veloq-link -p veloq-import -p veloq-link-client -p veloq-cli -p veloq-python -p veloq-unseal --check
+rust-clippy	modules/veloqrs/rust	cargo clippy -p veloqrs -p veloq-link -p veloq-import -p veloq-link-client -p veloq-cli -p veloq-python -p veloq-unseal --all-targets --all-features -- -D warnings
+rust-tests	modules/veloqrs/rust	cargo nextest run -p veloqrs --features synthetic --profile ci
+rust-doctests	modules/veloqrs/rust	cargo test -p veloqrs --features synthetic --doc
+vault-jest	.	npx jest --config config/jest.config.js --selectProjects app dom tooling vault
+vault-rust	modules/veloqrs/rust	cargo nextest run -p veloqrs --features synthetic --profile vault --run-ignored ignored-only

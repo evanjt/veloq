@@ -58,7 +58,7 @@ describeWithChromium('the calendar page under the keys in a headless Chromium', 
     'moves the focused day across a week and into the next month, then back a month',
     async () => {
       await connect.evaluate(`location.hash = '#/calendar/2026-11'`);
-      await connect.until(DRAWN, TIMEOUT_MS);
+      await connect.until(DRAWN);
       // The library ends on Sunday 8 November, which the read names as today.
       expect(
         await connect.evaluate(
@@ -101,7 +101,7 @@ describeWithChromium('the calendar page under the keys in a headless Chromium', 
     'opens the focused day with Enter and closes it with Escape, back on the day',
     async () => {
       await connect.evaluate(`location.hash = '#/calendar/2026-11'`);
-      await connect.until(DRAWN, TIMEOUT_MS);
+      await connect.until(DRAWN);
       await connect.evaluate(`document.querySelector('[data-day="2026-11-11"]').focus()`);
       await dayFocused('2026-11-11');
 

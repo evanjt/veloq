@@ -601,6 +601,36 @@ fn device_of(record: &fitparser::FitDataRecord) -> Option<String> {
     text("product_name").or_else(|| text("manufacturer"))
 }
 
+/// The speed, in metres per second, below which a recording is stopped.
+pub const MOVING_SPEED_FLOOR: f64 = 1.0;
+
+/// The seconds a recording spent moving: the sum of the gaps between
+/// consecutive samples whose speed is at least [`MOVING_SPEED_FLOOR`]. The
+/// speed of a gap is the distance covered over it where both samples carry a
+/// distance, else the later sample's own speed. `None` when no gap can be
+/// measured, so a recording with nothing to measure from is never given its
+/// elapsed span as moving time.
+pub fn moving_seconds(samples: &[FitSample]) -> Option<f64> {
+    let mut measured = false;
+    let mut moving = 0.0;
+    for pair in samples.windows(2) {
+        let seconds = (pair[1].timestamp - pair[0].timestamp) as f64;
+        if seconds <= 0.0 {
+            continue;
+        }
+        let speed = match (pair[0].distance, pair[1].distance) {
+            (Some(from), Some(to)) => Some((to - from) / seconds),
+            _ => pair[1].speed,
+        };
+        let Some(speed) = speed else { continue };
+        measured = true;
+        if speed >= MOVING_SPEED_FLOOR {
+            moving += seconds;
+        }
+    }
+    measured.then_some(moving)
+}
+
 /// The arithmetic mean of the values, `None` when there are none.
 pub(crate) fn mean(values: impl Iterator<Item = f64>) -> Option<f64> {
     let (sum, n) = values.fold((0.0, 0_u32), |(s, n), v| (s + v, n + 1));

@@ -26,6 +26,8 @@ import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize, slopToMinTapTarget, typography } from '@/theme';
 
+import { DENSE_TEXT_SCALE } from './DenseText';
+import { FitText } from './FitText';
 import { Icon } from './Icon';
 import { PressTarget } from './PressTarget';
 import { stackStyle } from './Stack';
@@ -56,6 +58,11 @@ export interface TextLinkProps {
    * the controls beside it keep their room.
    */
   truncate?: boolean;
+  /**
+   * A value on a row that cannot grow: one line, capped at the dense text
+   * scale, that shrinks to fit rather than losing its end.
+   */
+  fit?: boolean;
   /** Outer spacing only. */
   style?: StyleProp<ViewStyle>;
   testID?: string;
@@ -70,6 +77,7 @@ export function TextLink({
   accessibilityRole = 'link',
   accessibilityState,
   truncate = false,
+  fit = false,
   style,
   testID,
 }: TextLinkProps) {
@@ -78,7 +86,7 @@ export function TextLink({
   const glyph = icon ? (
     <Icon name={icon} size={size === 'caption' ? iconSize.sm : iconSize.md} color={tint} />
   ) : null;
-  const shrink = truncate ? styles.shrink : undefined;
+  const shrink = truncate || fit ? styles.shrink : undefined;
 
   return (
     <PressTarget
@@ -91,13 +99,22 @@ export function TextLink({
       style={[LINK_ROW, { minHeight: typography[size].lineHeight }, shrink, style]}
     >
       {iconPosition === 'leading' && glyph}
-      <Text
-        numberOfLines={truncate ? 1 : undefined}
-        ellipsizeMode="tail"
-        style={[styles[size], styles.text, { color: tint }, shrink]}
-      >
-        {label}
-      </Text>
+      {fit ? (
+        <FitText
+          maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+          style={[styles[size], styles.text, { color: tint }, shrink]}
+        >
+          {label}
+        </FitText>
+      ) : (
+        <Text
+          numberOfLines={truncate ? 1 : undefined}
+          ellipsizeMode="tail"
+          style={[styles[size], styles.text, { color: tint }, shrink]}
+        >
+          {label}
+        </Text>
+      )}
       {iconPosition === 'trailing' && glyph}
     </PressTarget>
   );

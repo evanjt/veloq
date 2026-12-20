@@ -87,6 +87,8 @@ final class NotificationService: UNNotificationServiceExtension {
         self?.post(request.content)
       case .unanswered:
         self?.post(Self.fallback(request.content))
+      case .signedOut:
+        self?.post(Self.fallback(request.content, signedOut: true))
       }
     }
   }
@@ -164,12 +166,19 @@ final class NotificationService: UNNotificationServiceExtension {
   /// and no body, which is the engine's own fallback for a run that learned no
   /// ride name. The catalogue is generated at prebuild from the app's locale
   /// bundles, so the title needs neither the keychain nor the database.
-  private static func fallback(_ content: UNNotificationContent) -> UNNotificationContent {
+  /// A signed-out device keeps no route either, so a tap opens the app and not
+  /// an activity the library does not hold.
+  static func fallback(
+    _ content: UNNotificationContent, signedOut: Bool = false
+  ) -> UNNotificationContent {
     guard let rewritten = content.mutableCopy() as? UNMutableNotificationContent else {
       return content
     }
     rewritten.title = String(localized: "Activity Recorded")
     rewritten.body = ""
+    if signedOut {
+      rewritten.userInfo = VeloqPushPayload.userInfo(withoutActivityRoute: rewritten.userInfo)
+    }
     return rewritten
   }
 
@@ -219,6 +228,9 @@ final class NotificationService: UNNotificationServiceExtension {
     /// answer at all or one that would not parse. The fallback replaces the
     /// server's line.
     case unanswered
+    /// The app is signed out on this device: nothing is recorded, and the
+    /// fallback is posted without the activity's route.
+    case signedOut
   }
 
   /// The ride as Veloq knows it, or why there is none. Each refusal that has
@@ -234,15 +246,18 @@ final class NotificationService: UNNotificationServiceExtension {
       return .unanswered
     }
 
-    guard let credentials = VeloqCredentials.read() else {
-      return refuse("the keychain answered nothing")
+    let credentials: VeloqCredentials
+    switch VeloqCredentials.reading() {
+    case .signedIn(let found): credentials = found
+    case .signedOut: return .signedOut
+    case .unreadable: return refuse("the keychain answered nothing")
     }
     let prepared = VeloqPushEngine.prepare(databasePath: database, credentials: credentials)
     guard prepared.ready else {
       return refuse(prepared.refusal ?? "prepare refused")
     }
     VeloqPushEngine.holdGarminKey(VeloqCredentials.garminKey())
-    guard let answer = VeloqPushEngine.sentence(activityId: push.activityId, athleteId: push.athleteId)
+    guard let answer = VeloqPushEngine.sentence(activityId: push.activityId, athleteId: push.athleteId, eventType: push.eventType)
     else { return refuse("the engine did not answer") }
     // The engine's own refusal, notifications off or another athlete, which it
     // records itself as a run.
@@ -254,6 +269,9 @@ final class NotificationService: UNNotificationServiceExtension {
 
     enriched.title = sentence.title
     enriched.body = sentence.body
+    if let key = sentence.key {
+      enriched.userInfo = VeloqPushPayload.userInfo(enriched.userInfo, namingKey: key)
+    }
     return .enriched(enriched, replacing: TrayReplacement.requested(by: answer))
   }
 }

@@ -52,6 +52,20 @@ const asleep = (startUnix: number, endUnix: number, utcOffsetSecs = 0) => ({
 });
 
 describe('syncAppleWellness', () => {
+  it('hands steps over, the counts of one day summed', async () => {
+    const f = fixture(
+      read({
+        steps: [
+          { unix: MARCH_10 + 3600, value: 3000, utcOffsetSecs: 0 },
+          { unix: MARCH_10 + 7200, value: 5412, utcOffsetSecs: 0 },
+          { unix: MARCH_10 + DAY + 60, value: Number.NaN, utcOffsetSecs: 0 },
+        ],
+      })
+    );
+    await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
+    expect(f.written.flat()).toEqual([{ date: '2026-03-10', steps: 8412 }]);
+  });
+
   it('sums the stages of a night that crosses midnight into the day it ends', async () => {
     const f = fixture(
       read({

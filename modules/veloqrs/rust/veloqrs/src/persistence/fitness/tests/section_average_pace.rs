@@ -26,6 +26,8 @@ fn record(date: i64, distance: f64, time: f64, direction: &str) -> SectionPerfor
         match_percentage: None,
         is_record: false,
         estimated: false,
+        vam_m_per_h: None,
+        vertical_w_per_kg: None,
     };
     SectionPerformanceRecord {
         avg_pace_text: None,

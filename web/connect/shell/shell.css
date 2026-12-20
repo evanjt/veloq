@@ -458,8 +458,16 @@ body {
   color: var(--text-muted);
 }
 
+/* The line sits in the content's top padding, out of flow, so its text coming and going moves
+   nothing on the page. */
 .needs-phone {
-  min-height: 1lh;
+  position: absolute;
+  inset: 0 var(--page-gutter) auto;
+  display: flex;
+  align-items: center;
+  height: var(--content-pad-top);
+  margin: 0;
+  pointer-events: none;
 }
 
 * {

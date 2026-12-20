@@ -7,7 +7,7 @@ import { NAV, type PageKey } from '../pages';
 import { pageChunk, type PageChunk } from './chunk';
 
 export const PAGES: Record<PageKey, PageChunk> = {
-  feed: pageChunk(() => import('./Feed').then((m) => ({ default: m.FeedPage }))),
+  feed: pageChunk(() => import('./Feed').then((m) => ({ default: m.FeedPage })), 'datePicker'),
   calendar: pageChunk(
     () => import('./Calendar').then((m) => ({ default: m.CalendarPage })),
     'calendar'
@@ -22,19 +22,19 @@ export const PAGES: Record<PageKey, PageChunk> = {
   ),
   map: pageChunk(
     () => import('./Map').then((m) => ({ default: m.MapPage })),
-    ['activity', 'sections']
+    ['activity', 'sections', 'datePicker']
   ),
   routes: pageChunk(
     () => import('./RoutesPage').then((m) => ({ default: m.RoutesPage })),
-    ['routes', 'sections']
+    ['routes', 'sections', 'datePicker']
   ),
   sections: pageChunk(
     () => import('./SectionsRoute').then((m) => ({ default: m.SectionsRoute })),
-    ['routes', 'sections']
+    ['routes', 'sections', 'datePicker']
   ),
   fitness: pageChunk(
     () => import('./Dashboard').then((m) => ({ default: m.FitnessPage })),
-    'dashboard'
+    ['dashboard', 'datePicker']
   ),
   insights: pageChunk(
     () => import('./Dashboard').then((m) => ({ default: m.InsightsPage })),
@@ -42,18 +42,27 @@ export const PAGES: Record<PageKey, PageChunk> = {
   ),
   explore: pageChunk(
     () => import('./Explore').then((m) => ({ default: m.ExplorePage })),
-    'explore'
+    ['explore', 'datePicker']
   ),
-  curves: pageChunk(() => import('./Curves').then((m) => ({ default: m.CurvesPage })), 'explore'),
-  volume: pageChunk(() => import('./Volume').then((m) => ({ default: m.VolumePage })), 'volume'),
+  curves: pageChunk(
+    () => import('./Curves').then((m) => ({ default: m.CurvesPage })),
+    ['explore', 'datePicker']
+  ),
+  volume: pageChunk(
+    () => import('./Volume').then((m) => ({ default: m.VolumePage })),
+    ['volume', 'datePicker']
+  ),
   periods: pageChunk(
     () => import('./Periods').then((m) => ({ default: m.PeriodsPage })),
-    'periods'
+    ['periods', 'datePicker']
   ),
-  zones: pageChunk(() => import('./Zones').then((m) => ({ default: m.ZonesPage })), 'zones'),
+  zones: pageChunk(
+    () => import('./Zones').then((m) => ({ default: m.ZonesPage })),
+    ['zones', 'datePicker']
+  ),
   strength: pageChunk(
     () => import('./Strength').then((m) => ({ default: m.StrengthPage })),
-    'strength'
+    ['strength', 'datePicker']
   ),
   exercises: pageChunk(
     () => import('./Exercises').then((m) => ({ default: m.ExercisesPage })),
@@ -81,7 +90,7 @@ export const PAGES: Record<PageKey, PageChunk> = {
   ),
   library: pageChunk(
     () => import('./Library').then((m) => ({ default: m.LibraryPage })),
-    ['library', 'settings']
+    ['library', 'settings', 'datePicker']
   ),
   settings: pageChunk(
     () => import('./Settings').then((m) => ({ default: m.SettingsPage })),

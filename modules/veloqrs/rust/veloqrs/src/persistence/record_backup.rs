@@ -1404,6 +1404,42 @@ mod tests {
         );
     }
 
+    /// Scenario: the athlete set every significance choice off its default,
+    /// backs up, and restores onto a new install.
+    /// Expected behaviour: the restored install reads every choice back equal.
+    #[test]
+    fn the_significance_choices_survive_a_backup_and_restore() {
+        use crate::notifications::preferences::{
+            self, NotificationOptions, NotificationPreferences, Significance,
+        };
+        let chosen = Significance {
+            faster_percent: 7,
+            ftp_step_watts: 12,
+            strength_record_weeks: 20,
+        };
+        let from = crate::persistence::PersistentEngine::in_memory().unwrap();
+        preferences::write(
+            &from.db,
+            &NotificationPreferences {
+                enabled: true,
+                options: NotificationOptions {
+                    significance: chosen,
+                    ..Default::default()
+                },
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let payload = collect_record_payload(&from.db).unwrap();
+
+        let mut to = crate::persistence::PersistentEngine::in_memory().unwrap();
+        assert_eq!(Significance::on(&to.db), Significance::default());
+        to.restore_record_json(&serde_json::to_string(&payload).unwrap())
+            .unwrap();
+
+        assert_eq!(Significance::on(&to.db), chosen);
+    }
+
     /// Scenario: the athlete swapped Garmin's file into a ride on this phone,
     /// which keeps a check of it.
     /// Expected behaviour: the check names a file this device kept, so no

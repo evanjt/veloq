@@ -59,38 +59,25 @@ appId: ${APP_ID}
     env: { ID: "chart-data-row-0" }
 - tapOn: { id: "tab-fitness", optional: true }
 
-# A day with more than one activity, from the activity dots under the fitness chart. The demo
-# library's last month stacks two dots on the days near the right edge at 1M.
-- runFlow:
-    file: tab.yaml
-    env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen", TAB: "fitness" }
+# A day with more than one activity, from the day line in the period bar. The demo library puts its
+# second activities on different days each time, so the link steps back a day until the picker opens.
+- evalScript: ${output.daysBack = 0}
 - repeat:
-    times: 3
-    commands:
-      - swipe:
-          start: 50%, 40%
-          end: 50%, 85%
-          duration: 300
-- waitForAnimationToEnd:
-    timeout: 2000
-- tapOn: { point: "76%, 66%", optional: true }
-- runFlow:
-    when:
+    while:
       notVisible: { id: "day-activity-.*" }
+    times: 40
     commands:
+      - evalScript: "${output.daysBack = output.daysBack + 1}"
+      - evalScript: "${output.day = new Date(Date.now() - output.daysBack * 86400000).toISOString().slice(0, 10)}"
       - runFlow:
           file: tab.yaml
-          env: { LINK: "veloq://fitness?tab=fitness", TARGET: "fitness-screen", TAB: "fitness" }
-      - repeat:
-          times: 3
-          commands:
-            - swipe:
-                start: 50%, 40%
-                end: 50%, 85%
-                duration: 300
+          env:
+            LINK: "veloq://fitness?tab=fitness&date=${output.day}"
+            TARGET: "fitness-screen"
+            TAB: "fitness"
+      - tapOn: { id: "fitness-range-day-line", optional: true }
       - waitForAnimationToEnd:
           timeout: 2000
-      - tapOn: { point: "71%, 66%", optional: true }
 - runFlow:
     file: shot.yaml
     env: { NAME: "sheets-day-activities", ID: "day-activity-.*" }

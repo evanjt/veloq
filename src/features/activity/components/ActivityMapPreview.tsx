@@ -11,6 +11,7 @@ import {
   deleteSupersededTerrainPreviews,
   deleteTerrainPreview,
   getTerrainPreviewUri,
+  getTerrainPreviewPose,
   hasTerrainPreview,
   resolveTerrain3D,
   isTerrainCacheInitialised,
@@ -351,7 +352,15 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
 
   // Show the cached basemap snapshot (3D drape or flat) when available
   if (terrainImageUri) {
-    const bearing = terrainCamera?.bearing ?? 0;
+    // The bearing the picture was drawn with. A flat verdict keeps the analysis's
+    // camera for its 3D view but draws the basemap north-up, so `terrainCamera`
+    // would point the compass at a bearing the image does not have.
+    // An unpinned drape is turned by the worker, so the angle it reports is the
+    // one drawn; a preview that reported none shows no compass.
+    const bearing =
+      !flat && !cameraPinned
+        ? (getTerrainPreviewPose(activity.id, mapStyle, true)?.bearing ?? 0)
+        : snapshotCamera.bearing;
     return (
       <View
         style={[styles.container, { height }]}

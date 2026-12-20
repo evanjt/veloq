@@ -1,10 +1,10 @@
 ---
 title: Experimental features
-description: The four unfinished features behind a switch, what each adds, and what turning one on commits you to.
+description: The five unfinished features behind a switch, what each adds, and what turning one on commits you to.
 sidebar:
   order: 5
 claims:
-  - says: There are four experimental features, each off until turned on, and no switch turns them all on.
+  - says: There are five experimental features, each off until turned on, and no switch turns them all on.
     proof: src/features/settings/lib/experimentalFeatures.ts#EXPERIMENTAL_FEATURES
   - says: A surface that belongs to a feature shows only while that feature is explicitly on.
     proof: src/features/settings/lib/experimental.ts#isExperimentalOn
@@ -12,6 +12,8 @@ claims:
     proof: src/features/settings/components/DeveloperSection.tsx#DeveloperSection
   - says: Section correlations is a card on section pages, and its list chip needs a source that serves wellness.
     proof: src/features/routes/hooks/useWellnessLinksShown.ts#useWellnessLinksShown
+  - says: Check Garmin in the background is a switch of its own, and the background check reads it.
+    proof: modules/veloqrs/rust/veloqrs/src/push/garmin_check.rs#EXPERIMENTAL_FEATURE
   - says: Climbing bests is a section of the best efforts screen.
     proof: src/features/fitness/screens/BestEffortsScreen.tsx#ClimbingSection
   - says: Update activities from Garmin gates the swap, the stub update, the automatic swap and the upload of originals that change intervals.icu's copy.
@@ -20,7 +22,7 @@ claims:
     proof: src/features/routes/components/section/PerformanceChartPanel.tsx
 ---
 
-Four features in Veloq are previews. They are off, they are hidden while they are off, and each is turned on by its own switch. This page is the one place they are described. The other pages leave them out and link here.
+Five features in Veloq are previews. They are off, they are hidden while they are off, and each is turned on by its own switch. This page is the one place they are described. The other pages leave them out and link here.
 
 Open **{{label experimental.title}}** in the **{{label about.developer}}** group at the bottom of Settings. The row shows how many are on.
 
@@ -36,6 +38,10 @@ The page opens with a note: {{label experimental.previewNote}} A switch is a swi
 
 {{label experimental.garminUpdate.blurb}} Four things change **your intervals.icu account** and so sit behind this switch: swapping a copy for Garmin's file, updating a stub activity, the automatic swap, and uploading original files. The Garmin connection itself, with its sign-in and its pull, is not behind it. Only a demo library keeps its Garmin screens behind the switch, since a demo has no Garmin to connect.
 
+### {{label experimental.garminBackgroundCheck.title}}
+
+{{label experimental.garminBackgroundCheck.blurb}} It is off until you turn it on, and with no Garmin key the check says so and asks Garmin for nothing.
+
 ### {{label experimental.climbingBests.title}}
 
 {{label experimental.climbingBests.blurb}} It adds a climbing section to the best efforts screen, for the sports that climb.
@@ -46,7 +52,7 @@ The page opens with a note: {{label experimental.previewNote}} A switch is a swi
 
 ## What turning one on commits you to
 
-The note on the page says that by turning one on you accept that its data may be cleared in a future update, because these are previews. Each row has a link, {{label experimental.open}}, to where the feature shows. For section correlations and grade adjusted it is an example section from your library, and the row says so when nothing in your library shows the feature yet. For the other two it is the Garmin screen and the best efforts screen.
+The note on the page says that by turning one on you accept that its data may be cleared in a future update, because these are previews. Each row has a link, {{label experimental.open}}, to where the feature shows. For section correlations and grade adjusted it is an example section from your library, and the row says so when nothing in your library shows the feature yet. For the others it is the Garmin screen, which both Garmin features open, and the best efforts screen.
 
 ## Debug mode
 

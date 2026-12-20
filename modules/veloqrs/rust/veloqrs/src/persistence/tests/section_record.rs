@@ -28,6 +28,8 @@ fn lap(activity: &str, start: u32, time: f64, coverage: f64) -> crate::SectionLa
         match_percentage: None,
         is_record: false,
         estimated: false,
+        vam_m_per_h: None,
+        vertical_w_per_kg: None,
     }
 }
 

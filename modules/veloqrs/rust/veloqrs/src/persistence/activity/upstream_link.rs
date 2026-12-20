@@ -261,6 +261,7 @@ impl PersistentEngine {
                 intervals_id,
             )?;
             super::super::ride_rows::move_athlete_rows(self, copy, kept, Some(intervals_id))?;
+            super::super::activity_held_back::carry(&self.db, copy, kept)?;
             let memory = self.remove_activity_rows(copy)?;
             if super::super::ride_sources::intervals_ref_of(&self.db, kept).is_none() {
                 super::super::ride_sources::link_intervals(

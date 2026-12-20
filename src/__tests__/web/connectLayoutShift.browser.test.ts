@@ -82,10 +82,10 @@ describeWithChromium('a Connect page opened cold, in a headless Chromium', () =>
       const script = { ...(await phoneScript('demo')), delayMs: 150 };
       const connect = await browser.open(script, undefined, VIEWPORT, { hash, before: OBSERVER });
       const shown = `${CONNECTED} && document.querySelector(${JSON.stringify(ready)}) !== null && document.querySelector('[data-kit="skeleton"]') === null`;
-      await connect.until(shown, TIMEOUT_MS);
+      await connect.until(shown);
       // The browser now keeps its pairing, so the reload is a paired browser opened cold.
       await connect.evaluate('window.__before = true; location.reload()');
-      await connect.until(`window.__before === undefined && ${shown}`, TIMEOUT_MS);
+      await connect.until(`window.__before === undefined && ${shown}`);
       await new Promise((later) => setTimeout(later, SETTLE_MS));
       const shift = await connect.evaluate<number>('window.__shift');
       const moved = await connect.evaluate<string[]>('window.__moved');

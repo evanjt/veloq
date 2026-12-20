@@ -83,7 +83,7 @@ describeWithChromium('the connect page draws its kit at the sizes the kit gives 
     async () => {
       await connect.evaluate(`location.hash = '#/detection'`);
       const TRACK = `document.querySelector('[data-kit=slider][data-slim] .mantine-Slider-track')`;
-      await connect.until(`${TRACK} !== null`, TIMEOUT_MS);
+      await connect.until(`${TRACK} !== null`);
       const [track, token] = await connect.evaluate<number[]>(
         `[${TRACK}.getBoundingClientRect().height,
           parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--web-space-xs')) *

@@ -98,6 +98,12 @@ export function buildPushMessages(
       // "the extension never ran", with nothing naming the cause. Android
       // ignores it.
       mutableContent: true,
+      // One entry per activity: the second event of an activity (uploaded,
+      // then analysed) replaces the first in the tray instead of standing
+      // beside it. Expo maps these to `apns-collapse-id` and `aps.thread-id`.
+      ...(activityId
+        ? { collapseId: `activity-${activityId}`, threadId: `activity-${activityId}` }
+        : {}),
     });
   }
 

@@ -102,12 +102,19 @@ macro_rules! named_upstream_exists_sql {
 pub(crate) const NAMED_UPSTREAM_SQL: &str = named_upstream_exists_sql!("m.activity_id");
 
 /// SQL for whether intervals.icu serves the figures of the ride keyed by
-/// `$key`: a connected intervals.icu holder names it. The one test every
+/// `$key`: a connected intervals.icu holder names it and holds it back as an
+/// empty stub for none of its figures. The one test every
 /// scoring site reads, so a ride keeps or loses its server figures through
 /// its holders and never through the shape of its key.
 macro_rules! served_figures_sql {
     ($key:literal) => {
-        $crate::persistence::ride_sources::named_upstream_exists_sql!($key)
+        concat!(
+            "(",
+            $crate::persistence::ride_sources::named_upstream_exists_sql!($key),
+            " AND NOT EXISTS (SELECT 1 FROM activity_held_back hb WHERE hb.activity_id = ",
+            $key,
+            "))"
+        )
     };
 }
 
@@ -421,6 +428,14 @@ pub fn intervals_holder(conn: &Connection, upstream_ref: &str) -> SqlResult<Opti
         row.get(0)
     })
     .optional()
+}
+
+/// The key the library holds the ride under that `id` names: the row that
+/// claims it when `id` is an intervals.icu id another row holds, `id` itself
+/// otherwise. Everything a push or an announcement stores, judges, records and
+/// opens is keyed by this, so one ride is one key however it reached the phone.
+pub fn library_key(conn: &Connection, id: &str) -> SqlResult<String> {
+    Ok(intervals_holder(conn, id)?.unwrap_or_else(|| id.to_string()))
 }
 
 /// Drop the intervals.icu link of `activity_id` to `upstream_ref`, as a

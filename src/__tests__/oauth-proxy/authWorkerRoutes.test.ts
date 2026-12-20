@@ -1258,7 +1258,13 @@ describe('authWorkerRoutes', () => {
       function deviceRequest(
         method: 'POST' | 'DELETE',
         athleteId: string,
-        options: { authorization?: string; platform?: string; ip?: string; token?: string } = {}
+        options: {
+          authorization?: string;
+          platform?: string;
+          ip?: string;
+          token?: string;
+          releaseKey?: string;
+        } = {}
       ) {
         const headers: Record<string, string> = {
           'CF-Connecting-IP': options.ip ?? '203.0.113.9',
@@ -1272,6 +1278,7 @@ describe('authWorkerRoutes', () => {
             athleteId,
             token: options.token ?? TOKEN,
             platform: options.platform ?? 'android',
+            ...(options.releaseKey === undefined ? {} : { releaseKey: options.releaseKey }),
           }),
         });
       }
@@ -1504,6 +1511,98 @@ describe('authWorkerRoutes', () => {
             expect.objectContaining({ token: TOKEN, legacy: false }),
           ]);
           expect(env.DEVICE_TOKENS.entries.get(`token:${TOKEN}`)).toBe('i101');
+        });
+
+        // Scenario: a sign-out that could not reach the server deletes the
+        // credential, and the launch after it retries the unregister with no
+        // credential to send.
+        //
+        // Expected behaviour: the release key the verified registration carried
+        // removes that row and nothing else, and the worker keeps only its hash.
+        const RELEASE_KEY = 'kiln-release-key-0123456789abcdef0123456789abcdef';
+
+        it('removes a verified row when the release key it was registered with comes with it', async () => {
+          const env = makeEnv();
+          await worker.fetch(
+            register('i101', { ...verified('i101'), releaseKey: RELEASE_KEY }),
+            env
+          );
+          const lookups = intervalsLookups().length;
+
+          const response = await worker.fetch(
+            deviceRequest('DELETE', 'i101', { releaseKey: RELEASE_KEY }),
+            env
+          );
+
+          expect(response.status).toBe(200);
+          expect(rows(env, 'i101')).toEqual([]);
+          expect(env.DEVICE_TOKENS.entries.has(`token:${TOKEN}`)).toBe(false);
+          expect(intervalsLookups()).toHaveLength(lookups);
+        });
+
+        it('refuses a release key the row was not registered with and leaves it in place', async () => {
+          const env = makeEnv();
+          await worker.fetch(
+            register('i101', { ...verified('i101'), releaseKey: RELEASE_KEY }),
+            env
+          );
+
+          const response = await worker.fetch(
+            deviceRequest('DELETE', 'i101', { releaseKey: 'kiln-guessed-key' }),
+            env
+          );
+
+          expect(response.status).toBe(401);
+          expect(rows(env, 'i101')).toEqual([
+            expect.objectContaining({ token: TOKEN, legacy: false }),
+          ]);
+        });
+
+        it('refuses a release key for a verified row registered without one', async () => {
+          const env = makeEnv();
+          await worker.fetch(register('i101', verified('i101')), env);
+
+          const response = await worker.fetch(
+            deviceRequest('DELETE', 'i101', { releaseKey: RELEASE_KEY }),
+            env
+          );
+
+          expect(response.status).toBe(401);
+          expect(rows(env, 'i101')).toHaveLength(1);
+        });
+
+        it('writes the release key onto a row a build without one registered', async () => {
+          const env = makeEnv();
+          await worker.fetch(register('i101', verified('i101')), env);
+          await worker.fetch(
+            register('i101', { ...verified('i101'), releaseKey: RELEASE_KEY }),
+            env
+          );
+
+          const response = await worker.fetch(
+            deviceRequest('DELETE', 'i101', { releaseKey: RELEASE_KEY }),
+            env
+          );
+
+          expect(response.status).toBe(200);
+          expect(rows(env, 'i101')).toEqual([]);
+        });
+
+        vaultIt('stores the hash of the release key, never the key', async () => {
+          const env = makeEnv();
+          await worker.fetch(
+            register('i101', { ...verified('i101'), releaseKey: RELEASE_KEY }),
+            env
+          );
+          expect(env.DEVICE_TOKENS.entries.get('athlete:i101')).not.toContain(RELEASE_KEY);
+        });
+
+        vaultIt('ignores a release key on a registration with no credential', async () => {
+          const env = makeEnv();
+          await worker.fetch(register('i101', { releaseKey: RELEASE_KEY }), env);
+          expect(rows(env, 'i101')).toEqual([
+            expect.not.objectContaining({ releaseHash: expect.anything() }),
+          ]);
         });
 
         it('still removes a verified row when the credential comes with it', async () => {

@@ -11,6 +11,7 @@ import {
   ExpandMark,
   ExpandableText,
   GoldShine,
+  GoldTrophy,
   InfoButton,
   WorkoutStepBar,
   Icon,
@@ -86,6 +87,7 @@ import {
 import { colors, darkColors, iconSize, layout, typography } from '@/theme';
 import type { ButtonSize, ButtonVariant } from '@/shared/ui';
 import { FEATURE_GALLERY_ENTRIES } from './featureEntries';
+import { STRENGTH_GALLERY_ENTRIES } from './strengthEntries';
 import type { GalleryEntry, GalleryVariant } from './types';
 
 export type { GalleryEntry };
@@ -285,6 +287,7 @@ type SearchFixture = { value: string };
 type SectionTitleFixture = React.ComponentProps<typeof SectionTitle>;
 type SpinnerFixture = React.ComponentProps<typeof Spinner>;
 type InfoButtonFixture = { title: string; message: string };
+type GoldTrophyFixture = { size: number };
 type GoldShineFixture = { mark: 'trophy' | 'record' };
 type WorkoutStepBarFixture = React.ComponentProps<typeof WorkoutStepBar>;
 type DotFixture = React.ComponentProps<typeof Dot> & { secondary?: boolean };
@@ -855,6 +858,16 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
     variants: [
       { name: 'trophy', props: { mark: 'trophy' } },
       { name: 'star', props: { mark: 'record' } },
+    ],
+  }),
+  entry<GoldTrophyFixture>({
+    id: 'gold-trophy',
+    title: 'GoldTrophy',
+    source: 'src/shared/ui/GoldTrophy.tsx',
+    render: ({ size }) => <GoldTrophy size={size} />,
+    variants: [
+      { name: 'medium', props: { size: iconSize.md } },
+      { name: 'small', props: { size: iconSize.sm } },
     ],
   }),
   entry<WorkoutStepBarFixture>({
@@ -1670,6 +1683,7 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
     ],
   }),
   ...FEATURE_GALLERY_ENTRIES,
+  ...STRENGTH_GALLERY_ENTRIES,
 ];
 
 export function findVariant(

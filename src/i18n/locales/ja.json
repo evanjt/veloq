@@ -49,6 +49,12 @@
       "healthConnect": "Health Connect から",
       "appleHealth": "Apple Health から"
     },
+    "notificationClaim": {
+      "title": "この通知が届いたのはなぜ？",
+      "section": "{{lap}}（超える記録は{{rival}}）",
+      "ftp": "{{before}} W から {{after}} W",
+      "unsettled": "送信時点では、ルートの照合がまだ確定していませんでした。"
+    },
     "syncFailed": {
       "title": "同期できませんでした",
       "chip": "同期できませんでした · 再試行",
@@ -133,14 +139,17 @@
       "fatigueThatDay": "その日の疲労（ATL）",
       "fitnessThatDay": "その日のフィットネス（CTL）",
       "yourForm": "あなたのフォーム",
-      "eftpContext": "このアクティビティのeFTP {{value}}",
+      "eftpStepContext": "eFTP {{after}} ({{change}})",
       "intensityContext": "IF {{percent}}",
       "speed": "速度",
       "pace": "ペース",
       "cadence": "ケイデンス",
       "movingTime": "移動時間",
       "elapsedTime": "経過時間",
-      "needsIntervals": "intervals.icuが必要です"
+      "needsIntervals": "intervals.icuが必要です",
+      "intervalsAddsTitle": "intervals.icuが追加する内容",
+      "intervalsAddsBody": "intervals.icuは、他のアプリと共有するアクティビティについてこれらを算出します。Garminのアクティビティについては保証しません。",
+      "intervalsAddsAction": "intervals.icuを追加"
     },
     "hrZoneTotal": "心拍数の記録がある時間: {{duration}}",
     "powerZoneTotal": "パワーの記録がある時間: {{duration}}",
@@ -982,6 +991,8 @@
     "activitiesCount_other": "{{count}}件のアクティビティ",
     "failedToLoad": "アクティビティの読み込みに失敗しました",
     "firstSyncBody": "初回のみです。最初のアクティビティが届くとフィードが開きます。",
+    "firstSyncFromIntervals": "intervals.icuのアクティビティを新しい順に取り込んでいます。",
+    "firstSyncFromGarmin": "Garminのアクティビティを新しい順に取り込み、最初のアクティビティまで戻ります。",
     "firstSyncTitle": "アクティビティを同期しています",
     "range": {
       "last90Days": "過去90日",
@@ -1001,6 +1012,15 @@
       "duration": "所要時間",
       "durationFrom": "最短時間",
       "durationTo": "最長時間",
+      "climb": "獲得標高",
+      "climbTotal": "合計",
+      "climbPerKm": "1 kmあたり",
+      "climbPerMile": "1マイルあたり",
+      "climbFrom": "最小の獲得標高",
+      "climbTo": "最大の獲得標高",
+      "climbRateFrom": "距離あたりの最小獲得標高",
+      "climbRateTo": "距離あたりの最大獲得標高",
+      "climbChip": "獲得標高 {{range}}",
       "importRun": "{{date}}に取り込み",
       "importRunUnknown": "取り込んだアクティビティ"
     },
@@ -1041,20 +1061,16 @@
     "swimming": "スイミング"
   },
   "fitness": {
-    "activitiesCount_one": "{{count}}件のアクティビティ",
-    "activitiesCount_other": "{{count}}件のアクティビティ",
-    "daysTrained": "トレーニング日",
     "fatigueATL": "疲労 (ATL)",
     "fitnessCTL": "フィットネス (CTL)",
-    "loadUnavailable": "利用不可",
     "noData": "フィットネスデータがありません",
     "noDataCause": "フィットネス、疲労、フォームは intervals.icu から取得します。この期間のデータは intervals.icu に保存されていません。",
-    "restDay": "休息日",
     "selectActivity": "アクティビティを選択",
     "noDataCauseOwnLoad": "フィットネス、疲労、フォームにはトレーニング負荷が必要ですが、この期間の負荷は Veloq にありません。",
     "noDataCauseFiguresOff": "フィットネス、疲労、フォームはここでは Veloq 独自の数値で、設定でオフになっています。"
   },
   "fitnessScreen": {
+    "clearDay": "選択した日を解除",
     "atl": "ATL",
     "ctl": "CTL",
     "fatigueDescription": "はトレーニング負荷を約{{days}}日間で平均したもので、直近の日ほど重みをかけています。",
@@ -1152,7 +1168,9 @@
       },
       "sheetMeta": "最近の自己ベストまたは傾向があるすべてのルート。ルートを開くと全履歴を確認できます。"
     },
-    "ftpIncrease": "サイクリングeFTP: {{current}} (+{{change}})",
+    "ftpIncrease": "サイクリングeFTP: {{current}}W (+{{change}}W)",
+    "paceImproved": "クリティカルスピード: {{current}}({{delta}}短縮)",
+    "swimPaceImproved": "スイムCSS: {{current}}({{delta}}短縮)",
     "milestone": {
       "eftpUp": "サイクリングeFTP上昇",
       "eftpDown": "サイクリングeFTP低下",
@@ -1163,7 +1181,6 @@
       "powerSource": "パワーカーブからの日次推定値",
       "paceSource": "ペースカーブからの推定値"
     },
-    "paceImproved": "ペース改善 {{delta}}",
     "weeklyVolumeChange": "{{percent}} 週間ボリューム",
     "weeklyLoadChange": "{{percent}} トレーニング負荷",
     "loadBody": "トレーニング負荷: 今週ここまで {{currentTss}} vs 先週の同時点 {{previousTss}}。時間: {{currentDuration}} vs {{previousDuration}}。",
@@ -1517,15 +1534,32 @@
     "demoCaption": "サンプルのライドです。何も保存されず、アプリを閉じるとデモは終了します。",
     "tryDemo": "デモを試す",
     "useApiKey": "APIキーを使用",
-    "useGarminOnly": "Garminのみで使う",
-    "garminOnlyDescription": "intervals.icuのアカウントは不要です。VeloqはGarminキーでGarminからアクティビティを取り込みます。",
-    "garminOnlyConnect": "Garminキーで接続",
     "garminNoAccount": "Garminはキーを受け付けましたが、誰のキーかを返さなかったため、ライブラリを保存できません。",
     "importFromComputer": "パソコンから取り込む",
     "compareIntervalsTitle": "intervals.icu を使う場合",
-    "compareIntervalsBody": "新しいライドが電話に届き、ウェルネス、サーバーの数値、自動同期が使えます。リクエスト数の上限の範囲内です。",
     "compareLocalTitle": "この電話だけの場合",
-    "compareLocalBody": "すべて電話内に残り、アカウントも上限もありません。電話がウェブページと API にデータを提供します。"
+    "startGarmin": "Garminキーを追加",
+    "startBoth": "両方を設定",
+    "compareGarminTitle": "Garminキーを使う場合",
+    "compareStoreTitle": "{{store}}を使う場合",
+    "compareBrings": "取り込む内容：{{kinds}}",
+    "compareNotifyPush": "変更をすぐに通知",
+    "compareNotifyOnOpen": "アプリを開いたときに通知",
+    "compareNotifyNone": "通知なし",
+    "garminSheetStep1": "1. Garminのキーのページを開いてサインインします。",
+    "garminSheetStep2": "2. パーソナルキーを作成してコピーします。",
+    "garminSheetStep3": "3. ここに戻って貼り付けます。",
+    "garminSheetPaste": "クリップボードから貼り付け",
+    "garminSheetSkip": "今はスキップ",
+    "compareKindActivities": "アクティビティ",
+    "compareKindWellness": "ウェルネス",
+    "compareKindCalendar": "カレンダー",
+    "compareKindSelfReport": "体調の記録",
+    "compareKindActivityExtras": "天気と回復",
+    "compareKindWriteBack": "書き戻した編集",
+    "useGarminOnly": "Garminのみで使う",
+    "garminOnlyDescription": "intervals.icuのアカウントは不要です。VeloqはGarminキーでGarminからアクティビティを取り込みます。",
+    "garminOnlyConnect": "Garminキーで接続"
   },
   "mapScreen": {
     "loadingActivities": "アクティビティを読み込み中…",
@@ -1538,10 +1572,6 @@
     "unmappedDownloading_other": "ダウンロード中 {{count}} 件",
     "expandRange": "範囲を広げる",
     "distanceAny": "すべて",
-    "distanceFilter": "距離",
-    "distanceUnder": "{{distance}}未満",
-    "distanceBetween": "{{from}}–{{to}}",
-    "distanceOver": "{{distance}}以上",
     "showFilters": "すべてのフィルターを表示",
     "hideFilters": "フィルターを減らす",
     "searchFilteredBy": "絞り込み: {{filters}}",
@@ -1715,7 +1745,36 @@
       "requiresSignIn": "通知には intervals.icu へのサインインが必要です。",
       "privacyHint": "プッシュトークンとアスリートIDをサーバーに保存（30日で期限切れ）。veloq.fit/privacyを参照",
       "sectionPr": "自己ベスト",
-      "fitnessMilestone": "フィットネスの節目"
+      "sectionPrDescription": "ルートまたはセクションでの新しいベストタイム",
+      "fasterThanUsual": "いつもより速い",
+      "fasterThanUsualDescription": "ルートでいつものタイムより速い走行",
+      "fitnessMilestone": "フィットネスの節目",
+      "fitnessMilestoneDescription": "FTP、ランペース、スイムペースの向上",
+      "recordsFrom": "記録の対象",
+      "recordsBoth": "ルートとセクション",
+      "recordsSections": "セクションのみ",
+      "recordsRoutes": "ルートのみ",
+      "familyFtp": "FTP",
+      "familyRunPace": "ランニングペース",
+      "familySwimPace": "スイムペース",
+      "alsoAnnounced": "アクティビティ後にも通知",
+      "strengthSession": "筋トレセッション",
+      "strengthSessionDescription": "筋トレで鍛えた筋肉グループ",
+      "offFootnote": "オフにした種類は、通常のアクティビティ通知になります。",
+      "presetEverything": "すべて",
+      "presetBigNewsOnly": "重要なお知らせのみ",
+      "presetCustom": "カスタム",
+      "slowerThanUsual": "いつもより遅い",
+      "slowerThanUsualDescription": "ルートやセクションがいつもより遅かったとき、その差",
+      "fasterPercent": "速くなる幅",
+      "fasterPercentDescription": "この割合以上に速いと、いつもより速いライドとして扱います。ルート画面の傾向にも同じ値を使います。",
+      "ftpStepWatts": "FTPの刻み",
+      "ftpStepWattsDescription": "フィットネスの節目を通知する最小のFTP上昇幅です。",
+      "strengthRecordWeeks": "記録の遡る期間",
+      "strengthRecordWeeksDescription": "筋力記録が何週間前まで遡って上回る必要があるかです。",
+      "weeksReading": "{{count}}週",
+      "significanceDecrease": "減らす",
+      "significanceIncrease": "増やす"
     },
     "prompt": {
       "settingsHint": "通知はいつでも設定から有効にできます",
@@ -1727,13 +1786,22 @@
       "routePrDelta": "ルート「{{name}}」でPR({{delta}}短縮)",
       "routePrUnnamed": "ルートPR",
       "routePrUnnamedDelta": "ルートPR({{delta}}短縮)",
-      "sectionPr": "{{name}}でPR",
-      "sectionPrDelta": "{{name}}でPR({{delta}}短縮)",
+      "sectionPr": "セクション「{{name}}」でPR",
+      "sectionPrDelta": "セクション「{{name}}」でPR({{delta}}短縮)",
+      "sectionPrEstimated": "セクション「{{name}}」でPR(約{{delta}}短縮)",
       "sectionPrCount": "{{count}}件のセクションでPR",
-      "sectionPrMany": "{{name}}ほか{{count}}件でPR",
-      "sectionPrManyOne": "{{name}}ほか1件でPR",
-      "fasterOnRoute": "「{{name}}」でいつもより速い",
-      "fasterOnRouteDelta": "「{{name}}」でいつもより速い({{delta}}短縮)",
+      "sectionPrMany": "セクション「{{name}}」ほか{{count}}件でPR",
+      "sectionPrManyOne": "セクション「{{name}}」ほか1件でPR",
+      "fasterOnRoute": "ルート「{{name}}」でいつもより速い",
+      "fasterOnRouteDelta": "ルート「{{name}}」でいつもより速い({{delta}}短縮)",
+      "sectionSummary": "セクション{{total}}件中{{faster}}件が速い",
+      "sectionSummarySlower": "セクション{{total}}件中{{faster}}件が速い、{{slower}}件が遅い",
+      "slowerOnRoute": "ルート「{{name}}」: いつもより{{delta}}遅い",
+      "slowerOnSection": "セクション「{{name}}」: いつもより{{delta}}遅い",
+      "newSection": "新しいセクションを発見: {{name}}",
+      "newSectionUnnamed": "新しいセクションを発見",
+      "prAttempts": "、{{count}}回中最速",
+      "prAttemptsStored": "、保存済み{{count}}回中最速",
       "strengthMuscles": "鍛えた部位: {{muscles}}",
       "strengthVolumeEver": "1回のセッションで最大のボリューム",
       "strengthVolumeSince": "{{date}}以来の最大ボリューム",
@@ -2086,10 +2154,12 @@
     "sortMostVisited": "最多訪問",
     "sortNameAZ": "名前 A-Z",
     "sortNearby": "近く",
+    "sortNearbyAged": "{{label}} · {{age}}",
     "sortRecent": "最近走行",
     "sortRelevance": "関連度",
     "standingBest": "{{total}} 回中の自己最速",
     "standingBestBy": "{{total}} 回中の自己最速、これまでのベストより {{improvement}} 速い",
+    "fasterThanUsual": "いつもより {{delta}} 速い",
     "standingRank": "{{total}} 回中 {{rank}} 位、自己ベストとの差 {{gap}}",
     "standingRankPercentile": "{{total}} 回中 {{rank}} 位、うち {{percent}} より速い、自己ベストとの差 {{gap}}",
     "largeSectionPerformanceWarning": "長い区間は処理に時間がかかる場合があります。",
@@ -2331,6 +2401,7 @@
     "unflagLiftConfirm": "検出機能がここをリフト区間と判定しました。解除すると元に戻せません。",
     "latestIsRecord": "ここでの自己ベストは直近の記録です",
     "wellnessLinks": "ウェルネスとの関連",
+    "recentRecords": "最近のPR",
     "wellnessLinkFound": "ウェルネスとの関連あり",
     "trendingFaster": "タイムが速くなる傾向",
     "trendingSlower": "タイムが遅くなる傾向",
@@ -2511,7 +2582,7 @@
     "terrain3DOff": "オフ",
     "terrain3DSmart": "スマート",
     "terrain3DAlways": "常時",
-    "terrain3DSmartHint": "スマートは、ルートの最低点と最高点の差が{{height}}以上あるとき、フィードのカードとアクティビティの地図を3Dで表示します。",
+    "terrain3DSmartHint": "スマートは、ルートの最高点と最低点の差が{{height}}以上あり、その差がルートの広がりの{{parts}}分の1以上あるとき、フィードのカードとアクティビティの地図を3Dで表示します。",
     "smartSatellite": "スマート衛星",
     "smartFallback": "画像が不十分な場所",
     "smartFallbackTheme": "テーマ",
@@ -2867,8 +2938,8 @@
     "yesterday": "昨日"
   },
   "todayBanner": {
-    "prCountThisWeek_one": "{{count}} セクションPR（今週）",
-    "prCountThisWeek_other": "{{count}} セクションPR（今週）"
+    "prCountInDays_one": "{{count}} セクションPR（直近{{days}}日）",
+    "prCountInDays_other": "{{count}} セクションPR（直近{{days}}日）"
   },
   "trainingScreen": {
     "routes": "ルート",
@@ -2965,7 +3036,16 @@
     "historyArrivingHint": "Garmin のウェルネス履歴はバックグラウンドでダウンロードされ、届くにつれてこのグラフに反映されます。",
     "weight": "体重",
     "sleepDuration": "{{hours}}時間{{minutes}}分",
-    "hrvOvernightShort": "夜間HRV"
+    "hrvOvernightShort": "夜間HRV",
+    "steps": "歩数",
+    "vo2max": "VO2max",
+    "bodyFat": "体脂肪",
+    "bodyBattery": "Body Battery",
+    "garminStress": "Garminのストレス",
+    "respiration": "呼吸数",
+    "pulseOx": "パルスオキシメーター",
+    "breathsPerMinute": "回/分",
+    "figureFrom": "{{figure}}（{{source}}）"
   },
   "wellnessScreen": {
     "trends": "ウェルネストレンド"
@@ -3944,7 +4024,9 @@
     "notificationsOff": "Veloqの通知はオフになっています。設定でオンにしてください。",
     "cameraOff": "Veloqのカメラへのアクセスはオフになっています。コードをスキャンするには設定でオンにしてください。",
     "locationOffTitle": "位置情報がオフです",
-    "locationOff": "Veloqの位置情報はオフになっています。現在地を表示するには設定でオンにしてください。"
+    "locationOff": "Veloqの位置情報はオフになっています。現在地を表示するには設定でオンにしてください。",
+    "noPositionTitle": "位置情報が見つかりません",
+    "noPosition": "Veloqは現在地を取得できなかったため、「近く」順に並べられません。しばらくしてから再度お試しください。"
   },
   "a11y": {
     "personalRecord": "自己ベスト",
@@ -3973,9 +4055,6 @@
       "noActivity": "{{name}}、{{start}}～{{end}}：アクティビティなし。",
       "daysActive_one": "{{name}}、{{start}}～{{end}}：{{count}}日中{{active}}日アクティブ。",
       "daysActive_other": "{{name}}、{{start}}～{{end}}：{{count}}日中{{active}}日アクティブ。",
-      "longestBreak": "最長の休み {{gap}}。",
-      "dayCount_one": "{{count}}日",
-      "dayCount_other": "{{count}}日",
       "peakDay": "最大 {{value}}（{{day}}）。"
     },
     "column": {
@@ -4045,6 +4124,10 @@
     "garminUpdate": {
       "title": "Garminからアクティビティを更新",
       "blurb": "Garminのファイルのほうが多くの情報を含む場合に、intervals.icuのコピーをGarmin自身のファイルに置き換えます。Garminのキーが必要です。未完成です。"
+    },
+    "garminBackgroundCheck": {
+      "title": "バックグラウンドでGarminを確認",
+      "blurb": "Veloqを閉じている間、2〜3時間ごとにGarminの新しいアクティビティを確認し、それぞれを通知します。実行のタイミングは電話が決めます。Garminのキーと通知の有効化が必要です。計測中です。"
     },
     "climbingBests": {
       "title": "登りのベスト",
@@ -4468,6 +4551,7 @@
       "clearAll": "すべてクリア",
       "figures": {
         "climb": "獲得標高",
+        "climbPerKm": "1 kmあたりの獲得標高",
         "load": "トレーニング負荷",
         "intensity": "強度",
         "averageHeartRate": "平均心拍数",
@@ -6189,7 +6273,6 @@
         "failed": "失敗"
       },
       "detectionAwaiting": "検出を待機中",
-      "streamDays": "ストリーム完了までの日数",
       "downloadsHeld": "ダウンロード保留の期限",
       "step": {
         "athlete": "アスリート",
@@ -7981,6 +8064,7 @@
     "alwaysShown": "常に表示",
     "moveUp": "{{name}}を上へ",
     "moveDown": "{{name}}を下へ",
+    "openPage": "{{name}}のページを開く",
     "reset": "初期設定に戻す",
     "hiddenEdit_one": "{{count}}件のブロックを非表示、編集",
     "hiddenEdit_other": "{{count}}件のブロックを非表示、編集",
@@ -8070,7 +8154,8 @@
       "moveDown": "下へ",
       "moveUpNamed": "{{name}}を上へ",
       "moveDownNamed": "{{name}}を下へ",
-      "only": "このコネクターからのみウェルネスを取得"
+      "only": "このコネクターからのみウェルネスを取得",
+      "intervalsPullsGarmin": "intervals.icu もこれらを Garmin から取得しています。intervals.icu のデータが先に表示され、欠けている日は Garmin キーで補われます。"
     }
   },
   "strengthImport": {
@@ -8116,5 +8201,29 @@
     "otherExercise": "ほかの種目",
     "leftOut_one": "{{count}}セットに、Veloqが保存しない情報がありました。",
     "leftOut_other": "{{count}}セットに、Veloqが保存しない情報がありました。"
+  },
+  "narrow": {
+    "climb": "獲得標高",
+    "climbTotal": "合計",
+    "climbGrade": "平均勾配",
+    "climbPerKm": "1 kmあたり",
+    "within": "{{km}} km以内",
+    "needsPosition": "距離で絞り込むには位置情報を許可してください",
+    "faster": "速くなっている",
+    "slower": "遅くなっている",
+    "trendNote": "直近3回と、その前の3回の比較",
+    "length": "距離",
+    "usualTime": "通常の所要時間",
+    "months": "月",
+    "lastDone": "最後に走った時期",
+    "lastDoneDays_one": "直近{{count}}日以内に走った",
+    "lastDoneDays_other": "直近{{count}}日以内に走った",
+    "rangeBoth": "{{min}}〜{{max}}",
+    "rangeFrom": "{{min}}以上",
+    "rangeTo": "{{max}}まで",
+    "usualTimeRow": "通常の所要時間 {{time}}",
+    "relevanceNote": "走行の中での区間の位置、最大勾配、走った月、形状、進入方向、最後に走ってからの日数、そこでの走りを同じ重みで評価します。",
+    "clearAll": "すべて解除",
+    "removeFilter": "{{filter}}を解除"
   }
 }

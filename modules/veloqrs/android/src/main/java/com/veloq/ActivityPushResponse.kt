@@ -35,6 +35,15 @@ internal object ActivityPushResponse {
      * what it replaces.
      */
     fun postsWhen(inTray: () -> Boolean): Boolean = posts || (replaces && inTray())
+
+    /**
+     * The key the library holds the ride under, which the entry is tagged by
+     * and a tap opens. Rust names it when the ride lives on a row the push's
+     * id does not key, an uploaded recording, a health session or a Garmin
+     * original, and the push's own id stands in when it names none.
+     */
+    fun keyOr(activityId: String): String =
+      notification?.optString("key")?.takeIf { it.isNotEmpty() } ?: activityId
   }
 
   sealed class Gate {
@@ -45,9 +54,36 @@ internal object ActivityPushResponse {
     data class Ready(val credential: PushCredential) : Gate()
   }
 
-  fun gate(stored: PushCredential.Stored, pushAthleteId: String): Gate = when (stored) {
+  /** The stored notification switch as the engine reads it. */
+  enum class Switch {
+    On,
+    Off,
+    /** The engine is closed or the row would not read, so the fallback stays. */
+    Unknown;
+
+    companion object {
+      fun of(code: Int): Switch = when (code) {
+        1 -> Off
+        0 -> On
+        else -> Unknown
+      }
+    }
+  }
+
+  /** A fallback entry is posted unless the stored switch reads off. */
+  fun fallbackAllowed(switch: Switch): Boolean = switch != Switch.Off
+
+  /**
+   * `switch` is read only when the store is unreadable, because that is the one
+   * answer that would otherwise post a fallback with no word from the switch.
+   */
+  fun gate(
+    stored: PushCredential.Stored,
+    pushAthleteId: String,
+    switch: () -> Switch = { Switch.Unknown }
+  ): Gate = when (stored) {
     PushCredential.Stored.SignedOut -> Gate.Silent
-    PushCredential.Stored.Unreadable -> Gate.Unreadable
+    PushCredential.Stored.Unreadable -> if (fallbackAllowed(switch())) Gate.Unreadable else Gate.Silent
     is PushCredential.Stored.Ready ->
       if (stored.credential.athleteId == pushAthleteId.trim()) Gate.Ready(stored.credential) else Gate.Silent
   }

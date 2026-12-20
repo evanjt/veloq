@@ -1,10 +1,9 @@
 /**
  * Scenario: the fitness tab is left open on its page past local midnight, with
- * nothing synced. The activity strip and the zone cards measure their windows
- * from the clock, and their reads are keyed only on the engine's `activities`
- * event, which does not fire.
+ * nothing synced. The zone cards measure their window from the clock, and their
+ * read is keyed only on the engine's `activities` event, which does not fire.
  *
- * Expected behaviour: the window ends on the new local day, and each hook reads
+ * Expected behaviour: the window ends on the new local day, and the hook reads
  * again once the day has turned, with no event needed. Within one day a re-render
  * reads nothing new.
  */
@@ -12,7 +11,6 @@
 import { act, renderHook } from '@testing-library/react-native';
 
 import { getEngine } from '@/shared/native/engine';
-import { useDailyActivityLoads } from '@/features/fitness/hooks/useDailyActivityLoads';
 import { useZoneDistribution } from '@/features/fitness/hooks/useZoneDistribution';
 import { localDay } from '@/__tests__/__shared__/clockEdges';
 
@@ -28,7 +26,6 @@ jest.mock('@/shared/native/engine', () => {
   return { getEngine, isEngineReady: () => getEngine() != null };
 });
 
-const getDailyActivityLoads = jest.fn(() => []);
 const getZoneDistribution = jest.fn(() => ({
   seconds: [600, 300, 100, 0, 0, 0, 0],
   shares: [60, 30, 10, 0, 0, 0, 0],
@@ -37,7 +34,6 @@ const getZoneDistribution = jest.fn(() => ({
 
 const engine = {
   subscribe: jest.fn(() => () => undefined),
-  getDailyActivityLoads,
   getZoneDistribution,
 };
 
@@ -59,33 +55,6 @@ beforeEach(() => {
 
 afterEach(() => {
   jest.useRealTimers();
-});
-
-describe('the daily activity loads across local midnight', () => {
-  it('ends the window on the new day once the clock passes midnight', async () => {
-    const { rerender } = await renderHook(() => useDailyActivityLoads(7));
-    const [, endBefore] = getDailyActivityLoads.mock.calls.at(-1) as unknown as number[];
-    expect(endBefore).toBe(stampAt(localDay(beforeMidnight), '23:59:59'));
-
-    act(() => jest.setSystemTime(afterMidnight));
-    await rerender({});
-
-    const [startAfter, endAfter] = getDailyActivityLoads.mock.calls.at(-1) as unknown as number[];
-    expect(endAfter).toBe(stampAt(localDay(afterMidnight), '23:59:59'));
-    expect(startAfter).toBe(stampAt(localDay(afterMidnight, -6), '00:00:00'));
-  });
-
-  it('reads nothing more on a re-render within the same day', async () => {
-    const { rerender } = await renderHook(() => useDailyActivityLoads(7));
-    act(() => jest.setSystemTime(afterMidnight));
-    await rerender({});
-    const afterTurn = getDailyActivityLoads.mock.calls.length;
-
-    act(() => jest.setSystemTime(laterSameDay));
-    await rerender({});
-
-    expect(getDailyActivityLoads.mock.calls.length).toBe(afterTurn);
-  });
 });
 
 describe('the zone distribution across local midnight', () => {
@@ -113,5 +82,19 @@ describe('the zone distribution across local midnight', () => {
     ];
     expect(endAfter).toBe(stampAt(localDay(afterMidnight), '23:59:59'));
     expect(startAfter).toBe(stampAt(localDay(afterMidnight, -6), '00:00:00'));
+  });
+
+  it('reads nothing more on a re-render within the same day', async () => {
+    const { rerender } = await renderHook(() =>
+      useZoneDistribution({ type: 'hr', sport: 'Cycling', days: 7 })
+    );
+    act(() => jest.setSystemTime(afterMidnight));
+    await rerender({});
+    const afterTurn = getZoneDistribution.mock.calls.length;
+
+    act(() => jest.setSystemTime(laterSameDay));
+    await rerender({});
+
+    expect(getZoneDistribution.mock.calls.length).toBe(afterTurn);
   });
 });

@@ -5,6 +5,7 @@ export {
   FTPTrendChart,
   WeeklySummary,
   ActivityHeatmap,
+  PeriodDayBar,
   SeasonComparison,
   DecouplingChart,
   CurveFreshnessLine,

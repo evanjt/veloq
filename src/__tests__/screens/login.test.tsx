@@ -15,10 +15,14 @@ import { ScreenScrollView } from '@/shared/ui/ScreenScrollView';
 import AccountScreen from '@/app/account';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { takePostEntryRoute } from '@/shared/app/postEntryRoute';
+import { GarminSetupHost } from '@/features/auth/components/GarminSetupHost';
+import { startRows } from '@/features/auth/lib/startComparison';
+import { compareStartsAnswer } from '../__shared__/veloqrsStub';
+import { readPendingGarminSetup, setPendingGarminSetup } from '@/shared/app/pendingGarminSetup';
 import { clearAccountData } from '@/shared/storage';
 import { navigateTo } from '@/shared/app/navigation';
 import { rememberLibraryId, forgetLibraryIdMirror } from '@/shared/storage/libraryMirror';
-import { FfiSourceKind, settings } from 'veloqrs';
+import { FfiSourceKind, FfiStart, GarminKeyStatus, settings } from 'veloqrs';
 import { accountScreen, provider } from '../__shared__/accountScreen';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 import { DemoLeaveSection } from '@/features/settings/components/DemoLeaveSection';
@@ -190,6 +194,11 @@ jest.mock('@/features/auth/hooks/useOAuthLogin', () =>
   )
 );
 
+jest.mock('@/features/settings/lib/garmin/garminConnector', () => ({
+  ...jest.requireActual('@/features/settings/lib/garmin/garminConnector'),
+  connectGarminKey: (key: string) => mockConnect(key),
+}));
+
 jest.mock('@/shared/app/navigation', () =>
   require('../__shared__/moduleVariants').variants(
     '@/shared/app/navigation',
@@ -315,6 +324,8 @@ async function openChooser() {
   });
 }
 
+const setGarminCredentials = jest.fn();
+const mockConnect = jest.fn();
 const mockHandleOAuthLogin = jest.fn(async () => undefined);
 
 let reportApiKeyError: ((message: string | null) => void) | null = null;
@@ -344,6 +355,16 @@ async function showExpiry() {
   await render(<LoginScreen />);
   await settle();
   expect(screen.getByTestId('login-session-notice')).toBeTruthy();
+}
+
+function signInWithIntervals() {
+  useAuthStore.setState({
+    isAuthenticated: true,
+    authMethod: 'oauth',
+    accessToken: 'token-1',
+    athleteId: 'i1',
+    setGarminCredentials,
+  } as never);
 }
 
 afterAll(settleVariants);
@@ -402,13 +423,14 @@ describe('login', () => {
       });
 
       describe('the Garmin-only sign-in', () => {
-        it('is present with the experimental choices empty', async () => {
+        it('opens from its own start, with the other ways collapsed', async () => {
           useDebugStore.setState({ experimentalFeatures: {} });
           await render(<LoginScreen />);
+          expect(screen.queryByTestId('login-restore-button')).toBeNull();
           await act(async () => {
-            fireEvent.press(screen.getByTestId('login-other-ways-button'));
+            fireEvent.press(screen.getByTestId('login-garmin-start-button'));
           });
-          expect(screen.getByTestId('login-garmin-section')).toBeTruthy();
+          expect(screen.getByTestId('garmin-key-sheet')).toBeTruthy();
         });
       });
     });
@@ -755,6 +777,120 @@ describe('login', () => {
     });
   });
 
+  /**
+   * Scenario: an athlete chose to set up intervals.icu and a Garmin key together, and the
+   * intervals.icu sign-in has landed.
+   * Expected behaviour: the key sheet opens once, the key is added through the connector, and
+   * the intervals.icu token and its push registration are untouched.
+   */
+  describe('GarminSetupHost', () => {
+    beforeEach(async () => {
+      jest.clearAllMocks();
+      await setPendingGarminSetup(false);
+    });
+
+    it('opens nothing when no choice was kept', async () => {
+      signInWithIntervals();
+      render(<GarminSetupHost />);
+      await act(async () => {});
+      expect(screen.queryByTestId('garmin-key-sheet')).toBeNull();
+    });
+
+    it('waits for the intervals.icu sign-in before opening', async () => {
+      await setPendingGarminSetup(true);
+      useAuthStore.setState({ isAuthenticated: false, authMethod: null } as never);
+      render(<GarminSetupHost />);
+      await act(async () => {});
+      expect(screen.queryByTestId('garmin-key-sheet')).toBeNull();
+      expect(await readPendingGarminSetup()).toBe(true);
+    });
+
+    it('connects the key beside the intervals.icu token and clears the choice', async () => {
+      await setPendingGarminSetup(true);
+      mockConnect.mockResolvedValue(GarminKeyStatus.Connected);
+      signInWithIntervals();
+      render(<GarminSetupHost />);
+      await screen.findByTestId('garmin-key-sheet');
+
+      fireEvent.changeText(screen.getByTestId('garmin-sheet-input'), 'pasted-key');
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('garmin-sheet-connect'));
+      });
+
+      expect(mockConnect).toHaveBeenCalledWith('pasted-key');
+      expect(setGarminCredentials).not.toHaveBeenCalled();
+      expect(useAuthStore.getState()).toMatchObject({
+        authMethod: 'oauth',
+        accessToken: 'token-1',
+      });
+      await waitFor(async () => expect(await readPendingGarminSetup()).toBe(false));
+      expect(screen.queryByTestId('garmin-key-sheet')).toBeNull();
+    });
+
+    it('keeps the sheet open and names the refusal when Garmin rejects the key', async () => {
+      await setPendingGarminSetup(true);
+      mockConnect.mockResolvedValue(GarminKeyStatus.Rejected);
+      signInWithIntervals();
+      render(<GarminSetupHost />);
+      await screen.findByTestId('garmin-key-sheet');
+
+      fireEvent.changeText(screen.getByTestId('garmin-sheet-input'), 'wrong');
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('garmin-sheet-connect'));
+      });
+
+      expect(screen.getByTestId('garmin-sheet-error')).toBeTruthy();
+      expect(await readPendingGarminSetup()).toBe(true);
+    });
+
+    it('skips without connecting and clears the choice', async () => {
+      await setPendingGarminSetup(true);
+      signInWithIntervals();
+      render(<GarminSetupHost />);
+      await screen.findByTestId('garmin-key-sheet');
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('garmin-sheet-dismiss'));
+      });
+
+      expect(mockConnect).not.toHaveBeenCalled();
+      expect(await readPendingGarminSetup()).toBe(false);
+    });
+  });
+
+  describe('startRows', () => {
+    it('lists the starts the engine answers, naming what each brings and when it alerts', () => {
+      const rows = startRows(
+        compareStartsAnswer(FfiSourceKind.HealthConnect),
+        FfiSourceKind.HealthConnect
+      );
+      expect(rows.map((r) => r.start)).toEqual([
+        FfiStart.Intervals,
+        FfiStart.Garmin,
+        FfiStart.Files,
+        FfiStart.PlatformStore,
+      ]);
+      const garmin = rows.find((r) => r.start === FfiStart.Garmin);
+      expect(garmin?.notifyKey).toBe('login.compareNotifyOnOpen');
+      expect(garmin?.kindKeys).not.toContain('login.compareKindCalendar');
+      const intervals = rows.find((r) => r.start === FfiStart.Intervals);
+      expect(intervals?.notifyKey).toBe('login.compareNotifyPush');
+      expect(intervals?.kindKeys).toContain('login.compareKindCalendar');
+    });
+
+    it('names the platform store a phone has and lists none when it has none', () => {
+      const ios = startRows(
+        compareStartsAnswer(FfiSourceKind.AppleHealth),
+        FfiSourceKind.AppleHealth
+      );
+      expect(ios.find((r) => r.start === FfiStart.PlatformStore)?.storeKey).toBe(
+        'sources.kind.appleHealth'
+      );
+      const none = startRows(compareStartsAnswer(undefined), undefined);
+      expect(none.some((r) => r.start === FfiStart.PlatformStore)).toBe(false);
+    });
+  });
+
   describe('filesSourceScreens', () => {
     beforeAll(() => {
       useVariant('@tanstack/react-query', 1);
@@ -814,7 +950,28 @@ describe('login', () => {
         await render(<LoginScreen />);
 
         expect(screen.getByTestId('login-compare-intervals')).toBeTruthy();
+        expect(screen.getByTestId('login-compare-garmin')).toBeTruthy();
         expect(screen.getByTestId('login-compare-local')).toBeTruthy();
+      });
+
+      it('sets up both by keeping the choice and running the intervals.icu sign-in', async () => {
+        await render(<LoginScreen />);
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('login-both-button'));
+        });
+
+        expect(await readPendingGarminSetup()).toBe(true);
+        expect(mockHandleOAuthLogin).toHaveBeenCalledTimes(1);
+      });
+
+      it('clears the kept choice when only intervals.icu is chosen', async () => {
+        await setPendingGarminSetup(true);
+        await render(<LoginScreen />);
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('login-oauth-button'));
+        });
+
+        expect(await readPendingGarminSetup()).toBe(false);
       });
 
       it('offers the computer import beside the files start, with the other ways collapsed, and asks for its screen', async () => {
@@ -1207,9 +1364,7 @@ vaultDescribe('loginDemoLeaveCopy', () => {
 
   it('says beneath Try Demo that the demo keeps nothing and ends when the app closes', async () => {
     await render(<LoginScreen />);
-    expect(
-      screen.getByText('Sample rides. Nothing is kept, and the demo ends when the app closes.')
-    ).toBeTruthy();
+    expect(screen.getByText(i18n.t('login.demoCaption'))).toBeTruthy();
   });
 
   describe('the sign-out row', () => {

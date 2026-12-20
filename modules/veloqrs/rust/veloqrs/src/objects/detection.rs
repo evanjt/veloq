@@ -563,6 +563,139 @@ fn start_with(after_claim: impl FnOnce()) -> Result<FfiStartResult, VeloqError> 
     Ok(FfiStartOutcome::Started.into())
 }
 
+/// How a caller's wait for one activity's section detection ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum ActivityDetection {
+    /// The activity has been through a detect and its sections are applied.
+    Detected,
+    /// The activity stores no track, so there is nothing to detect.
+    NoTrack,
+    /// The athlete has route matching switched off.
+    SwitchedOff,
+    /// Detection would not start, and why.
+    Refused(&'static str),
+    /// A run still held the slot at the limit. It applies on its own when it
+    /// ends, and a run after it takes the activity if it did not.
+    TimedOut,
+    /// The run ended without applying.
+    Failed,
+}
+
+/// Run section detection for an activity just stored in the library of
+/// `install`, and wait up to `limit` for it to apply.
+///
+/// The run is the ordinary one, installed in the shared slot and applying on
+/// its own worker, so a caller that stops waiting leaves it to finish as any
+/// run started from a screen would. Detection is incremental: the activity's
+/// pairs are folded against the evidence cache, so a library that has been
+/// through a detect pays for the one track.
+///
+/// A run already in the slot may have loaded its pool before the activity was
+/// stored, so it is followed to its end and the activity's own state decides
+/// whether a second run is owed. At most two runs are followed.
+pub(crate) fn detect_for_activity(
+    install: u64,
+    activity_id: &str,
+    limit: Duration,
+) -> ActivityDetection {
+    let started = std::time::Instant::now();
+    for _ in 0..2 {
+        if let Err(settled) = detection_owed_for(install, activity_id) {
+            return settled;
+        }
+        let own = match start_with(|| {}) {
+            Ok(result) => match result.outcome {
+                FfiStartOutcome::Started => true,
+                FfiStartOutcome::Busy => false,
+                FfiStartOutcome::Held => {
+                    return ActivityDetection::Refused("detection is held back");
+                }
+                FfiStartOutcome::NotConfigured => return ActivityDetection::SwitchedOff,
+                FfiStartOutcome::NotReady => {
+                    return ActivityDetection::Refused("the engine is not ready");
+                }
+                _ => return ActivityDetection::Refused("detection did not start"),
+            },
+            Err(e) => {
+                warn!("veloqrs: [DetectionManager] a start for {activity_id} failed: {e}");
+                return ActivityDetection::Failed;
+            }
+        };
+        match follow_current_run(|| started.elapsed() >= limit) {
+            FfiDetectionStatus::Running => return ActivityDetection::TimedOut,
+            FfiDetectionStatus::Error => return ActivityDetection::Failed,
+            // A run of its own that applied has taken the activity, or left it
+            // out of its pool, which a second run would do again.
+            FfiDetectionStatus::Complete | FfiDetectionStatus::Idle if own => {
+                return ActivityDetection::Detected;
+            }
+            FfiDetectionStatus::Complete | FfiDetectionStatus::Idle => {}
+        }
+    }
+    ActivityDetection::Refused("other runs held the slot")
+}
+
+/// Start section detection for an activity just stored in the library of
+/// `install`, and return without waiting: the run applies on its own worker.
+/// Nothing starts when the activity stores no track, a detect has already
+/// taken it, or a run holds the slot, which is today's order for that run.
+pub(crate) fn start_for_activity(install: u64, activity_id: &str) -> bool {
+    if detection_owed_for(install, activity_id).is_err() {
+        return false;
+    }
+    matches!(
+        start_with(|| {}),
+        Ok(FfiStartResult {
+            outcome: FfiStartOutcome::Started,
+            ..
+        })
+    )
+}
+
+/// `Ok` when the activity stores a track no detect has taken, in the library
+/// the caller started in, and otherwise how a wait for it would end.
+fn detection_owed_for(install: u64, activity_id: &str) -> Result<(), ActivityDetection> {
+    let state = crate::persistence::read_pool::with_read_conn(|conn| {
+        crate::persistence::sections::pooled::activity_detection_state(conn, activity_id)
+    });
+    match state {
+        Some(Ok((false, _))) => Err(ActivityDetection::NoTrack),
+        Some(Ok((true, true))) => Err(ActivityDetection::Detected),
+        Some(Ok((true, false))) if crate::persistence::engine_install() != install => {
+            Err(ActivityDetection::Refused("the library changed"))
+        }
+        Some(Ok((true, false))) => Ok(()),
+        Some(Err(e)) => {
+            warn!("veloqrs: [DetectionManager] the state of {activity_id} was unreadable: {e}");
+            Err(ActivityDetection::Failed)
+        }
+        None => Err(ActivityDetection::Refused("the engine is not open")),
+    }
+}
+
+/// Follow the run in the slot, or the one that has just left it, to its end,
+/// and answer its status: `Running` when `expired` said so first.
+fn follow_current_run(mut expired: impl FnMut() -> bool) -> FfiDetectionStatus {
+    let mut run = 0;
+    loop {
+        let followed = match poll_followed_run(run) {
+            Ok(followed) => followed,
+            Err(e) => {
+                warn!("veloqrs: [DetectionManager] following a run failed: {e}");
+                return FfiDetectionStatus::Error;
+            }
+        };
+        if followed.status != FfiDetectionStatus::Running {
+            return followed.status;
+        }
+        if expired() {
+            return FfiDetectionStatus::Running;
+        }
+        run = followed.run as u64;
+        std::thread::sleep(crate::persistence::sections::detection_slot::SLOT_POLL);
+    }
+}
+
 fn force_redetect_with(after_claim: impl FnOnce()) -> Result<FfiStartResult, VeloqError> {
     // Refuse before clearing the processed set: a refused run must not
     // cost the evidence cache, and must not park a dead handle in the
@@ -1765,6 +1898,7 @@ mod tests {
             cache: crate::SectionEvidenceCache::new(),
             folded_ids: std::collections::HashSet::from(["folded".to_string()]),
             pool: std::collections::HashSet::new(),
+            held_out: std::collections::HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
         });
@@ -1783,6 +1917,7 @@ mod tests {
             cache: crate::SectionEvidenceCache::new(),
             folded_ids: std::collections::HashSet::from(["folded".to_string()]),
             pool: std::collections::HashSet::new(),
+            held_out: std::collections::HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
         });
@@ -1830,6 +1965,7 @@ mod tests {
             cache: crate::SectionEvidenceCache::new(),
             folded_ids: std::collections::HashSet::from(["early-activity".to_string()]),
             pool: std::collections::HashSet::new(),
+            held_out: std::collections::HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
         };
@@ -1860,6 +1996,7 @@ mod tests {
             cache: crate::SectionEvidenceCache::new(),
             folded_ids: std::collections::HashSet::from(["early-activity".to_string()]),
             pool: std::collections::HashSet::new(),
+            held_out: std::collections::HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
         };
@@ -1884,6 +2021,7 @@ mod tests {
             cache: crate::SectionEvidenceCache::new(),
             folded_ids: std::collections::HashSet::from(["old-activity".to_string()]),
             pool: std::collections::HashSet::new(),
+            held_out: std::collections::HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
         };
@@ -1952,6 +2090,7 @@ mod tests {
                 cache: crate::SectionEvidenceCache::new(),
                 folded_ids: std::collections::HashSet::from([folded.to_string()]),
                 pool: std::collections::HashSet::new(),
+                held_out: std::collections::HashSet::new(),
                 checkpoint: true,
                 boundaries: Vec::new(),
             }

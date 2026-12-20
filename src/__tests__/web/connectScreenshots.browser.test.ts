@@ -9,7 +9,7 @@
  * and dark captures of one route differ. A failed capture is named in the
  * report and fails the exit status.
  *
- * Runs with `npm run test:map-pages`, which needs a Chromium.
+ * Runs with `npm run test:map-pages-captures`, which needs a Chromium.
  */
 
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';

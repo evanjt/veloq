@@ -13,6 +13,7 @@
  */
 import {
   consoleBridgeScript,
+  MAX_MAP_PITCH,
   mapLibreHead,
   terrainVisibilityScript,
   visibleInsetScript,
@@ -169,6 +170,7 @@ ${visibleInsetScript()}
         center: [8.5, 47.3],
         zoom: 10,
         pitch: 60,
+        maxPitch: ${MAX_MAP_PITCH},
         attributionControl: false,
         antialias: true,
         canvasContextAttributes: {

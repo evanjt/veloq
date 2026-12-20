@@ -1,7 +1,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import React from 'react';
-import { render, renderHook, act } from '@testing-library/react-native';
+import { render, renderHook, act, fireEvent } from '@testing-library/react-native';
 import * as format from '@/shared/format/format';
 import { ABSENT } from '@/shared/format/absent';
 import { TodayRows } from '@/features/routes/components/TodayRows';
@@ -16,6 +16,12 @@ import { fetchInsightsDataFromEngine } from '@/features/insights/lib/computeInsi
 import { getEngine } from '@/shared/native/engine';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
+
+const mockNavigateTo = jest.fn();
+jest.mock('@/shared/app/navigation', () => ({
+  ...jest.requireActual('@/shared/app/navigation'),
+  navigateTo: (...args: unknown[]) => mockNavigateTo(...args),
+}));
 
 jest.mock('@/shared/app', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/app', [
@@ -487,6 +493,23 @@ vaultDescribe('TodayRows.todayBannerNoWellness', () => {
 
         expect(queryAllByTestId('insights-section-pr-row')).toHaveLength(1);
         expect(queryAllByTestId(/^section-row-/)).toHaveLength(0);
+      });
+
+      it('opens the Sections list narrowed to the sport and its recent records', async () => {
+        mockNavigateTo.mockClear();
+        const { getByTestId } = await render(<TodayRows form={null} recentPrCounts={{ Run: 7 }} />);
+
+        await fireEvent.press(getByTestId('insights-section-pr-row'));
+
+        expect(mockNavigateTo).toHaveBeenCalledTimes(1);
+        const target = String(mockNavigateTo.mock.calls[0]![0]);
+        const [path, query] = target.split('?');
+        expect(path).toBe('/insights');
+        expect(Object.fromEntries(new URLSearchParams(query))).toEqual({
+          tab: 'sections',
+          sectionSport: 'Run',
+          recentRecords: '1',
+        });
       });
 
       it('draws no count row when the planned sport holds no record', async () => {

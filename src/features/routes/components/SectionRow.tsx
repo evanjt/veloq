@@ -18,7 +18,6 @@ import {
   formatRelativeDate,
   epochDayKeyUtc,
 } from '@/shared/format/format';
-import { sectionElevation } from '@/features/routes/lib/sectionElevation';
 import {
   addsContext,
   areaLabel,
@@ -61,7 +60,10 @@ export const SectionRow = memo(function SectionRow({
   const palette = themePalette(isDark);
   const isMetric = useMetricSystem();
 
-  const elevation = useMemo(() => sectionElevation(section), [section]);
+  const elevation =
+    section.elevationM != null
+      ? { metres: section.elevationM, direction: section.elevationIsLoss ? 'loss' : 'gain' }
+      : undefined;
 
   // The page the list reads carries every row's polyline, so a row draws what it
   // was given and reads nothing. Twelve mounted rows each fetching their own was

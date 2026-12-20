@@ -49,6 +49,12 @@
       "healthConnect": "Fra Health Connect",
       "appleHealth": "Fra Apple Health"
     },
+    "notificationClaim": {
+      "title": "Hvorfor fik jeg denne notifikation?",
+      "section": "{{lap}} mod {{rival}} at slå",
+      "ftp": "{{before}} W til {{after}} W",
+      "unsettled": "Rutematchet var ikke afgjort, da den blev sendt."
+    },
     "syncFailed": {
       "title": "Kunne ikke synkronisere",
       "chip": "Kunne ikke synkronisere · prøv igen",
@@ -133,14 +139,17 @@
       "fatigueThatDay": "Træthed den dag (ATL)",
       "fitnessThatDay": "Fitness den dag (CTL)",
       "yourForm": "Din form",
-      "eftpContext": "eFTP for denne aktivitet {{value}}",
+      "eftpStepContext": "eFTP {{after}} ({{change}})",
       "intensityContext": "IF {{percent}}",
       "speed": "Fart",
       "pace": "Tempo",
       "cadence": "Kadence",
       "movingTime": "Bevægelsestid",
       "elapsedTime": "Samlet tid",
-      "needsIntervals": "Kræver intervals.icu"
+      "needsIntervals": "Kræver intervals.icu",
+      "intervalsAddsTitle": "Hvad intervals.icu tilføjer",
+      "intervalsAddsBody": "intervals.icu beregner disse for aktiviteter, den deler med apps. Det lover dem ikke for Garmin-aktiviteter.",
+      "intervalsAddsAction": "Tilføj intervals.icu"
     },
     "hrZoneTotal": "{{duration}} med puls",
     "powerZoneTotal": "{{duration}} med effekt",
@@ -982,6 +991,8 @@
     "activitiesCount_other": "{{count}} aktiviteter",
     "failedToLoad": "Kunne ikke indlæse aktiviteter",
     "firstSyncBody": "Kun ved første indlæsning. Feedet åbner, når de første aktiviteter er hentet.",
+    "firstSyncFromIntervals": "Henter dine intervals.icu-aktiviteter, de nyeste først.",
+    "firstSyncFromGarmin": "Henter dine Garmin-aktiviteter, de nyeste først, og derefter tilbage til din første.",
     "firstSyncTitle": "Synkroniserer dine aktiviteter",
     "range": {
       "last90Days": "Seneste 90 dage",
@@ -1001,6 +1012,15 @@
       "duration": "Varighed",
       "durationFrom": "Korteste varighed",
       "durationTo": "Længste varighed",
+      "climb": "Stigning",
+      "climbTotal": "I alt",
+      "climbPerKm": "Pr. km",
+      "climbPerMile": "Pr. mile",
+      "climbFrom": "Mindste stigning",
+      "climbTo": "Største stigning",
+      "climbRateFrom": "Mindste stigning pr. distance",
+      "climbRateTo": "Største stigning pr. distance",
+      "climbChip": "Stigning {{range}}",
       "importRun": "Importeret {{date}}",
       "importRunUnknown": "Importerede aktiviteter"
     },
@@ -1041,20 +1061,16 @@
     "swimming": "Svømning"
   },
   "fitness": {
-    "activitiesCount_one": "{{count}} aktivitet",
-    "activitiesCount_other": "{{count}} aktiviteter",
-    "daysTrained": "Træningsdage",
     "fatigueATL": "Træthed (ATL)",
     "fitnessCTL": "Kondition (CTL)",
-    "loadUnavailable": "Ikke tilgængelig",
     "noData": "Ingen fitnessdata tilgængelig",
     "noDataCause": "Form, træthed og balance kommer fra intervals.icu, som ikke har noget gemt for dette interval.",
-    "restDay": "Hviledag",
     "selectActivity": "Vælg aktivitet",
     "noDataCauseOwnLoad": "Kondition, træthed og form kræver træningsbelastning, som Veloq ikke har for denne periode.",
     "noDataCauseFiguresOff": "Form, træthed og balance er Veloqs egne tal her, og de er slået fra i Indstillinger."
   },
   "fitnessScreen": {
+    "clearDay": "Ryd den valgte dag",
     "atl": "ATL",
     "ctl": "CTL",
     "fatigueDescription": "er din træningsbelastning gennemsnittet over ca. {{days}} dage, vægtet mod de seneste dage.",
@@ -1152,7 +1168,9 @@
       },
       "sheetMeta": "Alle ruter med en nylig rekord eller en tendens. Åbn en rute for hele historikken."
     },
-    "ftpIncrease": "Cykel-eFTP: {{current}} (+{{change}})",
+    "ftpIncrease": "Cykel-eFTP: {{current}}W (+{{change}}W)",
+    "paceImproved": "Kritisk fart: {{current}} ({{delta}} hurtigere)",
+    "swimPaceImproved": "Svømme-CSS: {{current}} ({{delta}} hurtigere)",
     "milestone": {
       "eftpUp": "Cykel-eFTP op",
       "eftpDown": "Cykel-eFTP ned",
@@ -1163,7 +1181,6 @@
       "powerSource": "Dagligt estimat ud fra din kraftkurve",
       "paceSource": "Estimeret ud fra din tempokurve"
     },
-    "paceImproved": "Tempo forbedret {{delta}}",
     "weeklyVolumeChange": "{{percent}} ugentlig volumen",
     "weeklyLoadChange": "{{percent}} træningsbelastning",
     "loadBody": "Træningsbelastning: {{currentTss}} indtil nu denne uge vs {{previousTss}} til samme tid sidste uge. Varighed: {{currentDuration}} vs {{previousDuration}}.",
@@ -1517,15 +1534,32 @@
     "demoCaption": "Eksempelture. Intet gemmes, og demoen slutter, når appen lukkes.",
     "tryDemo": "Prøv demo",
     "useApiKey": "Brug API-nøgle",
-    "useGarminOnly": "Brug kun med Garmin",
-    "garminOnlyDescription": "Ingen intervals.icu-konto nødvendig. Veloq henter dine ture fra Garmin med en Garmin-nøgle.",
-    "garminOnlyConnect": "Opret forbindelse med Garmin-nøgle",
     "garminNoAccount": "Garmin accepterede nøglen, men oplyste ikke, hvem den tilhører, så der kan ikke gemmes et bibliotek til den.",
     "importFromComputer": "Importér fra din computer",
     "compareIntervalsTitle": "Med intervals.icu",
-    "compareIntervalsBody": "Nye ture kommer til din telefon, med velvære, serverens tal og automatisk synkronisering inden for dens anmodningsgrænser.",
     "compareLocalTitle": "Kun på denne telefon",
-    "compareLocalBody": "Alt bliver på telefonen, uden konto og uden grænser. Telefonen leverer dine data til en webside og en API."
+    "startGarmin": "Tilføj din Garmin-nøgle",
+    "startBoth": "Opsæt begge",
+    "compareGarminTitle": "Med din Garmin-nøgle",
+    "compareStoreTitle": "Med {{store}}",
+    "compareBrings": "Henter: {{kinds}}",
+    "compareNotifyPush": "Giver besked, så snart noget ændres",
+    "compareNotifyOnOpen": "Giver besked, når appen åbnes",
+    "compareNotifyNone": "Ingen beskeder",
+    "garminSheetStep1": "1. Åbn Garmins nøgleside og log ind.",
+    "garminSheetStep2": "2. Opret en personlig nøgle og kopier den.",
+    "garminSheetStep3": "3. Kom tilbage og indsæt den her.",
+    "garminSheetPaste": "Indsæt fra udklipsholder",
+    "garminSheetSkip": "Spring over nu",
+    "compareKindActivities": "aktiviteter",
+    "compareKindWellness": "velvære",
+    "compareKindCalendar": "din kalender",
+    "compareKindSelfReport": "hvordan du havde det",
+    "compareKindActivityExtras": "vejr og restitution",
+    "compareKindWriteBack": "tilbageskrevne ændringer",
+    "useGarminOnly": "Brug kun med Garmin",
+    "garminOnlyDescription": "Ingen intervals.icu-konto nødvendig. Veloq henter dine ture fra Garmin med en Garmin-nøgle.",
+    "garminOnlyConnect": "Opret forbindelse med Garmin-nøgle"
   },
   "mapScreen": {
     "loadingActivities": "Indlæser aktiviteter…",
@@ -1538,10 +1572,6 @@
     "unmappedDownloading_other": "{{count}} hentes",
     "expandRange": "Udvid interval",
     "distanceAny": "Alle",
-    "distanceFilter": "Afstand",
-    "distanceUnder": "Under {{distance}}",
-    "distanceBetween": "{{from}}–{{to}}",
-    "distanceOver": "{{distance}} eller mere",
     "showFilters": "Vis alle filtre",
     "hideFilters": "Vis færre filtre",
     "searchFilteredBy": "filtreret efter {{filters}}",
@@ -1715,7 +1745,36 @@
       "requiresSignIn": "Notifikationer kræver et log ind hos intervals.icu.",
       "privacyHint": "Gemmer et push-token og atlet-ID på vores server (30 dages udløb). Se veloq.fit/privacy",
       "sectionPr": "Personlige rekorder",
-      "fitnessMilestone": "Formmilepæle"
+      "sectionPrDescription": "En ny bedste tid på en rute eller et afsnit",
+      "fasterThanUsual": "Hurtigere end normalt",
+      "fasterThanUsualDescription": "En tur hurtigere end din sædvanlige tid på en rute",
+      "fitnessMilestone": "Formmilepæle",
+      "fitnessMilestoneDescription": "En forbedring af FTP, løbetempo eller svømmetempo",
+      "recordsFrom": "Rekorder fra",
+      "recordsBoth": "Ruter og strækninger",
+      "recordsSections": "Kun strækninger",
+      "recordsRoutes": "Kun ruter",
+      "familyFtp": "FTP",
+      "familyRunPace": "Løbetempo",
+      "familySwimPace": "Svømmetempo",
+      "alsoAnnounced": "Meddeles også efter en aktivitet",
+      "strengthSession": "Styrkepas",
+      "strengthSessionDescription": "De muskelgrupper, et styrkepas trænede",
+      "offFootnote": "En slået-fra type falder tilbage til den almindelige aktivitetsnotifikation.",
+      "presetEverything": "Alt",
+      "presetBigNewsOnly": "Kun store nyheder",
+      "presetCustom": "Tilpasset",
+      "slowerThanUsual": "Langsommere end normalt",
+      "slowerThanUsualDescription": "En rute eller et afsnit langsommere end normalt, og hvor meget",
+      "fasterPercent": "Hurtigere med",
+      "fasterPercentDescription": "En tur tæller som hurtigere end normalt, når den er så mange procent hurtigere. Rutens tendens på ruteskærmen bruger samme tal.",
+      "ftpStepWatts": "FTP-trin",
+      "ftpStepWattsDescription": "Den mindste stigning i FTP, der giver en formmilepæl.",
+      "strengthRecordWeeks": "Rekordperiode",
+      "strengthRecordWeeksDescription": "Hvor mange uger tilbage en styrkerekord skal slå.",
+      "weeksReading": "{{count}} u.",
+      "significanceDecrease": "Mindre",
+      "significanceIncrease": "Mere"
     },
     "prompt": {
       "settingsHint": "Du kan aktivere notifikationer når som helst i Indstillinger",
@@ -1727,13 +1786,22 @@
       "routePrDelta": "Rute-PR på {{name}} ({{delta}} hurtigere)",
       "routePrUnnamed": "Rute-PR",
       "routePrUnnamedDelta": "Rute-PR ({{delta}} hurtigere)",
-      "sectionPr": "PR på {{name}}",
-      "sectionPrDelta": "PR på {{name}} ({{delta}} hurtigere)",
+      "sectionPr": "Afsnit-PR på {{name}}",
+      "sectionPrDelta": "Afsnit-PR på {{name}} ({{delta}} hurtigere)",
+      "sectionPrEstimated": "Afsnit-PR på {{name}} (ca. {{delta}} hurtigere)",
       "sectionPrCount": "PR på {{count}} afsnit",
-      "sectionPrMany": "PR på {{name}} og {{count}} flere",
-      "sectionPrManyOne": "PR på {{name}} og én mere",
-      "fasterOnRoute": "Hurtigere end normalt på {{name}}",
-      "fasterOnRouteDelta": "Hurtigere end normalt på {{name}} ({{delta}} hurtigere)",
+      "sectionPrMany": "Afsnit-PR på {{name}} og {{count}} flere",
+      "sectionPrManyOne": "Afsnit-PR på {{name}} og én mere",
+      "fasterOnRoute": "Hurtigere end normalt på ruten {{name}}",
+      "fasterOnRouteDelta": "Hurtigere end normalt på ruten {{name}} ({{delta}} hurtigere)",
+      "sectionSummary": "{{faster}} af {{total}} afsnit hurtigere",
+      "sectionSummarySlower": "{{faster}} af {{total}} afsnit hurtigere, {{slower}} langsommere",
+      "slowerOnRoute": "Ruten {{name}}: {{delta}} langsommere end normalt",
+      "slowerOnSection": "Afsnittet {{name}}: {{delta}} langsommere end normalt",
+      "newSection": "Nyt afsnit fundet: {{name}}",
+      "newSectionUnnamed": "Nyt afsnit fundet",
+      "prAttempts": ", bedst af {{count}}",
+      "prAttemptsStored": ", bedst af {{count}} lokale",
       "strengthMuscles": "Trænede muskler: {{muscles}}",
       "strengthVolumeEver": "Mest volumen i én træning",
       "strengthVolumeSince": "Mest volumen siden {{date}}",
@@ -2086,10 +2154,12 @@
     "sortMostVisited": "Mest besøgte",
     "sortNameAZ": "Navn A-Z",
     "sortNearby": "I nærheden",
+    "sortNearbyAged": "{{label}} · {{age}}",
     "sortRecent": "Senest kørt",
     "sortRelevance": "Relevans",
     "standingBest": "Din hurtigste af {{total}}",
     "standingBestBy": "Din hurtigste af {{total}}, {{improvement}} hurtigere end din tidligere bedste",
+    "fasterThanUsual": "{{delta}} hurtigere end sædvanligt",
     "standingRank": "Nr. {{rank}} af {{total}}, {{gap}} fra din bedste",
     "standingRankPercentile": "Nr. {{rank}} af {{total}}, hurtigere end {{percent}} af dem, {{gap}} fra din bedste",
     "largeSectionPerformanceWarning": "Store sektioner kan tage længere tid at behandle.",
@@ -2331,6 +2401,7 @@
     "unflagLiftConfirm": "Detektoren markerede dette som liftterræn. Markeringen kan ikke sættes tilbage.",
     "latestIsRecord": "Din bedste tid her var din seneste",
     "wellnessLinks": "Velvære-sammenhænge",
+    "recentRecords": "Nye PR",
     "wellnessLinkFound": "Velvære-sammenhæng fundet",
     "trendingFaster": "Tendens til hurtigere tider",
     "trendingSlower": "Tendens til langsommere tider",
@@ -2511,7 +2582,7 @@
     "terrain3DOff": "Fra",
     "terrain3DSmart": "Intelligent",
     "terrain3DAlways": "Altid",
-    "terrain3DSmartHint": "Smart viser feed-kort og aktivitetskort i 3D, når en rutes laveste og højeste punkt ligger {{height}} eller mere fra hinanden.",
+    "terrain3DSmartHint": "Smart viser feed-kort og aktivitetskort i 3D, når en rutes højeste og laveste punkt ligger {{height}} eller mere fra hinanden, og højden udgør mindst én del ud af {{parts}} af rutens udstrækning.",
     "smartSatellite": "Smart satellit",
     "smartFallback": "Hvor billederne er dårlige",
     "smartFallbackTheme": "Tema",
@@ -2867,8 +2938,8 @@
     "yesterday": "I går"
   },
   "todayBanner": {
-    "prCountThisWeek_one": "{{count}} sektion-PR denne uge",
-    "prCountThisWeek_other": "{{count}} sektion-PR denne uge"
+    "prCountInDays_one": "{{count}} sektion-PR de seneste {{days}} dage",
+    "prCountInDays_other": "{{count}} sektion-PR de seneste {{days}} dage"
   },
   "trainingScreen": {
     "routes": "Ruter",
@@ -2965,7 +3036,16 @@
     "historyArrivingHint": "Garmins wellness-historik hentes i baggrunden og fylder diagrammet, efterhånden som den ankommer.",
     "weight": "Vægt",
     "sleepDuration": "{{hours}} t {{minutes}} min",
-    "hrvOvernightShort": "HRV om natten"
+    "hrvOvernightShort": "HRV om natten",
+    "steps": "Skridt",
+    "vo2max": "VO2max",
+    "bodyFat": "Kropsfedt",
+    "bodyBattery": "Body Battery",
+    "garminStress": "Garmin-stress",
+    "respiration": "Respiration",
+    "pulseOx": "Pulsoximetri",
+    "breathsPerMinute": "åndedrag/min",
+    "figureFrom": "{{figure}} fra {{source}}"
   },
   "wellnessScreen": {
     "trends": "Velværetendenser"
@@ -3944,7 +4024,9 @@
     "notificationsOff": "Notifikationer er slået fra for Veloq. Slå dem til i Indstillinger.",
     "cameraOff": "Kameraadgang er slået fra for Veloq. Slå den til i Indstillinger for at scanne koden.",
     "locationOffTitle": "Placering er slået fra",
-    "locationOff": "Placering er slået fra for Veloq. Slå den til i Indstillinger for at vise, hvor du er."
+    "locationOff": "Placering er slået fra for Veloq. Slå den til i Indstillinger for at vise, hvor du er.",
+    "noPositionTitle": "Ingen position fundet",
+    "noPosition": "Veloq kunne ikke hente din position, så I nærheden kan ikke sortere efter den. Prøv igen om et øjeblik."
   },
   "a11y": {
     "personalRecord": "Personlig rekord",
@@ -3973,9 +4055,6 @@
       "noActivity": "{{name}}, {{start}} til {{end}}: ingen aktivitet.",
       "daysActive_one": "{{name}}, {{start}} til {{end}}: aktiv {{active}} af {{count}} dag.",
       "daysActive_other": "{{name}}, {{start}} til {{end}}: aktiv {{active}} af {{count}} dage.",
-      "longestBreak": "Længste pause {{gap}}.",
-      "dayCount_one": "{{count}} dag",
-      "dayCount_other": "{{count}} dage",
       "peakDay": "Højest {{value}} den {{day}}."
     },
     "column": {
@@ -4045,6 +4124,10 @@
     "garminUpdate": {
       "title": "Opdater aktiviteter fra Garmin",
       "blurb": "Erstatter intervals.icu's kopi af en aktivitet med Garmins egen fil, når den indeholder mere. Kræver en Garmin-nøgle. Ikke færdig."
+    },
+    "garminBackgroundCheck": {
+      "title": "Tjek Garmin i baggrunden",
+      "blurb": "Tjekker Garmin for nye aktiviteter hver anden til tredje time, mens Veloq er lukket, og giver besked om hver enkelt. Telefonen bestemmer, hvornår det kører. Kræver en Garmin-nøgle, og at notifikationer er slået til. Bliver målt."
     },
     "climbingBests": {
       "title": "Bedste stigninger",
@@ -4468,6 +4551,7 @@
       "clearAll": "Ryd alle",
       "figures": {
         "climb": "Stigning",
+        "climbPerKm": "Stigning per km",
         "load": "Træningsbelastning",
         "intensity": "Intensitet",
         "averageHeartRate": "Gennemsnitlig puls",
@@ -6189,7 +6273,6 @@
         "failed": "Mislykkedes"
       },
       "detectionAwaiting": "Venter på registrering",
-      "streamDays": "Dage til streams er færdige",
       "downloadsHeld": "Downloads holdt tilbage indtil",
       "step": {
         "athlete": "Atlet",
@@ -7981,6 +8064,7 @@
     "alwaysShown": "Vises altid",
     "moveUp": "Flyt {{name}} op",
     "moveDown": "Flyt {{name}} ned",
+    "openPage": "Åbn siden for {{name}}",
     "reset": "Nulstil til standard",
     "hiddenEdit_one": "{{count}} blok skjult, rediger",
     "hiddenEdit_other": "{{count}} blokke skjult, rediger",
@@ -8070,7 +8154,8 @@
       "moveDown": "Ned",
       "moveUpNamed": "Flyt {{name}} op",
       "moveDownNamed": "Flyt {{name}} ned",
-      "only": "Hent kun wellness fra denne forbindelse"
+      "only": "Hent kun wellness fra denne forbindelse",
+      "intervalsPullsGarmin": "intervals.icu får også disse fra Garmin. Dens kopi vises først, og din Garmin-nøgle udfylder de dage, den mangler."
     }
   },
   "strengthImport": {
@@ -8116,5 +8201,29 @@
     "otherExercise": "Anden øvelse",
     "leftOut_one": "{{count}} sæt havde oplysninger, som Veloq ikke gemmer.",
     "leftOut_other": "{{count}} sæt havde oplysninger, som Veloq ikke gemmer."
+  },
+  "narrow": {
+    "climb": "Stigning",
+    "climbTotal": "I alt",
+    "climbGrade": "Gennemsnitlig stigning",
+    "climbPerKm": "Pr. km",
+    "within": "Inden for {{km}} km",
+    "needsPosition": "Tillad din placering for at filtrere efter afstand",
+    "faster": "Hurtigere",
+    "slower": "Langsommere",
+    "trendNote": "De seneste 3 gennemkørsler mod de 3 før",
+    "length": "Længde",
+    "usualTime": "Sædvanlig tid",
+    "months": "Måneder",
+    "lastDone": "Sidst kørt",
+    "lastDoneDays_one": "Kørt inden for den seneste {{count}} dag",
+    "lastDoneDays_other": "Kørt inden for de seneste {{count}} dage",
+    "rangeBoth": "{{min}} til {{max}}",
+    "rangeFrom": "{{min}} eller mere",
+    "rangeTo": "Op til {{max}}",
+    "usualTimeRow": "Sædvanlig tid {{time}}",
+    "relevanceNote": "Vejer lige meget: hvor sektionen ligger på dine ture, dens stejleste stigning, de måneder du kører den, dens form, de veje du kommer ind på den, hvor længe siden du kørte den og dine præstationer på den.",
+    "clearAll": "Ryd alle",
+    "removeFilter": "Fjern {{filter}}"
   }
 }

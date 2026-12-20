@@ -1,6 +1,6 @@
 import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { View, StyleSheet, Platform, type ViewInstance } from 'react-native';
+import { View, StyleSheet, Platform, Pressable, type ViewInstance } from 'react-native';
 import { ScreenRefreshControl } from '@/shared/ui/ScreenRefreshControl';
 import Constants from 'expo-constants';
 import { Button, CollapsibleSection, Divider, ScreenScrollView, Stack } from '@/shared/ui';
@@ -41,7 +41,12 @@ import { formatEpochDayUtc } from '@/shared/format/format';
 import { readTaskRuns, clearTaskRuns, type TaskRunEntry } from '@/features/insights';
 import { SyncDebugSection } from '@/features/routes';
 import { readSensorLinkReport } from '@/features/sensors';
-import { type FfiDashboardData, type FfiRequestBudget, type PersistentEngineStats } from 'veloqrs';
+import {
+  type FfiDashboardData,
+  type FfiGarminCheck,
+  type FfiRequestBudget,
+  type PersistentEngineStats,
+} from 'veloqrs';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import {
   attemptEngineRead,
@@ -75,6 +80,19 @@ function getMemoryStats(): { heapMB: string; allocMB: string; gcCount: number } 
 
 function formatRunTime(seconds: number): string {
   return new Date(seconds * 1000).toLocaleTimeString(); // true-instant: a recorded run's clock time
+}
+
+/** One Garmin check as a line: what started it, what it sent, what Garmin answered and what it posted. */
+function garminCheckLine(check: FfiGarminCheck): string {
+  const parts = [`${check.trigger}`, `${check.requests} requests`];
+  if (check.token) parts.push(`token ${check.token}`);
+  if (check.detail) parts.push(check.detail);
+  if (check.holdUntil != null) parts.push(`held until ${formatRunTime(check.holdUntil)}`);
+  parts.push(`${check.ridesListed} listed, ${check.ridesNew} new, ${check.ridesPosted} posted`);
+  if (check.fastestPostSecs != null && check.slowestPostSecs != null) {
+    parts.push(`posted ${check.fastestPostSecs}s to ${check.slowestPostSecs}s after the ride`);
+  }
+  return parts.join(' · ');
 }
 
 function formatDate(ts: number | null | undefined): string {
@@ -315,7 +333,32 @@ function PseudoLocaleDebug({ isDark }: { isDark: boolean }) {
 }
 
 /** The dashboard's own engine read, taken once per refresh by the screen. */
+type PushRun = FfiDashboardData['pushRuns'][number];
+
 type DashboardRead = EngineReadResult<FfiDashboardData | undefined>;
+
+/** The entry a push run posted and the claim it made, as the engine recorded them. */
+function PushRunEntry({ run, color }: { run: PushRun; color: string }) {
+  const { claim } = run;
+  const lines = [
+    run.postedTitle != null ? `posted: ${run.postedTitle} / ${run.postedBody ?? ''}` : null,
+    claim ? `rung: ${claim.rung}` : null,
+    claim ? `path: ${claim.path}, ${claim.placement}` : null,
+    claim?.sportType ? `sport: ${claim.sportType}` : null,
+    claim?.settled != null ? `route settled: ${claim.settled ? 'yes' : 'no'}` : null,
+    claim?.sentence ? `sentence: ${claim.sentence}` : null,
+    claim ? `facts: ${claim.facts}` : null,
+  ].filter((line): line is string => line != null);
+  return (
+    <View testID={`debug-push-run-entry-${run.activityId}`}>
+      {lines.map((line) => (
+        <Txt key={line} style={[styles.taskRunDetail, { color }]}>
+          {line}
+        </Txt>
+      ))}
+    </View>
+  );
+}
 
 function BackgroundNotificationsDebug({
   isDark,
@@ -327,12 +370,14 @@ function BackgroundNotificationsDebug({
   dashboard: DashboardRead;
 }) {
   const [runs, setRuns] = useState<TaskRunEntry[]>([]);
+  const [openRun, setOpenRun] = useState<string | null>(null);
   const mutedColor = isDark ? darkColors.textSecondary : colors.textSecondary;
   const textColor = isDark ? darkColors.textPrimary : colors.textPrimary;
 
   // The native worker's own runs. It has no JavaScript in its process, so it
   // writes them to the engine and nothing of it reaches the ring above.
   const pushRuns = (dashboard.ok ? dashboard.value?.pushRuns : undefined) ?? [];
+  const garminChecks = (dashboard.ok ? dashboard.value?.garminChecks : undefined) ?? [];
 
   useEffect(() => {
     let cancelled = false;
@@ -364,26 +409,69 @@ function BackgroundNotificationsDebug({
           {`Could not read native push runs: ${engineErrorText(dashboard.error)}`}
         </Txt>
       ) : pushRuns.length > 0 ? (
-        pushRuns.map((run) => (
-          <React.Fragment key={`${run.ts}-${run.activityId}-${run.outcome}`}>
+        pushRuns.map((run) => {
+          const key = `${run.ts}-${run.activityId}-${run.outcome}`;
+          const hasEntry = run.postedTitle != null || run.claim != null;
+          const expanded = hasEntry && openRun === key;
+          return (
+            <React.Fragment key={key}>
+              <Pressable
+                testID={`debug-push-run-${run.activityId}`}
+                accessibilityRole={hasEntry ? 'button' : undefined}
+                accessibilityState={hasEntry ? { expanded } : undefined}
+                disabled={!hasEntry}
+                onPress={() => setOpenRun(expanded ? null : key)}
+                style={styles.taskRunRow}
+              >
+                <View style={styles.taskRunHeader}>
+                  <Txt style={[styles.statValue, { color: textColor }]}>{run.outcome}</Txt>
+                  <Txt role="code" tone="secondary">
+                    {formatRunTime(run.ts)}
+                  </Txt>
+                </View>
+                <Txt style={[styles.taskRunDetail, { color: mutedColor }]} numberOfLines={2}>
+                  {[run.activityId, run.detail].filter(Boolean).join(' · ')}
+                </Txt>
+                {expanded ? <PushRunEntry run={run} color={mutedColor} /> : null}
+              </Pressable>
+              <Divider />
+            </React.Fragment>
+          );
+        })
+      ) : (
+        <Txt style={[styles.emptyText, { color: mutedColor }]}>
+          No native push runs recorded yet.
+        </Txt>
+      )}
+
+      <View
+        style={[
+          styles.tableHeader,
+          styles.taskRunGroup,
+          { borderBottomColor: themePalette(isDark).border },
+        ]}
+      >
+        <Txt style={[styles.tableHeaderText, { color: mutedColor }]}>Garmin check</Txt>
+      </View>
+      {garminChecks.length > 0 ? (
+        garminChecks.map((check) => (
+          <React.Fragment key={`${check.ts}-${check.outcome}-${check.trigger}`}>
             <View style={styles.taskRunRow}>
               <View style={styles.taskRunHeader}>
-                <Txt style={[styles.statValue, { color: textColor }]}>{run.outcome}</Txt>
+                <Txt style={[styles.statValue, { color: textColor }]}>{check.outcome}</Txt>
                 <Txt role="code" tone="secondary">
-                  {formatRunTime(run.ts)}
+                  {formatRunTime(check.ts)}
                 </Txt>
               </View>
-              <Txt style={[styles.taskRunDetail, { color: mutedColor }]} numberOfLines={2}>
-                {[run.activityId, run.detail].filter(Boolean).join(' · ')}
+              <Txt style={[styles.taskRunDetail, { color: mutedColor }]} numberOfLines={3}>
+                {garminCheckLine(check)}
               </Txt>
             </View>
             <Divider />
           </React.Fragment>
         ))
       ) : (
-        <Txt style={[styles.emptyText, { color: mutedColor }]}>
-          No native push runs recorded yet.
-        </Txt>
+        <Txt style={[styles.emptyText, { color: mutedColor }]}>No Garmin checks recorded yet.</Txt>
       )}
 
       <View

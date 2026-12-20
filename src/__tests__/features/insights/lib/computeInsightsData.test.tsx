@@ -828,7 +828,10 @@ describe('computeInsightsData', () => {
         const hidden = first.category;
 
         const { insights } = computeInsightsFromData(
-          { ...buildFfiData(), blocks: [{ id: hidden, shown: false, anchor: false }] },
+          {
+            ...buildFfiData(),
+            blocks: [{ id: hidden, shown: false, anchor: false, sportFamilies: [] }],
+          },
           t
         );
 

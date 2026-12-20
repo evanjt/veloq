@@ -16,7 +16,6 @@ import {
   partsTable,
   seriesSummary,
   seriesTable,
-  stripSummary,
   type SummaryDay,
 } from '@/shared/charts';
 import { i18n, initialiseI18n } from '@/i18n';
@@ -194,41 +193,6 @@ const kilnDays = (counts: number[], hours: (number | null)[] = []): SummaryDay[]
     cells: [String(count)],
   }));
 const hoursOf = (v: number) => `${v} h`;
-
-describe('stripSummary', () => {
-  vaultIt('says there is no data for an empty strip', () => {
-    expect(stripSummary('Firings', [], t)).toBe('Firings: no data.');
-  });
-
-  vaultIt('reads a single day as active or not', () => {
-    expect(stripSummary('Firings', kilnDays([2]), t)).toBe('Firings, 1 May: active.');
-    expect(stripSummary('Firings', kilnDays([0]), t)).toBe('Firings, 1 May: no activity.');
-  });
-
-  it('counts the active days and names the longest break between two of them', () => {
-    expect(stripSummary('Firings', kilnDays([1, 0, 0, 0, 2, 0, 1, 0, 0]), t)).toBe(
-      'Firings, 1 May to 9 May: active on 3 of 9 days. Longest break 3 days.'
-    );
-  });
-
-  it('does not count the quiet days after the last active one as a break', () => {
-    expect(stripSummary('Firings', kilnDays([1, 0, 1, 0, 0, 0, 0]), t)).toBe(
-      'Firings, 1 May to 7 May: active on 2 of 7 days. Longest break 1 day.'
-    );
-  });
-
-  vaultIt('names no break when every day is active', () => {
-    expect(stripSummary('Firings', kilnDays([1, 1, 3]), t)).toBe(
-      'Firings, 1 May to 3 May: active on 3 of 3 days.'
-    );
-  });
-
-  vaultIt('says so when no day in the span is active', () => {
-    expect(stripSummary('Firings', kilnDays([0, 0, 0]), t)).toBe(
-      'Firings, 1 May to 3 May: no activity.'
-    );
-  });
-});
 
 describe('heatmapSummary', () => {
   vaultIt('says there is no data for an empty calendar', () => {

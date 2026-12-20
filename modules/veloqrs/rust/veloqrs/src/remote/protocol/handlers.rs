@@ -318,13 +318,8 @@ pub(super) fn map_screen(conn: &Connection, ask: Value) -> Result<Value, String>
     let ask: FfiLinkMapAsk = params(ask)?;
     let screen = crate::persistence::screens::pooled::map_screen_data(
         conn,
-        crate::ffi_types::int_from_wire(ask.start_date),
-        crate::ffi_types::int_from_wire(ask.end_date),
-        ask.sport_types,
-        ask.distance_band,
-        ask.is_metric,
+        &ask.filter(),
         crate::persistence::screens::pooled::MapLayers::default(),
-        ask.name_needle,
     );
     let route_generation = crate::persistence::route_lines::pooled::counted_generation(conn)
         .ok()
@@ -351,19 +346,8 @@ pub(super) fn geo_route_lines(conn: &Connection, ask: Value) -> Result<Value, St
 /// through, so the marks and the lines cannot disagree.
 pub(super) fn geo_tracks(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkGeoTracksAsk = params(ask)?;
-    let filter = crate::persistence::screens::pooled::MapFilter::new(
-        ask.sport_types,
-        ask.distance_band,
-        ask.is_metric,
-        &ask.name_needle,
-    );
-    let kept = crate::persistence::screens::pooled::map_kept_activities(
-        conn,
-        crate::ffi_types::int_from_wire(ask.start_date),
-        crate::ffi_types::int_from_wire(ask.end_date),
-        &filter,
-    )
-    .map_err(|error| error.to_string())?;
+    let kept = crate::persistence::screens::pooled::map_kept_activities(conn, &ask.filter())
+        .map_err(|error| error.to_string())?;
     let layer = crate::basemap::tracks_collection(conn, &kept, ask.limit as usize);
     to_result(&FfiLinkGeoTracks {
         text: layer.text,
@@ -1464,9 +1448,22 @@ pub(super) fn fitness_loads(conn: &Connection, ask: Value) -> Result<Value, Stri
     to_result(&FfiLinkDayLoads::of(days))
 }
 
+/// The window a totals ask names: an inclusive span of seconds, or with no
+/// start, all time up to its end.
+fn totals_window(start: Option<f64>, end: f64) -> Result<(Option<i64>, i64), String> {
+    match start {
+        Some(start) => {
+            let (start, end) = seconds_window(start, end)?;
+            Ok((Some(start), end))
+        }
+        None if end.is_finite() => Ok((None, crate::ffi_types::int_from_wire(end))),
+        None => Err(bad("a window edge is not a number")),
+    }
+}
+
 pub(super) fn fitness_totals(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkTotalsAsk = params(ask)?;
-    let (start, end) = seconds_window(ask.start_ts, ask.end_ts)?;
+    let (start, end) = totals_window(ask.start_ts, ask.end_ts)?;
     let today =
         chrono::NaiveDate::parse_from_str(&crate::persistence::wellness::today_iso(), "%Y-%m-%d")
             .map_err(|error| error.to_string())?;
@@ -1971,12 +1968,6 @@ pub(super) fn settings_threshold_history(conn: &Connection, ask: Value) -> Resul
         crate::persistence::threshold_history::Window::new(oldest, newest),
         today,
     ))
-}
-
-pub(super) fn status_background_jobs(conn: &Connection, _ask: Value) -> Result<Value, String> {
-    let data = crate::persistence::screens::background_jobs_data(conn)
-        .map_err(|error| error.to_string())?;
-    to_result(&data)
 }
 
 pub(super) fn status_jobs_list(conn: &Connection, _ask: Value) -> Result<Value, String> {

@@ -822,15 +822,19 @@ describe('sectionPrInsightLines', () => {
 
   describe('the Today banner record count', () => {
     it('prints the engine count, past the five rows the workout list holds', async () => {
-      const { getByText } = await render(<TodayRows form={null} recentPrCounts={{ Run: 7 }} />);
+      const { getByText } = await render(
+        <TodayRows form={null} recentPrCounts={{ Run: 7 }} recentRecordDays={7} />
+      );
 
-      expect(getByText('7 section PRs this week')).toBeTruthy();
+      expect(getByText('7 section PRs in the last 7 days')).toBeTruthy();
     });
 
     it('prints one record in the singular', async () => {
-      const { getByText } = await render(<TodayRows form={null} recentPrCounts={{ Run: 1 }} />);
+      const { getByText } = await render(
+        <TodayRows form={null} recentPrCounts={{ Run: 1 }} recentRecordDays={7} />
+      );
 
-      expect(getByText('1 section PR this week')).toBeTruthy();
+      expect(getByText('1 section PR in the last 7 days')).toBeTruthy();
     });
   });
 });

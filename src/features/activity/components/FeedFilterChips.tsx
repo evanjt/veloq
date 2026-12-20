@@ -2,6 +2,7 @@ import React from 'react';
 import { useTranslation } from 'react-i18next';
 import type { FfiLibraryLabel } from 'veloqrs';
 import { SportChipRow } from '@/shared/ui/SportChipRow';
+import { SportIconRow } from '@/shared/ui/SportIconRow';
 import { ToggleButton } from '@/shared/ui';
 import { FEED_GROUPS, FEED_GROUP_LABELS, type FeedGroup } from '../lib/feedActivityGroups';
 import { FEED_RANGE_LABELS, FEED_RANGE_PRESETS, type FeedRangePreset } from '../lib/feedRange';
@@ -23,14 +24,14 @@ interface FeedFilterChipsProps {
 
 export function FeedFilterChips({ selected, onSelect }: FeedFilterChipsProps) {
   return (
-    <SportChipRow
-      chips={FEED_GROUPS.map((group) => ({
-        key: group,
+    <SportIconRow
+      cells={FEED_GROUPS.map((group) => ({
+        family: group,
         label: FEED_GROUP_LABELS[group],
         testID: FEED_TEST_IDS[group].testID,
       }))}
       selected={selected}
-      onToggle={(key) => onSelect(key as FeedGroup)}
+      onToggle={(family) => onSelect(family as FeedGroup)}
     />
   );
 }

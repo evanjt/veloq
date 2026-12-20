@@ -43,15 +43,7 @@ tags:
 
 - takeScreenshot: "screenshots/home-search-filtered"
 
-# The sport filter chips stay on screen while a query is typed. Opening the
-# panel explicitly keeps them from depending on the focus event.
-- runFlow:
-    when:
-      notVisible:
-        id: "home-filter-ride"
-    commands:
-      - tapOn:
-          id: "home-filter-button"
+# The search field opens the filter panel on focus, with the sport row in it.
 - extendedWaitUntil:
     visible:
       id: "home-filter-ride"

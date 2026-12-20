@@ -122,7 +122,30 @@ impl Facts {
         self.probe.get(at).filter(|v| !v.is_null())
     }
 
+    /// The stored climb as the body holds it, a 0 included. A total sums
+    /// this, as the card's own figure does.
+    pub(crate) fn stored_climb(&self) -> Option<f64> {
+        self.key("total_elevation_gain").and_then(Value::as_f64)
+    }
+
+    /// What the activity climbed: the stored total, and none where it is 0
+    /// with no altitude stream, since a 0 is a measurement only when
+    /// altitude was recorded. [`climb_sql`] is the same rule over the body.
+    pub(crate) fn climb(&self) -> Option<f64> {
+        let total = self.stored_climb()?;
+        let has_altitude = self
+            .key("stream_types")
+            .and_then(Value::as_array)
+            .is_some_and(|types| types.iter().any(|t| t.as_str() == Some("altitude")));
+        (total != 0.0 || has_altitude).then_some(total)
+    }
+
     pub(crate) fn figure(&self, figure: FfiFeedFigure) -> Option<f64> {
+        match figure {
+            FfiFeedFigure::Climb => return self.climb(),
+            FfiFeedFigure::ClimbPerKm => return climb_per_km(self.climb(), self.distance),
+            _ => {}
+        }
         figure
             .body_keys()
             .iter()
@@ -151,6 +174,30 @@ impl Facts {
             FfiFeedFlag::NeedsAttention => self.sync_failed || self.key("_note").is_some(),
         }
     }
+}
+
+/// Climb over distance in kilometres. None without either, and under 1 km,
+/// where the rate would be extrapolated.
+pub(crate) fn climb_per_km(climb: Option<f64>, distance: Option<f64>) -> Option<f64> {
+    let kilometres = distance? / 1000.0;
+    (kilometres >= 1.0)
+        .then(|| climb.map(|climb| climb / kilometres))
+        .flatten()
+}
+
+/// The SQL form of [`Facts::climb`] over the body column `raw`: the stored
+/// total as a number, NULL where it is 0 with no altitude stream or is
+/// missing.
+pub(crate) fn climb_sql(raw: &str) -> String {
+    let total = format!("CAST(json_extract({raw}, '$.total_elevation_gain') AS REAL)");
+    format!(
+        "(CASE WHEN NOT json_valid({raw}) THEN NULL
+              WHEN {total} IS NULL THEN NULL
+              WHEN {total} = 0 AND NOT EXISTS (
+                  SELECT 1 FROM json_each({raw}, '$.stream_types') WHERE value = 'altitude')
+                  THEN NULL
+              ELSE {total} END)"
+    )
 }
 
 /// Separates the labels of one activity in the column that carries them. It

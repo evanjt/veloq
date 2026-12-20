@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * The widget's data refresh with the app closed: the same native run a tap on the refresh control
- * queues, on a six-hour timer. Without it a widget whose app has not run keeps the numbers of the
+ * queues, on a six-hour timer, after the background Garmin check where the athlete wants one. Without it a widget whose app has not run keeps the numbers of the
  * last foreground sync however old they are.
  *
  * It runs only with a network and a battery that is not low, so a tick with neither is deferred
@@ -27,8 +27,12 @@ class WidgetDataRefreshWorker(context: Context, params: WorkerParameters) : Work
   override fun doWork(): Result {
     val app = applicationContext
     if (!reconcile(app)) return Result.success()
+    val stored = GarminCheckWorker.checkFromWidget(app)
     if (NativeWidgetSnapshot.begin(app, NativeWidgetSnapshot.credential(app))) {
       NativeWidgetSnapshot.run(app)
+    } else if (stored) {
+      // No intervals.icu pull to run, but the check stored a ride the widget should show.
+      NativeWidgetSnapshot.current(app)
     }
     return Result.success()
   }

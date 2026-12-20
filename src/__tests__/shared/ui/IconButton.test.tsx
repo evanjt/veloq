@@ -15,6 +15,7 @@ import { fireEvent, render } from '@testing-library/react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 
 import { IconButton, iconButtonSkin } from '@/shared/ui/IconButton';
+import * as PressTargetModule from '@/shared/ui/PressTarget';
 import { colors, darkColors, layout } from '@/theme';
 import { contrastRatio } from '@/__tests__/__shared__/contrast';
 
@@ -228,5 +229,30 @@ describe('IconButton round form', () => {
       </IconButton>
     );
     expect(ink).toBe(colors.textOnFill);
+  });
+
+  vaultIt('hands a ripple choice to its press target, drawing one by default', async () => {
+    const seen: unknown[] = [];
+    const spy = jest.spyOn(PressTargetModule, 'PressTarget').mockImplementation(((props: {
+      ripple?: string;
+    }) => {
+      seen.push(props.ripple);
+      return null;
+    }) as never);
+    try {
+      await render(
+        <IconButton accessibilityLabel="Jobs" ripple="none">
+          <Text>x</Text>
+        </IconButton>
+      );
+      await render(
+        <IconButton accessibilityLabel="Other">
+          <Text>x</Text>
+        </IconButton>
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    expect(seen).toEqual(['none', 'under']);
   });
 });

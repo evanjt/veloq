@@ -121,6 +121,8 @@ describe('useFeedSearch', () => {
     const size = {
       distance: { low: 20_000, high: 60_000 },
       duration: null,
+      climb: null,
+      climbPerKm: null,
       labels: new Set<string>(),
       importRun: null,
     };
@@ -143,6 +145,8 @@ describe('useFeedSearch', () => {
     const size = {
       distance: null,
       duration: null,
+      climb: null,
+      climbPerKm: null,
       labels: new Set(['gravel']),
       importRun: null,
     };
@@ -160,6 +164,8 @@ describe('useFeedSearch', () => {
     const size = {
       distance: null,
       duration: { low: 3_600, high: 10_800 },
+      climb: null,
+      climbPerKm: null,
       labels: new Set<string>(),
       importRun: null,
     };

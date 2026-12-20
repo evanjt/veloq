@@ -34,6 +34,21 @@ describe('the pulled ride notification poster', () => {
     expect(present).toHaveBeenCalledTimes(1);
   });
 
+  it('replaces the entry when the engine rewrote it after the first post', async () => {
+    const { post, present, readEntry } = setup();
+
+    expect(await post(owed)).toBe(true);
+    readEntry.mockReturnValue({ title: 'Ride', body: 'New section found: Quarry Lane' });
+    expect(await post(owed)).toBe(true);
+    expect(present).toHaveBeenLastCalledWith(
+      'src-garmin-7001',
+      'Ride',
+      'New section found: Quarry Lane'
+    );
+    expect(await post(owed)).toBe(false);
+    expect(present).toHaveBeenCalledTimes(2);
+  });
+
   it('posts nothing for a body that is not an owed ride', async () => {
     const { post, present, readEntry } = setup();
 

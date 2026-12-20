@@ -32,8 +32,8 @@ const log = debug.create('NotificationTemplates');
  * (`scripts/lib/sourceRules/unused-i18n-keys.mjs`, run by the
  * `lint:source-rules` guard) and a renamed one fails the parity test beside it.
  * They interpolate `{{name}}`, `{{delta}}`, `{{count}}`, `{{current}}`,
- * `{{change}}`, `{{value}}`, `{{muscles}}`, `{{muscle}}` and `{{date}}` and
- * nothing else, and no locale carries a plural variant of any of them.
+ * `{{change}}`, `{{value}}`, `{{muscles}}`, `{{muscle}}`, `{{date}}`,
+ * `{{faster}}`, `{{slower}}` and `{{total}}` and nothing else, and no locale carries a plural variant of any of them.
  */
 export const NOTIFICATION_TEMPLATE_KEYS = [
   'notifications.activityBody.aSection',
@@ -43,11 +43,20 @@ export const NOTIFICATION_TEMPLATE_KEYS = [
   'notifications.activityBody.routePrUnnamedDelta',
   'notifications.activityBody.sectionPr',
   'notifications.activityBody.sectionPrDelta',
+  'notifications.activityBody.sectionPrEstimated',
   'notifications.activityBody.sectionPrCount',
   'notifications.activityBody.sectionPrMany',
   'notifications.activityBody.sectionPrManyOne',
   'notifications.activityBody.fasterOnRoute',
   'notifications.activityBody.fasterOnRouteDelta',
+  'notifications.activityBody.prAttempts',
+  'notifications.activityBody.prAttemptsStored',
+  'notifications.activityBody.sectionSummary',
+  'notifications.activityBody.sectionSummarySlower',
+  'notifications.activityBody.slowerOnRoute',
+  'notifications.activityBody.slowerOnSection',
+  'notifications.activityBody.newSection',
+  'notifications.activityBody.newSectionUnnamed',
   'notifications.activityBody.strengthMuscles',
   'notifications.activityBody.strengthVolumeEver',
   'notifications.activityBody.strengthVolumeSince',
@@ -59,6 +68,7 @@ export const NOTIFICATION_TEMPLATE_KEYS = [
   'notifications.activityRecorded.title',
   'insights.ftpIncrease',
   'insights.paceImproved',
+  'insights.swimPaceImproved',
   'units.secondsValue',
   'strength.muscles.abs',
   'strength.muscles.adductors',
@@ -104,6 +114,18 @@ function datePairs(): { key: string; value: string }[] {
 }
 
 /**
+ * The words a generated route or section name is built from, stored beside the
+ * templates so a handler in a fresh process names them as the screens do. The
+ * keys match `ROUTE_WORD_KEY` and `SECTION_WORD_KEY` in the engine.
+ */
+function nameWordPairs(): { key: string; value: string }[] {
+  return [
+    { key: 'names.routeWord', value: i18n.t('routes.routeWord') },
+    { key: 'names.sectionWord', value: i18n.t('routes.sectionWord') },
+  ];
+}
+
+/**
  * Resolve them against the current bundle and store them.
  *
  * Call it only once the bundle is in i18next's store. Before that every key
@@ -138,7 +160,7 @@ export function pushNotificationTemplates(): void {
   }
 
   try {
-    settings.setNotificationTemplates(locale, [...templates, ...datePairs()]);
+    settings.setNotificationTemplates(locale, [...templates, ...datePairs(), ...nameWordPairs()]);
   } catch (e) {
     log.warn('could not store notification templates', e);
   }

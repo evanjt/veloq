@@ -31,8 +31,15 @@ import { useTranslation } from 'react-i18next';
 import { MapPane, type MapHandle } from './MapPane';
 import { moved, snapIndex, type Handle } from '../sectionBounds';
 import type { PickedFeature } from './hit';
-import type { QueryClient } from '../query';
+import { ReadError, type QueryClient } from '../query';
+import { ReadNotice } from '../shell/StatePanes';
 import { MapLayersPanel, TrackKeyCard, useMapStyle } from './MapControls';
+
+function asReadError(error: unknown): ReadError {
+  return error instanceof ReadError
+    ? error
+    : new ReadError('failed', 'geo.track', error instanceof Error ? error.message : undefined);
+}
 
 export function ActivityMap(props: {
   id: string;
@@ -65,22 +72,28 @@ export function ActivityMap(props: {
   const { t } = useTranslation();
   const { id, queries, revision } = props;
   const { base, setBase, terrain, setTerrain } = useMapStyle();
-  // What was read, with the ride and revision it was read for: another ride's
-  // line is never drawn while this one's is on its way.
-  const [loaded, setLoaded] = useState<{ key: string; samples?: Sample[]; overlay?: Overlay }>({
-    key: '',
-  });
+  // What was read, with the ride it was read for: another ride's line is never drawn while this
+  // one's is on its way, and a new revision of the same ride keeps the line it has until the new
+  // one arrives, so the camera is never sent a track with nothing in it.
+  const [loaded, setLoaded] = useState<{
+    id: string;
+    samples?: Sample[];
+    overlay?: Overlay;
+  }>({ id: '' });
+  // A refused track read, with the ride it was for; a retry asks again.
+  const [refused, setRefused] = useState<{ id: string; error: ReadError } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const key = `${id}|${revision}`;
   // Stream order, a lost fix a null: the chart's index is this array's index.
   const samples = useMemo<Sample[]>(
-    () => (loaded.key === key ? (loaded.samples ?? []) : []),
-    [loaded, key]
+    () => (loaded.id === id ? (loaded.samples ?? []) : []),
+    [loaded, id]
   );
   const positions = useMemo(
     () => samples.filter((sample): sample is LngLat => sample !== null),
     [samples]
   );
-  const overlay = loaded.key === key ? (loaded.overlay ?? NO_OVERLAY) : NO_OVERLAY;
+  const overlay = loaded.id === id ? (loaded.overlay ?? NO_OVERLAY) : NO_OVERLAY;
   const [others, setOthers] = useState<Record<string, LngLat[]>>({});
   const compared = props.compare.filter((entry) => entry.id !== id);
   const comparedKey = compared.map((entry) => entry.id).join('\n');
@@ -88,10 +101,15 @@ export function ActivityMap(props: {
   useEffect(() => {
     let current = true;
     const keep = (part: { samples?: Sample[]; overlay?: Overlay }) =>
-      current && setLoaded((held) => ({ ...(held.key === key ? held : { key }), key, ...part }));
+      current && setLoaded((held) => ({ ...(held.id === id ? held : { id }), id, ...part }));
     geoText(queries, 'geo.track', id).then(
-      (text) => keep({ samples: trackSamples(text) }),
-      () => undefined
+      (text) => {
+        if (current) setRefused(null);
+        keep({ samples: trackSamples(text) });
+      },
+      (error: unknown) => {
+        if (current) setRefused({ id, error: asReadError(error) });
+      }
     );
     geoText(queries, 'geo.activityOverlay', id).then(
       (text) => keep({ overlay: splitOverlay(text) }),
@@ -100,7 +118,7 @@ export function ActivityMap(props: {
     return () => {
       current = false;
     };
-  }, [queries, id, key]);
+  }, [queries, id, key, attempt]);
 
   useEffect(() => {
     let current = true;
@@ -249,6 +267,15 @@ export function ActivityMap(props: {
         }
       }}
     >
+      {refused && refused.id === id && positions.length === 0 ? (
+        <div className="map-float" data-map-read-error>
+          <ReadNotice
+            error={refused.error}
+            subject={t('connectPage.read.subject.map')}
+            onRetry={() => setAttempt((n) => n + 1)}
+          />
+        </div>
+      ) : null}
       <MapLayersPanel
         base={base}
         onBase={setBase}

@@ -1079,6 +1079,103 @@ describe('generateInsights', () => {
     });
   });
 
+  describe('hidden categories', () => {
+    const efficiencyFor = (sectionId: string): EfficiencyTrend =>
+      ({
+        sectionId,
+        sectionName: sectionId,
+        sportType: 'Ride',
+        points: [0.64, 0.62, 0.59, 0.58].map((hrAtReferencePace) => ({
+          date: 1,
+          paceSecsPerKm: 240,
+          avgHr: 150,
+          hrAtReferencePace,
+        })),
+        hrChangeIntervalBpm: 2,
+        effortsNeeded: 0,
+        direction: EfficiencyDirection.Improving,
+        hrChangeBpm: -6.2,
+        effortCount: 12,
+      }) as EfficiencyTrend;
+
+    // Three section PRs, an HRV verdict, a stale-PR group, two efficiency trends,
+    // two section trends and a week-over-week comparison: more eligible cards than
+    // the surface cap holds, across categories.
+    const crowded = (): InsightInputData =>
+      withComparisons({
+        ...EMPTY_INPUT,
+        currentPeriod: { count: 5, totalDuration: 36000, totalDistance: 100000, totalTss: 300 },
+        previousPeriod: { count: 4, totalDuration: 18000, totalDistance: 60000, totalTss: 150 },
+        chronicPeriod: { count: 20, totalDuration: 90000, totalDistance: 250000, totalTss: 700 },
+        sectionChanges: [
+          { sectionId: 'k', sectionName: 'k', kind: 'recut', at: Date.now() - 2 * 86_400_000 },
+          { sectionId: 'l', sectionName: 'l', kind: 'split', at: Date.now() - 3 * 86_400_000 },
+        ],
+        sectionTrends: [
+          trend('Ride', { sectionId: 'i', sectionName: 'i' }),
+          trend('Ride', { sectionId: 'j', sectionName: 'j' }),
+        ],
+        recentPRs: ['a', 'b', 'c'].map((sectionId) => ({
+          sectionId,
+          sectionName: sectionId,
+          bestTime: 300,
+          daysAgo: 1,
+          traversalCount: 12,
+        })),
+        hrvTrend: {
+          label: 'trendingUp',
+          reason: 'halves',
+          avg: 55,
+          latest: 60,
+          dataPoints: 5,
+          sparkline: datedSeries([50, 52, 55, 58, 60]),
+        },
+        stalePrOpportunities: [stale('Ride', 'd'), stale('Ride', 'e'), stale('Ride', 'f')],
+        efficiencyTrends: [efficiencyFor('g'), efficiencyFor('h')],
+      });
+
+    it('the surface cap binds on the crowded input', () => {
+      const result = generateInsights(crowded(), t);
+      expect(result).toHaveLength(8);
+      expect(ids(result, 'section_pr')).toHaveLength(3);
+    });
+
+    it('a hidden category frees its slots for the cards that are shown', () => {
+      const result = generateInsights(
+        { ...crowded(), hiddenCategories: new Set(['section_pr']) },
+        t
+      );
+      expect(result).toHaveLength(8);
+      expect(ids(result, 'section_pr')).toEqual([]);
+    });
+
+    it('records each hidden candidate as gated with the hidden-category reason', () => {
+      generateInsights({ ...crowded(), hiddenCategories: new Set(['section_pr']) }, t);
+      const rejected = getLastInsightOutcome()!.rejected;
+      const hidden = rejected.filter((r) => r.reason === 'hidden_category');
+      expect(hidden.map((r) => r.insight.category)).toEqual([
+        'section_pr',
+        'section_pr',
+        'section_pr',
+      ]);
+      expect(getLastInsightOutcome()!.capDropped).toEqual([]);
+    });
+
+    it('returns nothing when every category that has a card is hidden', () => {
+      const categories = new Set([
+        'section_pr',
+        'section_trend',
+        'stale_pr',
+        'efficiency_trend',
+        'period_comparison',
+        'hrv_trend',
+        'section_changed',
+      ]);
+      const result = generateInsights({ ...crowded(), hiddenCategories: categories }, t);
+      expect(result).toEqual([]);
+    });
+  });
+
   // ============================================================
   // ADDITIONAL EDGE CASE BUG HUNTING
   // ============================================================
