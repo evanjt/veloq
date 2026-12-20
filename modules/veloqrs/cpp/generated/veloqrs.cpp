@@ -377,7 +377,7 @@ void uniffi_veloqrs_fn_method_activitymanager_replace_calendar_events(
     RustBuffer rows, RustCallStatus *uniffi_out_err);
 /*handle*/ uint64_t
 uniffi_veloqrs_fn_method_activitymanager_resolve_terrain_pose(
-    /*handle*/ uint64_t ptr, RustBuffer activity_id);
+    /*handle*/ uint64_t ptr, RustBuffer activity_id, RustBuffer window_class);
 /*handle*/ uint64_t uniffi_veloqrs_fn_method_activitymanager_save_provisional(
     /*handle*/ uint64_t ptr, RustBuffer activity_id, RustBuffer fit_path,
     RustBuffer body);
@@ -7489,7 +7489,7 @@ NativeVeloqrs::NativeVeloqrs(
           rt,
           jsi::PropNameID::forAscii(rt, "ubrn_uniffi_veloqrs_fn_method_"
                                         "activitymanager_resolve_terrain_pose"),
-          2,
+          3,
           [this](jsi::Runtime &rt, const jsi::Value &thisVal,
                  const jsi::Value *args, size_t count) -> jsi::Value {
             return this
@@ -20361,7 +20361,8 @@ jsi::Value NativeVeloqrs::
   auto value = uniffi_veloqrs_fn_method_activitymanager_resolve_terrain_pose(
       uniffi_jsi::Bridging</*handle*/ uint64_t>::fromJs(rt, callInvoker,
                                                         args[0]),
-      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]));
+      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[1]),
+      uniffi::veloqrs::Bridging<RustBuffer>::fromJs(rt, callInvoker, args[2]));
 
   return uniffi_jsi::Bridging</*handle*/ uint64_t>::toJs(rt, callInvoker,
                                                          value);

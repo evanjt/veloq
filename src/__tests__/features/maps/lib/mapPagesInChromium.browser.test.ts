@@ -675,21 +675,25 @@ describe('the map pages in a headless Chromium', () => {
     const FRAME = { top: 60, right: 40, bottom: 40, left: 40 };
     const RAISED = { top: 60, right: 40, bottom: 160, left: 40 };
     const BOUNDS = { sw: [7.65, 45.97] as [number, number], ne: [7.68, 45.98] as [number, number] };
-    const verdict = atTerrainPose(
-      resolveTerrain3D({
-        mode: 'always',
-        coordinates: ROUTE,
-        altitude: [400, 700, 1000, 1300],
-        gain: NaN,
-        distance: NaN,
-        override: null,
-      }),
-      POSE
-    );
-    const camera = verdict.camera as TerrainCamera;
+    const verdictAt = (pose: { bearing: number; pitch: number }) =>
+      atTerrainPose(
+        resolveTerrain3D({
+          mode: 'always',
+          coordinates: ROUTE,
+          altitude: [400, 700, 1000, 1300],
+          gain: NaN,
+          distance: NaN,
+          override: null,
+        }),
+        pose
+      );
+    /** The angle stored for the panel class, which a tall window with the side panel draws at. */
+    const PANEL_POSE = { bearing: 40, pitch: 50 };
     const ANGLE = `({ bearing: window.map.getBearing(), pitch: window.map.getPitch() })`;
 
-    async function drawCard(): Promise<Record<string, unknown>> {
+    async function drawCard(pose = POSE): Promise<Record<string, unknown>> {
+      const verdict = verdictAt(pose);
+      const camera = verdict.camera as TerrainCamera;
       const worker = await browser.open({
         html: buildSnapshotWorkerHtml(0),
         url: mapPageBaseUrl(),
@@ -718,15 +722,15 @@ describe('the map pages in a headless Chromium', () => {
       }
     }
 
-    async function openActivityPage(): Promise<MapPage> {
+    async function openActivityPage(
+      pose = POSE,
+      window = { width: 400, height: 800 }
+    ): Promise<MapPage> {
+      const verdict = verdictAt(pose);
+      const camera = verdict.camera as TerrainCamera;
       const html = buildMapSurfaceHtml({
         style: 'light',
-        camera: terrainOpeningCamera(
-          camera,
-          FRAME,
-          { bounds: BOUNDS, width: 400, height: 800 },
-          verdict.pinned
-        ),
+        camera: terrainOpeningCamera(camera, FRAME, { bounds: BOUNDS, ...window }, verdict.pinned),
         interaction: { scroll: true, zoom: true, rotate: true, pitch: true },
         devicePixelRatio: 1,
         reduceMotion: false,
@@ -770,6 +774,27 @@ describe('the map pages in a headless Chromium', () => {
           expect(opened.bearing).toBeCloseTo(drawn.bearing as number, 3);
           expect(opened.pitch).toBeCloseTo(drawn.pitch as number, 3);
           expect(await page.evaluate<number>('window.__picks.length')).toBe(0);
+          expect(page.errors()).toEqual([]);
+        } finally {
+          await page.close();
+        }
+      },
+      PAGE_TIMEOUT_MS
+    );
+
+    it(
+      'draws the card and opens the page at the panel angle in a tall window with the side panel',
+      async () => {
+        const drawn = await drawCard(PANEL_POSE);
+        expect(drawn.type).toBe('snapshot');
+        expect(drawn.bearing as number).toBeCloseTo(PANEL_POSE.bearing, 3);
+        expect(drawn.pitch as number).toBeCloseTo(PANEL_POSE.pitch, 3);
+
+        const page = await openActivityPage(PANEL_POSE, { width: 800, height: 1280 });
+        try {
+          const opened = await page.evaluate<{ bearing: number; pitch: number }>(ANGLE);
+          expect(opened.bearing).toBeCloseTo(drawn.bearing as number, 3);
+          expect(opened.pitch).toBeCloseTo(drawn.pitch as number, 3);
           expect(page.errors()).toEqual([]);
         } finally {
           await page.close();

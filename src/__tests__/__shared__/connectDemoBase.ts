@@ -376,6 +376,7 @@ export function card(a: DemoActivity): Result<'feed.page'>['cards'][number] {
     computedHere: false,
     source: 'intervals',
     terrainPose: null,
+    terrainPosePanel: null,
   };
 }
 

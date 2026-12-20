@@ -1707,6 +1707,39 @@ vaultDescribe('ActivityMapPreview', () => {
       expect(ask).not.toHaveBeenCalled();
     });
 
+    describe('in a tall window with the side panel', () => {
+      let dims: jest.SpyInstance;
+      beforeEach(() => {
+        const realGet = Dimensions.get.bind(Dimensions);
+        const tall = { ...realGet('window'), width: 800, height: 1280 };
+        dims = jest
+          .spyOn(Dimensions, 'get')
+          .mockImplementation((dim) => (dim === 'window' ? tall : realGet(dim)));
+      });
+      afterEach(() => dims.mockRestore());
+
+      it('draws at the angle stored for the panel class and asks nothing', async () => {
+        const card = {
+          ...hillRun({ bearing: 150, pitch: 30 }),
+          terrainPosePanel: { bearing: 40, pitch: 50 },
+        } as FeedCard;
+        const { requestSnapshot } = await renderHillCard(card);
+        await act(async () => {});
+
+        expect(requestSnapshot.mock.calls[0][0]).toEqual(
+          expect.objectContaining({ camera: { ...requestCamera, bearing: 40, pitch: 50 } })
+        );
+        expect(ask).not.toHaveBeenCalled();
+      });
+
+      it('asks the engine for the panel class when only the phone angle is stored', async () => {
+        await renderHillCard(hillRun({ bearing: 150, pitch: 30 }));
+        await act(async () => {});
+
+        expect(ask).toHaveBeenCalledWith('hill-run', 'panel');
+      });
+    });
+
     it('draws the stand-in at once at the request angle and the drape at the answered one', async () => {
       let answer: (pose: { bearing: number; pitch: number } | undefined) => void = () => {};
       ask.mockImplementation(
@@ -1717,7 +1750,7 @@ vaultDescribe('ActivityMapPreview', () => {
       );
       const { requestSnapshot } = await renderHillCard(hillRun());
 
-      expect(ask).toHaveBeenCalledWith('hill-run');
+      expect(ask).toHaveBeenCalledWith('hill-run', 'sheet');
       expect(requestSnapshot).toHaveBeenCalledTimes(1);
       expect(requestSnapshot).toHaveBeenLastCalledWith(
         expect.objectContaining({

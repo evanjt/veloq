@@ -47,6 +47,7 @@ import {
 } from '@/features/maps/hooks/useTerrainPose';
 
 const mockWindow = { width: 360, height: 640, scale: 3, fontScale: 1 };
+const PHONE_WINDOW = { ...mockWindow };
 jest.mock('react-native/Libraries/Utilities/useWindowDimensions', () => ({
   ...jest.requireActual('react-native/Libraries/Utilities/useWindowDimensions'),
   __esModule: true,
@@ -379,7 +380,7 @@ describe('activity detail screen', () => {
     mockRepresentativeId = null;
     mockScreenOptions = {};
     delete mockActivity.description;
-    mockWindow.fontScale = 1;
+    Object.assign(mockWindow, PHONE_WINDOW);
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -425,6 +426,7 @@ describe('activity detail screen', () => {
       mockTerrain3DMode = 'always';
       mockPreviewTrack = HILL_TRACK;
       mockDetail.terrainPose = null;
+      mockDetail.terrainPosePanel = null;
     });
 
     afterEach(() => {
@@ -449,12 +451,40 @@ describe('activity detail screen', () => {
       expect(ask).not.toHaveBeenCalled();
     });
 
+    it('opens a tall window with the side panel on the angle stored for it, not the phone one', async () => {
+      Object.assign(mockWindow, { width: 800, height: 1280 });
+      mockDetail.terrainPose = { bearing: 150, pitch: 30 };
+      mockDetail.terrainPosePanel = { bearing: 40, pitch: 50 };
+
+      await render(<ActivityDetailScreen />);
+      await act(async () => {});
+
+      expect(capturedMapProps.initial3DCamera).toEqual({
+        ...requestCamera,
+        bearing: 40,
+        pitch: 50,
+      });
+      expect(ask).not.toHaveBeenCalled();
+    });
+
+    it('asks for the panel class in a tall window that has none stored', async () => {
+      Object.assign(mockWindow, { width: 800, height: 1280 });
+      mockDetail.terrainPose = { bearing: 150, pitch: 30 };
+      mockDetail.terrainPosePanel = null;
+      deferAnswer();
+
+      await render(<ActivityDetailScreen />);
+
+      expect(ask).toHaveBeenCalledWith('act-1', 'panel');
+      expect(capturedMapProps.initial3DCamera ?? null).toBeNull();
+    });
+
     it('asks at mount and opens on an answer that comes within its wait', async () => {
       const answer = deferAnswer();
 
       await render(<ActivityDetailScreen />);
 
-      expect(ask).toHaveBeenCalledWith('act-1');
+      expect(ask).toHaveBeenCalledWith('act-1', 'sheet');
       expect(capturedMapProps.initial3DCamera ?? null).toBeNull();
 
       await act(async () => answer({ bearing: 10, pitch: 60 }));

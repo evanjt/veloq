@@ -61,6 +61,7 @@ import {
   requestSheetStop,
   useMapSheetStop,
 } from '@/shared/app/mapSheetStop';
+import { terrainPoseWindowClass } from '@/shared/app/screenHeaders';
 import { useSheetWindow } from '@/shared/app/TopSafeAreaContext';
 import { ComponentErrorBoundary, showNotice } from '@/shared/ui';
 import { toActivityType } from '@/types';
@@ -244,8 +245,10 @@ export function ActivityDetailMap({ activityId: id }: ActivityDetailMapProps) {
   // keeps whichever angle it opened on for the visit.
   const wantsPose = verdict.show3D && !verdict.pinned && verdict.camera !== null;
   const detailRead = detail !== null;
+  const windowClass = terrainPoseWindowClass(sheetWindow);
   const { pose, settled } = useTerrainPose(id, {
-    stored: detail?.terrainPose,
+    windowClass,
+    stored: windowClass === 'panel' ? detail?.terrainPosePanel : detail?.terrainPose,
     wanted: wantsPose && detailRead,
     waitMs: TERRAIN_POSE_PAGE_WAIT_MS,
   });

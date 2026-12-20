@@ -92,6 +92,7 @@ pub(crate) fn feed_card(
         },
         computed_here: figures == Some(Origin::Veloq),
         terrain_pose: None,
+        terrain_pose_panel: None,
     })
 }
 

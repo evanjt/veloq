@@ -51,6 +51,8 @@ export interface ActivityDetailBundle {
   imagerySharp?: boolean | undefined;
   /** The 3D angle the engine stored for the activity, which its feed card is drawn at; null when none is */
   terrainPose: FfiTerrainPose | null;
+  /** The angle chosen for a tall window with the side panel, null until it is chosen. */
+  terrainPosePanel: FfiTerrainPose | null;
   hasSamples: boolean;
   /** Sections held by the engine */
   sectionCount: number;
@@ -180,6 +182,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       hasGpsTrack: result.hasGpsTrack,
       imagerySharp: result.imagerySharp,
       terrainPose: result.terrainPose ?? null,
+      terrainPosePanel: result.terrainPosePanel ?? null,
       hasSamples: result.hasSamples,
       sectionCount: result.sectionCount,
       routeGroups: result.routeGroups,

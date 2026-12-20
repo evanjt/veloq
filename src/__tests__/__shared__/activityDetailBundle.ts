@@ -24,6 +24,7 @@ export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailB
     activityCount: 1,
     hasGpsTrack: false,
     terrainPose: null,
+    terrainPosePanel: null,
     hasSamples: false,
     sectionCount: 0,
     routeGroups: [],

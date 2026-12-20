@@ -9515,6 +9515,10 @@ export type FfiActivityDetailData = {
    */
   terrainPose?: FfiTerrainPose;
   /**
+   * The same, chosen for a tall window that docks the data as a side panel.
+   */
+  terrainPosePanel?: FfiTerrainPose;
+  /**
    * The screen's cards and chart lanes in the order the athlete's layout
    * draws them, hidden ones included. A `lane_` block is shown when the
    * athlete chose that lane; with none shown the screen draws the sport's
@@ -9631,6 +9635,8 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
         labels: FfiConverterSequenceString.readFromCursor(c),
         imagerySharp: FfiConverterOptionalBoolean.readFromCursor(c),
         terrainPose: FfiConverterOptionalTypeFfiTerrainPose.readFromCursor(c),
+        terrainPosePanel:
+          FfiConverterOptionalTypeFfiTerrainPose.readFromCursor(c),
         blocks: FfiConverterSequenceTypeFfiLayoutBlock.readFromCursor(c),
         figuresOrigin: FfiConverterOptionalTypeFfiSourceKind.readFromCursor(c),
         figuresComputedHere: FfiConverterBool.readFromCursor(c),
@@ -9737,6 +9743,10 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
         value.terrainPose,
         c,
       );
+      FfiConverterOptionalTypeFfiTerrainPose.writeIntoCursor(
+        value.terrainPosePanel,
+        c,
+      );
       FfiConverterSequenceTypeFfiLayoutBlock.writeIntoCursor(value.blocks, c);
       FfiConverterOptionalTypeFfiSourceKind.writeIntoCursor(
         value.figuresOrigin,
@@ -9834,6 +9844,9 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
         FfiConverterOptionalBoolean.allocationSize(value.imagerySharp) +
         FfiConverterOptionalTypeFfiTerrainPose.allocationSize(
           value.terrainPose,
+        ) +
+        FfiConverterOptionalTypeFfiTerrainPose.allocationSize(
+          value.terrainPosePanel,
         ) +
         FfiConverterSequenceTypeFfiLayoutBlock.allocationSize(value.blocks) +
         FfiConverterOptionalTypeFfiSourceKind.allocationSize(
@@ -19373,6 +19386,10 @@ export type FfiFeedCard = {
    * engine has chosen them. None until then, and after the track changes.
    */
   terrainPose?: FfiTerrainPose;
+  /**
+   * The same, chosen for a tall window that docks the data as a side panel.
+   */
+  terrainPosePanel?: FfiTerrainPose;
 };
 
 /**
@@ -19436,6 +19453,8 @@ const FfiConverterTypeFfiFeedCard = (() => {
         figuresOrigin: FfiConverterOptionalTypeFfiSourceKind.readFromCursor(c),
         computedHere: FfiConverterBool.readFromCursor(c),
         terrainPose: FfiConverterOptionalTypeFfiTerrainPose.readFromCursor(c),
+        terrainPosePanel:
+          FfiConverterOptionalTypeFfiTerrainPose.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -19486,6 +19505,10 @@ const FfiConverterTypeFfiFeedCard = (() => {
         value.terrainPose,
         c,
       );
+      FfiConverterOptionalTypeFfiTerrainPose.writeIntoCursor(
+        value.terrainPosePanel,
+        c,
+      );
     }
     allocationSize(value: TypeName): number {
       return (
@@ -19530,7 +19553,12 @@ const FfiConverterTypeFfiFeedCard = (() => {
           value.figuresOrigin,
         ) +
         FfiConverterBool.allocationSize(value.computedHere) +
-        FfiConverterOptionalTypeFfiTerrainPose.allocationSize(value.terrainPose)
+        FfiConverterOptionalTypeFfiTerrainPose.allocationSize(
+          value.terrainPose,
+        ) +
+        FfiConverterOptionalTypeFfiTerrainPose.allocationSize(
+          value.terrainPosePanel,
+        )
       );
     }
   }
@@ -72701,6 +72729,51 @@ const FfiConverterTypeVeloqError = (() => {
   return new FFIConverter();
 })();
 
+/**
+ * Which frames a window shows the activity in. A window that docks the data as a side panel
+ * and is taller than it is wide leaves the page a tall, narrow clear area beside a card as wide
+ * as the window, and a pose picked for a phone draws far less line there. Every other window,
+ * a landscape one with the panel included, is served by the phone's frames.
+ */
+export enum WindowClass {
+  /**
+   * The card, the page with its sheet at Half and the page at Peek, on the measured phone.
+   */
+  Sheet,
+  /**
+   * The card and the page beside the side panel, on a reference window of 800 by 1280 dp.
+   */
+  Panel,
+}
+
+const FfiConverterTypeWindowClass = (() => {
+  type TypeName = WindowClass;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return WindowClass.Sheet;
+        case 2:
+          return WindowClass.Panel;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case WindowClass.Sheet:
+          return c.writeI32(1);
+        case WindowClass.Panel:
+          return c.writeI32(2);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
 export interface ActivityManagerLike {
   /**
    * What one activity was worth, as the title and body a lock screen shows
@@ -72906,10 +72979,13 @@ export interface ActivityManagerLike {
    * The bearing and pitch an activity's 3D picture is drawn at: the stored
    * pose, or one chosen now on the elevation tiles around its track and
    * stored. None when it has no track or a tile cannot be had, and then a
-   * second ask soon after is answered none without trying again.
+   * second ask soon after is answered none without trying again. The pose
+   * is the window class's own: a tall window with the side panel is picked
+   * over its own frames.
    */
   resolveTerrainPose(
     activityId: string,
+    windowClass: WindowClass,
     asyncOpts_?: { signal: AbortSignal },
   ) /*throws*/ : Promise<FfiTerrainPose | undefined>;
   /**
@@ -73767,10 +73843,13 @@ export class ActivityManager
    * The bearing and pitch an activity's 3D picture is drawn at: the stored
    * pose, or one chosen now on the elevation tiles around its track and
    * stored. None when it has no track or a tile cannot be had, and then a
-   * second ask soon after is answered none without trying again.
+   * second ask soon after is answered none without trying again. The pose
+   * is the window class's own: a tall window with the side panel is picked
+   * over its own frames.
    */
   async resolveTerrainPose(
     activityId: string,
+    windowClass: WindowClass,
     asyncOpts_?: { signal: AbortSignal },
   ): Promise<FfiTerrainPose | undefined> /*throws*/ {
     const __stack = uniffiIsDebug ? new Error().stack : undefined;
@@ -73782,6 +73861,10 @@ export class ActivityManager
             uniffiTypeActivityManagerObjectFactory.clonePointer(this),
             FfiConverterString.lower(
               activityId,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterTypeWindowClass.lower(
+              windowClass,
               nativeModule().rustbuffer_alloc,
             ),
           );
@@ -93036,7 +93119,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_activitymanager_resolve_terrain_pose() !==
-    59452
+    7859
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_activitymanager_resolve_terrain_pose",
@@ -97063,5 +97146,6 @@ export default Object.freeze({
     FfiConverterTypeWidgetInsight,
     FfiConverterTypeWidgetPalette,
     FfiConverterTypeWidgetTheme,
+    FfiConverterTypeWindowClass,
   },
 });

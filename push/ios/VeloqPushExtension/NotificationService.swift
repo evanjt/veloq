@@ -105,7 +105,7 @@ final class NotificationService: UNNotificationServiceExtension {
       post(original.map { Self.linkWake($0, name: nil) } ?? UNMutableNotificationContent())
       return
     }
-    post(answered ?? original.map(Self.fallback) ?? UNMutableNotificationContent())
+    post(answered ?? original.map { Self.fallback($0) } ?? UNMutableNotificationContent())
     if answered == nil, let database = WidgetSnapshotFile.databasePath {
       VeloqPushEngine.recordRefusal(
         databasePath: database, activityId: activityId, reason: "time ran out")

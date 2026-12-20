@@ -10,6 +10,7 @@
 //! connection.
 
 mod section_detail;
+use crate::persistence::terrain_pose::stored as stored_pose;
 use crate::persistence::{Origin, SourceKind, ride_parts::Part as RidePart};
 use rusqlite::Connection;
 pub use section_detail::*;
@@ -1381,7 +1382,16 @@ pub(crate) fn activity_detail_data_with_key(
         edits: crate::persistence::activity_edits::of(conn, activity_id).unwrap_or_default(),
         labels: crate::persistence::activity_labels::of(conn, activity_id).unwrap_or_default(),
         imagery_sharp: activities::imagery_sharp(conn, activity_id),
-        terrain_pose: crate::persistence::terrain_pose::stored(conn, activity_id),
+        terrain_pose: stored_pose(
+            conn,
+            activity_id,
+            crate::persistence::terrain_pose::WindowClass::Sheet,
+        ),
+        terrain_pose_panel: stored_pose(
+            conn,
+            activity_id,
+            crate::persistence::terrain_pose::WindowClass::Panel,
+        ),
         blocks: crate::persistence::screen_layout::read(
             conn,
             crate::persistence::screen_layout::Screen::Activity,

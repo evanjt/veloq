@@ -600,6 +600,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_fn_method_activitymanager_resolve_terrain_pose(
     uniffiSelf: bigint,
     activityId: Uint8Array,
+    windowClass: Uint8Array,
   ): bigint;
   ubrn_uniffi_veloqrs_fn_method_activitymanager_save_provisional(
     uniffiSelf: bigint,

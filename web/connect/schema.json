@@ -4043,6 +4043,17 @@
           ],
           "description": "The bearing and pitch the activity's 3D picture is drawn at, the one the\nfeed card carries. None until the engine has chosen them."
         },
+        "terrainPosePanel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiTerrainPose"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The same, chosen for a tall window that docks the data as a side panel."
+        },
         "blocks": {
           "type": "array",
           "items": {
@@ -4143,6 +4154,7 @@
         "labels",
         "imagerySharp",
         "terrainPose",
+        "terrainPosePanel",
         "blocks",
         "figuresOrigin",
         "figuresComputedHere",
@@ -8897,6 +8909,17 @@
             }
           ],
           "description": "The bearing and pitch the activity's 3D picture is drawn at, once the\nengine has chosen them. None until then, and after the track changes."
+        },
+        "terrainPosePanel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiTerrainPose"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The same, chosen for a tall window that docks the data as a side panel."
         }
       },
       "required": [
@@ -8937,7 +8960,8 @@
         "deviceName",
         "figuresOrigin",
         "computedHere",
-        "terrainPose"
+        "terrainPose",
+        "terrainPosePanel"
       ],
       "additionalProperties": false,
       "description": "What one feed card draws, typed from the stored body.\n\nBuilt from the body rather than `activity_metrics`, which files a body\nwith no sport as a ride and keeps heart rate and power as whole numbers."

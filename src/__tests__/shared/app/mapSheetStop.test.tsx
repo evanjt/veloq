@@ -21,6 +21,7 @@ import {
   mapSheetScreenOptions,
   overMapHeaderOptions,
   sheetStops,
+  terrainPoseWindowClass,
 } from '@/shared/app/screenHeaders';
 import {
   mapChromeOpacity,
@@ -611,6 +612,40 @@ describe('mapSheetStop', () => {
         right: 0,
       });
     });
+  });
+});
+
+/**
+ * Scenario: a window that docks the data as a side panel and is taller than it is wide leaves the
+ * page a tall, narrow clear area beside a card as wide as the window.
+ *
+ * Expected behaviour: that window takes the panel class of 3D angle, and every other window,
+ * a landscape one with the panel included, takes the sheet class.
+ */
+describe('terrainPoseWindowClass', () => {
+  const window = (width: number, height: number, topInset = 24) => ({
+    width,
+    height,
+    topInset,
+    bottomInset: 0,
+  });
+
+  it('is panel for a portrait window with the side panel', () => {
+    expect(terrainPoseWindowClass(window(707, 823, 32))).toBe('panel');
+    expect(terrainPoseWindowClass(window(800, 1280))).toBe('panel');
+  });
+
+  it('is sheet for a phone, upright or on its side, and for a landscape window with the panel', () => {
+    expect(terrainPoseWindowClass(window(411, 905, 46))).toBe('sheet');
+    expect(terrainPoseWindowClass(window(905, 411, 24))).toBe('sheet');
+    expect(terrainPoseWindowClass(window(1280, 800))).toBe('sheet');
+  });
+
+  it('is sheet where the page is as wide as it is tall, and panel one dp taller', () => {
+    // 1000 dp wide: panel 400, control column 64, so the clear width is 536; the clear height is
+    // the window's less its top inset of 24 and the header bar of 56.
+    expect(terrainPoseWindowClass(window(1000, 80 + 536))).toBe('sheet');
+    expect(terrainPoseWindowClass(window(1000, 80 + 537))).toBe('panel');
   });
 });
 

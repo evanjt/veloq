@@ -285,6 +285,7 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         labels => |v: &FfiActivityDetailData| v.labels.len(),
         imagery_sharp,
         terrain_pose,
+        terrain_pose_panel,
         figures_origin,
         figures_computed_here,
         zones_origin,

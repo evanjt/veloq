@@ -1,5 +1,5 @@
 use super::grid::Grid;
-use super::rule::{self, FRAMES, Work};
+use super::rule::{self, WindowClass, Work, frames};
 
 /// Heights in drawn metres over an invented range: one ridge running north,
 /// its crest at east 0, falling away on both sides to a valley floor.
@@ -46,14 +46,18 @@ fn the_pose_over_a_ridge_clears_the_floor_draws_the_climb_upward_and_repeats() {
     let track = flank_climb();
 
     let mut work = Work::default();
-    let pose = rule::pick(&grid, &track, &mut work).expect("a pose over the ridge");
+    let pose =
+        rule::pick(&grid, &track, WindowClass::Sheet, &mut work).expect("a pose over the ridge");
 
     assert!(
         (0.0..360.0).contains(&pose.bearing) && (30.0..=60.0).contains(&pose.pitch),
         "{pose:?} is a candidate"
     );
     let samples = rule::samples(&grid, &track, &mut Work::default()).expect("samples");
-    for (frame, name) in FRAMES.iter().zip(["card", "half", "peek"]) {
+    for ((frame, _), name) in frames(WindowClass::Sheet)
+        .iter()
+        .zip(["card", "half", "peek"])
+    {
         let seen = rule::judge(&grid, &samples, pose, frame, &mut Work::default());
         assert!(
             seen.unhidden >= rule::FLOOR,
@@ -62,14 +66,21 @@ fn the_pose_over_a_ridge_clears_the_floor_draws_the_climb_upward_and_repeats() {
         );
         assert!(seen.eye_clear, "the eye clears the ground on {name}");
     }
-    let card = rule::judge(&grid, &samples, pose, &FRAMES[0], &mut Work::default());
+    let card = rule::judge(
+        &grid,
+        &samples,
+        pose,
+        &frames(WindowClass::Sheet)[0].0,
+        &mut Work::default(),
+    );
     assert!(
         card.updown > 0.5,
         "the high ground sits higher on the card: {:.3}",
         card.updown
     );
 
-    let again = rule::pick(&grid, &track, &mut Work::default()).expect("a second pose");
+    let again =
+        rule::pick(&grid, &track, WindowClass::Sheet, &mut Work::default()).expect("a second pose");
     assert_eq!(again, pose);
 }
 
@@ -87,7 +98,13 @@ fn a_pose_from_behind_the_ridge_hides_the_line() {
         bearing: 90.0,
         pitch: 60.0,
     };
-    let seen = rule::judge(&grid, &samples, behind, &FRAMES[1], &mut Work::default());
+    let seen = rule::judge(
+        &grid,
+        &samples,
+        behind,
+        &frames(WindowClass::Sheet)[1].0,
+        &mut Work::default(),
+    );
     assert!(
         seen.unhidden < rule::FLOOR,
         "the crest hides the line: {:.3} unhidden",
@@ -102,18 +119,60 @@ fn a_pose_from_behind_the_ridge_hides_the_line() {
 /// one eye check and fifteen sight steps per sample per fit, plus the drape.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
-fn the_rule_fits_756_cameras_and_reads_within_its_bound() {
+fn the_rule_fits_each_candidate_once_on_each_frame_and_reads_within_its_bound() {
     let grid = ridge_grid();
     let mut work = Work::default();
-    rule::pick(&grid, &flank_climb(), &mut work).expect("a pose");
+    rule::pick(&grid, &flank_climb(), WindowClass::Sheet, &mut work).expect("a pose");
 
     assert_eq!(work.fits, 756);
+
+    let mut panel = Work::default();
+    rule::pick(&grid, &flank_climb(), WindowClass::Panel, &mut panel).expect("a panel pose");
+    assert_eq!(
+        panel.fits, 504,
+        "36 bearings by 7 pitches by the 2 panel frames"
+    );
     assert!(work.reads > 0);
     assert!(
         work.reads <= 1_361_676,
         "{} reads, over the bound",
         work.reads
     );
+}
+
+/// Scenario: the same flank, in a tall window that docks the side panel, where the page's clear
+/// area is 376 by 1200 dp beside a card as wide as the window.
+///
+/// Expected behaviour: the panel pose keeps the line clear of the ground and the eye clear on
+/// both frames, draws more of the line on the page than the pose picked for the phone does, and
+/// a second call over the same grid answers the same pose.
+#[test]
+fn the_panel_pose_draws_more_line_on_the_tall_page_than_the_sheet_pose_and_repeats() {
+    let grid = ridge_grid();
+    let track = flank_climb();
+    let sheet = rule::pick(&grid, &track, WindowClass::Sheet, &mut Work::default()).expect("sheet");
+    let panel = rule::pick(&grid, &track, WindowClass::Panel, &mut Work::default()).expect("panel");
+
+    let samples = rule::samples(&grid, &track, &mut Work::default()).expect("samples");
+    let panel_frames = frames(WindowClass::Panel);
+    for ((frame, _), name) in panel_frames.iter().zip(["card", "page"]) {
+        let seen = rule::judge(&grid, &samples, panel, frame, &mut Work::default());
+        assert!(
+            seen.unhidden >= rule::FLOOR,
+            "{name} keeps the line unhidden"
+        );
+        assert!(seen.eye_clear, "the eye clears the ground on {name}");
+    }
+    let page = &panel_frames[1].0;
+    let on_panel = rule::judge(&grid, &samples, panel, page, &mut Work::default()).drawn;
+    let on_sheet = rule::judge(&grid, &samples, sheet, page, &mut Work::default()).drawn;
+    assert!(
+        on_panel > on_sheet,
+        "the page draws {on_panel:.3} at the panel pose and {on_sheet:.3} at the sheet pose"
+    );
+
+    let again = rule::pick(&grid, &track, WindowClass::Panel, &mut Work::default()).expect("again");
+    assert_eq!(again, panel);
 }
 
 /// Scenario: a track with no extent, a single point recorded again and again.
@@ -124,12 +183,15 @@ fn the_rule_fits_756_cameras_and_reads_within_its_bound() {
 fn a_track_with_no_length_has_no_pose() {
     let grid = ridge_grid();
     let mut work = Work::default();
-    assert_eq!(rule::pick(&grid, &[(10.0, 10.0); 5], &mut work), None);
+    assert_eq!(
+        rule::pick(&grid, &[(10.0, 10.0); 5], WindowClass::Sheet, &mut work),
+        None
+    );
     assert_eq!(work.fits, 0);
 }
 
 mod asks {
-    use super::super::{resolve_with, searches};
+    use super::super::{WindowClass, resolve_with, searches};
     use crate::persistence::terrain_pose::stored;
     use crate::runtime::block_on;
     use crate::test_globals::{init_global_engine, serial_global_state};
@@ -213,7 +275,14 @@ mod asks {
     }
 
     fn row(id: &str) -> Option<crate::persistence::terrain_pose::FfiTerrainPose> {
-        crate::error::with_reader(|conn| stored(conn, id)).expect("reader")
+        class_row(id, WindowClass::Sheet)
+    }
+
+    fn class_row(
+        id: &str,
+        class: WindowClass,
+    ) -> Option<crate::persistence::terrain_pose::FfiTerrainPose> {
+        crate::error::with_reader(|conn| stored(conn, id, class)).expect("reader")
     }
 
     /// Scenario: two cards ask for one activity's pose at once, and a third
@@ -231,8 +300,8 @@ mod asks {
 
         let (first, second) = block_on(async {
             futures::join!(
-                resolve_with("climb".into(), ridge_tiles),
-                resolve_with("climb".into(), ridge_tiles)
+                resolve_with("climb".into(), WindowClass::Sheet, ridge_tiles),
+                resolve_with("climb".into(), WindowClass::Sheet, ridge_tiles)
             )
         });
         let pose = first.expect("a pose over the ridge");
@@ -241,7 +310,11 @@ mod asks {
         assert_eq!(row("climb"), Some(pose), "the pose is stored");
 
         let asked = TILES_ASKED.load(Ordering::SeqCst);
-        let again = block_on(resolve_with("climb".into(), ridge_tiles));
+        let again = block_on(resolve_with(
+            "climb".into(),
+            WindowClass::Sheet,
+            ridge_tiles,
+        ));
         assert_eq!(again, Some(pose));
         assert_eq!(searches() - searched, 1, "a stored pose runs no search");
         assert_eq!(
@@ -249,6 +322,47 @@ mod asks {
             asked,
             "and asks for no tile"
         );
+    }
+
+    /// Scenario: a card in a sheet window and a page in a panel window ask for one activity.
+    ///
+    /// Expected behaviour: each class is searched and stored on its own, and a later ask in
+    /// either class is answered from its stored row with no further search.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn each_window_class_is_searched_once_and_stored_apart() {
+        let _guard = serial_global_state();
+        let _tmp = library_with(flank());
+        let searched = searches();
+
+        let sheet = block_on(resolve_with(
+            "climb".into(),
+            WindowClass::Sheet,
+            ridge_tiles,
+        ))
+        .expect("a sheet pose");
+        assert_eq!(
+            class_row("climb", WindowClass::Panel),
+            None,
+            "the panel waits"
+        );
+        let panel = block_on(resolve_with(
+            "climb".into(),
+            WindowClass::Panel,
+            ridge_tiles,
+        ))
+        .expect("a panel pose");
+        assert_eq!(searches() - searched, 2, "one search for each class");
+        assert_eq!(class_row("climb", WindowClass::Sheet), Some(sheet));
+        assert_eq!(class_row("climb", WindowClass::Panel), Some(panel));
+
+        let again = block_on(resolve_with(
+            "climb".into(),
+            WindowClass::Panel,
+            ridge_tiles,
+        ));
+        assert_eq!(again, Some(panel));
+        assert_eq!(searches() - searched, 2, "a stored class runs no search");
     }
 
     /// Scenario: the tile host refuses the ground under the track.
@@ -263,7 +377,14 @@ mod asks {
         let searched = searches();
 
         let asked = TILES_ASKED.load(Ordering::SeqCst);
-        assert_eq!(block_on(resolve_with("climb".into(), refused_tiles)), None);
+        assert_eq!(
+            block_on(resolve_with(
+                "climb".into(),
+                WindowClass::Sheet,
+                refused_tiles
+            )),
+            None
+        );
         assert!(
             TILES_ASKED.load(Ordering::SeqCst) > asked,
             "the host was asked"
@@ -271,7 +392,14 @@ mod asks {
         assert_eq!(row("climb"), None, "nothing is stored");
 
         let asked = TILES_ASKED.load(Ordering::SeqCst);
-        assert_eq!(block_on(resolve_with("climb".into(), ridge_tiles)), None);
+        assert_eq!(
+            block_on(resolve_with(
+                "climb".into(),
+                WindowClass::Sheet,
+                ridge_tiles
+            )),
+            None
+        );
         assert_eq!(
             TILES_ASKED.load(Ordering::SeqCst),
             asked,
@@ -290,7 +418,14 @@ mod asks {
         let _tmp = library_with(flank());
 
         let asked = TILES_ASKED.load(Ordering::SeqCst);
-        assert_eq!(block_on(resolve_with("absent".into(), ridge_tiles)), None);
+        assert_eq!(
+            block_on(resolve_with(
+                "absent".into(),
+                WindowClass::Sheet,
+                ridge_tiles
+            )),
+            None
+        );
         assert_eq!(TILES_ASKED.load(Ordering::SeqCst), asked);
         assert_eq!(row("absent"), None);
     }

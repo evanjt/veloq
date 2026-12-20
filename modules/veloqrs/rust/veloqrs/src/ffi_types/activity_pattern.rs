@@ -724,6 +724,8 @@ pub struct FfiFeedCard {
     /// The bearing and pitch the activity's 3D picture is drawn at, once the
     /// engine has chosen them. None until then, and after the track changes.
     pub terrain_pose: Option<crate::persistence::terrain_pose::FfiTerrainPose>,
+    /// The same, chosen for a tall window that docks the data as a side panel.
+    pub terrain_pose_panel: Option<crate::persistence::terrain_pose::FfiTerrainPose>,
 }
 
 /// One page of feed cards, newest first, with the count of everything the

@@ -1,17 +1,19 @@
 //! The rule that chooses one 3D bearing and pitch for an activity.
 //!
 //! It samples the full track at equal distance, drapes the samples on the
-//! [grid](super::grid::Grid), and tries every candidate pose on three frames:
-//! the feed card, the activity page with its sheet at Half, and at Peek. Each
-//! candidate is fitted exactly to the frame's clear area, judged for how much
-//! of the line the ground hides and whether the eye clears the ground, and
-//! scored on the line it draws and on the climb drawn upward. The pose with
-//! the best sum over the three frames wins, ties to the lowest bearing and
-//! then the lowest pitch.
+//! [grid](super::grid::Grid), and tries every candidate pose on the frames of
+//! the window's [class](WindowClass): for a sheet window the feed card and the
+//! activity page with its sheet at Half and at Peek, for a panel window the
+//! card and the page beside the side panel. Each candidate is fitted exactly to
+//! the frame's clear area, judged for how much of the line the ground hides and
+//! whether the eye clears the ground, and scored on the line it draws and on
+//! the climb drawn upward. The pose with the best weighted sum over the frames
+//! wins, ties to the lowest bearing and then the lowest pitch.
 //!
-//! The rule reads nothing but the grid and the track's positions: never the
-//! track's own altitude, never what a map has loaded and never the device's
-//! window. So one track on one grid always gives one pose, on every device.
+//! The rule reads nothing but the grid, the track's positions and the class:
+//! never the track's own altitude, never what a map has loaded and never the
+//! device's window. So one track on one grid in one class always gives one
+//! pose, on every device.
 
 use super::grid::Grid;
 
@@ -88,31 +90,107 @@ const WINDOW_HEIGHT: f64 = 3_168.0 / 3.5;
 const PAGE_HEADER: f64 = 45.71 + 56.0;
 const CONTROL_COLUMN: f64 = 64.0;
 
-/// The card, the page at Half and the page at Peek.
-pub(crate) const FRAMES: [Frame; 3] = [
-    Frame {
-        height: 240.0,
-        clear: [12.0, 52.0, WINDOW_WIDTH - 12.0, 240.0 - 78.0],
-    },
-    Frame {
-        height: WINDOW_HEIGHT,
-        clear: [
-            0.0,
-            PAGE_HEADER,
-            WINDOW_WIDTH - CONTROL_COLUMN,
-            WINDOW_HEIGHT * 0.35,
-        ],
-    },
-    Frame {
-        height: WINDOW_HEIGHT,
-        clear: [
-            0.0,
-            PAGE_HEADER,
-            WINDOW_WIDTH - CONTROL_COLUMN,
-            WINDOW_HEIGHT - 150.0 - 16.2,
-        ],
-    },
+/// Which frames a window shows the activity in. A window that docks the data as a side panel
+/// and is taller than it is wide leaves the page a tall, narrow clear area beside a card as wide
+/// as the window, and a pose picked for a phone draws far less line there. Every other window,
+/// a landscape one with the panel included, is served by the phone's frames.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize, uniffi::Enum,
+)]
+#[serde(rename_all = "camelCase")]
+pub enum WindowClass {
+    /// The card, the page with its sheet at Half and the page at Peek, on the measured phone.
+    Sheet,
+    /// The card and the page beside the side panel, on a reference window of 800 by 1280 dp.
+    Panel,
+}
+
+impl WindowClass {
+    /// The name the class is stored under.
+    pub(crate) fn as_str(self) -> &'static str {
+        match self {
+            Self::Sheet => "sheet",
+            Self::Panel => "panel",
+        }
+    }
+}
+
+/// The reference window of the panel class, in dp, with the safe area above its map.
+const PANEL_WINDOW_WIDTH: f64 = 800.0;
+const PANEL_WINDOW_HEIGHT: f64 = 1_280.0;
+const PANEL_TOP_INSET: f64 = 24.0;
+/// The width of the side panel the reference window docks: 40 % of the window, held between
+/// 360 and 400 dp.
+const PANEL_WIDTH: f64 = 360.0;
+/// The header bar over the page's map.
+const PANEL_HEADER_BAR: f64 = 56.0;
+
+/// The card, the page at Half and the page at Peek, each with the weight its score counts for.
+const SHEET_FRAMES: [(Frame, f64); 3] = [
+    (
+        Frame {
+            height: 240.0,
+            clear: [12.0, 52.0, WINDOW_WIDTH - 12.0, 240.0 - 78.0],
+        },
+        1.0,
+    ),
+    (
+        Frame {
+            height: WINDOW_HEIGHT,
+            clear: [
+                0.0,
+                PAGE_HEADER,
+                WINDOW_WIDTH - CONTROL_COLUMN,
+                WINDOW_HEIGHT * 0.35,
+            ],
+        },
+        1.0,
+    ),
+    (
+        Frame {
+            height: WINDOW_HEIGHT,
+            clear: [
+                0.0,
+                PAGE_HEADER,
+                WINDOW_WIDTH - CONTROL_COLUMN,
+                WINDOW_HEIGHT - 150.0 - 16.2,
+            ],
+        },
+        1.0,
+    ),
 ];
+
+/// The card and the page beside the panel. The page counts twice, so it keeps the two-to-one
+/// weight it has against the card in the sheet frames.
+const PANEL_FRAMES: [(Frame, f64); 2] = [
+    (
+        Frame {
+            height: 240.0,
+            clear: [12.0, 52.0, PANEL_WINDOW_WIDTH - 12.0, 240.0 - 78.0],
+        },
+        1.0,
+    ),
+    (
+        Frame {
+            height: PANEL_WINDOW_HEIGHT,
+            clear: [
+                PANEL_WIDTH,
+                PANEL_TOP_INSET + PANEL_HEADER_BAR,
+                PANEL_WINDOW_WIDTH - CONTROL_COLUMN,
+                PANEL_WINDOW_HEIGHT,
+            ],
+        },
+        2.0,
+    ),
+];
+
+/// The frames a class is picked over, card first, each with its weight.
+pub(crate) fn frames(class: WindowClass) -> &'static [(Frame, f64)] {
+    match class {
+        WindowClass::Sheet => &SHEET_FRAMES,
+        WindowClass::Panel => &PANEL_FRAMES,
+    }
+}
 
 /// A bearing and a pitch, in degrees.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -279,7 +357,7 @@ pub(crate) struct Seen {
     /// the samples' heights with their height on the screen, 0 at worst.
     pub(crate) updown: f64,
     /// The unhidden line drawn, over the side of a square of the clear area.
-    drawn: f64,
+    pub(crate) drawn: f64,
     /// How far relief lifts the unhidden samples up the screen, the spread of
     /// the middle nine tenths, on the same scale.
     lift: f64,
@@ -390,15 +468,20 @@ pub(crate) fn judge(
 
 /// The one pose for a track in metres east and north on `grid`, or none for a
 /// track with no length.
-pub(crate) fn pick(grid: &Grid, track: &[(f64, f64)], work: &mut Work) -> Option<Pose> {
+pub(crate) fn pick(
+    grid: &Grid,
+    track: &[(f64, f64)],
+    class: WindowClass,
+    work: &mut Work,
+) -> Option<Pose> {
     let samples = samples(grid, track, work)?;
     let mut best: Option<(f64, Pose)> = None;
     for &bearing in &BEARINGS {
         for &pitch in &PITCHES {
             let pose = Pose { bearing, pitch };
-            let total: f64 = FRAMES
+            let total: f64 = frames(class)
                 .iter()
-                .map(|frame| judge(grid, &samples, pose, frame, work).score())
+                .map(|(frame, weight)| weight * judge(grid, &samples, pose, frame, work).score())
                 .sum();
             // Strictly better only, so a tie keeps the lower bearing, then
             // the lower pitch. A NaN score never wins.

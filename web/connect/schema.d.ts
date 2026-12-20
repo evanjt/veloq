@@ -450,6 +450,10 @@ export type FfiActivityDetailDataItem = {
    */
   terrainPose: FfiTerrainPose | null;
   /**
+   * The same, chosen for a tall window that docks the data as a side panel.
+   */
+  terrainPosePanel: FfiTerrainPose | null;
+  /**
    * The screen's cards and chart lanes in the order the athlete's layout
    * draws them, hidden ones included. A `lane_` block is shown when the
    * athlete chose that lane; with none shown the screen draws the sport's
@@ -2977,6 +2981,10 @@ export type FfiFeedCard = {
    * engine has chosen them. None until then, and after the track changes.
    */
   terrainPose: FfiTerrainPose | null;
+  /**
+   * The same, chosen for a tall window that docks the data as a side panel.
+   */
+  terrainPosePanel: FfiTerrainPose | null;
 };
 
 /**

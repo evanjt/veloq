@@ -386,6 +386,29 @@ export function mapSheetPanelWidth(window: Pick<SheetWindow, 'width' | 'height'>
   );
 }
 
+/** The classes of window the engine keeps a 3D angle for, by the frames the activity is shown in. */
+export type TerrainPoseWindowClass = 'sheet' | 'panel';
+
+/** The bar over a map page and the column of map controls on its trailing side, in dp. */
+const PANEL_PAGE_HEADER_BAR = 56;
+const PANEL_PAGE_CONTROL_COLUMN = 64;
+
+/**
+ * Which 3D angle a window draws an activity at. A window that docks the data as a side panel and
+ * whose page, the map beside the panel, is taller than it is wide takes `panel`: a card as wide as
+ * the window sits beside a tall, narrow page, and the angle picked for a phone draws far less of
+ * the line there. Every other window takes `sheet`, a landscape one with the panel included.
+ */
+export function terrainPoseWindowClass(
+  window: Pick<SheetWindow, 'width' | 'height' | 'topInset'>
+): TerrainPoseWindowClass {
+  const panel = mapSheetPanelWidth(window);
+  if (panel === null) return 'sheet';
+  const clearWidth = window.width - panel - PANEL_PAGE_CONTROL_COLUMN;
+  const clearHeight = window.height - window.topInset - PANEL_PAGE_HEADER_BAR;
+  return clearHeight > clearWidth ? 'panel' : 'sheet';
+}
+
 /** A window and the safe-area insets the system gives it, in points. */
 export interface SheetWindow {
   width: number;

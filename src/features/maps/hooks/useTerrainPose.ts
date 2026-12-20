@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { activities } from 'veloqrs';
 
 import type { TerrainPose } from '@/features/maps/lib/cameraAngle';
+import type { TerrainPoseWindowClass } from '@/shared/app/screenHeaders';
 import { debug } from '@/shared/debug/debug';
 
 const log = debug.create('TerrainPose');
@@ -13,25 +14,34 @@ const log = debug.create('TerrainPose');
  */
 export const TERRAIN_POSE_PAGE_WAIT_MS = 1500;
 
+/** The key an activity's angle is held under: each window class has its own. */
+const keyOf = (activityId: string, windowClass: TerrainPoseWindowClass) =>
+  `${windowClass}:${activityId}`;
+
 /**
- * The angles the engine answered in this session, by activity. A none is not held: the engine
- * backs off a failed attempt itself, so a later mount asks again and is answered at once.
+ * The angles the engine answered in this session, by activity and window class. A none is not
+ * held: the engine backs off a failed attempt itself, so a later mount asks again and is
+ * answered at once.
  */
 const held = new Map<string, TerrainPose>();
 
-/** The asks in flight, by activity, so a card and its page ask the engine once. */
+/** The asks in flight, by activity and class, so a card and its page ask the engine once. */
 const asking = new Map<string, Promise<TerrainPose | null>>();
 
-function askEngine(activityId: string): Promise<TerrainPose | null> {
-  const inFlight = asking.get(activityId);
+function askEngine(
+  activityId: string,
+  windowClass: TerrainPoseWindowClass
+): Promise<TerrainPose | null> {
+  const key = keyOf(activityId, windowClass);
+  const inFlight = asking.get(key);
   if (inFlight) return inFlight;
   const ask = activities
-    .resolveTerrainPose(activityId)
+    .resolveTerrainPose(activityId, windowClass)
     .then(
       (answer): TerrainPose | null => {
         if (!answer) return null;
         const pose = { bearing: answer.bearing, pitch: answer.pitch };
-        held.set(activityId, pose);
+        held.set(key, pose);
         return pose;
       },
       (error: unknown): null => {
@@ -39,8 +49,8 @@ function askEngine(activityId: string): Promise<TerrainPose | null> {
         return null;
       }
     )
-    .finally(() => asking.delete(activityId));
-  asking.set(activityId, ask);
+    .finally(() => asking.delete(key));
+  asking.set(key, ask);
   return ask;
 }
 
@@ -51,7 +61,12 @@ export function forgetTerrainPoses(): void {
 }
 
 interface TerrainPoseInput {
-  /** The angle the engine's read of the activity carries, absent when none is stored. */
+  /** The window class the picture is drawn in, which the angle is chosen for. */
+  windowClass: TerrainPoseWindowClass;
+  /**
+   * The angle the engine's read of the activity carries for that class, absent when none is
+   * stored.
+   */
   stored: TerrainPose | null | undefined;
   /**
    * The activity is about to be drawn in 3D at an angle the engine chooses: its verdict is 3D,
@@ -71,19 +86,21 @@ export interface TerrainPoseState {
 }
 
 /**
- * The one 3D angle the engine keeps for an activity, as the card and the activity's map read it.
+ * The one 3D angle the engine keeps for an activity in a window class, as the card and the
+ * activity's map read it.
  * A stored angle is taken as it is. With none, the engine is asked once for the session and the
  * answer is held. Once an answer or the wait has settled the angle, it is kept for as long as the
  * reader is mounted on the activity, so a picture changes angle at most once.
  */
 export function useTerrainPose(
   activityId: string,
-  { stored, wanted, waitMs }: TerrainPoseInput
+  { windowClass, stored, wanted, waitMs }: TerrainPoseInput
 ): TerrainPoseState {
-  const [kept, setKept] = useState<{ activityId: string; pose: TerrainPose | null } | null>(null);
-  const keptHere = kept?.activityId === activityId ? kept : null;
+  const key = keyOf(activityId, windowClass);
+  const [kept, setKept] = useState<{ key: string; pose: TerrainPose | null } | null>(null);
+  const keptHere = kept?.key === key ? kept : null;
   const storedPose = stored ?? null;
-  const heldPose = held.get(activityId) ?? null;
+  const heldPose = held.get(key) ?? null;
   const ask = wanted && !keptHere && !storedPose && !heldPose;
 
   useEffect(() => {
@@ -92,15 +109,15 @@ export function useTerrainPose(
     const settle = (pose: TerrainPose | null) => {
       if (!open) return;
       open = false;
-      setKept({ activityId, pose });
+      setKept({ key, pose });
     };
-    void askEngine(activityId).then(settle);
+    void askEngine(activityId, windowClass).then(settle);
     const timer = waitMs === undefined ? null : setTimeout(() => settle(null), waitMs);
     return () => {
       open = false;
       if (timer !== null) clearTimeout(timer);
     };
-  }, [ask, activityId, waitMs]);
+  }, [ask, key, activityId, windowClass, waitMs]);
 
   if (keptHere) return { pose: keptHere.pose, settled: true };
   if (storedPose) return { pose: storedPose, settled: true };

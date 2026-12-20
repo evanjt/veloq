@@ -3,6 +3,7 @@ use super::{
     CENSUS_TRACK_UNAVAILABLE, LibraryCoverage, RangeCoverage, RouteSignature, SqlResult,
     signature_from_parts,
 };
+use crate::persistence::terrain_pose::stored as stored_pose;
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::HashMap;
 use tracematch::GpsPoint;
@@ -882,7 +883,16 @@ pub(crate) fn feed_card_page_with_key(
                 card.labels =
                     crate::persistence::activity_labels::of(conn, &key).unwrap_or_default();
                 card.imagery_sharp = imagery_sharp(conn, &key);
-                card.terrain_pose = crate::persistence::terrain_pose::stored(conn, &key);
+                card.terrain_pose = stored_pose(
+                    conn,
+                    &key,
+                    crate::persistence::terrain_pose::WindowClass::Sheet,
+                );
+                card.terrain_pose_panel = stored_pose(
+                    conn,
+                    &key,
+                    crate::persistence::terrain_pose::WindowClass::Panel,
+                );
                 cards.push(card);
             }
             None => log::warn!("veloqrs: [feed] stored body for {} skipped", key),

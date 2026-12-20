@@ -27,6 +27,8 @@ import { elevatedGround } from '@/shared/ui/elevatedGround';
 import { StaticCompassArrow, Spinner, useLargeText } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { useIsOnline } from '@/shared/app/NetworkContext';
+import { terrainPoseWindowClass } from '@/shared/app/screenHeaders';
+import { useSheetWindow } from '@/shared/app/TopSafeAreaContext';
 import { useReconnect } from '@/shared/app/useRetryTriggers';
 import { useSyncState, useTrackStep } from '@/shared/native/useSyncStatus';
 import { useMapPreviewCoordinates } from '../hooks/useMapPreviewCoordinates';
@@ -151,8 +153,10 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
   const holdsDrape =
     hasTerrainPreview(activity.id, mapStyle, true) &&
     !isTerrainPreviewDowngraded(activity.id, mapStyle, true);
+  const windowClass = terrainPoseWindowClass(useSheetWindow());
   const { pose, settled: poseSettled } = useTerrainPose(activity.id, {
-    stored: activity.terrainPose,
+    windowClass,
+    stored: windowClass === 'panel' ? activity.terrainPosePanel : activity.terrainPose,
     wanted:
       !flat &&
       !cameraPinned &&

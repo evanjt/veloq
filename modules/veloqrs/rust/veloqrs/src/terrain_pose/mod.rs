@@ -5,6 +5,8 @@
 pub(crate) mod grid;
 pub(crate) mod rule;
 
+pub use rule::WindowClass;
+
 #[cfg(test)]
 mod tests;
 
@@ -33,8 +35,8 @@ use crate::poison::Recover;
 /// the host refused it with.
 pub(crate) type TileSource = fn(u8, u32, u32) -> BoxFuture<'static, Result<Vec<u8>, u16>>;
 
-/// The asks being answered, each with the callers that joined it.
-type Waiting = HashMap<String, Vec<oneshot::Sender<Option<FfiTerrainPose>>>>;
+/// The asks being answered, by activity and window class, each with the callers that joined it.
+type Waiting = HashMap<(String, WindowClass), Vec<oneshot::Sender<Option<FfiTerrainPose>>>>;
 static IN_FLIGHT: LazyLock<std::sync::Mutex<Waiting>> = LazyLock::new(Default::default);
 
 /// How many times the rule has run in this process: a work counter, so a test
@@ -55,25 +57,33 @@ pub(crate) fn searches() -> u64 {
 ///
 /// Runs on the shared runtime and its blocking threads, never on the thread
 /// that awaits it.
-pub async fn resolve(activity_id: String) -> Result<Option<FfiTerrainPose>, VeloqError> {
+pub async fn resolve(
+    activity_id: String,
+    class: WindowClass,
+) -> Result<Option<FfiTerrainPose>, VeloqError> {
     crate::runtime::ASYNC_RUNTIME
-        .spawn(resolve_with(activity_id, store_tile))
+        .spawn(resolve_with(activity_id, class, store_tile))
         .await
         .map_err(|e| VeloqError::database(format!("the terrain pose task ended early: {e}")))
 }
 
 /// [`resolve`] with the tiles taken from `tiles`.
-pub(crate) async fn resolve_with(activity_id: String, tiles: TileSource) -> Option<FfiTerrainPose> {
+pub(crate) async fn resolve_with(
+    activity_id: String,
+    class: WindowClass,
+    tiles: TileSource,
+) -> Option<FfiTerrainPose> {
+    let ask = (activity_id.clone(), class);
     let joined = {
         let mut waiting = IN_FLIGHT.lock_recover();
-        match waiting.get_mut(&activity_id) {
+        match waiting.get_mut(&ask) {
             Some(callers) => {
                 let (send, receive) = oneshot::channel();
                 callers.push(send);
                 Some(receive)
             }
             None => {
-                waiting.insert(activity_id.clone(), Vec::new());
+                waiting.insert(ask.clone(), Vec::new());
                 None
             }
         }
@@ -81,15 +91,15 @@ pub(crate) async fn resolve_with(activity_id: String, tiles: TileSource) -> Opti
     if let Some(answer) = joined {
         return answer.await.ok().flatten();
     }
-    let leading = Leading(Some(activity_id.clone()));
-    let pose = choose(&activity_id, tiles).await;
+    let leading = Leading(Some(ask));
+    let pose = choose(&activity_id, class, tiles).await;
     leading.answer(pose);
     pose
 }
 
 /// The one ask for an activity that does the work. Dropped without an answer,
 /// the callers that joined it are answered none.
-struct Leading(Option<String>);
+struct Leading(Option<(String, WindowClass)>);
 
 impl Leading {
     fn answer(mut self, pose: Option<FfiTerrainPose>) {
@@ -134,11 +144,15 @@ fn failed(
     None
 }
 
-async fn choose(activity_id: &str, tiles: TileSource) -> Option<FfiTerrainPose> {
+async fn choose(
+    activity_id: &str,
+    class: WindowClass,
+    tiles: TileSource,
+) -> Option<FfiTerrainPose> {
     let install = crate::persistence::engine_install();
     let id = activity_id.to_string();
     if let Some(pose) = blocking(move || {
-        crate::error::with_reader(|conn| stored_pose::stored(conn, &id))
+        crate::error::with_reader(|conn| stored_pose::stored(conn, &id, class))
             .ok()
             .flatten()
     })
@@ -148,7 +162,7 @@ async fn choose(activity_id: &str, tiles: TileSource) -> Option<FfiTerrainPose> 
         return Some(pose);
     }
 
-    let key = JobKey::new("terrain_pose", &[activity_id]);
+    let key = JobKey::new("terrain_pose", &[activity_id, class.as_str()]);
     let claim_key = key.clone();
     let claim = blocking(move || {
         crate::persistence::with_persistent_engine_for(install, |engine| {
@@ -209,7 +223,7 @@ async fn choose(activity_id: &str, tiles: TileSource) -> Option<FfiTerrainPose> 
             .collect();
         let grid = plan.build(&heights?)?;
         SEARCHES.fetch_add(1, Ordering::SeqCst);
-        rule::pick(&grid, &en, &mut rule::Work::default())
+        rule::pick(&grid, &en, class, &mut rule::Work::default())
     })
     .await
     .flatten();
@@ -229,7 +243,7 @@ async fn choose(activity_id: &str, tiles: TileSource) -> Option<FfiTerrainPose> 
     let id = activity_id.to_string();
     let kept = blocking(move || {
         crate::persistence::with_persistent_engine_for(install, |engine| {
-            stored_pose::store(&engine.db, &id, pose)
+            stored_pose::store(&engine.db, &id, class, pose)
                 .and_then(|()| engine.release_job(&key, Release::Done, now_ms()))
         })
     })

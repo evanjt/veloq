@@ -180,6 +180,8 @@ pub struct FfiActivityDetailData {
     /// The bearing and pitch the activity's 3D picture is drawn at, the one the
     /// feed card carries. None until the engine has chosen them.
     pub terrain_pose: Option<crate::persistence::terrain_pose::FfiTerrainPose>,
+    /// The same, chosen for a tall window that docks the data as a side panel.
+    pub terrain_pose_panel: Option<crate::persistence::terrain_pose::FfiTerrainPose>,
     /// The screen's cards and chart lanes in the order the athlete's layout
     /// draws them, hidden ones included. A `lane_` block is shown when the
     /// athlete chose that lane; with none shown the screen draws the sport's

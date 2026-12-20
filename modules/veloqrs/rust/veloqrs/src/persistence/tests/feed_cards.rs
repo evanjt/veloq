@@ -109,6 +109,7 @@ fn test_feed_cards_carry_every_card_field_from_the_stored_body() {
             figures_origin: Some(crate::persistence::library_sources::FfiSourceKind::Intervals),
             computed_here: false,
             terrain_pose: None,
+            terrain_pose_panel: None,
         }
     );
 

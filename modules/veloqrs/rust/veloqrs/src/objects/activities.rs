@@ -198,12 +198,15 @@ impl ActivityManager {
     /// The bearing and pitch an activity's 3D picture is drawn at: the stored
     /// pose, or one chosen now on the elevation tiles around its track and
     /// stored. None when it has no track or a tile cannot be had, and then a
-    /// second ask soon after is answered none without trying again.
+    /// second ask soon after is answered none without trying again. The pose
+    /// is the window class's own: a tall window with the side panel is picked
+    /// over its own frames.
     async fn resolve_terrain_pose(
         &self,
         activity_id: String,
+        window_class: crate::persistence::terrain_pose::WindowClass,
     ) -> Result<Option<crate::persistence::terrain_pose::FfiTerrainPose>, VeloqError> {
-        crate::terrain_pose::resolve(activity_id).await
+        crate::terrain_pose::resolve(activity_id, window_class).await
     }
 
     fn get_ids(&self) -> Result<Vec<String>, VeloqError> {

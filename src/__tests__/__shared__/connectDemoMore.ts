@@ -462,6 +462,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     labels: labelsOf(a),
     imagerySharp: null,
     terrainPose: null,
+    terrainPosePanel: null,
     blocks: [],
   };
 }

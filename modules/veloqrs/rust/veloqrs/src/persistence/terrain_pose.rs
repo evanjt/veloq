@@ -7,6 +7,7 @@
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
 use crate::terrain_pose::POSE_RULE_VERSION;
+pub use crate::terrain_pose::rule::WindowClass;
 
 /// The bearing and pitch an activity's 3D picture is drawn at.
 #[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize, uniffi::Record)]
@@ -20,22 +21,30 @@ pub struct FfiTerrainPose {
     pub pitch: f64,
 }
 
-/// The pose stored for an activity under the current rule, or none.
+/// The pose stored for an activity in a window class under the current rule,
+/// or none.
 ///
 /// The one reader: the feed card, the activity read and the ask all come
 /// through here, so a row at another version is absent everywhere at once.
-pub(crate) fn stored(conn: &Connection, activity_id: &str) -> Option<FfiTerrainPose> {
+pub(crate) fn stored(
+    conn: &Connection,
+    activity_id: &str,
+    class: WindowClass,
+) -> Option<FfiTerrainPose> {
     conn.prepare_cached(
         "SELECT bearing, pitch FROM activity_terrain_pose
-         WHERE activity_id = ?1 AND rule_version = ?2",
+         WHERE activity_id = ?1 AND window_class = ?2 AND rule_version = ?3",
     )
     .and_then(|mut stmt| {
-        stmt.query_row(params![activity_id, POSE_RULE_VERSION], |row| {
-            Ok(FfiTerrainPose {
-                bearing: row.get(0)?,
-                pitch: row.get(1)?,
-            })
-        })
+        stmt.query_row(
+            params![activity_id, class.as_str(), POSE_RULE_VERSION],
+            |row| {
+                Ok(FfiTerrainPose {
+                    bearing: row.get(0)?,
+                    pitch: row.get(1)?,
+                })
+            },
+        )
         .optional()
     })
     .unwrap_or_else(|e| {
@@ -44,18 +53,31 @@ pub(crate) fn stored(conn: &Connection, activity_id: &str) -> Option<FfiTerrainP
     })
 }
 
-/// Keep the pose the current rule chose for an activity. A track removed
-/// meanwhile takes its activity row with it, and the pose is then not kept.
-pub(crate) fn store(conn: &Connection, activity_id: &str, pose: FfiTerrainPose) -> SqlResult<()> {
+/// Keep the pose the current rule chose for an activity in a window class. A
+/// track removed meanwhile takes its activity row with it, and the pose is
+/// then not kept.
+pub(crate) fn store(
+    conn: &Connection,
+    activity_id: &str,
+    class: WindowClass,
+    pose: FfiTerrainPose,
+) -> SqlResult<()> {
     conn.execute(
-        "INSERT OR REPLACE INTO activity_terrain_pose (activity_id, bearing, pitch, rule_version)
-         SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM activities WHERE id = ?1)",
-        params![activity_id, pose.bearing, pose.pitch, POSE_RULE_VERSION],
+        "INSERT OR REPLACE INTO activity_terrain_pose
+             (activity_id, window_class, bearing, pitch, rule_version)
+         SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM activities WHERE id = ?1)",
+        params![
+            activity_id,
+            class.as_str(),
+            pose.bearing,
+            pose.pitch,
+            POSE_RULE_VERSION
+        ],
     )?;
     Ok(())
 }
 
-/// Forget the pose of an activity whose stored track is about to be replaced
+/// Forget every pose of an activity whose stored track is about to be replaced
 /// by a different one. Called before the write, since it compares against the
 /// track being replaced. The same track stored again keeps its pose.
 pub(crate) fn clear_for_replaced_track(
@@ -144,7 +166,7 @@ mod tests {
         assert_eq!(card_pose(&engine), None);
         assert_eq!(detail_pose(&engine), None);
 
-        store(&engine.db, "ride", POSE).expect("store");
+        store(&engine.db, "ride", WindowClass::Sheet, POSE).expect("store");
         assert_eq!(card_pose(&engine), Some(POSE));
         assert_eq!(detail_pose(&engine), Some(POSE));
 
@@ -157,7 +179,37 @@ mod tests {
             .expect("an earlier rule");
         assert_eq!(card_pose(&engine), None);
         assert_eq!(detail_pose(&engine), None);
-        assert_eq!(stored(&engine.db, "ride"), None);
+        assert_eq!(stored(&engine.db, "ride", WindowClass::Sheet), None);
+    }
+
+    /// Scenario: a pose is stored for each window class of one activity.
+    ///
+    /// Expected behaviour: each class reads its own pose, the feed card and the activity read carry
+    /// both, and a different track forgets both.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn each_window_class_keeps_its_own_pose_and_a_new_track_forgets_both() {
+        let mut engine = library();
+        let panel = FfiTerrainPose {
+            bearing: 40.0,
+            pitch: 50.0,
+        };
+        store(&engine.db, "ride", WindowClass::Panel, panel).expect("panel");
+        assert_eq!(stored(&engine.db, "ride", WindowClass::Sheet), None);
+        store(&engine.db, "ride", WindowClass::Sheet, POSE).expect("sheet");
+        assert_eq!(stored(&engine.db, "ride", WindowClass::Panel), Some(panel));
+        assert_eq!(stored(&engine.db, "ride", WindowClass::Sheet), Some(POSE));
+
+        let detail =
+            crate::persistence::screens::pooled::activity_detail_data(&engine.db, "ride", 1);
+        assert_eq!(detail.terrain_pose, Some(POSE));
+        assert_eq!(detail.terrain_pose_panel, Some(panel));
+
+        engine
+            .add_activity("ride".into(), climb(7.40), "Ride".into())
+            .expect("another track");
+        assert_eq!(stored(&engine.db, "ride", WindowClass::Sheet), None);
+        assert_eq!(stored(&engine.db, "ride", WindowClass::Panel), None);
     }
 
     /// Scenario: an activity holding a pose has its elevation spliced in, the
@@ -170,7 +222,7 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_replaced_track_forgets_the_pose_and_an_elevation_splice_keeps_it() {
         let mut engine = library();
-        store(&engine.db, "ride", POSE).expect("store");
+        store(&engine.db, "ride", WindowClass::Sheet, POSE).expect("store");
 
         let heights: Vec<f64> = (0..12).map(|i| 400.0 + f64::from(i) * 25.0).collect();
         assert!(
@@ -184,7 +236,7 @@ mod tests {
             "the splice lands"
         );
         assert_eq!(
-            stored(&engine.db, "ride"),
+            stored(&engine.db, "ride", WindowClass::Sheet),
             Some(POSE),
             "the splice keeps it"
         );
@@ -194,7 +246,7 @@ mod tests {
             .add_activity("ride".into(), held, "Ride".into())
             .expect("same track");
         assert_eq!(
-            stored(&engine.db, "ride"),
+            stored(&engine.db, "ride", WindowClass::Sheet),
             Some(POSE),
             "the same track keeps it"
         );
@@ -202,7 +254,11 @@ mod tests {
         engine
             .add_activity("ride".into(), climb(7.40), "Ride".into())
             .expect("another track");
-        assert_eq!(stored(&engine.db, "ride"), None, "a new track forgets it");
+        assert_eq!(
+            stored(&engine.db, "ride", WindowClass::Sheet),
+            None,
+            "a new track forgets it"
+        );
     }
 
     /// Scenario: the activity is removed while its pose is being chosen.
@@ -212,7 +268,7 @@ mod tests {
     #[cfg_attr(not(feature = "vault"), ignore = "vault")]
     fn a_pose_is_not_kept_for_an_activity_that_is_gone() {
         let engine = PersistentEngine::in_memory().expect("engine");
-        store(&engine.db, "gone", POSE).expect("store");
+        store(&engine.db, "gone", WindowClass::Sheet, POSE).expect("store");
         let rows: i64 = engine
             .db
             .query_row("SELECT COUNT(*) FROM activity_terrain_pose", [], |r| {
