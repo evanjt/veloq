@@ -6,7 +6,7 @@
  * query, so the order, the search and the filters run over the library rather
  * than over the fifty rows already loaded.
  */
-import { FfiGroupSort, FfiSectionSort } from 'veloqrs';
+import { FfiGroupSort, FfiSectionKind, FfiSectionSort } from 'veloqrs';
 import {
   groupSortFor,
   sectionSortFor,
@@ -48,6 +48,8 @@ describe('routesScreenQuery', () => {
       signature: FfiSectionSort.Signature,
       visits: FfiSectionSort.Visits,
       recent: FfiSectionSort.Last,
+      gain: FfiSectionSort.Gain,
+      grade: FfiSectionSort.Grade,
       distance: FfiSectionSort.Distance,
       name: FfiSectionSort.Name,
     };
@@ -55,6 +57,29 @@ describe('routesScreenQuery', () => {
     for (const [option, sort] of Object.entries(expected)) {
       expect(sectionSortFor(option as SectionsSortOption)).toBe(sort);
     }
+  });
+
+  it('sends the gain and grade orders to the engine as their own orders', () => {
+    expect(sectionSortFor('gain')).toBe(FfiSectionSort.Gain);
+    expect(sectionSortFor('grade')).toBe(FfiSectionSort.Grade);
+  });
+
+  it('sends the kind to the engine and clears only itself', () => {
+    const narrowing = { ...NO_NARROWING, kind: 'climb' as const, lengthM: { min: 1000 } };
+    expect(sectionFiltersFor(DEFAULT_SECTION_HIDE_FLAGS, false, undefined, narrowing).kind).toBe(
+      FfiSectionKind.Climb
+    );
+    expect(
+      sectionFiltersFor(DEFAULT_SECTION_HIDE_FLAGS, false, undefined, {
+        ...NO_NARROWING,
+        kind: 'descent',
+      }).kind
+    ).toBe(FfiSectionKind.Descent);
+    expect(Object.keys(sectionFiltersFor(DEFAULT_SECTION_HIDE_FLAGS))).not.toContain('kind');
+    expect(narrowingChips(narrowing, 'sections')).toContain('kind');
+    const cleared = removeNarrowing(narrowing, 'kind');
+    expect(cleared.kind).toBeUndefined();
+    expect(cleared.lengthM).toEqual({ min: 1000 });
   });
 
   it('sends Recently ridden to the engine as the most recent attempt first', () => {

@@ -274,6 +274,13 @@ pub enum FfiSectionSort {
     Best,
     /// Most recent attempt first.
     Last,
+    /// The most climbed first, on the figure the row prints
+    /// (`FfiSectionWithPolyline::elevation_m`): the loss for a descent. A
+    /// section with none sorts last.
+    Gain,
+    /// The steepest average grade first, signed, so a climb leads and a descent
+    /// trails. A section with no grade sorts last.
+    Grade,
 }
 
 impl FfiSectionSort {
@@ -283,8 +290,26 @@ impl FfiSectionSort {
     pub fn descending_by_default(self) -> bool {
         matches!(
             self,
-            Self::Signature | Self::Visits | Self::Distance | Self::Last
+            Self::Signature | Self::Visits | Self::Distance | Self::Last | Self::Gain | Self::Grade
         )
+    }
+}
+
+/// The kind of section the list is narrowed to, as the engine classes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiSectionKind {
+    Climb,
+    Descent,
+}
+
+impl FfiSectionKind {
+    /// The class a section row carries for this kind.
+    pub fn klass(self) -> &'static str {
+        match self {
+            Self::Climb => "climb",
+            Self::Descent => "descent",
+        }
     }
 }
 
@@ -352,6 +377,8 @@ pub struct FfiSectionFilters {
     /// Most average grade kept, inclusive, signed.
     /// Unit: percent.
     pub max_grade_percent: Option<f64>,
+    /// Keeps only the sections of this kind. A section with no class fails.
+    pub kind: Option<FfiSectionKind>,
 }
 
 impl FfiSectionFilters {
@@ -368,6 +395,7 @@ impl FfiSectionFilters {
             || self.max_climb_m.is_some()
             || self.min_grade_percent.is_some()
             || self.max_grade_percent.is_some()
+            || self.kind.is_some()
     }
 }
 

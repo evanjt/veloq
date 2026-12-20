@@ -10,6 +10,7 @@ import { formatTimeSince } from '@/shared/format/format';
 import { i18n } from '@/i18n';
 import {
   FfiGroupSort,
+  FfiSectionKind,
   FfiSectionSort,
   type RouteListFilters,
   type SectionHiddenFilters,
@@ -46,6 +47,8 @@ export interface Narrowing {
   climbM: Range;
   /** Sections only: average grade in per cent, signed, below 0 a descent. */
   gradePercent: Range;
+  /** Sections only: keep climbs or descents, absent for every section. */
+  kind?: 'climb' | 'descent';
   /** Routes only: metres climbed per kilometre. */
   climbPerKm: Range;
 }
@@ -64,10 +67,10 @@ export const NO_NARROWING: Narrowing = {
 export const WITHIN_KM_STEPS = [5, 10, 25, 50] as const;
 
 export type NarrowingKey =
-  'within' | 'trend' | 'length' | 'usualTime' | 'months' | 'lastDone' | 'climb';
+  'within' | 'trend' | 'kind' | 'length' | 'usualTime' | 'months' | 'lastDone' | 'climb';
 
 const OFFERED: Record<'sections' | 'routes', readonly NarrowingKey[]> = {
-  sections: ['within', 'trend', 'length', 'climb', 'lastDone'],
+  sections: ['within', 'trend', 'kind', 'length', 'climb', 'lastDone'],
   routes: ['within', 'length', 'climb', 'usualTime', 'months'],
 };
 
@@ -92,6 +95,8 @@ function isSet(n: Narrowing, key: NarrowingKey, list: 'sections' | 'routes'): bo
       return n.withinKm !== undefined;
     case 'trend':
       return n.trend !== 0;
+    case 'kind':
+      return n.kind !== undefined;
     case 'length':
       return rangeSet(n.lengthM);
     case 'usualTime':
@@ -117,6 +122,10 @@ export function removeNarrowing(n: Narrowing, key: NarrowingKey): Narrowing {
     }
     case 'trend':
       return { ...n, trend: 0 };
+    case 'kind': {
+      const { kind: _off, ...rest } = n;
+      return rest;
+    }
     case 'length':
       return { ...n, lengthM: {} };
     case 'usualTime':
@@ -215,7 +224,8 @@ export function routeFiltersFor(n: Narrowing): RouteListFilters {
 }
 
 /** The orders the sections list offers. `nearby` is ranked in Rust. */
-export type SectionsSortOption = 'signature' | 'visits' | 'recent' | 'distance' | 'name' | 'nearby';
+export type SectionsSortOption =
+  'signature' | 'visits' | 'recent' | 'distance' | 'name' | 'nearby' | 'gain' | 'grade';
 
 /** The orders the routes list offers. `nearby` needs a user location. */
 export type RoutesSortOption = 'activities' | 'distance' | 'name' | 'nearby';
@@ -280,6 +290,10 @@ export function sectionSortFor(option: SectionsSortOption): FfiSectionSort {
       return FfiSectionSort.Name;
     case 'recent':
       return FfiSectionSort.Last;
+    case 'gain':
+      return FfiSectionSort.Gain;
+    case 'grade':
+      return FfiSectionSort.Grade;
     default:
       return FfiSectionSort.Visits;
   }
@@ -319,6 +333,9 @@ export function sectionFiltersFor(
     ...rangeFields(narrowing.lengthM, 'minLengthM', 'maxLengthM'),
     ...rangeFields(narrowing.climbM, 'minClimbM', 'maxClimbM'),
     ...rangeFields(narrowing.gradePercent, 'minGradePercent', 'maxGradePercent'),
+    ...(narrowing.kind !== undefined && {
+      kind: narrowing.kind === 'climb' ? FfiSectionKind.Climb : FfiSectionKind.Descent,
+    }),
     ...(narrowing.lastDoneDays !== undefined && { maxDaysSinceLast: narrowing.lastDoneDays }),
   };
 }

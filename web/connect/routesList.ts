@@ -205,6 +205,7 @@ export function queryFor(page: PageState, at = 0): Query {
       maxClimbM: null,
       minGradePercent: null,
       maxGradePercent: null,
+      kind: null,
     },
     routeFilters: {
       minAwayM: null,

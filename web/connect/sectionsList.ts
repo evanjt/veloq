@@ -135,6 +135,7 @@ export function queryOf(view: SectionsView, at = 0): Query {
       maxClimbM: null,
       minGradePercent: null,
       maxGradePercent: null,
+      kind: null,
     },
   };
 }

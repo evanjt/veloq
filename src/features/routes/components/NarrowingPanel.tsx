@@ -158,6 +158,27 @@ export function NarrowingPanel({
           <Txt role="caption" tone="secondary" style={styles.note}>
             {t('narrow.trendNote')}
           </Txt>
+          <View style={styles.row}>
+            {(
+              [
+                [undefined, 'narrow.kindAll'],
+                ['climb', 'narrow.kindClimbs'],
+                ['descent', 'narrow.kindDescents'],
+              ] as const
+            ).map(([kindValue, label]) => (
+              <ToggleButton
+                key={label}
+                testID={`narrow-kind-${kindValue ?? 'all'}`}
+                size="sm"
+                label={t(label)}
+                selected={narrowing.kind === kindValue}
+                onPress={() => {
+                  const { kind: _off, ...rest } = narrowing;
+                  onChange(kindValue === undefined ? rest : { ...rest, kind: kindValue });
+                }}
+              />
+            ))}
+          </View>
         </>
       ) : null}
 

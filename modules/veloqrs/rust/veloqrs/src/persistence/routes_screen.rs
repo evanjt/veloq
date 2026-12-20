@@ -598,7 +598,9 @@ fn stored_section_order(
         | crate::FfiSectionSort::Signature
         | crate::FfiSectionSort::Name
         | crate::FfiSectionSort::Best
-        | crate::FfiSectionSort::Last => None,
+        | crate::FfiSectionSort::Last
+        | crate::FfiSectionSort::Gain
+        | crate::FfiSectionSort::Grade => None,
     }
 }
 
@@ -823,6 +825,9 @@ fn retain_in_ranges(
             )
             .is_some_and(|away| within(away, filters.min_away_m, filters.max_away_m))
         });
+    }
+    if let Some(kind) = filters.kind {
+        raw_sections.retain(|s| s.klass.as_deref() == Some(kind.klass()));
     }
     if filters.min_climb_m.is_some() || filters.max_climb_m.is_some() {
         raw_sections.retain(|s| {
@@ -1109,6 +1114,31 @@ pub(super) fn sort_pooled_sections(
             if against {
                 sections.reverse();
             }
+        }
+        crate::FfiSectionSort::Gain | crate::FfiSectionSort::Grade => {
+            let key = |s: &SectionSummary| -> Option<f64> {
+                if sort == crate::FfiSectionSort::Gain {
+                    crate::sections::shown_elevation(
+                        s.elevation_gain_m,
+                        s.elevation_loss_m,
+                        s.klass.as_deref(),
+                    )
+                    .map(|(metres, _)| metres)
+                } else {
+                    s.avg_grade_percent.filter(|grade| grade.is_finite())
+                }
+            };
+            sections.sort_by(|a, b| match (key(a), key(b)) {
+                (None, None) => by_id(a, b),
+                (None, Some(_)) => Ordering::Greater,
+                (Some(_), None) => Ordering::Less,
+                (Some(ka), Some(kb)) => directed(
+                    kb.partial_cmp(&ka)
+                        .unwrap_or(Ordering::Equal)
+                        .then_with(|| by_id(a, b)),
+                    against,
+                ),
+            });
         }
         crate::FfiSectionSort::Visits => {
             sections.sort_by(|a, b| {

@@ -45,6 +45,8 @@ export function narrowingLabel(
       return t('narrow.within', { km: n.withinKm });
     case 'trend':
       return t(n.trend === 1 ? 'narrow.faster' : 'narrow.slower');
+    case 'kind':
+      return t(n.kind === 'descent' ? 'narrow.kindDescents' : 'narrow.kindClimbs');
     case 'length':
       return rangeLabel(t, n.lengthM, (m) => formatDistance(m, isMetric));
     case 'usualTime':

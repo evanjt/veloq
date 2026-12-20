@@ -12,8 +12,8 @@ use rusqlite::params;
 
 use crate::persistence::PersistentEngine;
 use crate::{
-    FfiGroupSort, FfiRouteFilters, FfiRoutesScreenQuery, FfiSectionFilters, FfiSectionSort,
-    FfiSportFamily,
+    FfiGroupSort, FfiRouteFilters, FfiRoutesScreenQuery, FfiSectionFilters, FfiSectionKind,
+    FfiSectionSort, FfiSportFamily,
 };
 
 /// Sections of every kind, with ties in each order so the tie rule decides,
@@ -1682,4 +1682,111 @@ fn route_climb_and_climb_per_km_use_the_feed_climb_rule() {
         ..base()
     };
     assert!(super::paged_group_page(&engine.db, &query).is_none());
+}
+
+/// Scenario: two climbs of 120 m and 300 m gain, a descent, and two flat
+/// stretches, asked for by kind and ordered by gain or by grade with a page of
+/// one.
+///
+/// Expected behaviour: the kind keeps only that kind before the page, the gain
+/// order reads the figure the row prints, the grade order is signed, and the
+/// default direction is high to low.
+#[test]
+fn the_kind_and_the_gain_and_grade_orders_apply_before_the_page() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    for (id, gain, loss, grade, klass) in [
+        ("climb_small", Some(120.0), Some(4.0), Some(4.0), "climb"),
+        ("climb_big", Some(300.0), Some(10.0), Some(8.0), "climb"),
+        ("drop", Some(5.0), Some(200.0), Some(-9.0), "descent"),
+        ("flat_a", Some(3.0), Some(3.0), Some(0.2), "flat"),
+        ("flat_b", None, None, None, "flat"),
+    ] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                                       distance_meters, is_user_defined, visit_count,
+                                       elevation_gain_m, elevation_loss_m,
+                                       avg_grade_percent, klass)
+                 VALUES (?1, 'auto', ?1, 'Ride', '[]', 1000, 1, 1, ?2, ?3, ?4, ?5)",
+                params![id, gain, loss, grade, klass],
+            )
+            .unwrap();
+    }
+    let read = |kind: Option<FfiSectionKind>,
+                sort: FfiSectionSort,
+                descending: Option<bool>,
+                limit: u32| {
+        let query = FfiRoutesScreenQuery {
+            section_limit: limit,
+            section_filters: FfiSectionFilters {
+                kind,
+                ..Default::default()
+            },
+            section_sort: sort,
+            section_descending: descending,
+            ..base()
+        };
+        let page = super::pooled_route_section_page(&engine.db, &query, 0);
+        (
+            page.sections
+                .iter()
+                .map(|s| s.id.clone())
+                .collect::<Vec<_>>(),
+            page.filtered_count,
+        )
+    };
+    let climbs = Some(FfiSectionKind::Climb);
+    assert_eq!(
+        read(climbs, FfiSectionSort::Gain, None, 10),
+        (vec!["climb_big".to_string(), "climb_small".to_string()], 2)
+    );
+    assert_eq!(
+        read(climbs, FfiSectionSort::Gain, None, 1),
+        (vec!["climb_big".to_string()], 2)
+    );
+    assert_eq!(
+        read(climbs, FfiSectionSort::Gain, Some(false), 1).0,
+        vec!["climb_small".to_string()]
+    );
+    let descents = Some(FfiSectionKind::Descent);
+    assert_eq!(
+        read(descents, FfiSectionSort::Gain, None, 10),
+        (vec!["drop".to_string()], 1)
+    );
+    // The figure the row prints is the loss for a descent, so it leads here.
+    assert_eq!(
+        read(None, FfiSectionSort::Gain, None, 1).0,
+        vec!["climb_big".to_string()]
+    );
+    assert_eq!(
+        read(None, FfiSectionSort::Grade, None, 10).0,
+        ["climb_big", "climb_small", "flat_a", "drop", "flat_b"]
+    );
+    assert_eq!(
+        read(None, FfiSectionSort::Grade, Some(false), 10).0,
+        ["drop", "flat_a", "climb_small", "climb_big", "flat_b"]
+    );
+}
+
+/// Expected behaviour: a kind, the gain order and the grade order decline the
+/// stored-order shortcut.
+#[test]
+fn a_kind_or_a_gain_or_grade_order_is_walked() {
+    let engine = library();
+    let with_kind = FfiRoutesScreenQuery {
+        section_filters: FfiSectionFilters {
+            kind: Some(FfiSectionKind::Climb),
+            ..Default::default()
+        },
+        ..base()
+    };
+    assert!(super::paged_section_page(&engine.db, &with_kind).is_none());
+    for sort in [FfiSectionSort::Gain, FfiSectionSort::Grade] {
+        let query = FfiRoutesScreenQuery {
+            section_sort: sort,
+            ..base()
+        };
+        assert!(super::paged_section_page(&engine.db, &query).is_none());
+    }
 }

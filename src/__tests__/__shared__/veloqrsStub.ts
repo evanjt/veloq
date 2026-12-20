@@ -664,6 +664,14 @@ export enum FfiSectionSort {
   Name = 4,
   Best = 5,
   Last = 6,
+  Gain = 7,
+  Grade = 8,
+}
+
+/** `FfiSectionKind` as generated, held to the source by the same test. */
+export enum FfiSectionKind {
+  Climb = 0,
+  Descent = 1,
 }
 
 /** `RecordScope` as generated, held to the source by the same test. */
@@ -1599,6 +1607,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiFollowDirection,
     FfiNearbyKind,
     FfiSectionSort,
+    FfiSectionKind,
     FfiLoadMetric,
     FfiDayLoadStatus,
     FfiMaxHrSource,

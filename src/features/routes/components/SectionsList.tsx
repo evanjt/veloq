@@ -476,6 +476,8 @@ export const SectionsList = memo(function SectionsList({
       { value: 'signature', label: t('routes.sortRelevance' as never) as string },
       { value: 'visits', label: t('routes.sortMostVisited' as never) as string },
       { value: 'recent', label: t('routes.sortRecent' as never) as string },
+      { value: 'gain', label: t('routes.sortGain' as never) as string },
+      { value: 'grade', label: t('routes.sortGrade' as never) as string },
       { value: 'distance', label: t('routes.sortDistance' as never) as string },
       { value: 'name', label: t('routes.sortNameAZ' as never) as string },
     ],
