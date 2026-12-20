@@ -3,6 +3,7 @@
 //! under.
 
 use super::*;
+use crate::poison::Recover;
 
 /// Every kind a `section_intents` row may carry, the set the table's `kind`
 /// CHECK allows. A row read from outside, such as a restored record, is held
@@ -104,57 +105,7 @@ impl PersistentEngine {
     /// than dropped at save, where it would leave a row behind with no
     /// catalogue entry.
     pub(super) fn accepted_section_bounds(&self) -> Vec<AcceptedBounds> {
-        let Ok(mut stmt) = self.db.prepare(
-            "SELECT id, bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng,
-                    polyline_blob, polyline_json, representative_activity_id,
-                    rep_start_index, rep_end_index, rep_reversed
-             FROM sections WHERE is_user_defined = 1 AND bounds_min_lat IS NOT NULL",
-        ) else {
-            return Vec::new();
-        };
-        // Collected before resolving: the rebuild queries the same connection
-        // this statement is still walking.
-        let rows: Vec<_> = match stmt.query_map([], |row| {
-            Ok((
-                [row.get::<_, f64>(1)?, row.get(2)?, row.get(3)?, row.get(4)?],
-                row.get::<_, Option<Vec<u8>>>(5)?,
-                row.get::<_, Option<String>>(6)?,
-                row.get::<_, Option<String>>(7)?,
-                row.get::<_, Option<u32>>(8)?,
-                row.get::<_, Option<u32>>(9)?,
-                row.get::<_, bool>(10)?,
-            ))
-        }) {
-            Ok(iter) => iter.flatten().collect(),
-            Err(_) => return Vec::new(),
-        };
-        drop(stmt);
-        rows.into_iter()
-            .filter_map(
-                |(
-                    [min_lat, max_lat, min_lng, max_lng],
-                    blob,
-                    json,
-                    rep_id,
-                    start,
-                    end,
-                    reversed,
-                )| {
-                    let reference = geometry::reference(rep_id.as_deref(), start, end, reversed);
-                    let ground =
-                        geometry::line(&self.db, blob.as_deref(), json.as_deref(), reference)
-                            .ok()
-                            .filter(|pts| !pts.is_empty())?;
-                    Some(AcceptedBounds {
-                        min_lat,
-                        max_lat,
-                        min_lng,
-                        max_lng,
-                        ground,
-                    })
-                },
-            )
-            .collect()
+        self.durable_sections().accepted.clone()
     }
 
     /// Grounds (polylines) and ids of the durable-intent DB rows the emitter must
@@ -170,58 +121,196 @@ impl PersistentEngine {
     ///   The disabled section's own row is is_user_defined=0 and the deleted row
     ///   is gone, so neither is caught by the first query; the retained intent
     ///   ground is what keeps the corridor from re-emerging.
+    ///
+    /// The section rows are read again only when a write to one of them has
+    /// set the stamp afresh since they were last read.
     pub(super) fn durable_intent_rows(&self) -> (Vec<Vec<GpsPoint>>, BTreeSet<String>) {
-        durable_intent_rows_on(&self.db)
+        let held = self.durable_sections();
+        let mut grounds = held.grounds.clone();
+        let mut ids = held.ids.clone();
+        suppressed_intent_rows_into(&self.db, &mut grounds, &mut ids);
+        (grounds, ids)
+    }
+
+    /// The lines of the sections the athlete owns: those held when the stamp
+    /// still reads as they were read under, else read now. A read made inside
+    /// a transaction is not held, since a rollback can undo the write it saw
+    /// and put back the stamp it replaced.
+    fn durable_sections(&self) -> Arc<DurableSections> {
+        let stamp = crate::persistence::schema_info::get(
+            &self.db,
+            crate::persistence::sections::DURABLE_SECTIONS_STAMP_KEY,
+        )
+        .ok()
+        .flatten();
+        let mut held = self.durable_sections.0.lock_recover();
+        if let (Some(stamp), Some(rows)) = (&stamp, held.as_ref())
+            && rows.stamp.as_ref() == Some(stamp)
+        {
+            return Arc::clone(rows);
+        }
+        let (mut rows, rebuilt) = durable_sections_on(&self.db);
+        if stamp.is_some() && !rebuilt && self.db.is_autocommit() {
+            rows.stamp = stamp;
+            let rows = Arc::new(rows);
+            *held = Some(Arc::clone(&rows));
+            rows
+        } else {
+            Arc::new(rows)
+        }
     }
 }
 
-/// [`PersistentEngine::durable_intent_rows`] on a connection of its own.
+/// The lines of the sections the athlete owns, as read under one stamp.
+#[derive(Default)]
+pub(crate) struct DurableSections {
+    /// The stamp they were read under, `None` for a read not held.
+    stamp: Option<String>,
+    grounds: Vec<Vec<GpsPoint>>,
+    ids: BTreeSet<String>,
+    accepted: Vec<AcceptedBounds>,
+}
+
+/// The engine's held [`DurableSections`].
+#[derive(Default)]
+pub(crate) struct DurableSectionsHeld(std::sync::Mutex<Option<Arc<DurableSections>>>);
+
+/// The custom, user-defined and edited section rows, with the ground of each
+/// and the box and ground of each accepted one.
+/// Returns whether any ground had to be cut from a track, which a stamp on
+/// the sections does not follow, so such a read is not held.
+fn durable_sections_on(conn: &Connection) -> (DurableSections, bool) {
+    let mut rows = DurableSections::default();
+    let rebuilt = durable_section_rows_into(conn, &mut rows.grounds, &mut rows.ids);
+    let (accepted, accepted_rebuilt) = accepted_section_bounds_on(conn);
+    rows.accepted = accepted;
+    (rows, rebuilt || accepted_rebuilt)
+}
+
+fn accepted_section_bounds_on(conn: &Connection) -> (Vec<AcceptedBounds>, bool) {
+    let Ok(mut stmt) = conn.prepare(
+        "SELECT id, bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng,
+                polyline_blob, polyline_json, representative_activity_id,
+                rep_start_index, rep_end_index, rep_reversed
+         FROM sections WHERE is_user_defined = 1 AND bounds_min_lat IS NOT NULL",
+    ) else {
+        return (Vec::new(), true);
+    };
+    // Collected before resolving: the rebuild queries the same connection
+    // this statement is still walking.
+    let rows: Vec<_> = match stmt.query_map([], |row| {
+        Ok((
+            [row.get::<_, f64>(1)?, row.get(2)?, row.get(3)?, row.get(4)?],
+            row.get::<_, Option<Vec<u8>>>(5)?,
+            row.get::<_, Option<String>>(6)?,
+            row.get::<_, Option<String>>(7)?,
+            row.get::<_, Option<u32>>(8)?,
+            row.get::<_, Option<u32>>(9)?,
+            row.get::<_, bool>(10)?,
+        ))
+    }) {
+        Ok(iter) => iter.flatten().collect(),
+        Err(_) => return (Vec::new(), true),
+    };
+    drop(stmt);
+    let mut rebuilt = false;
+    let accepted = rows
+        .into_iter()
+        .filter_map(
+            |([min_lat, max_lat, min_lng, max_lng], blob, json, rep_id, start, end, reversed)| {
+                rebuilt |= !line_is_stored(blob.as_deref(), json.as_deref());
+                let reference = geometry::reference(rep_id.as_deref(), start, end, reversed);
+                let ground = geometry::line(conn, blob.as_deref(), json.as_deref(), reference)
+                    .ok()
+                    .filter(|pts| !pts.is_empty())?;
+                Some(AcceptedBounds {
+                    min_lat,
+                    max_lat,
+                    min_lng,
+                    max_lng,
+                    ground,
+                })
+            },
+        )
+        .collect();
+    (accepted, rebuilt)
+}
+
+/// [`PersistentEngine::durable_intent_rows`] on a connection of its own, read
+/// whole.
 pub(super) fn durable_intent_rows_on(conn: &Connection) -> (Vec<Vec<GpsPoint>>, BTreeSet<String>) {
     let mut grounds = Vec::new();
     let mut ids = BTreeSet::new();
-    {
-        let mut stmt = match conn.prepare(concat!(
-            "SELECT id, polyline_blob, polyline_json, representative_activity_id,
-                    rep_start_index, rep_end_index, rep_reversed
-             FROM sections
-             WHERE section_type = 'custom'
-                OR is_user_defined = 1
-                OR ",
-            super::super::has_original_line!()
-        )) {
-            Ok(s) => s,
-            Err(_) => return (grounds, ids),
-        };
-        // Collected before resolving: the rebuild queries the same
-        // connection this statement is still walking.
-        let rows: Vec<_> = match stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, Option<Vec<u8>>>(1)?,
-                row.get::<_, Option<String>>(2)?,
-                row.get::<_, Option<String>>(3)?,
-                row.get::<_, Option<u32>>(4)?,
-                row.get::<_, Option<u32>>(5)?,
-                row.get::<_, bool>(6)?,
-            ))
-        }) {
-            Ok(iter) => iter.flatten().collect(),
-            Err(_) => return (grounds, ids),
-        };
-        drop(stmt);
-        for (id, blob, json, rep_id, start, end, reversed) in rows {
-            ids.insert(id);
-            // The blob is a cache. A cleared one still has to yield the
-            // ground, or the corridor the user shaped is re-emitted under
-            // a second id on the next detect.
-            let reference = geometry::reference(rep_id.as_deref(), start, end, reversed);
-            if let Ok(pts) = geometry::line(conn, blob.as_deref(), json.as_deref(), reference)
-                && !pts.is_empty()
-            {
-                grounds.push(pts);
-            }
+    durable_section_rows_into(conn, &mut grounds, &mut ids);
+    suppressed_intent_rows_into(conn, &mut grounds, &mut ids);
+    (grounds, ids)
+}
+
+/// Whether a stored line is read from the row itself rather than cut again
+/// from its reference's track, which can change under a row that does not.
+fn line_is_stored(blob: Option<&[u8]>, json: Option<&str>) -> bool {
+    codec::decode_polyline_row(blob, json).is_ok_and(|points| !points.is_empty())
+}
+
+/// The ids and grounds of the custom, user-defined and edited section rows.
+/// Returns whether any ground had to be cut from a track.
+fn durable_section_rows_into(
+    conn: &Connection,
+    grounds: &mut Vec<Vec<GpsPoint>>,
+    ids: &mut BTreeSet<String>,
+) -> bool {
+    let mut stmt = match conn.prepare(concat!(
+        "SELECT id, polyline_blob, polyline_json, representative_activity_id,
+                rep_start_index, rep_end_index, rep_reversed
+         FROM sections
+         WHERE section_type = 'custom'
+            OR is_user_defined = 1
+            OR ",
+        super::super::has_original_line!()
+    )) {
+        Ok(s) => s,
+        Err(_) => return true,
+    };
+    // Collected before resolving: the rebuild queries the same
+    // connection this statement is still walking.
+    let rows: Vec<_> = match stmt.query_map([], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, Option<Vec<u8>>>(1)?,
+            row.get::<_, Option<String>>(2)?,
+            row.get::<_, Option<String>>(3)?,
+            row.get::<_, Option<u32>>(4)?,
+            row.get::<_, Option<u32>>(5)?,
+            row.get::<_, bool>(6)?,
+        ))
+    }) {
+        Ok(iter) => iter.flatten().collect(),
+        Err(_) => return true,
+    };
+    drop(stmt);
+    let mut rebuilt = false;
+    for (id, blob, json, rep_id, start, end, reversed) in rows {
+        ids.insert(id);
+        rebuilt |= !line_is_stored(blob.as_deref(), json.as_deref());
+        // The blob is a cache. A cleared one still has to yield the
+        // ground, or the corridor the user shaped is re-emitted under
+        // a second id on the next detect.
+        let reference = geometry::reference(rep_id.as_deref(), start, end, reversed);
+        if let Ok(pts) = geometry::line(conn, blob.as_deref(), json.as_deref(), reference)
+            && !pts.is_empty()
+        {
+            grounds.push(pts);
         }
     }
+    rebuilt
+}
+
+/// The ids and grounds of the corridors the athlete hid or removed.
+fn suppressed_intent_rows_into(
+    conn: &Connection,
+    grounds: &mut Vec<Vec<GpsPoint>>,
+    ids: &mut BTreeSet<String>,
+) {
     // INVARIANT: suppression reads disabled/deleted rows ONLY. kind='named'
     // rows share this table but are the opposite of suppression, a named
     // corridor must keep detecting and evolving. Widening this query back to
@@ -249,10 +338,10 @@ pub(super) fn durable_intent_rows_on(conn: &Connection) -> (Vec<Vec<GpsPoint>>, 
             }
         }
     }
-    (grounds, ids)
 }
 
 /// Bounding box of an accepted section, in degrees, with its ground.
+#[derive(Clone)]
 pub(super) struct AcceptedBounds {
     pub(super) min_lat: f64,
     pub(super) max_lat: f64,

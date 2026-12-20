@@ -252,6 +252,7 @@ fn a_library_upgraded_with_stored_groups_reads_its_lines_after_the_load() {
         vec![RouteLine {
             route_id: "r_1".to_string(),
             number: Some(1),
+            representative_id: "a".to_string(),
             polyline: encoded_signature(&engine.db, "a"),
         }]
     );
@@ -261,6 +262,7 @@ fn line_of(route_id: &str, number: Option<u32>, points: &[GpsPoint]) -> RouteLin
     RouteLine {
         route_id: route_id.to_string(),
         number,
+        representative_id: String::new(),
         polyline: crate::persistence::codec::encode_polyline(points),
     }
 }
@@ -385,4 +387,72 @@ fn the_geo_answer_is_empty_with_no_layer() {
         crate::basemap::route_lines_collection(&engine.db).unwrap(),
         r#"{"type":"FeatureCollection","features":[]}"#
     );
+}
+
+fn ride(latitude: f64, east: f64) -> Vec<GpsPoint> {
+    (0..200)
+        .map(|index| GpsPoint::new(latitude + f64::from(index) * 0.0001, 7.0 + east))
+        .collect()
+}
+
+/// Scenario: a regroup patches the layer rather than drawing it again, and a
+/// route's representative had its track replaced since its line was drawn.
+///
+/// Expected behaviour: the patched layer is the layer a rebuild draws, the
+/// moved representative's line drawn from its new signature.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_regroup_redraws_the_line_of_a_representative_whose_track_moved() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    for (id, latitude, east) in [
+        ("a", 46.0, 0.0),
+        ("b", 46.0, 0.00002),
+        ("c", 46.0, 0.00004),
+        ("d", 47.0, 0.0),
+        ("e", 47.0, 0.00002),
+    ] {
+        engine
+            .add_activity(id.into(), ride(latitude, east), "Ride".into())
+            .unwrap();
+    }
+    engine.get_groups();
+    let route = engine
+        .groups
+        .iter()
+        .find(|group| group.activity_ids.iter().any(|id| id == "a"))
+        .expect("a route holds a")
+        .clone();
+    let before = layer_of(&engine.db).expect("a current layer");
+
+    engine
+        .add_activity(
+            route.representative_id.clone(),
+            ride(46.0, 0.00003),
+            "Ride".into(),
+        )
+        .unwrap();
+    engine
+        .add_activity("f".into(), ride(48.0, 0.0), "Ride".into())
+        .unwrap();
+    engine.get_groups();
+
+    let patched = layer_of(&engine.db).expect("a current layer after the regroup");
+    let representative = &engine
+        .groups
+        .iter()
+        .find(|group| group.group_id == route.group_id)
+        .expect("the route survives")
+        .representative_id;
+    let line = patched
+        .iter()
+        .find(|line| line.route_id == route.group_id)
+        .expect("the route keeps its line");
+    assert_eq!(line.polyline, encoded_signature(&engine.db, representative));
+    assert_ne!(
+        Some(line),
+        before.iter().find(|line| line.route_id == route.group_id)
+    );
+    rebuild(&engine.db).unwrap();
+    assert_eq!(Some(patched), layer_of(&engine.db));
 }

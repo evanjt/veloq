@@ -72,6 +72,7 @@ pub use history::{
     SOURCE_CONSENSUS, SOURCE_EXACT, SOURCE_ORPHANED, SalvageCounts, SectionChange,
     SectionGeometryVersion, SectionHistoryEvent, SectionLineage,
 };
+pub(crate) use identity::DurableSectionsHeld;
 pub(crate) use identity::SECTION_IDENTITY_KEY;
 pub(crate) use identity::SECTION_INTENT_KINDS;
 pub(crate) use identity::SectionIdentity;
@@ -409,6 +410,12 @@ pub(crate) const DERIVED_SECTION_PREDICATE: &str = concat!(
     no_original_line!(),
     " AND is_user_defined = 0 AND disabled = 0"
 );
+
+/// `schema_info.key` of the stamp every write to a section the athlete owns
+/// sets afresh: a custom, user-defined or edited row, whose line a detection
+/// apply must not draw again. The apply keeps those lines read under the stamp
+/// it read them at.
+pub(crate) const DURABLE_SECTIONS_STAMP_KEY: &str = "durable_sections_stamp";
 
 /// Ids read per `IN (...)` batch when the catalogue pre-fetches streams.
 ///

@@ -53,7 +53,7 @@ fn run_worker(incremental: bool) {
     let _serial = serial_global_state();
     let dir = init_global_engine("matches.db");
     let path = dir.path().join("matches.db");
-    let (install, prior) = with_persistent_engine(|engine| {
+    let (install, prior, reach) = with_persistent_engine(|engine| {
         for (i, id) in ["a1", "a2", "a3", "a4"].iter().enumerate() {
             engine
                 .add_activity(
@@ -70,7 +70,11 @@ fn run_worker(incremental: bool) {
         engine
             .add_activity("x".into(), reversed(40.0), "Ride".into())
             .unwrap();
-        (crate::persistence::engine_install(), prior)
+        (
+            crate::persistence::engine_install(),
+            prior,
+            std::sync::Arc::clone(&engine.spatial_index),
+        )
     })
     .expect("engine");
 
@@ -96,14 +100,21 @@ fn run_worker(incremental: bool) {
     )
     .unwrap();
     let generation = read_group_generation(&conn).unwrap();
-    let existing = if incremental { prior } else { Vec::new() };
+    let (existing, reach) = if incremental {
+        (prior, reach)
+    } else {
+        (Vec::new(), std::sync::Arc::new(rstar::RTree::new()))
+    };
     let (committed, save) = regroup_on_worker(
         &conn,
         install,
         &MatchConfig::default(),
-        &existing,
-        generation,
-        &HashSet::new(),
+        &crate::persistence::regroup::HeldCatalogue {
+            groups: &existing,
+            generation,
+            moved_tracks: &HashSet::new(),
+            reach: &reach,
+        },
         ApplyOn::Caller,
     );
     assert_eq!(save, GroupSave::Committed);

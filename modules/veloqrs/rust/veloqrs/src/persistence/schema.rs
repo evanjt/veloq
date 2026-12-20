@@ -602,6 +602,7 @@ impl PersistentEngine {
         sections::numbers::ensure_section_numbers(conn, current_version < 47)?;
         Self::ensure_section_rank_triggers(conn)?;
         Self::ensure_store_path_marks(conn)?;
+        Self::ensure_catalogue_write_bounds(conn)?;
         Self::ensure_route_list_counts(conn)?;
         // After every rebuild of `sections`, which drops the trigger, and
         // before the fill, so a start stored from here on follows its line.
@@ -1337,8 +1338,9 @@ END;"#,
     /// whole library: the lap backfill's owed mark on every lap written and
     /// every time stream, series or kept mean stored, a rank measure leaving
     /// with its section, and indexes holding only the
-    /// excluded passes and the superseded sections, which two probes on the
-    /// store path ask for.
+    /// excluded passes, the superseded sections, the routes whose
+    /// representative the athlete chose and the match rows never measured,
+    /// which four probes on the store path ask for.
     ///
     /// Made on every open, like the ranking triggers, because a rebuild of a
     /// table drops the triggers and indexes on it. A mark is inserted when it is not there rather than with
@@ -1410,8 +1412,73 @@ END;"#,
                  ON section_activities (section_id) WHERE excluded = 1;
 
              CREATE INDEX IF NOT EXISTS idx_sections_superseded_only
-                 ON sections (superseded_by) WHERE superseded_by IS NOT NULL;",
+                 ON sections (superseded_by) WHERE superseded_by IS NOT NULL;
+
+             CREATE INDEX IF NOT EXISTS idx_route_groups_chosen
+                 ON route_groups (id, representative_id) WHERE representative_chosen = 1;
+
+             CREATE INDEX IF NOT EXISTS idx_activity_matches_unmeasured
+                 ON activity_matches (route_id) WHERE match_percentage = 0;",
         )
+    }
+
+    /// The indexes and the stamp that keep a detection apply from reading
+    /// every section and every pass: an index holding only the sections a
+    /// detection owns, which the apply's wipe and its reads before it ask for,
+    /// an index holding only the passes with no coverage yet, which the
+    /// coverage backfill after it asks for, and a stamp every write to a
+    /// section the athlete owns sets afresh, so the lines of those sections
+    /// are read again only after one of them changed.
+    ///
+    /// The derived index leads with the columns the predicate tests for
+    /// equality, so it is chosen over the index on `disabled` alone. Made on
+    /// every open, for the same reason as the marks above, and the stamp is
+    /// set there when a library has none, so a library whose sections were
+    /// written before the triggers has one to hold its lines under. A trigger
+    /// updates that row rather than inserting it, so no conflict policy of the
+    /// statement firing it applies. The stamp is a random value rather than a
+    /// count, so a write a rollback undoes cannot leave a later write under the
+    /// stamp a reader saw.
+    fn ensure_catalogue_write_bounds(conn: &Connection) -> SqlResult<()> {
+        use sections::DURABLE_SECTIONS_STAMP_KEY as STAMP;
+        let derived = sections::DERIVED_SECTION_PREDICATE;
+        let owned = |row: &str| {
+            format!(
+                "({row}.section_type = 'custom' OR {row}.is_user_defined = 1
+                  OR {row}.original_polyline_blob IS NOT NULL
+                  OR {row}.original_polyline_json IS NOT NULL)"
+            )
+        };
+        let (old, new) = (owned("OLD"), owned("NEW"));
+        let stamp =
+            format!("UPDATE schema_info SET value = hex(randomblob(8)) WHERE key = '{STAMP}';");
+        conn.execute_batch(&format!(
+            "CREATE INDEX IF NOT EXISTS idx_sections_derived
+                 ON sections (section_type, is_user_defined, disabled) WHERE {derived};
+
+             CREATE INDEX IF NOT EXISTS idx_section_activities_unmeasured
+                 ON section_activities (section_id)
+                 WHERE coverage IS NULL AND coverage_empty = 0 AND excluded = 0;
+
+             CREATE TRIGGER IF NOT EXISTS durable_sections_stamp_ai
+             AFTER INSERT ON sections WHEN {new}
+             BEGIN {stamp} END;
+
+             CREATE TRIGGER IF NOT EXISTS durable_sections_stamp_au
+             AFTER UPDATE OF id, section_type, is_user_defined, disabled,
+                 original_polyline_blob, original_polyline_json, polyline_blob, polyline_json,
+                 representative_activity_id, rep_start_index, rep_end_index, rep_reversed,
+                 bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng
+             ON sections WHEN {old} OR {new}
+             BEGIN {stamp} END;
+
+             CREATE TRIGGER IF NOT EXISTS durable_sections_stamp_ad
+             AFTER DELETE ON sections WHEN {old}
+             BEGIN {stamp} END;
+
+             INSERT OR IGNORE INTO schema_info (key, value)
+             VALUES ('{STAMP}', hex(randomblob(8)));"
+        ))
     }
 
     /// The routes screen's stored counts and their triggers, the indexes its

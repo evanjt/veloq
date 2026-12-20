@@ -1180,7 +1180,9 @@ impl PersistentEngine {
         self.activity_metadata.contains_key(id)
     }
 
-    /// Query activities within a viewport.
+    /// Query activities within a viewport. Test accessor: the regroup and
+    /// the line probes ask `activities_near` over the same index.
+    #[doc(hidden)]
     pub fn query_viewport(&self, bounds: &Bounds) -> Vec<String> {
         let search_bounds = AABB::from_corners(
             [bounds.min_lng, bounds.min_lat],
@@ -1202,19 +1204,7 @@ impl PersistentEngine {
     /// intersects is implied by any point inside the box, so this drops
     /// nothing the matcher would have kept.
     pub fn activities_near_polyline(&self, polyline: &[GpsPoint], pad_metres: f64) -> Vec<String> {
-        let Some(bounds) = Bounds::from_points(polyline) else {
-            return Vec::new();
-        };
-        // A degree of longitude shrinks with latitude, so the east-west pad is
-        // taken at the box's own latitude rather than at the equator.
-        let d_lat = pad_metres / 111_132.0;
-        let d_lng = pad_metres / (111_320.0 * bounds.min_lat.to_radians().cos()).max(1.0);
-        self.query_viewport(&Bounds {
-            min_lat: bounds.min_lat - d_lat,
-            max_lat: bounds.max_lat + d_lat,
-            min_lng: bounds.min_lng - d_lng,
-            max_lng: bounds.max_lng + d_lng,
-        })
+        activities_near(&self.spatial_index, polyline, pad_metres)
     }
 
     /// Get a signature, loading from DB if not cached.
@@ -1580,6 +1570,29 @@ pub(crate) fn for_each_track_on(
         }
     }
     walk
+}
+
+/// The activities in `index` whose bounds come within `pad_metres` of a line.
+pub(crate) fn activities_near(
+    index: &RTree<ActivityBoundsEntry>,
+    polyline: &[GpsPoint],
+    pad_metres: f64,
+) -> Vec<String> {
+    let Some(bounds) = Bounds::from_points(polyline) else {
+        return Vec::new();
+    };
+    // A degree of longitude shrinks with latitude, so the east-west pad is
+    // taken at the box's own latitude rather than at the equator.
+    let d_lat = pad_metres / 111_132.0;
+    let d_lng = pad_metres / (111_320.0 * bounds.min_lat.to_radians().cos()).max(1.0);
+    let search = AABB::from_corners(
+        [bounds.min_lng - d_lng, bounds.min_lat - d_lat],
+        [bounds.max_lng + d_lng, bounds.max_lat + d_lat],
+    );
+    index
+        .locate_in_envelope_intersecting(&search)
+        .map(|entry| entry.activity_id.clone())
+        .collect()
 }
 
 #[cfg(test)]

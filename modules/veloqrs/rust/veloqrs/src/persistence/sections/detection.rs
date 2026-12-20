@@ -47,7 +47,7 @@ use std::sync::mpsc;
 use tracematch::{Bounds, RouteSignature};
 use tracematch::{MatchConfig, RouteGroup};
 
-use super::super::regroup::{GroupSave, recompute_and_save_groups};
+use super::super::regroup::{GroupSave, HeldCatalogue, recompute_and_save_groups};
 #[cfg(test)]
 use super::super::regroup::{pause_next_group_write, save_groups_to_db};
 #[cfg(test)]
@@ -308,19 +308,10 @@ fn regroup_on_worker(
     conn: &Connection,
     install: u64,
     match_config: &MatchConfig,
-    existing_groups: &[RouteGroup],
-    generation: u64,
-    moved_tracks: &HashSet<String>,
+    held: &HeldCatalogue<'_>,
     apply_on: ApplyOn,
 ) -> (Vec<RouteGroup>, GroupSave) {
-    let (groups, save) = recompute_and_save_groups(
-        conn,
-        install,
-        match_config,
-        existing_groups,
-        generation,
-        moved_tracks,
-    );
+    let (groups, save) = recompute_and_save_groups(conn, install, match_config, held);
     if save == GroupSave::Committed && apply_on == ApplyOn::Worker {
         super::super::with_persistent_engine_for(
             install,
@@ -692,6 +683,37 @@ pub(crate) fn record_failed_run(install: u64, started_at: Option<i64>, handled: 
             started_at,
         );
     });
+}
+
+/// The start time of each activity dated from 2000 on: of `ids` alone when
+/// given, of every activity otherwise.
+fn start_epochs_of(conn: &Connection, ids: Option<&Vec<String>>) -> HashMap<String, i64> {
+    const FLOOR: &str = "start_date >= 946684800";
+    let mut start_epochs = HashMap::new();
+    match ids {
+        Some(ids) => {
+            let Ok(mut stmt) = conn.prepare_cached(&format!(
+                "SELECT start_date FROM activities WHERE id = ?1 AND {FLOOR}"
+            )) else {
+                return start_epochs;
+            };
+            for id in ids {
+                if let Ok(epoch) = stmt.query_row([id], |row| row.get::<_, i64>(0)) {
+                    start_epochs.insert(id.clone(), epoch);
+                }
+            }
+        }
+        None => {
+            if let Ok(mut stmt) = conn.prepare(&format!(
+                "SELECT id, start_date FROM activities WHERE {FLOOR}"
+            )) && let Ok(rows) = stmt.query_map([], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+            }) {
+                start_epochs.extend(rows.flatten());
+            }
+        }
+    }
+    start_epochs
 }
 
 /// Rank the catalogue the apply just saved without holding the engine lock
@@ -1081,6 +1103,7 @@ impl PersistentEngine {
         let current_groups = self.groups.clone();
         let group_generation = self.group_generation;
         let moved_tracks: HashSet<String> = self.moved_tracks.keys().cloned().collect();
+        let reach = Arc::clone(&self.spatial_index);
 
         // The sport of every activity, keyed by its id.
         let sport_map: HashMap<String, String> = self
@@ -1097,25 +1120,6 @@ impl PersistentEngine {
                 .cloned()
                 .collect()
         };
-
-        // Activity start times for the occasion support floor: ground
-        // visited only within one stay is a trip, not repetition. Dates
-        // before 2000 are treated as unknown (each its own occasion),
-        // mirroring how anonymised exports are handled corpus-side.
-        let mut start_epochs: HashMap<String, i64> = HashMap::new();
-        if let Ok(mut stmt) = self
-            .db
-            .prepare("SELECT id, start_date FROM activities WHERE start_date >= 946684800")
-        {
-            let rows = stmt.query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
-            });
-            if let Ok(rows) = rows {
-                for (id, e) in rows.flatten() {
-                    start_epochs.insert(id, e);
-                }
-            }
-        }
 
         // The catalogue this detect re-derives from. It seeds the Unified
         // incremental (its add/dissolve diff is computed against this prior
@@ -1269,9 +1273,12 @@ impl PersistentEngine {
                     &conn,
                     install_at_spawn,
                     &match_config,
-                    &current_groups,
-                    group_generation,
-                    &moved_tracks,
+                    &HeldCatalogue {
+                        groups: &current_groups,
+                        generation: group_generation,
+                        moved_tracks: &moved_tracks,
+                        reach: &reach,
+                    },
                     apply_on,
                 );
                 (groups, Some(save.owes_regroup()))
@@ -1344,6 +1351,14 @@ impl PersistentEngine {
 
             let corrupt_tracks = pool.corrupt;
             let tracks = pool.tracks;
+
+            // Activity start times for the occasion support floor: ground
+            // visited only within one stay is a trip, not repetition. Dates
+            // before 2000 are treated as unknown (each its own occasion),
+            // mirroring how anonymised exports are handled corpus-side. Read
+            // here beside the tracks, on the worker's own connection, and for
+            // the tracks the fold reads when the pool is narrowed.
+            let start_epochs = start_epochs_of(&conn, narrowed_pool.then_some(&ids_to_load));
 
             log::info!(
                 "veloqrs: [SectionDetection] Loaded {} tracks ({} empty/missing, {} unreadable) from {} activity IDs",
@@ -2947,9 +2962,12 @@ mod tests {
             &engine.db,
             crate::persistence::engine_install(),
             &MatchConfig::default(),
-            &prior,
-            engine.group_generation,
-            &HashSet::new(),
+            &crate::persistence::regroup::HeldCatalogue {
+                groups: &prior,
+                generation: engine.group_generation,
+                moved_tracks: &HashSet::new(),
+                reach: &engine.spatial_index,
+            },
         );
 
         let saved: HashSet<String> = {
@@ -2984,9 +3002,12 @@ mod tests {
             &engine.db,
             crate::persistence::engine_install(),
             &MatchConfig::default(),
-            &[],
-            engine.group_generation,
-            &HashSet::new(),
+            &crate::persistence::regroup::HeldCatalogue {
+                groups: &[],
+                generation: engine.group_generation,
+                moved_tracks: &HashSet::new(),
+                reach: &engine.spatial_index,
+            },
         );
         assert!(!groups.is_empty());
         assert!(groups.iter().all(|group| group.sport_type.is_empty()));
@@ -3020,11 +3041,14 @@ mod tests {
         save_groups_to_db(
             &engine.db,
             crate::persistence::engine_install(),
-            &remapped,
-            &identity,
-            &HashMap::new(),
+            &crate::persistence::regroup::GroupWrite {
+                groups: &remapped,
+                identity: &identity,
+                matches: &HashMap::new(),
+            },
             &tracematch::MatchConfig::default(),
             engine.group_generation,
+            None,
         )
         .unwrap();
 

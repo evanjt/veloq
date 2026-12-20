@@ -219,7 +219,33 @@ pub(super) fn route_display_names_for(
 /// the order the groups would have formed had their rides arrived in date
 /// order (`formation_order`). A restore lays names onto routes already numbered, so
 /// a name's number is not always the one its own route holds.
-pub(super) fn mint_route_numbers(conn: &Connection, groups: &[RouteGroup]) -> SqlResult<()> {
+///
+/// With `prior`, a catalogue whose every group is numbered, only the groups it
+/// does not hold are looked up by key, and the numbers and names are read
+/// whole only when one of them has none.
+pub(super) fn mint_route_numbers(
+    conn: &Connection,
+    groups: &[RouteGroup],
+    prior: Option<&[RouteGroup]>,
+) -> SqlResult<()> {
+    if let Some(prior) = prior {
+        let held: HashSet<&str> = prior.iter().map(|g| g.group_id.as_str()).collect();
+        let mut numbered =
+            conn.prepare_cached("SELECT 1 FROM route_numbers WHERE route_id = ?1")?;
+        let mut owed = false;
+        for group in groups
+            .iter()
+            .filter(|g| !held.contains(g.group_id.as_str()))
+        {
+            if !numbered.exists([&group.group_id])? {
+                owed = true;
+                break;
+            }
+        }
+        if !owed {
+            return Ok(());
+        }
+    }
     let numbers = stored_route_numbers(conn)?;
     let names = stored_route_names(conn)?;
     let route_word = get_route_word();

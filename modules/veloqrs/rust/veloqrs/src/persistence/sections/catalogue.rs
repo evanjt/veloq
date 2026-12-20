@@ -4,6 +4,7 @@
 
 use super::no_original_line;
 use super::*;
+use rusqlite::OptionalExtension;
 
 pub(super) fn capture_auto_exclusions(tx: &rusqlite::Connection) -> SqlResult<CarriedExclusions> {
     // The common save carries no exclusions at all; one early-exit probe
@@ -411,13 +412,16 @@ impl PersistentEngine {
         // detect leaves one on another.
         let names_before = from_detect.then(|| named::compute::compute_overlay(&tx));
 
-        // Birth dates of every current row, read BEFORE the wipe. New payloads
+        // Birth dates of every row the wipe takes, read BEFORE it. New payloads
         // stamp created_at at mint, but payloads persisted before that change
         // carry None forever (the registry blob round-trips it); without this
-        // fallback such rows would re-stamp on every save.
+        // fallback such rows would re-stamp on every save. A row the wipe
+        // spares keeps its id, so no section written below can take its date.
         let existing_created: HashMap<String, String> = {
-            let mut stmt =
-                tx.prepare("SELECT id, created_at FROM sections WHERE created_at IS NOT NULL")?;
+            let mut stmt = tx.prepare(&format!(
+                "SELECT id, created_at FROM sections
+                 WHERE {DERIVED_SECTION_PREDICATE} AND created_at IS NOT NULL"
+            ))?;
             stmt.query_map([], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
             })?
@@ -441,7 +445,14 @@ impl PersistentEngine {
         // A catalogue wipe since the last apply deleted its rows already and
         // left their exclusions held for this one.
         let held_exclusions = held_auto_exclusions(&tx);
-        let carried_measures = measures::CarriedMeasures::capture(&tx)?;
+        // The means are carried for the activities whose passes are written.
+        let written_activities: HashSet<&str> = self
+            .sections
+            .iter()
+            .filter(|s| !s.is_user_defined)
+            .flat_map(|s| s.activity_portions.iter().map(|p| p.activity_id.as_str()))
+            .collect();
+        let carried_measures = measures::CarriedMeasures::capture(&tx, &written_activities)?;
         let mut carried_exclusions = held_exclusions.clone();
         carried_exclusions.extend(capture_auto_exclusions(&tx)?);
 
@@ -456,15 +467,10 @@ impl PersistentEngine {
             [],
         )?;
 
-        // Load existing section names to preserve user-set names (from custom sections)
-        let existing_names: HashMap<String, String> = {
-            let mut stmt = tx.prepare("SELECT id, name FROM sections WHERE name IS NOT NULL")?;
-            stmt.query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-            })?
-            .filter_map(|r| r.ok())
-            .collect()
-        };
+        // The name a row the wipe spared holds under a section's id, looked up
+        // for each section written rather than read for every row.
+        let mut existing_name =
+            tx.prepare("SELECT name FROM sections WHERE id = ? AND name IS NOT NULL")?;
 
         // Insert auto-detected sections with new schema
         let mut section_stmt = tx.prepare(&format!(
@@ -654,9 +660,9 @@ impl PersistentEngine {
 
             // A section with no name stays unnamed: the insert trigger gives it
             // a number when it is new, and it keeps the one it held otherwise.
-            let name_to_save: Option<String> = existing_names
-                .get(&section.id)
-                .cloned()
+            let name_to_save: Option<String> = existing_name
+                .query_row(params![section.id], |row| row.get::<_, String>(0))
+                .optional()?
                 .or_else(|| section.name.clone());
 
             // Compute bounds from polyline
@@ -797,6 +803,7 @@ impl PersistentEngine {
         // Drop prepared statements before committing (they hold borrows on tx)
         drop(section_stmt);
         drop(junction_stmt);
+        drop(existing_name);
 
         self.recut_forced_rides(&tx)?;
         if from_detect {
@@ -804,7 +811,8 @@ impl PersistentEngine {
         }
 
         // The ledger rows below compare records, and a record is a time.
-        self.time_untimed_laps(None, true);
+        // Every lap written above marked its activity owed.
+        self.time_owed_laps(true);
 
         // An id this catalogue does not produce has no row to update, so its
         // supersession waits with the held ones until the ground returns.

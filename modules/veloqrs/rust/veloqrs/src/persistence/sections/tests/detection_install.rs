@@ -33,11 +33,14 @@ fn test_stale_group_writer_cannot_repopulate_wiped_library() {
         save_groups_to_db(
             &conn,
             install,
-            &[old_group()],
-            &RouteIdentity::default(),
-            &HashMap::new(),
+            &crate::persistence::regroup::GroupWrite {
+                groups: &[old_group()],
+                identity: &RouteIdentity::default(),
+                matches: &HashMap::new(),
+            },
             &tracematch::MatchConfig::default(),
             generation,
+            None,
         )
     });
 
@@ -73,11 +76,14 @@ fn test_closed_install_refuses_raw_group_write_before_reopen() {
         save_groups_to_db(
             &conn,
             install,
-            &[old_group()],
-            &RouteIdentity::default(),
-            &HashMap::new(),
+            &crate::persistence::regroup::GroupWrite {
+                groups: &[old_group()],
+                identity: &RouteIdentity::default(),
+                matches: &HashMap::new(),
+            },
             &tracematch::MatchConfig::default(),
             generation,
+            None,
         )
     });
 
@@ -129,11 +135,14 @@ fn test_background_group_save_stores_member_counts() {
         let saved = save_groups_to_db(
             &engine.db,
             install,
-            groups,
-            &crate::persistence::route_identity::reseed_identity(groups),
-            &HashMap::new(),
+            &crate::persistence::regroup::GroupWrite {
+                groups,
+                identity: &crate::persistence::route_identity::reseed_identity(groups),
+                matches: &HashMap::new(),
+            },
             &tracematch::MatchConfig::default(),
             generation,
+            None,
         )
         .unwrap();
         assert_eq!(saved, GroupSave::Committed);

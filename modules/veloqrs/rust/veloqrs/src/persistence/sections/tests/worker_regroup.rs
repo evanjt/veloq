@@ -90,9 +90,12 @@ fn test_regroup_on_worker_adopts_commit_when_run_never_applies() {
             &conn,
             install,
             &MatchConfig::default(),
-            &prior,
-            generation,
-            &HashSet::new(),
+            &crate::persistence::regroup::HeldCatalogue {
+                groups: &prior,
+                generation,
+                moved_tracks: &HashSet::new(),
+                reach: &rstar::RTree::new(),
+            },
             ApplyOn::Worker,
         );
         member_ids(&committed, "t")
@@ -110,9 +113,12 @@ fn test_foreground_regroup_adopts_a_commit_nobody_adopted() {
             &conn,
             install,
             &MatchConfig::default(),
-            &prior,
-            generation,
-            &HashSet::new(),
+            &crate::persistence::regroup::HeldCatalogue {
+                groups: &prior,
+                generation,
+                moved_tracks: &HashSet::new(),
+                reach: &rstar::RTree::new(),
+            },
             ApplyOn::Caller,
         );
         member_ids(&committed, "t")
@@ -386,9 +392,12 @@ fn test_reopened_engine_takes_the_stored_group_generation() {
         &conn,
         install,
         &MatchConfig::default(),
-        &prior,
-        generation,
-        &HashSet::new(),
+        &crate::persistence::regroup::HeldCatalogue {
+            groups: &prior,
+            generation,
+            moved_tracks: &HashSet::new(),
+            reach: &rstar::RTree::new(),
+        },
         ApplyOn::Caller,
     );
     member_ids(&load_groups_from_db(&conn), "t");
@@ -426,9 +435,12 @@ fn test_clear_resets_the_group_generation() {
         &conn,
         install,
         &MatchConfig::default(),
-        &[],
-        generation,
-        &HashSet::new(),
+        &crate::persistence::regroup::HeldCatalogue {
+            groups: &[],
+            generation,
+            moved_tracks: &HashSet::new(),
+            reach: &rstar::RTree::new(),
+        },
         ApplyOn::Caller,
     );
     let stored = load_groups_from_db(&conn);
@@ -468,9 +480,12 @@ fn commit_nobody_adopts(dir: &tempfile::TempDir, t_track: f64) -> std::path::Pat
         &conn,
         install,
         &MatchConfig::default(),
-        &prior,
-        generation,
-        &HashSet::new(),
+        &crate::persistence::regroup::HeldCatalogue {
+            groups: &prior,
+            generation,
+            moved_tracks: &HashSet::new(),
+            reach: &rstar::RTree::new(),
+        },
         ApplyOn::Caller,
     );
     path
@@ -652,9 +667,12 @@ fn test_representative_choice_follows_a_commit_landing_before_its_write() {
             &conn,
             install,
             &MatchConfig::default(),
-            &prior,
-            generation,
-            &HashSet::new(),
+            &crate::persistence::regroup::HeldCatalogue {
+                groups: &prior,
+                generation,
+                moved_tracks: &HashSet::new(),
+                reach: &rstar::RTree::new(),
+            },
             ApplyOn::Caller,
         );
     });
@@ -699,9 +717,12 @@ fn commit_before_each_representative_write(path: std::path::PathBuf, install: u6
             &conn,
             install,
             &MatchConfig::default(),
-            &prior,
-            generation,
-            &HashSet::new(),
+            &crate::persistence::regroup::HeldCatalogue {
+                groups: &prior,
+                generation,
+                moved_tracks: &HashSet::new(),
+                reach: &rstar::RTree::new(),
+            },
             ApplyOn::Caller,
         );
         if left > 1 {

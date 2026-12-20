@@ -184,9 +184,12 @@ fn an_upgraded_library_regrouped_in_the_background_is_rebuilt_first() {
         &engine.db,
         crate::persistence::engine_install(),
         &engine.match_config.clone(),
-        &engine.groups,
-        engine.group_generation,
-        &engine.moved_tracks.keys().cloned().collect(),
+        &crate::persistence::regroup::HeldCatalogue {
+            groups: &engine.groups,
+            generation: engine.group_generation,
+            moved_tracks: &engine.moved_tracks.keys().cloned().collect(),
+            reach: &engine.spatial_index,
+        },
     );
 
     assert_eq!(save, GroupSave::Committed);

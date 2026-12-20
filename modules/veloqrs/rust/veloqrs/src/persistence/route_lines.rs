@@ -10,6 +10,8 @@
 
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use tracematch::RouteGroup;
 
 use super::codec;
 use super::route_identity::read_group_generation;
@@ -21,7 +23,7 @@ pub(crate) const MIN_ROUTE_ACTIVITIES: u32 = 2;
 
 /// The layer blob's shape version. postcard is positional, so a blob of
 /// another shape reads as no layer and the next rebuild replaces it.
-const LAYER_VERSION: u8 = 1;
+const LAYER_VERSION: u8 = 2;
 
 /// One route's line as the map draws it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,6 +31,9 @@ pub(crate) struct RouteLine {
     pub(crate) route_id: String,
     /// The number the route is shown under, absent until one is minted.
     pub(crate) number: Option<u32>,
+    /// The activity whose signature the line was drawn from, so a patch
+    /// redraws it when the route takes another representative.
+    pub(crate) representative_id: String,
     /// The representative's signature, in `codec::encode_polyline` form.
     pub(crate) polyline: Vec<u8>,
 }
@@ -100,6 +105,7 @@ pub(crate) fn rebuild(conn: &Connection) -> SqlResult<usize> {
             Some(RouteLine {
                 number: numbers.get(&group.group_id).copied(),
                 route_id: group.group_id,
+                representative_id: group.representative_id,
                 polyline,
             })
         })
@@ -129,11 +135,68 @@ pub(crate) fn replace_representative(
         return rebuild(conn).map(|_| ());
     }
     match representative_line(conn, representative_id) {
-        Some(polyline) => lines[at].polyline = polyline,
+        Some(polyline) => {
+            lines[at].polyline = polyline;
+            representative_id.clone_into(&mut lines[at].representative_id);
+        }
         None => {
             lines.remove(at);
         }
     }
+    write_layer(conn, read_group_generation(conn)?, &lines)
+}
+
+/// Bring the layer to `groups` after a group write, and stamp it with the
+/// current generation. `before` is the generation the write advanced from. A
+/// line stands while its route keeps the representative it was drawn from and
+/// that representative's track is not in `redrawn`; every other route is drawn
+/// from its signature and numbered by key, and a route that left or fell below
+/// [`MIN_ROUTE_ACTIVITIES`] loses its line. A layer stamped with anything but
+/// `before`, or none, is rebuilt whole, so the patch never carries another
+/// writer's lines forward.
+pub(crate) fn patch(
+    conn: &Connection,
+    before: u64,
+    groups: &[RouteGroup],
+    redrawn: &std::collections::HashSet<String>,
+) -> SqlResult<()> {
+    let held = match stored_layer(conn)? {
+        Some((stamp, lines)) if stamp == before => lines,
+        _ => return rebuild(conn).map(|_| ()),
+    };
+    let mut held: HashMap<String, RouteLine> = held
+        .into_iter()
+        .map(|line| (line.route_id.clone(), line))
+        .collect();
+    let mut number = conn.prepare_cached("SELECT number FROM route_numbers WHERE route_id = ?1")?;
+    let mut lines = Vec::new();
+    for group in groups {
+        if (group.activity_ids.len() as u64) < u64::from(MIN_ROUTE_ACTIVITIES) {
+            continue;
+        }
+        match held.remove(&group.group_id) {
+            Some(line)
+                if line.representative_id == group.representative_id
+                    && !redrawn.contains(&group.representative_id) =>
+            {
+                lines.push(line);
+            }
+            _ => {
+                let Some(polyline) = representative_line(conn, &group.representative_id) else {
+                    continue;
+                };
+                lines.push(RouteLine {
+                    route_id: group.group_id.clone(),
+                    number: number
+                        .query_row([&group.group_id], |row| row.get::<_, u32>(0))
+                        .optional()?,
+                    representative_id: group.representative_id.clone(),
+                    polyline,
+                });
+            }
+        }
+    }
+    lines.sort_by(|a, b| a.route_id.cmp(&b.route_id));
     write_layer(conn, read_group_generation(conn)?, &lines)
 }
 

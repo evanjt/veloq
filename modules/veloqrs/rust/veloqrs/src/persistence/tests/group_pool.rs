@@ -129,3 +129,91 @@ fn a_removed_activity_leaves_no_group_holding_it() {
     );
     assert!(!members(&result).contains("a3"));
 }
+
+fn ride(latitude: f64, east: f64) -> Vec<GpsPoint> {
+    (0..200)
+        .map(|i| GpsPoint::new(latitude + f64::from(i) * 0.0001, 7.0 + east))
+        .collect()
+}
+
+fn partition(groups: &[RouteGroup]) -> std::collections::BTreeSet<Vec<String>> {
+    groups
+        .iter()
+        .map(|group| {
+            let mut members = group.activity_ids.clone();
+            members.sort();
+            members
+        })
+        .collect()
+}
+
+/// Scenario: rides are stored into a library already grouped, one on a held
+/// route, one on new ground and one beside a ride that was alone, and the
+/// regroup reads only the signatures they can reach.
+///
+/// Expected behaviour: the routes are the ones grouping the whole pool afresh
+/// makes, and a route the new rides do not reach keeps its representative.
+#[test]
+fn rides_grouped_from_the_signatures_they_reach_form_the_routes_the_whole_pool_does() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = crate::persistence::PersistentEngine::in_memory().unwrap();
+    for (id, latitude, east) in [
+        ("a0", 46.0, 0.0),
+        ("a1", 46.0, 0.00002),
+        ("a2", 46.0, 0.00004),
+        ("b0", 46.5, 0.0),
+        ("b1", 46.5, 0.00002),
+        ("c0", 47.0, 0.0),
+        ("d0", 47.5, 0.0),
+        ("d1", 47.5, 0.00002),
+        ("e0", 48.0, 0.0),
+        ("e1", 48.0, 0.00002),
+    ] {
+        engine
+            .add_activity(id.into(), ride(latitude, east), "Ride".into())
+            .unwrap();
+    }
+    engine.get_groups();
+    let far = engine
+        .groups
+        .iter()
+        .find(|group| group.activity_ids.iter().any(|id| id == "e0"))
+        .unwrap()
+        .clone();
+
+    for (id, latitude) in [("a3", 46.0), ("c1", 47.0), ("n0", 49.0)] {
+        engine
+            .add_activity(id.into(), ride(latitude, 0.00001), "Ride".into())
+            .unwrap();
+    }
+    let live: HashSet<&str> = engine
+        .activity_metadata
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let pool = near_pool(
+        &engine.db,
+        &engine.groups,
+        &live,
+        |signature| {
+            engine.activities_near_polyline(&signature.points, reach_metres(&engine.match_config))
+        },
+        &HashSet::new(),
+    )
+    .expect("three new rides among thirteen are grouped near");
+    let near = group_near(pool, &HashSet::new(), &engine.match_config);
+    let (pool, corrupt) = load_all_signatures(&engine.db).unwrap();
+    assert!(corrupt.is_empty());
+    let (whole, _) = group_pool(&pool, &[], &HashSet::new(), false, &engine.match_config);
+    assert_eq!(partition(&near.groups), partition(&whole.groups));
+
+    engine.get_groups();
+    assert_eq!(partition(&engine.groups), partition(&whole.groups));
+    let kept = engine
+        .groups
+        .iter()
+        .find(|group| group.group_id == far.group_id)
+        .expect("the route the rides do not reach keeps its id");
+    assert_eq!(kept.representative_id, far.representative_id);
+    assert_eq!(kept.activity_ids, far.activity_ids);
+}

@@ -3797,6 +3797,96 @@ mod tests {
         );
     }
 
+    /// Scenario: a detection apply holds the lines of the sections the athlete
+    /// owns between runs, and the athlete edits, adds and removes such rows in
+    /// between, one edit inside a transaction that rolls back.
+    ///
+    /// Expected behaviour: every read answers what the table holds then, and
+    /// a row the athlete drew is suppressed by its current line, not the line
+    /// a run before the edit read.
+    #[test]
+    fn the_held_durable_lines_follow_every_write_to_one() {
+        let dir = TempDir::new().expect("tempdir");
+        let engine = engine_with_durable_row(&dir);
+        let read = |engine: &PersistentEngine| {
+            let (grounds, ids) = engine.durable_intent_rows();
+            let mut lengths: Vec<usize> = grounds.iter().map(Vec::len).collect();
+            lengths.sort_unstable();
+            let accepted: Vec<usize> = engine
+                .accepted_section_bounds()
+                .iter()
+                .map(|a| a.ground.len())
+                .collect();
+            (lengths, ids.into_iter().collect::<Vec<_>>(), accepted)
+        };
+        let set_line = |engine: &PersistentEngine, id: &str, points: usize| {
+            engine
+                .db
+                .execute(
+                    "UPDATE sections SET polyline_blob = ?1 WHERE id = ?2",
+                    rusqlite::params![codec::serialize_track_points(&track()[..points]), id],
+                )
+                .expect("redraw the line");
+        };
+        assert_eq!(read(&engine), (vec![12], vec!["s_trimmed".into()], vec![]));
+
+        set_line(&engine, "s_trimmed", 20);
+        assert_eq!(read(&engine).0, [20], "an edited line is read again");
+
+        let drawn = track()[30..38].to_vec();
+        let bounds = tracematch::geo_utils::compute_bounds(&drawn);
+        engine
+            .db
+            .execute(
+                "INSERT INTO sections
+                     (id, section_type, name, sport_type, polyline_blob, distance_meters,
+                      created_at, is_user_defined,
+                      bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng)
+                 VALUES ('c_drawn', 'custom', 'Drawn', 'Ride', ?1, 800.0,
+                         '2026-01-01T00:00:00Z', 1, ?2, ?3, ?4, ?5)",
+                rusqlite::params![
+                    codec::serialize_track_points(&drawn),
+                    bounds.min_lat,
+                    bounds.max_lat,
+                    bounds.min_lng,
+                    bounds.max_lng
+                ],
+            )
+            .expect("draw a custom section");
+        assert_eq!(
+            read(&engine),
+            (
+                vec![8, 20],
+                vec!["c_drawn".into(), "s_trimmed".into()],
+                vec![8]
+            ),
+            "a drawn section is read"
+        );
+
+        engine
+            .db
+            .execute_batch("BEGIN IMMEDIATE")
+            .expect("open a transaction");
+        set_line(&engine, "c_drawn", 5);
+        assert_eq!(
+            read(&engine).2,
+            [5],
+            "a read inside the transaction sees its write"
+        );
+        engine.db.execute_batch("ROLLBACK").expect("roll back");
+        assert_eq!(read(&engine).2, [8], "the rollback's line is read after it");
+
+        engine
+            .db
+            .execute("DELETE FROM sections WHERE id = 'c_drawn'", [])
+            .expect("remove the custom section");
+        assert_eq!(
+            read(&engine),
+            (vec![20], vec!["s_trimmed".into()], vec![]),
+            "a removed section is gone"
+        );
+    }
+
     /// A line of `n` points running north from `lat`, about 11 m apart.
     fn line_at(lat: f64, n: u32) -> Vec<GpsPoint> {
         (0..n)

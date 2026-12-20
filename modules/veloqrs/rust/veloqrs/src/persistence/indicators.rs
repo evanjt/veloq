@@ -4,7 +4,8 @@
 //! Section badges are read from this table; route highlights are computed on read.
 
 use crate::persistence::schema_info;
-use rusqlite::{Result as SqlResult, params};
+use crate::poison::RecoverRw;
+use rusqlite::{OptionalExtension, Result as SqlResult, params};
 use std::collections::{HashMap, HashSet};
 
 use super::{PersistentEngine, codec};
@@ -108,15 +109,15 @@ impl PersistentEngine {
                 owed.insert(id?);
             }
         }
-        let names = self.load_section_names(&self.db)?;
         {
-            let mut stmt = self
+            let stored: Vec<(String, String)> = self
                 .db
-                .prepare("SELECT DISTINCT target_id, target_name FROM activity_indicators")?;
-            for row in
-                stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
-            {
-                let (id, stored) = row?;
+                .prepare("SELECT DISTINCT target_id, target_name FROM activity_indicators")?
+                .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?
+                .collect::<SqlResult<_>>()?;
+            let names =
+                self.load_section_names(&self.db, stored.iter().map(|(id, _)| id.as_str()))?;
+            for (id, stored) in stored {
                 if names.get(&id).map(String::as_str).unwrap_or("") != stored {
                     owed.insert(id);
                 }
@@ -339,6 +340,14 @@ impl PersistentEngine {
         //    the section ledger and the ranking judge the same lap under.
         let complete = crate::persistence::records::complete_traversal_sql();
         let sport = crate::persistence::records::activity_sport_sql();
+        // One section's pass names it in the statement itself: an `? IS NULL
+        // OR` guard keeps the planner off the section's index, and the pass
+        // then reads every section's laps to badge one.
+        let scope = if only_section.is_some() {
+            "AND sa.section_id = ?1"
+        } else {
+            ""
+        };
         let pair_sql = format!(
             "SELECT sa.section_id, sa.direction, {sport}, COUNT(DISTINCT sa.activity_id) as cnt
              FROM section_activities sa
@@ -351,7 +360,7 @@ impl PersistentEngine {
                AND s.superseded_by IS NULL
                AND sa.direction != 'partial'
                AND ({complete})
-               AND (? IS NULL OR sa.section_id = ?)
+               {scope}
              GROUP BY sa.section_id, sa.direction, {sport}
              HAVING cnt >= 2"
         );
@@ -359,7 +368,7 @@ impl PersistentEngine {
         let mut pair_stmt = tx.prepare(&pair_sql)?;
 
         let pairs: Vec<(String, String, String)> = pair_stmt
-            .query_map(params![only_section, only_section], |row| {
+            .query_map(rusqlite::params_from_iter(only_section), |row| {
                 Ok((
                     row.get::<_, String>(0)?,
                     row.get::<_, String>(1)?,
@@ -373,8 +382,11 @@ impl PersistentEngine {
             return Ok(0);
         }
 
-        // Load section names once
-        let section_names = self.load_section_names(tx)?;
+        // The names of the sections the pairs belong to, read once
+        let section_names = self.load_section_names(
+            tx,
+            pairs.iter().map(|(section_id, _, _)| section_id.as_str()),
+        )?;
 
         let mut insert_stmt = tx.prepare(
             "INSERT OR REPLACE INTO activity_indicators
@@ -517,25 +529,42 @@ impl PersistentEngine {
         Ok(total)
     }
 
-    /// Load section names from the sections table.
-    fn load_section_names(
+    /// The names `section_ids` show, each looked up by its id. A section with
+    /// no name to show is left out.
+    ///
+    /// Corridor names outrank row names on auto sections, and a section with
+    /// no name shows its numbered label, so the section-PR chips and
+    /// notification bodies built from these show the name every screen does.
+    /// A disabled section's own row name is not one of them.
+    fn load_section_names<'a>(
         &self,
         conn: &rusqlite::Connection,
+        section_ids: impl Iterator<Item = &'a str>,
     ) -> SqlResult<HashMap<String, String>> {
-        let mut stmt =
-            conn.prepare("SELECT id, name FROM sections WHERE name IS NOT NULL AND disabled = 0")?;
-        let mut names = HashMap::new();
-        let rows = stmt.query_map([], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
-        for r in rows.flatten() {
-            names.insert(r.0, r.1);
-        }
-        // Corridor names outrank row names on auto sections, and a section
-        // with no name shows its numbered label, so the section-PR chips and
-        // notification bodies built from these show the name every screen does.
         self.ensure_named_overlay();
-        names.extend(self.named_overlay_cached_names());
+        let overlay = self.named_overlay.read_recover();
+        let overlay = &overlay.by_section;
+        let mut row_name = conn.prepare_cached(
+            "SELECT name FROM sections WHERE id = ? AND name IS NOT NULL AND disabled = 0",
+        )?;
+        let mut names = HashMap::new();
+        for id in section_ids {
+            if names.contains_key(id) {
+                continue;
+            }
+            let name = match overlay.get(id) {
+                Some(name) => Some(name.clone()),
+                None => match super::sections::numbers::unnamed_label(conn, id, overlay) {
+                    Some(label) => Some(label),
+                    None => row_name
+                        .query_row([id], |row| row.get::<_, String>(0))
+                        .optional()?,
+                },
+            };
+            if let Some(name) = name {
+                names.insert(id.to_owned(), name);
+            }
+        }
         Ok(names)
     }
 

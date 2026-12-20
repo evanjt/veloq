@@ -174,9 +174,12 @@ fn background_regroup_replaces_a_representative_nobody_chose() {
         &engine.db,
         crate::persistence::engine_install(),
         &MatchConfig::default(),
-        &prior,
-        engine.group_generation,
-        &HashSet::new(),
+        &crate::persistence::regroup::HeldCatalogue {
+            groups: &prior,
+            generation: engine.group_generation,
+            moved_tracks: &HashSet::new(),
+            reach: &engine.spatial_index,
+        },
     );
 
     let (stored, chosen) = stored_representative(&engine.db, &route);
@@ -197,9 +200,12 @@ fn background_regroup_keeps_the_representative_the_athlete_chose() {
         &engine.db,
         crate::persistence::engine_install(),
         &MatchConfig::default(),
-        &prior,
-        engine.group_generation,
-        &HashSet::new(),
+        &crate::persistence::regroup::HeldCatalogue {
+            groups: &prior,
+            generation: engine.group_generation,
+            moved_tracks: &HashSet::new(),
+            reach: &engine.spatial_index,
+        },
     );
 
     assert_eq!(

@@ -88,7 +88,9 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
         // strength sets mark the strength domain. Resolving names the method
         // of the two days' intervals.icu HRV, which changes those days.
         // Storing where each section begins, which the release did not,
-        // marks every section. Nothing else is marked.
+        // marks every section. The route line layer is redrawn at the
+        // current layer version, which marks the routes domain. Nothing else
+        // is marked.
         let marks: Vec<(String, String)> = conn
             .prepare("SELECT domain, item FROM link_marks ORDER BY domain, item")
             .unwrap()
@@ -98,6 +100,7 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
             .collect();
         let expected: Vec<(String, String)> = [("activities".to_string(), String::new())]
             .into_iter()
+            .chain([("routes".to_string(), String::new())])
             .chain([("sections".to_string(), String::new())])
             .chain(sections)
             .chain([

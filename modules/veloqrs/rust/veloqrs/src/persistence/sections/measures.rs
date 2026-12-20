@@ -21,7 +21,7 @@
 
 use super::DERIVED_SECTION_PREDICATE;
 use rusqlite::{Connection, Result as SqlResult, params};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 
 /// What a section line is measured against: the reference triple, the length
@@ -100,7 +100,8 @@ struct SectionMeasures {
     passes: HashMap<PassKey, PassMeasure>,
 }
 
-/// The measured passes of the derived sections, read before the wipe.
+/// The measured passes of the derived sections, and the sensor means of the
+/// activities whose passes are about to be written, read before the wipe.
 #[derive(Default)]
 pub(super) struct CarriedMeasures {
     sections: HashMap<String, SectionMeasures>,
@@ -108,7 +109,11 @@ pub(super) struct CarriedMeasures {
 }
 
 impl CarriedMeasures {
-    pub(super) fn capture(conn: &Connection) -> SqlResult<Self> {
+    /// Only the wipe's own sections carry a measure across it, and a span's
+    /// means are asked for only for an activity whose passes are written, so
+    /// the passes of the sections the wipe spares and of every other activity
+    /// are not read.
+    pub(super) fn capture(conn: &Connection, written: &HashSet<&str>) -> SqlResult<Self> {
         let mut carried = Self::default();
         let mut lines = conn.prepare(&format!(
             "SELECT id, representative_activity_id, rep_start_index, rep_end_index,
@@ -149,14 +154,15 @@ impl CarriedMeasures {
         }
         drop(lines);
 
-        let mut passes = conn.prepare(
+        let mut passes = conn.prepare(&format!(
             "SELECT section_id, activity_id, start_index, end_index, direction,
                     distance_meters, coverage, coverage_empty, lap_time, lap_pace,
                     projected_m, time_empty
              FROM section_activities
-             WHERE coverage IS NOT NULL OR coverage_empty = 1
-                OR lap_time IS NOT NULL OR time_empty = 1",
-        )?;
+             WHERE section_id IN (SELECT id FROM sections WHERE {DERIVED_SECTION_PREDICATE})
+               AND (coverage IS NOT NULL OR coverage_empty = 1
+                    OR lap_time IS NOT NULL OR time_empty = 1)"
+        ))?;
         let rows = passes.query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -186,31 +192,32 @@ impl CarriedMeasures {
         drop(passes);
 
         let mut means = conn.prepare(
-            "SELECT activity_id, start_index, end_index, avg_hr, avg_power
+            "SELECT start_index, end_index, avg_hr, avg_power
              FROM section_activities
-             WHERE avg_hr IS NOT NULL OR avg_power IS NOT NULL",
+             WHERE activity_id = ?1 AND (avg_hr IS NOT NULL OR avg_power IS NOT NULL)",
         )?;
-        let rows = means.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, u32>(1)?,
-                row.get::<_, u32>(2)?,
-                SpanMeans {
-                    heart_rate: row.get(3)?,
-                    power: row.get(4)?,
-                },
-            ))
-        })?;
-        for row in rows {
-            let (activity_id, start, end, span) = row?;
-            let held = carried
-                .means
-                .entry(activity_id)
-                .or_default()
-                .entry((start, end))
-                .or_default();
-            held.heart_rate = held.heart_rate.or(span.heart_rate);
-            held.power = held.power.or(span.power);
+        for &activity_id in written {
+            let rows = means.query_map([activity_id], |row| {
+                Ok((
+                    row.get::<_, u32>(0)?,
+                    row.get::<_, u32>(1)?,
+                    SpanMeans {
+                        heart_rate: row.get(2)?,
+                        power: row.get(3)?,
+                    },
+                ))
+            })?;
+            for row in rows {
+                let (start, end, span) = row?;
+                let held = carried
+                    .means
+                    .entry(activity_id.to_owned())
+                    .or_default()
+                    .entry((start, end))
+                    .or_default();
+                held.heart_rate = held.heart_rate.or(span.heart_rate);
+                held.power = held.power.or(span.power);
+            }
         }
         Ok(carried)
     }

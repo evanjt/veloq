@@ -32,9 +32,12 @@ fn test_recompute_saves_numbers_before_reload() {
         &engine.db,
         crate::persistence::engine_install(),
         &MatchConfig::default(),
-        &[],
-        engine.group_generation,
-        &HashSet::new(),
+        &crate::persistence::regroup::HeldCatalogue {
+            groups: &[],
+            generation: engine.group_generation,
+            moved_tracks: &HashSet::new(),
+            reach: &engine.spatial_index,
+        },
     );
     let numbered: u32 = engine
         .db
@@ -79,11 +82,14 @@ fn test_background_save_mints_numbers_in_member_count_order() {
     save_groups_to_db(
         &engine.db,
         crate::persistence::engine_install(),
-        &groups,
-        &identity,
-        &HashMap::new(),
+        &crate::persistence::regroup::GroupWrite {
+            groups: &groups,
+            identity: &identity,
+            matches: &HashMap::new(),
+        },
         &tracematch::MatchConfig::default(),
         engine.group_generation,
+        None,
     )
     .unwrap();
 
@@ -150,9 +156,12 @@ fn test_background_save_rebuilds_the_route_line_layer() {
         &engine.db,
         crate::persistence::engine_install(),
         &MatchConfig::default(),
-        &[],
-        engine.group_generation,
-        &HashSet::new(),
+        &crate::persistence::regroup::HeldCatalogue {
+            groups: &[],
+            generation: engine.group_generation,
+            moved_tracks: &HashSet::new(),
+            reach: &engine.spatial_index,
+        },
     );
     assert_eq!(save, GroupSave::Committed);
 

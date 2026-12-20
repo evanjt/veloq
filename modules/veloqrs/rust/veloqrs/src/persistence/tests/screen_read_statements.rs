@@ -1124,3 +1124,183 @@ fn the_ledger_index_follows_inserts_edits_deletes_and_a_backfill() {
     engine.db.execute_batch(&backfill).unwrap();
     assert_eq!(listed("other0"), [1]);
 }
+
+/// The steps of storing one ride on ground the library already rides and
+/// reading the groups that take it in.
+fn store_and_regroup_steps(library: usize) -> usize {
+    let mut engine = seeded(library);
+    steps_in(&mut engine, |e| {
+        e.add_activity("new".into(), track(0), "Ride".into())
+            .expect("add the activity");
+        e.update_activity_metadata(
+            "new",
+            Some(NOW + DAY),
+            Some("ride"),
+            Some(12_345.0),
+            Some(3_600),
+        )
+        .expect("metadata");
+        assert!(
+            e.get_groups()
+                .iter()
+                .any(|group| group.activity_ids.len() > 1
+                    && group.activity_ids.iter().any(|id| id == "new")),
+            "the stored ride joined no route"
+        );
+    })
+}
+
+/// Scenario: storing one ride regroups the library, and the regroup read every
+/// signature, every match row, every route row and number, and redrew every
+/// route's line, so a sync blocked the engine for longer as the library grew.
+///
+/// Expected behaviour: the store and the regroup take the same steps, within
+/// the margin ids growing a digit take, against three times the library.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn storing_one_ride_regroups_in_the_same_steps_against_a_larger_library() {
+    let small = store_and_regroup_steps(SMALL);
+    let large = store_and_regroup_steps(LARGE);
+    assert!(
+        large as f64 <= small as f64 * 1.2,
+        "storing one ride and regrouping took {large} steps against {LARGE} activities and \
+         {small} against {SMALL}. The regroup reads rows of routes the ride does not touch."
+    );
+}
+
+/// The steps the traced count has taken, kept apart from [`STEPS`] so the two
+/// counts never run into one another.
+static TRACED_STEPS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The statement being charged, and the steps charged to each statement.
+type StepTally = (String, Vec<(String, usize)>);
+
+/// The steps each statement took while the tally is held, kept only while
+/// `STEP_TRACE` is set in the environment.
+static STEP_TALLY: Mutex<Option<StepTally>> = Mutex::new(None);
+
+fn count_traced_step() -> bool {
+    TRACED_STEPS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    if let Ok(mut tally) = STEP_TALLY.try_lock()
+        && let Some((current, counts)) = tally.as_mut()
+    {
+        match counts.iter_mut().find(|(sql, _)| sql == current) {
+            Some((_, n)) => *n += 1,
+            None => counts.push((current.clone(), 1)),
+        }
+    }
+    false
+}
+
+fn charge_steps_to(event: rusqlite::trace::TraceEvent<'_>) {
+    if let rusqlite::trace::TraceEvent::Stmt(_, sql) = event
+        && let Ok(mut tally) = STEP_TALLY.lock()
+        && let Some((current, _)) = tally.as_mut()
+        && !sql.starts_with("--")
+    {
+        *current = sql.chars().take(160).collect();
+    }
+}
+
+/// The steps `work` takes on `engine`'s connection, printing the statements
+/// they are charged to when `STEP_TRACE` is set.
+fn traced_steps_in(
+    engine: &mut PersistentEngine,
+    work: impl FnOnce(&mut PersistentEngine),
+) -> usize {
+    let traced = std::env::var_os("STEP_TRACE").is_some();
+    TRACED_STEPS.store(0, std::sync::atomic::Ordering::SeqCst);
+    if traced {
+        *STEP_TALLY.lock_recover() = Some((String::new(), Vec::new()));
+        engine
+            .db
+            .trace_v2(
+                rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+                Some(charge_steps_to),
+            )
+            .expect("install statement trace");
+    }
+    engine
+        .db
+        .progress_handler(1, Some(count_traced_step))
+        .unwrap();
+    work(engine);
+    engine.db.progress_handler(1, None::<fn() -> bool>).unwrap();
+    if traced {
+        engine
+            .db
+            .trace_v2(
+                rusqlite::trace::TraceEventCodes::SQLITE_TRACE_STMT,
+                None::<fn(rusqlite::trace::TraceEvent<'_>)>,
+            )
+            .expect("remove statement trace");
+        if let Some((_, mut counts)) = STEP_TALLY.lock_recover().take() {
+            counts.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+            for (sql, n) in counts.iter().take(40) {
+                println!("{n:>9}  {sql}");
+            }
+        }
+    }
+    TRACED_STEPS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Detects sections over `engine`'s pool and stores what the detector found,
+/// as the worker does: the save leaves the ranking to a pass off the engine.
+fn detect_and_apply(engine: &mut PersistentEngine) {
+    let (main, cache_update) = engine.detect_sections_background().recv_with_cache();
+    let (sections, processed) = main.unwrap_or_default();
+    engine
+        .apply_sections_save_with_cache_row_ranked(sections, cache_update, None, false)
+        .expect("apply the detection");
+    engine.follow_committed_groups();
+    engine.apply_sections_finalize();
+    engine
+        .save_processed_activity_ids(&processed)
+        .expect("save processed ids");
+}
+
+/// The steps detecting and applying sections takes once one activity is
+/// stored on ground a library of `library` activities already holds, after
+/// the library's own detection has been applied and the store regrouped.
+fn detection_steps_for_one_activity(library: usize) -> usize {
+    let mut engine = seeded(library);
+    detect_and_apply(&mut engine);
+    let id = "new".to_string();
+    engine
+        .add_activity(id.clone(), track(0), "Ride".into())
+        .expect("add the activity");
+    engine
+        .update_activity_metadata(
+            &id,
+            Some(NOW + DAY),
+            Some("ride"),
+            Some(12_345.0),
+            Some(3_600),
+        )
+        .expect("metadata");
+    engine.set_time_streams_flat(
+        std::slice::from_ref(&id),
+        &(0..POINTS_PER_TRACK as u32).collect::<Vec<_>>(),
+        &[0],
+    );
+    assert!(
+        !engine.get_groups().is_empty(),
+        "no route groups after the store"
+    );
+    traced_steps_in(&mut engine, detect_and_apply)
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn detecting_and_applying_one_stored_activity_costs_the_same_in_a_larger_library() {
+    let _one_at_a_time = COUNTING.lock_recover();
+    let a = detection_steps_for_one_activity(SMALL);
+    let b = detection_steps_for_one_activity(LARGE);
+    println!("detection and apply: {a} steps against {SMALL} activities, {b} against {LARGE}");
+    assert!(
+        b as f64 <= a as f64 * 1.2,
+        "detecting and applying one stored activity took {b} steps against {LARGE} activities \
+         and {a} against {SMALL}. It reads a row of every activity, section or pass where it \
+         needs only those the new activity touched."
+    );
+}

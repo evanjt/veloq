@@ -301,11 +301,14 @@ fn test_both_group_writers_store_one_catalogue_for_a_shrunk_and_dissolved_route(
     let saved = crate::persistence::regroup::save_groups_to_db(
         &background.db,
         crate::persistence::engine_install(),
-        &regrouped,
-        &background.route_identity,
-        &held_matches,
+        &crate::persistence::regroup::GroupWrite {
+            groups: &regrouped,
+            identity: &background.route_identity,
+            matches: &held_matches,
+        },
         &background.match_config,
         background.group_generation,
+        None,
     )
     .unwrap();
     assert_eq!(saved, crate::persistence::regroup::GroupSave::Committed);

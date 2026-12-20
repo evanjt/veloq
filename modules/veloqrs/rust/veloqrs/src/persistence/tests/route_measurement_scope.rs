@@ -470,9 +470,12 @@ fn a_background_regroup_measures_only_the_route_that_took_a_ride() {
         &engine.db,
         crate::persistence::engine_install(),
         &engine.match_config.clone(),
-        &engine.groups,
-        engine.group_generation,
-        &engine.moved_tracks.keys().cloned().collect(),
+        &crate::persistence::regroup::HeldCatalogue {
+            groups: &engine.groups,
+            generation: engine.group_generation,
+            moved_tracks: &engine.moved_tracks.keys().cloned().collect(),
+            reach: &engine.spatial_index,
+        },
     );
 
     assert_eq!(save, crate::persistence::regroup::GroupSave::Committed);
@@ -541,9 +544,12 @@ fn a_background_regroup_measures_the_route_of_a_moved_track() {
         &engine.db,
         crate::persistence::engine_install(),
         &engine.match_config.clone(),
-        &engine.groups,
-        engine.group_generation,
-        &engine.moved_tracks.keys().cloned().collect(),
+        &crate::persistence::regroup::HeldCatalogue {
+            groups: &engine.groups,
+            generation: engine.group_generation,
+            moved_tracks: &engine.moved_tracks.keys().cloned().collect(),
+            reach: &engine.spatial_index,
+        },
     );
 
     assert_eq!(save, crate::persistence::regroup::GroupSave::Committed);

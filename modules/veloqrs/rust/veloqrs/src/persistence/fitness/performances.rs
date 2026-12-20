@@ -776,7 +776,9 @@ impl PersistentEngine {
         let persisted = self.store_time_streams_flat(activity_ids, all_times, offsets);
         // Backfill NULL lap_time/lap_pace rows that newly-arrived streams can now resolve.
         // Without this, the in-DB junction stays NULL until the next engine init / load_sections call.
-        self.backfill_section_performance_cache();
+        // Every stream stored marks its activity owed, so the laps it can time
+        // are found by the marks rather than by reading every untimed lap.
+        self.time_owed_laps(false);
         persisted
     }
 
@@ -930,31 +932,61 @@ impl PersistentEngine {
         section_id: Option<&str>,
         inside_transaction: bool,
     ) -> usize {
-        let null_portions: Vec<(String, String, String, u32, u32, f64)> = match self.db.prepare(
-            "SELECT sa.section_id, sa.activity_id, sa.direction, sa.start_index, sa.end_index,
-                    sa.distance_meters
-             FROM section_activities sa
-             JOIN time_streams ts ON ts.activity_id = sa.activity_id
-             WHERE sa.lap_time IS NULL AND sa.time_empty = 0
-               AND (?1 IS NULL OR sa.section_id = ?1)
-             ORDER BY sa.activity_id",
-        ) {
-            Ok(mut stmt) => stmt
-                .query_map([section_id], |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                    ))
-                })
-                .ok()
-                .map(|rows| rows.filter_map(|r| r.ok()).collect())
-                .unwrap_or_default(),
-            Err(_) => return 0,
+        self.time_laps_in(section_id, false, inside_transaction)
+    }
+
+    /// Time the laps with no time yet of the activities the lap backfill owes
+    /// a look. A lap is written untimed and a stream stored, each marking its
+    /// activity owed, so a catalogue write that times what it just wrote
+    /// reads those activities and not every lap still waiting for a stream.
+    pub(crate) fn time_owed_laps(&self, inside_transaction: bool) -> usize {
+        self.time_laps_in(None, true, inside_transaction)
+    }
+
+    fn time_laps_in(
+        &self,
+        section_id: Option<&str>,
+        owed_only: bool,
+        inside_transaction: bool,
+    ) -> usize {
+        // The section is named in its own form of the statement: an
+        // `?1 IS NULL OR` guard keeps the planner off the section's index, and
+        // one section's laps then cost a read of every section's.
+        let scope = if section_id.is_some() {
+            "AND sa.section_id = ?1"
+        } else {
+            ""
         };
+        let owed = if owed_only {
+            "AND sa.activity_id IN (SELECT activity_id FROM lap_backfill_owed)"
+        } else {
+            ""
+        };
+        let null_portions: Vec<(String, String, String, u32, u32, f64)> =
+            match self.db.prepare(&format!(
+                "SELECT sa.section_id, sa.activity_id, sa.direction, sa.start_index, sa.end_index,
+                        sa.distance_meters
+                 FROM section_activities sa
+                 JOIN time_streams ts ON ts.activity_id = sa.activity_id
+                 WHERE sa.lap_time IS NULL AND sa.time_empty = 0 {scope} {owed}
+                 ORDER BY sa.activity_id"
+            )) {
+                Ok(mut stmt) => stmt
+                    .query_map(rusqlite::params_from_iter(section_id), |row| {
+                        Ok((
+                            row.get(0)?,
+                            row.get(1)?,
+                            row.get(2)?,
+                            row.get(3)?,
+                            row.get(4)?,
+                            row.get(5)?,
+                        ))
+                    })
+                    .ok()
+                    .map(|rows| rows.filter_map(|r| r.ok()).collect())
+                    .unwrap_or_default(),
+                Err(_) => return 0,
+            };
 
         if null_portions.is_empty() {
             return 0;

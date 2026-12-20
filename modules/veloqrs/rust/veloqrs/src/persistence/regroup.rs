@@ -6,7 +6,7 @@
 //! keeps a single regroup in flight between that run and the worker here.
 
 use crate::poison::Recover;
-use rusqlite::{Connection, Result as SqlResult};
+use rusqlite::{Connection, OptionalExtension, Result as SqlResult};
 use std::collections::{BTreeSet, HashMap, HashSet};
 #[cfg(test)]
 use std::sync::mpsc;
@@ -14,6 +14,7 @@ use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 use tracematch::{Bounds, MatchConfig, RouteGroup, RouteSignature};
 
+use super::ActivityBoundsEntry;
 use super::PersistentEngine;
 use super::attempts::now_ms;
 use super::codec::TrackRead;
@@ -26,6 +27,7 @@ use super::routes::load_groups_from_db;
 use super::sections::detection::{log_corrupt_tracks, pool_is_usable, worker_write};
 use super::sections::track_pool::CorruptTrack;
 use crate::{ActivityMatchInfo, GpsPoint};
+use rstar::RTree;
 
 /// Load all route signatures from the DB (standalone, no engine needed).
 /// Returns the signatures that decoded and the ones that did not, so the
@@ -54,37 +56,102 @@ pub(super) fn load_all_signatures(
     let mut corrupt: Vec<CorruptTrack> = Vec::new();
 
     for row in rows {
-        let (id, blob, start_point, end_point, total_distance) = row?;
-        let points: Vec<GpsPoint> = match TrackRead::from_blob(&blob) {
-            TrackRead::Present(points) => points,
-            TrackRead::Missing => Vec::new(),
-            TrackRead::Corrupt(reason) => {
-                corrupt.push(CorruptTrack {
-                    activity_id: id,
-                    reason,
-                });
-                continue;
-            }
-        };
-        let bounds = Bounds::from_points(&points).unwrap_or(Bounds {
-            min_lat: 0.0,
-            max_lat: 0.0,
-            min_lng: 0.0,
-            max_lng: 0.0,
-        });
-        let center = bounds.center();
-        signatures.push(RouteSignature {
-            activity_id: id,
-            points,
-            total_distance,
-            start_point,
-            end_point,
-            bounds,
-            center,
-        });
+        match decode_signature(row?) {
+            Ok(signature) => signatures.push(signature),
+            Err(track) => corrupt.push(track),
+        }
     }
 
     Ok((signatures, corrupt))
+}
+
+/// One `signatures` row as the reads above take it: the id, the points blob,
+/// the start and end points and the length.
+type SignatureRow = (String, Vec<u8>, GpsPoint, GpsPoint, f64);
+
+fn decode_signature(
+    (id, blob, start_point, end_point, total_distance): SignatureRow,
+) -> Result<RouteSignature, CorruptTrack> {
+    let points: Vec<GpsPoint> = match TrackRead::from_blob(&blob) {
+        TrackRead::Present(points) => points,
+        TrackRead::Missing => Vec::new(),
+        TrackRead::Corrupt(reason) => {
+            return Err(CorruptTrack {
+                activity_id: id,
+                reason,
+            });
+        }
+    };
+    let bounds = Bounds::from_points(&points).unwrap_or(Bounds {
+        min_lat: 0.0,
+        max_lat: 0.0,
+        min_lng: 0.0,
+        max_lng: 0.0,
+    });
+    let center = bounds.center();
+    Ok(RouteSignature {
+        activity_id: id,
+        points,
+        total_distance,
+        start_point,
+        end_point,
+        bounds,
+        center,
+    })
+}
+
+/// The signatures of `ids`, each looked up by key, skipping an id that has
+/// none. `None` when one cannot be read or decoded, which leaves the decision
+/// to the read of the whole pool and its tolerance for unreadable rows.
+fn signatures_of<'a>(
+    conn: &Connection,
+    ids: impl IntoIterator<Item = &'a str>,
+) -> Option<Vec<RouteSignature>> {
+    let read = || -> SqlResult<Vec<SignatureRow>> {
+        let mut stmt = conn.prepare_cached(
+            "SELECT activity_id, points, start_point_lat, start_point_lng,
+                    end_point_lat, end_point_lng, total_distance
+             FROM signatures WHERE activity_id = ?1",
+        )?;
+        let mut rows = Vec::new();
+        for id in ids {
+            let row = stmt
+                .query_row([id], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Vec<u8>>(1)?,
+                        GpsPoint::new(row.get(2)?, row.get(3)?),
+                        GpsPoint::new(row.get(4)?, row.get(5)?),
+                        row.get::<_, f64>(6)?,
+                    ))
+                })
+                .optional()?;
+            rows.extend(row);
+        }
+        Ok(rows)
+    };
+    let rows = match read() {
+        Ok(rows) => rows,
+        Err(error) => {
+            log::warn!("veloqrs: [regroup] signatures unreadable by key: {error}");
+            return None;
+        }
+    };
+    let mut signatures = Vec::with_capacity(rows.len());
+    for row in rows {
+        match decode_signature(row) {
+            Ok(signature) => signatures.push(signature),
+            Err(track) => {
+                log::warn!(
+                    "veloqrs: [regroup] signature of {} unreadable: {}",
+                    track.activity_id,
+                    track.reason
+                );
+                return None;
+            }
+        }
+    }
+    Some(signatures)
 }
 
 /// The signatures a regroup may group over, or `None` when it must keep the
@@ -175,11 +242,160 @@ pub(super) fn group_pool(
     }
 }
 
+/// How far from a new ride's bounds another ride's bounds may lie and the two
+/// still group. A ride's start and end, or a loop's start, have to come within
+/// the endpoint threshold of the other ride; the pad is twice that, so the
+/// conversion of metres to degrees, taken at one latitude of the box, cannot
+/// leave a reachable ride out.
+pub(super) fn reach_metres(match_config: &MatchConfig) -> f64 {
+    2.0 * match_config.endpoint_threshold
+}
+
+/// What grouping the rides no held route holds reads, when it reads only the
+/// signatures those rides can reach: the new rides' signatures, the held
+/// routes the grouping can change with every member's signature, and the
+/// routes it leaves as they are held.
+pub(super) struct NearPool {
+    new: Vec<RouteSignature>,
+    reached: Vec<RouteGroup>,
+    members: Vec<RouteSignature>,
+    untouched: Vec<RouteGroup>,
+}
+
+/// Read what grouping the rides no held route holds into `existing_groups`
+/// needs, and no more. A ride's endpoints, or a loop's start, have to come
+/// within the endpoint threshold of another ride's line for the two to group,
+/// so `near` answers, from the bounds held in memory, which rides one new
+/// signature can reach. Every member of a route holding one of those is read,
+/// since the grouping measures and splits a route it adds to whole, and so is
+/// every member of a route that lost a ride or holds a ride whose track moved.
+///
+/// `live` is every activity with a stored track. `None` when the whole pool
+/// is grouped instead, as `group_pool` decides it: nothing is held to seed
+/// from, nothing new is waiting, nearly everything is new, or a signature this
+/// grouping needs cannot be read.
+pub(super) fn near_pool(
+    conn: &Connection,
+    existing_groups: &[RouteGroup],
+    live: &HashSet<&str>,
+    near: impl Fn(&RouteSignature) -> Vec<String>,
+    moved: &HashSet<String>,
+) -> Option<NearPool> {
+    let mut seed: Vec<RouteGroup> = Vec::new();
+    let mut touched: BTreeSet<usize> = BTreeSet::new();
+    for group in existing_groups {
+        let mut kept = group.clone();
+        kept.activity_ids.retain(|id| live.contains(id.as_str()));
+        if kept.activity_ids.is_empty() {
+            continue;
+        }
+        if !live.contains(kept.representative_id.as_str()) {
+            kept.representative_id.clear();
+        }
+        if kept.activity_ids.len() != group.activity_ids.len()
+            || kept.activity_ids.iter().any(|id| moved.contains(id))
+        {
+            touched.insert(seed.len());
+        }
+        seed.push(kept);
+    }
+    if seed.is_empty() {
+        return None;
+    }
+    let holder: HashMap<&str, usize> = seed
+        .iter()
+        .enumerate()
+        .flat_map(|(at, group)| group.activity_ids.iter().map(move |id| (id.as_str(), at)))
+        .collect();
+    let mut pending: Vec<&str> = live
+        .iter()
+        .copied()
+        .filter(|id| !holder.contains_key(id))
+        .collect();
+    if pending.is_empty() || pending.len() as f64 >= live.len() as f64 * 0.9 {
+        return None;
+    }
+    pending.sort_unstable();
+    let new = signatures_of(conn, pending.iter().copied())?;
+    if new.is_empty() {
+        return None;
+    }
+    for signature in &new {
+        for id in near(signature) {
+            if let Some(&at) = holder.get(id.as_str()) {
+                touched.insert(at);
+            }
+        }
+    }
+    let wanted: Vec<&str> = touched
+        .iter()
+        .flat_map(|&at| seed[at].activity_ids.iter().map(String::as_str))
+        .collect();
+    let members = signatures_of(conn, wanted.iter().copied())?;
+    if members.len() != wanted.len() {
+        return None;
+    }
+    let mut reached = Vec::with_capacity(touched.len());
+    let mut untouched = Vec::with_capacity(seed.len() - touched.len());
+    for (at, group) in seed.into_iter().enumerate() {
+        if touched.contains(&at) {
+            reached.push(group);
+        } else {
+            untouched.push(group);
+        }
+    }
+    Some(NearPool {
+        new,
+        reached,
+        members,
+        untouched,
+    })
+}
+
+/// Group a [`NearPool`]: the new rides incrementally into the routes they
+/// reach, as `group_pool` groups them into the whole catalogue, and every
+/// route they do not reach as it is held.
+pub(super) fn group_near(
+    pool: NearPool,
+    chosen: &HashSet<String>,
+    match_config: &MatchConfig,
+) -> tracematch::GroupingResult {
+    log::info!(
+        "[regroup] NEAR: {} new against {} of {} routes",
+        pool.new.len(),
+        pool.reached.len(),
+        pool.reached.len() + pool.untouched.len()
+    );
+    let mut result = tracematch::group_incremental_with_matches(
+        &pool.new,
+        &super::routes::groups_keeping_chosen_representatives(&pool.reached, chosen),
+        &pool.members,
+        match_config,
+    );
+    result.groups.extend(pool.untouched);
+    result
+}
+
+/// The catalogue a background regroup starts from, as the engine held it when
+/// the regroup was scheduled.
+pub(crate) struct HeldCatalogue<'a> {
+    /// The groups the engine held at `generation`.
+    pub(crate) groups: &'a [RouteGroup],
+    pub(crate) generation: u64,
+    /// The members whose stored track was replaced since `groups` were drawn.
+    pub(crate) moved_tracks: &'a HashSet<String>,
+    /// Every stored track's bounds, which say which rides a new one can reach.
+    pub(crate) reach: &'a RTree<ActivityBoundsEntry>,
+}
+
+/// Every stored match row, by route.
+type HeldMatches = HashMap<String, Vec<ActivityMatchInfo>>;
+
 /// Compute route groups from DB signatures and save them back, and say what
 /// became of the save. Runs on the background thread so it doesn't block the
 /// JS thread.
 ///
-/// `existing_groups` is the catalogue the engine held at `generation`. When a
+/// `held.groups` is the catalogue the engine held at `held.generation`. When a
 /// group write has committed since, the save is refused and the committed
 /// catalogue is what the run goes on with: it is newer than this grouping, and
 /// the next foreground regroup starts from it.
@@ -187,10 +403,14 @@ pub(crate) fn recompute_and_save_groups(
     conn: &Connection,
     install: u64,
     match_config: &MatchConfig,
-    existing_groups: &[RouteGroup],
-    generation: u64,
-    moved_tracks: &HashSet<String>,
+    held: &HeldCatalogue<'_>,
 ) -> (Vec<RouteGroup>, GroupSave) {
+    let HeldCatalogue {
+        groups: existing_groups,
+        generation,
+        moved_tracks,
+        reach,
+    } = *held;
     let start = Instant::now();
 
     // Grouping signatures an earlier matcher built would stamp them with the
@@ -208,11 +428,6 @@ pub(crate) fn recompute_and_save_groups(
         }
     }
 
-    let Some(signatures) = read_piece(|| usable_signatures(conn, "BG Groups")).flatten() else {
-        return (existing_groups.to_vec(), GroupSave::Kept);
-    };
-    let sig_ms = start.elapsed().as_millis();
-
     let Some((chosen, rule_changed)) = read_piece(|| {
         (
             super::routes::routes_keeping_representative(conn, existing_groups),
@@ -222,14 +437,56 @@ pub(crate) fn recompute_and_save_groups(
         return (existing_groups.to_vec(), GroupSave::Kept);
     };
 
+    // A few new rides are grouped from the signatures they can reach, as the
+    // foreground regroup groups them. A rebuilt pool or a changed rule moves
+    // routes no new ride reaches, and they group the whole pool.
+    let near = if behind || rule_changed {
+        None
+    } else {
+        let live: HashSet<&str> = reach
+            .iter()
+            .map(|entry| entry.activity_id.as_str())
+            .collect();
+        let Some(pool) = read_piece(|| {
+            near_pool(
+                conn,
+                existing_groups,
+                &live,
+                |signature| {
+                    super::activities::activities_near(
+                        reach,
+                        &signature.points,
+                        reach_metres(match_config),
+                    )
+                },
+                moved_tracks,
+            )
+        }) else {
+            return (existing_groups.to_vec(), GroupSave::Kept);
+        };
+        pool
+    };
+    let bounded = near.is_some();
+    let sig_ms = start.elapsed().as_millis();
+
     let group_start = Instant::now();
-    let (result, _) = group_pool(
-        &signatures,
-        existing_groups,
-        &chosen,
-        rule_changed,
-        match_config,
-    );
+    let result = match near {
+        Some(pool) => group_near(pool, &chosen, match_config),
+        None => {
+            let Some(signatures) = read_piece(|| usable_signatures(conn, "BG Groups")).flatten()
+            else {
+                return (existing_groups.to_vec(), GroupSave::Kept);
+            };
+            group_pool(
+                &signatures,
+                existing_groups,
+                &chosen,
+                rule_changed,
+                match_config,
+            )
+            .0
+        }
+    };
     let group_ms = group_start.elapsed().as_millis();
 
     // The same assign-once remap the foreground writer runs. Without it this
@@ -249,26 +506,46 @@ pub(crate) fn recompute_and_save_groups(
     // stored tracks of the routes owed a measurement, and the lock is held only
     // for the rows.
     let measured_against: &[RouteGroup] = if rule_changed { &[] } else { existing_groups };
-    let Some(matches) = measure_group_matches(
+    // The grouping's match info re-keyed through the id map onto the stable
+    // route ids, each member's direction with it.
+    let mut reported: HeldMatches = HashMap::new();
+    for (old_id, matches) in result.activity_matches {
+        let id = id_map.get(&old_id).cloned().unwrap_or(old_id);
+        reported.entry(id).or_default().extend(matches);
+    }
+    let Some((matches, owed)) = measure_group_matches(
         conn,
         measured_against,
         &groups,
-        result.activity_matches,
-        &id_map,
+        reported,
         match_config,
         moved_tracks,
+        bounded,
     ) else {
         return (existing_groups.to_vec(), GroupSave::Kept);
     };
 
+    // The save is refused unless the stored catalogue is still the one at
+    // `generation`, which is `existing_groups`. After a near grouping it
+    // writes only the rows of the routes that differ from it; a whole regroup
+    // compares every row.
+    let stored = super::routes::StoredCatalogue {
+        groups: existing_groups,
+        rematched: &owed,
+        redrawn: moved_tracks,
+    };
+    let written = GroupWrite {
+        groups: &groups,
+        identity: &identity,
+        matches: &matches,
+    };
     let save = match save_groups_to_db(
         conn,
         install,
-        &groups,
-        &identity,
-        &matches,
+        &written,
         match_config,
         generation,
+        bounded.then_some(&stored),
     ) {
         Ok(GroupSave::Superseded) => {
             log::info!(
@@ -305,8 +582,8 @@ fn read_piece<T>(read: impl FnOnce() -> T) -> Option<T> {
 }
 
 /// Every stored match row, by route.
-fn stored_matches(conn: &Connection) -> HashMap<String, Vec<ActivityMatchInfo>> {
-    let mut held: HashMap<String, Vec<ActivityMatchInfo>> = HashMap::new();
+fn stored_matches(conn: &Connection) -> HeldMatches {
+    let mut held: HeldMatches = HashMap::new();
     let Ok(mut stmt) = conn
         .prepare("SELECT route_id, activity_id, match_percentage, direction FROM activity_matches")
     else {
@@ -333,26 +610,113 @@ fn stored_matches(conn: &Connection) -> HashMap<String, Vec<ActivityMatchInfo>> 
     held
 }
 
-/// The match rows the worker's grouping owes. A route that kept its members,
-/// its representative and their tracks since `previous` keeps the rows already
-/// stored. Every other route takes each member's direction from the grouping,
-/// re-keyed through the id map onto the stable route ids, over the rows already
-/// stored, then has its percentages measured from the stored tracks.
+/// The stored match rows of the routes of `groups` a grouping from a near
+/// pool can owe a measurement: those `previous` does not hold as they are, those
+/// holding a moved track, and those holding a row never measured. Every other
+/// route kept its members and representative and holds a measured row for each,
+/// so it owes nothing and its rows are not read. Returns the rows and the
+/// routes they were read for.
+fn moved_route_matches(
+    conn: &Connection,
+    previous: &[RouteGroup],
+    groups: &[RouteGroup],
+    moved_tracks: &HashSet<String>,
+) -> SqlResult<(HeldMatches, HashSet<String>)> {
+    let before: HashMap<&str, &RouteGroup> =
+        previous.iter().map(|g| (g.group_id.as_str(), g)).collect();
+    let mut routes: HashSet<String> = groups
+        .iter()
+        .filter(|group| {
+            before.get(group.group_id.as_str()).is_none_or(|held| {
+                held.representative_id != group.representative_id
+                    || held.activity_ids != group.activity_ids
+            }) || group
+                .activity_ids
+                .iter()
+                .any(|id| moved_tracks.contains(id))
+        })
+        .map(|group| group.group_id.clone())
+        .collect();
+    {
+        let mut stmt = conn.prepare_cached(
+            "SELECT DISTINCT route_id FROM activity_matches WHERE match_percentage = 0",
+        )?;
+        for route in stmt.query_map([], |row| row.get::<_, String>(0))? {
+            routes.insert(route?);
+        }
+    }
+    let mut held: HeldMatches = HashMap::new();
+    let mut stmt = conn.prepare_cached(
+        "SELECT activity_id, match_percentage, direction FROM activity_matches
+         WHERE route_id = ?1",
+    )?;
+    for route in &routes {
+        for row in stmt.query_map([route], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, f64>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })? {
+            let (activity_id, match_percentage, direction) = row?;
+            if let Ok(direction) = direction.parse() {
+                held.entry(route.clone())
+                    .or_default()
+                    .push(ActivityMatchInfo {
+                        activity_id,
+                        match_percentage,
+                        direction,
+                    });
+            }
+        }
+    }
+    Ok((held, routes))
+}
+
+/// The match rows the worker's grouping owes, and the routes owing them. A
+/// route that kept its members, its representative and their tracks since
+/// `previous` keeps the rows already stored. Every other route takes each
+/// member's direction from `reported`, the grouping's own keyed by the stable
+/// route ids, over the rows already stored, then has its percentages measured
+/// from the stored tracks. With `near`, the grouping kept every route it did
+/// not reach as it was held, and only the rows of the routes that can owe a
+/// measurement are read.
 fn measure_group_matches(
     conn: &Connection,
     previous: &[RouteGroup],
     groups: &[RouteGroup],
-    reported: HashMap<String, Vec<ActivityMatchInfo>>,
-    id_map: &HashMap<String, String>,
+    reported: HeldMatches,
     match_config: &MatchConfig,
     moved_tracks: &HashSet<String>,
-) -> Option<HashMap<String, Vec<ActivityMatchInfo>>> {
+    near: bool,
+) -> Option<(HeldMatches, HashSet<String>)> {
     let refused = std::cell::Cell::new(false);
-    let mut held = read_piece(|| stored_matches(conn))?;
-    let owed = super::routes::groups_owing_measurement(previous, groups, &held, moved_tracks);
-    let only_members = super::routes::owed_members(previous, groups, &owed, &held, moved_tracks);
-    for (old_id, matches) in reported {
-        let id = id_map.get(&old_id).cloned().unwrap_or(old_id);
+    let (mut held, scope) = if near {
+        match read_piece(|| moved_route_matches(conn, previous, groups, moved_tracks))? {
+            Ok((held, routes)) => (held, Some(routes)),
+            Err(error) => {
+                log::warn!("[BG Groups] Keeping the existing groups: match rows unread: {error}");
+                return None;
+            }
+        }
+    } else {
+        (read_piece(|| stored_matches(conn))?, None)
+    };
+    let scoped: Vec<RouteGroup>;
+    let owing: &[RouteGroup] = match &scope {
+        Some(routes) => {
+            scoped = groups
+                .iter()
+                .filter(|g| routes.contains(&g.group_id))
+                .cloned()
+                .collect();
+            &scoped
+        }
+        None => groups,
+    };
+    let owed = super::routes::groups_owing_measurement(previous, owing, &held, moved_tracks);
+    let only_members = super::routes::owed_members(previous, owing, &owed, &held, moved_tracks);
+    for (id, matches) in reported {
         if !owed.contains(&id) {
             continue;
         }
@@ -394,7 +758,7 @@ fn measure_group_matches(
         &only_members,
         None,
     );
-    (!refused.get()).then_some(measured)
+    (!refused.get()).then_some((measured, owed))
 }
 
 /// What became of a background group write.
@@ -418,6 +782,14 @@ impl GroupSave {
     }
 }
 
+/// A catalogue a background regroup writes: the groups, the registry that
+/// keyed them and their match rows.
+pub(crate) struct GroupWrite<'a> {
+    pub(crate) groups: &'a [RouteGroup],
+    pub(crate) identity: &'a RouteIdentity,
+    pub(crate) matches: &'a HeldMatches,
+}
+
 /// Save route groups and the registry that keyed them to DB (standalone, no
 /// engine needed). One transaction: a failure mid-way would otherwise leave the
 /// catalogue half-written, or the groups committed under ids the registry does
@@ -428,12 +800,16 @@ impl GroupSave {
 pub(crate) fn save_groups_to_db(
     conn: &Connection,
     install: u64,
-    groups: &[RouteGroup],
-    identity: &RouteIdentity,
-    matches: &HashMap<String, Vec<ActivityMatchInfo>>,
+    written: &GroupWrite<'_>,
     match_config: &MatchConfig,
     generation: u64,
+    stored: Option<&super::routes::StoredCatalogue<'_>>,
 ) -> SqlResult<GroupSave> {
+    let GroupWrite {
+        groups,
+        identity,
+        matches,
+    } = *written;
     #[cfg(test)]
     hold_group_write(conn, install, groups.len());
     let mut superseded = false;
@@ -442,9 +818,19 @@ pub(crate) fn save_groups_to_db(
             superseded = true;
             return Err(rusqlite::Error::InvalidQuery);
         }
-        super::routes::write_group_catalogue(conn, groups, identity, matches, match_config)?;
+        super::routes::write_group_catalogue(
+            conn,
+            groups,
+            identity,
+            matches,
+            match_config,
+            stored,
+        )?;
         advance_group_generation(conn)?;
-        super::route_lines::rebuild(conn).map(|_| ())
+        match stored {
+            Some(stored) => super::route_lines::patch(conn, generation, groups, stored.redrawn),
+            None => super::route_lines::rebuild(conn).map(|_| ()),
+        }
     });
     match written {
         Err(_) if superseded => Ok(GroupSave::Superseded),
@@ -622,6 +1008,8 @@ pub struct RegroupSnapshot {
     epoch: u64,
     /// The members whose stored track was replaced before this snapshot.
     moved_tracks: HashSet<String>,
+    /// Every stored track's bounds, which say which rides a new one can reach.
+    reach: std::sync::Arc<RTree<ActivityBoundsEntry>>,
 }
 
 /// What became of a pass's compute and save, for the swap to adopt.
@@ -659,9 +1047,12 @@ impl RegroupSnapshot {
                     &conn,
                     self.install,
                     &self.match_config,
-                    &self.groups,
-                    self.generation,
-                    &self.moved_tracks,
+                    &HeldCatalogue {
+                        groups: &self.groups,
+                        generation: self.generation,
+                        moved_tracks: &self.moved_tracks,
+                        reach: &self.reach,
+                    },
                 )
             }
             Err(e) => {
@@ -774,6 +1165,7 @@ impl PersistentEngine {
             generation: self.group_generation,
             epoch: self.groups_dirty_epoch,
             moved_tracks: self.moved_tracks.keys().cloned().collect(),
+            reach: std::sync::Arc::clone(&self.spatial_index),
         }
     }
 

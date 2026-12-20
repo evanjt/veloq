@@ -540,6 +540,10 @@ pub struct PersistentEngine {
     pub(crate) named_overlay: std::sync::RwLock<sections::NamedOverlay>,
     pub(crate) named_overlay_stamp: std::sync::atomic::AtomicI64,
 
+    /// The lines of the sections the athlete owns, as a detection apply last
+    /// read them, kept under the stamp every write to one of them sets.
+    pub(crate) durable_sections: sections::DurableSectionsHeld,
+
     /// Assign-once section identity registry + hysteresis debounce. Owns the
     /// stable opaque id over time and damps the non-monotone batch into the
     /// visible `sections` above. Restored from its persisted blob on open, or
@@ -993,6 +997,7 @@ impl PersistentEngine {
             superseded_ids: HashSet::new(),
             named_overlay: std::sync::RwLock::new(sections::NamedOverlay::default()),
             named_overlay_stamp: std::sync::atomic::AtomicI64::new(-1),
+            durable_sections: sections::DurableSectionsHeld::default(),
             identity: sections::SectionIdentity::default(),
             raw_sections: None,
             idle_batch: None,

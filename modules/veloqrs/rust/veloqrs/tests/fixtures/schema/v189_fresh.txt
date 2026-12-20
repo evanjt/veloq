@@ -115,6 +115,7 @@ table activity_matches
   column route_id type=TEXT notnull=1 default=<none> pk=1
   index idx_activity_matches_activity unique=0 origin=c partial=0 cols=[activity_id,route_id]
   index idx_activity_matches_route unique=0 origin=c partial=0 cols=[route_id]
+  index idx_activity_matches_unmeasured unique=0 origin=c partial=1 cols=[route_id]
   index auto(route_id,activity_id) unique=1 origin=pk partial=0 cols=[route_id,activity_id]
 table activity_metrics
   column activity_id type=TEXT notnull=0 default=<none> pk=1
@@ -734,6 +735,7 @@ table route_groups
   column representative_chosen type=INTEGER notnull=1 default=0 pk=0
   column representative_id type=TEXT notnull=1 default=<none> pk=0
   column sport_type type=TEXT notnull=1 default=<none> pk=0
+  index idx_route_groups_chosen unique=0 origin=c partial=1 cols=[id,representative_id]
   index idx_route_groups_list_count unique=0 origin=c partial=0 cols=[activity_count,id]
   index auto(id) unique=1 origin=pk partial=0 cols=[id]
 table route_line_layer
@@ -784,6 +786,7 @@ table section_activities
   index idx_section_activities_coverage unique=0 origin=c partial=0 cols=[section_id,coverage]
   index idx_section_activities_excluded unique=0 origin=c partial=1 cols=[section_id]
   index idx_section_activities_perf unique=0 origin=c partial=0 cols=[section_id,excluded,lap_time]
+  index idx_section_activities_unmeasured unique=0 origin=c partial=1 cols=[section_id]
   index auto(section_id,activity_id,start_index) unique=1 origin=pk partial=0 cols=[section_id,activity_id,start_index]
   fk activity_id -> activities.id on_update=NO ACTION on_delete=CASCADE
   fk section_id -> sections.id on_update=NO ACTION on_delete=CASCADE
@@ -926,6 +929,7 @@ table sections
   column updated_at type=TEXT notnull=0 default=<none> pk=0
   column version type=INTEGER notnull=0 default=1 pk=0
   column visit_count type=INTEGER notnull=1 default=0 pk=0
+  index idx_sections_derived unique=0 origin=c partial=1 cols=[section_type,is_user_defined,disabled]
   index idx_sections_disabled unique=0 origin=c partial=0 cols=[disabled]
   index idx_sections_klass unique=0 origin=c partial=0 cols=[klass]
   index idx_sections_list_distance unique=0 origin=c partial=0 cols=[<expr>,distance_meters,id]
@@ -1171,6 +1175,7 @@ index idx_activity_indicators_target :: CREATE INDEX idx_activity_indicators_tar
 index idx_activity_labels_key :: CREATE INDEX idx_activity_labels_key ON activity_labels (label_key)
 index idx_activity_matches_activity :: CREATE INDEX idx_activity_matches_activity ON activity_matches(activity_id, route_id)
 index idx_activity_matches_route :: CREATE INDEX idx_activity_matches_route ON activity_matches(route_id)
+index idx_activity_matches_unmeasured :: CREATE INDEX idx_activity_matches_unmeasured ON activity_matches (route_id) WHERE match_percentage = 0
 index idx_activity_metrics_date :: CREATE INDEX idx_activity_metrics_date ON activity_metrics(date)
 index idx_activity_metrics_sport_date :: CREATE INDEX idx_activity_metrics_sport_date ON activity_metrics(sport_type, date DESC)
 index idx_activity_streams_activity :: CREATE INDEX idx_activity_streams_activity ON activity_streams(activity_id)
@@ -1200,16 +1205,19 @@ index idx_ride_identity_start_utc :: CREATE INDEX idx_ride_identity_start_utc ON
 index idx_ride_originals_lost :: CREATE INDEX idx_ride_originals_lost ON ride_originals(activity_id) WHERE lost_at IS NOT NULL
 index idx_ride_sources_activity :: CREATE INDEX idx_ride_sources_activity ON ride_sources(activity_id)
 index idx_ride_uploads_state :: CREATE INDEX idx_ride_uploads_state ON ride_uploads(target, state)
+index idx_route_groups_chosen :: CREATE INDEX idx_route_groups_chosen ON route_groups (id, representative_id) WHERE representative_chosen = 1
 index idx_route_groups_list_count :: CREATE INDEX idx_route_groups_list_count ON route_groups(activity_count DESC, id)
 index idx_section_activities_activity :: CREATE INDEX idx_section_activities_activity ON section_activities(activity_id)
 index idx_section_activities_coverage :: CREATE INDEX idx_section_activities_coverage ON section_activities(section_id, coverage)
 index idx_section_activities_excluded :: CREATE INDEX idx_section_activities_excluded ON section_activities (section_id) WHERE excluded = 1
 index idx_section_activities_perf :: CREATE INDEX idx_section_activities_perf ON section_activities(section_id, excluded, lap_time)
+index idx_section_activities_unmeasured :: CREATE INDEX idx_section_activities_unmeasured ON section_activities (section_id) WHERE coverage IS NULL AND coverage_empty = 0 AND excluded = 0
 index idx_section_forced_matches_activity :: CREATE INDEX idx_section_forced_matches_activity ON section_forced_matches(activity_id)
 index idx_section_geometry_orphaned :: CREATE INDEX idx_section_geometry_orphaned ON section_geometry(rep_activity_id) WHERE source = 'orphaned'
 index idx_section_history_activity_row :: CREATE INDEX idx_section_history_activity_row ON section_history_activity(history_id)
 index idx_section_history_at :: CREATE INDEX idx_section_history_at ON section_history(at)
 index idx_section_history_section :: CREATE INDEX idx_section_history_section ON section_history(section_id, at)
+index idx_sections_derived :: CREATE INDEX idx_sections_derived ON sections (section_type, is_user_defined, disabled) WHERE section_type = 'auto' AND (original_polyline_blob IS NULL AND original_polyline_json IS NULL) AND is_user_defined = 0 AND disabled = 0
 index idx_sections_disabled :: CREATE INDEX idx_sections_disabled ON sections(disabled)
 index idx_sections_klass :: CREATE INDEX idx_sections_klass ON sections(klass)
 index idx_sections_list_distance :: CREATE INDEX idx_sections_list_distance ON sections((disabled != 0 OR superseded_by IS NOT NULL), distance_meters DESC, id)
@@ -1240,6 +1248,9 @@ trigger activity_metrics_sports_ai :: CREATE TRIGGER activity_metrics_sports_ai 
 trigger activity_metrics_sports_au :: CREATE TRIGGER activity_metrics_sports_au AFTER UPDATE OF sport_type ON activity_metrics BEGIN UPDATE sections SET sport_types = (SELECT GROUP_CONCAT(DISTINCT COALESCE(am.sport_type, a.sport_type)) FROM section_activities sa JOIN activities a ON a.id = sa.activity_id LEFT JOIN activity_metrics am ON am.activity_id = sa.activity_id WHERE sa.section_id = sections.id) WHERE id IN (SELECT section_id FROM section_activities WHERE activity_id = NEW.activity_id); END
 trigger climb_bests_shown_track_ai :: CREATE TRIGGER climb_bests_shown_track_ai AFTER INSERT ON gps_tracks BEGIN UPDATE activity_climb_bests SET shown = NEW.elevation_source IN (2, 3) WHERE activity_id = NEW.activity_id AND shown IS NOT (NEW.elevation_source IN (2, 3)); END
 trigger climb_bests_shown_track_au :: CREATE TRIGGER climb_bests_shown_track_au AFTER UPDATE OF elevation_source ON gps_tracks BEGIN UPDATE activity_climb_bests SET shown = NEW.elevation_source IN (2, 3) WHERE activity_id = NEW.activity_id AND shown IS NOT (NEW.elevation_source IN (2, 3)); END
+trigger durable_sections_stamp_ad :: CREATE TRIGGER durable_sections_stamp_ad AFTER DELETE ON sections WHEN (OLD.section_type = 'custom' OR OLD.is_user_defined = 1 OR OLD.original_polyline_blob IS NOT NULL OR OLD.original_polyline_json IS NOT NULL) BEGIN UPDATE schema_info SET value = hex(randomblob(8)) WHERE key = 'durable_sections_stamp'; END
+trigger durable_sections_stamp_ai :: CREATE TRIGGER durable_sections_stamp_ai AFTER INSERT ON sections WHEN (NEW.section_type = 'custom' OR NEW.is_user_defined = 1 OR NEW.original_polyline_blob IS NOT NULL OR NEW.original_polyline_json IS NOT NULL) BEGIN UPDATE schema_info SET value = hex(randomblob(8)) WHERE key = 'durable_sections_stamp'; END
+trigger durable_sections_stamp_au :: CREATE TRIGGER durable_sections_stamp_au AFTER UPDATE OF id, section_type, is_user_defined, disabled, original_polyline_blob, original_polyline_json, polyline_blob, polyline_json, representative_activity_id, rep_start_index, rep_end_index, rep_reversed, bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng ON sections WHEN (OLD.section_type = 'custom' OR OLD.is_user_defined = 1 OR OLD.original_polyline_blob IS NOT NULL OR OLD.original_polyline_json IS NOT NULL) OR (NEW.section_type = 'custom' OR NEW.is_user_defined = 1 OR NEW.original_polyline_blob IS NOT NULL OR NEW.original_polyline_json IS NOT NULL) BEGIN UPDATE schema_info SET value = hex(randomblob(8)) WHERE key = 'durable_sections_stamp'; END
 trigger lap_backfill_owed_kept_ai :: CREATE TRIGGER lap_backfill_owed_kept_ai AFTER INSERT ON kept_lap_means BEGIN INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id); END
 trigger lap_backfill_owed_kept_au :: CREATE TRIGGER lap_backfill_owed_kept_au AFTER UPDATE ON kept_lap_means BEGIN INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id); END
 trigger lap_backfill_owed_lap_ai :: CREATE TRIGGER lap_backfill_owed_lap_ai AFTER INSERT ON section_activities WHEN NEW.end_index > NEW.start_index AND (NEW.lap_time IS NULL OR NEW.avg_hr IS NULL OR NEW.avg_power IS NULL) BEGIN INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id); END

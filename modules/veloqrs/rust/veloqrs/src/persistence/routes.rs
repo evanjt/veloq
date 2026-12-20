@@ -832,32 +832,72 @@ fn insert_group_row(conn: &Connection, id: &str, row: &GroupRow) -> SqlResult<()
 /// The athlete's choice of representative stays on a route that keeps both
 /// its id and that representative, and on no other: an updated row keeps the
 /// mark only while its representative is the one it had.
-fn write_route_groups(conn: &Connection, groups: &[RouteGroup]) -> SqlResult<()> {
-    let stored: HashMap<String, GroupRow> = {
-        let mut stmt = conn.prepare(
-            "SELECT id, representative_id, activity_ids, sport_type,
-                    bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng,
-                    activity_count, activity_ids_blob
-             FROM route_groups",
-        )?;
-        stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                GroupRow {
-                    representative_id: row.get(1)?,
-                    activity_ids: row.get(2)?,
-                    sport_type: row.get(3)?,
-                    bounds: [row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?],
-                    activity_count: row.get(8)?,
-                    activity_ids_blob: row.get(9)?,
-                },
-            ))
-        })?
-        .collect::<SqlResult<_>>()?
+///
+/// With `prior`, the catalogue the stored rows hold, a group whose row equals
+/// its prior one is left unread, and only the ids that differ are read back by
+/// key and the routes `prior` held and `groups` does not are deleted.
+fn write_route_groups(
+    conn: &Connection,
+    groups: &[RouteGroup],
+    prior: Option<&[RouteGroup]>,
+) -> SqlResult<()> {
+    const COLUMNS: &str = "id, representative_id, activity_ids, sport_type,
+         bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng,
+         activity_count, activity_ids_blob";
+    let decode = |row: &Row<'_>| -> SqlResult<(String, GroupRow)> {
+        Ok((
+            row.get::<_, String>(0)?,
+            GroupRow {
+                representative_id: row.get(1)?,
+                activity_ids: row.get(2)?,
+                sport_type: row.get(3)?,
+                bounds: [row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?],
+                activity_count: row.get(8)?,
+                activity_ids_blob: row.get(9)?,
+            },
+        ))
     };
     let live: HashSet<&str> = groups.iter().map(|g| g.group_id.as_str()).collect();
+    let mut rows: Vec<(&RouteGroup, GroupRow)> = groups
+        .iter()
+        .map(|group| GroupRow::of(group).map(|row| (group, row)))
+        .collect::<SqlResult<_>>()?;
+    let (stored, gone): (HashMap<String, GroupRow>, Vec<String>) = match prior {
+        None => {
+            let mut stmt = conn.prepare(&format!("SELECT {COLUMNS} FROM route_groups"))?;
+            let stored: HashMap<String, GroupRow> =
+                stmt.query_map([], decode)?.collect::<SqlResult<_>>()?;
+            let gone = stored
+                .keys()
+                .filter(|id| !live.contains(id.as_str()))
+                .cloned()
+                .collect();
+            (stored, gone)
+        }
+        Some(prior) => {
+            let held: HashMap<&str, GroupRow> = prior
+                .iter()
+                .map(|group| GroupRow::of(group).map(|row| (group.group_id.as_str(), row)))
+                .collect::<SqlResult<_>>()?;
+            rows.retain(|(group, row)| held.get(group.group_id.as_str()) != Some(row));
+            let mut stmt =
+                conn.prepare_cached(&format!("SELECT {COLUMNS} FROM route_groups WHERE id = ?1"))?;
+            let mut stored = HashMap::new();
+            for (group, _) in &rows {
+                if let Some((id, row)) = stmt.query_row([&group.group_id], decode).optional()? {
+                    stored.insert(id, row);
+                }
+            }
+            let gone = held
+                .keys()
+                .filter(|id| !live.contains(*id))
+                .map(|id| (*id).to_string())
+                .collect();
+            (stored, gone)
+        }
+    };
     let mut delete = conn.prepare("DELETE FROM route_groups WHERE id = ?")?;
-    for id in stored.keys().filter(|id| !live.contains(id.as_str())) {
+    for id in &gone {
         delete.execute(params![id])?;
     }
     drop(delete);
@@ -870,10 +910,8 @@ fn write_route_groups(conn: &Connection, groups: &[RouteGroup]) -> SqlResult<()>
              activity_count = ?9, activity_ids_blob = ?10
          WHERE id = ?1",
     )?;
-    let mut sorted: Vec<&RouteGroup> = groups.iter().collect();
-    sorted.sort_by(|a, b| mint_order(a, b));
-    for group in sorted {
-        let row = GroupRow::of(group)?;
+    rows.sort_by(|a, b| mint_order(a.0, b.0));
+    for (group, row) in rows {
         match stored.get(&group.group_id) {
             Some(held) if *held == row => {}
             Some(_) => {
@@ -906,13 +944,21 @@ fn write_route_groups(conn: &Connection, groups: &[RouteGroup]) -> SqlResult<()>
 /// An excluded row is the athlete taking one attempt out of a route, the one
 /// record among the match rows. A pair that survives keeps its row, and so its
 /// exclusion; a pair that does not survive takes the exclusion with it.
+///
+/// With `only`, the rows of the routes it names are written, and a row naming
+/// one of their members under another route is deleted. Every other route's
+/// rows are left as stored: a route outside it kept its members, its
+/// representative and their measured rows.
 fn write_activity_matches(
     conn: &Connection,
     groups: &[RouteGroup],
     matches: &HashMap<String, Vec<ActivityMatchInfo>>,
+    only: Option<&HashSet<String>>,
 ) -> SqlResult<()> {
+    let in_scope = |route: &str| only.is_none_or(|routes| routes.contains(route));
+    let groups: Vec<&RouteGroup> = groups.iter().filter(|g| in_scope(&g.group_id)).collect();
     let mut wanted: HashMap<(&str, &str), (f64, String)> = HashMap::new();
-    for group in groups {
+    for group in &groups {
         let route = group.group_id.as_str();
         let members: HashSet<&str> = group.activity_ids.iter().map(String::as_str).collect();
         for m in matches.get(&group.group_id).into_iter().flatten() {
@@ -929,14 +975,50 @@ fn write_activity_matches(
         }
     }
 
-    let stored: Vec<(String, String, f64, String)> = {
-        let mut stmt = conn.prepare(
-            "SELECT route_id, activity_id, match_percentage, direction FROM activity_matches",
-        )?;
-        stmt.query_map([], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-        })?
-        .collect::<SqlResult<_>>()?
+    let stored: Vec<(String, String, f64, String)> = match only {
+        None => {
+            let mut stmt = conn.prepare(
+                "SELECT route_id, activity_id, match_percentage, direction FROM activity_matches",
+            )?;
+            stmt.query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })?
+            .collect::<SqlResult<_>>()?
+        }
+        Some(routes) => {
+            let mut stmt = conn.prepare_cached(
+                "SELECT route_id, activity_id, match_percentage, direction FROM activity_matches
+                 WHERE route_id = ?1",
+            )?;
+            let mut stored = Vec::new();
+            for route in routes {
+                for row in stmt.query_map([route], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                })? {
+                    stored.push(row?);
+                }
+            }
+            // A ride sits in one route, so a row naming one of these routes'
+            // members under any other route is left from a route it left, and
+            // is read here to be deleted with the rest.
+            let mut elsewhere = conn.prepare_cached(
+                "SELECT route_id, activity_id, match_percentage, direction FROM activity_matches
+                 WHERE activity_id = ?1",
+            )?;
+            for group in &groups {
+                for id in &group.activity_ids {
+                    for row in elsewhere.query_map([id], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                    })? {
+                        let row: (String, String, f64, String) = row?;
+                        if !routes.contains(&row.0) {
+                            stored.push(row);
+                        }
+                    }
+                }
+            }
+            stored
+        }
     };
     let mut delete =
         conn.prepare("DELETE FROM activity_matches WHERE route_id = ? AND activity_id = ?")?;
@@ -972,38 +1054,75 @@ fn write_activity_matches(
     Ok(())
 }
 
+/// What a catalogue write may take as stored, so it reads and writes the rows
+/// of the routes that moved and no other.
+pub(crate) struct StoredCatalogue<'a> {
+    /// The catalogue the stored rows hold, at the generation the write
+    /// advances from.
+    pub(crate) groups: &'a [RouteGroup],
+    /// The routes whose match rows the write brings to the measured ones.
+    /// Every other route kept its members and representative, so its rows
+    /// stand; a route `groups` held and the write drops is deleted with them.
+    pub(crate) rematched: &'a HashSet<String>,
+    /// The activities whose stored track, and so signature, was replaced
+    /// since `groups` were drawn.
+    pub(crate) redrawn: &'a HashSet<String>,
+}
+
 /// Bring the stored route catalogue to `groups`, inside the caller's
 /// transaction: the groups, the athlete's representative choices, the names of
 /// dissolved routes, the route numbers, the match rows, the registry and the
 /// rule the groups were made under. Both group writers save through this, so a
 /// regroup stores the same rows whichever of them ran it, and each writes only
-/// the rows the regroup changed.
+/// the rows the regroup changed. With `stored`, only the rows of the routes
+/// that differ from it are read as well.
 pub(super) fn write_group_catalogue(
     conn: &Connection,
     groups: &[RouteGroup],
     identity: &super::route_identity::RouteIdentity,
     matches: &HashMap<String, Vec<ActivityMatchInfo>>,
     match_config: &tracematch::MatchConfig,
+    stored: Option<&StoredCatalogue<'_>>,
 ) -> SqlResult<()> {
-    write_route_groups(conn, groups)?;
+    write_route_groups(conn, groups, stored.map(|s| s.groups))?;
 
     // A name outlives its route only while the id survives. The remap keeps that
     // id, so this drops only the names of routes the regroup actually dissolved,
     // and a later mint that reissues the id does not inherit it.
     let live: HashSet<&str> = groups.iter().map(|g| g.group_id.as_str()).collect();
-    let named: Vec<String> = {
-        let mut stmt = conn.prepare("SELECT route_id FROM route_names")?;
-        stmt.query_map([], |row| row.get(0))?
-            .collect::<SqlResult<_>>()?
+    let dissolved: Vec<String> = match stored {
+        None => {
+            let mut stmt = conn.prepare("SELECT route_id FROM route_names")?;
+            stmt.query_map([], |row| row.get::<_, String>(0))?
+                .filter(|id| !matches!(id, Ok(id) if live.contains(id.as_str())))
+                .collect::<SqlResult<_>>()?
+        }
+        Some(stored) => stored
+            .groups
+            .iter()
+            .map(|g| g.group_id.clone())
+            .filter(|id| !live.contains(id.as_str()))
+            .collect(),
     };
     let mut delete_name = conn.prepare("DELETE FROM route_names WHERE route_id = ?")?;
-    for id in named.iter().filter(|id| !live.contains(id.as_str())) {
+    for id in &dissolved {
         delete_name.execute(params![id])?;
     }
     drop(delete_name);
-    mint_route_numbers(conn, groups)?;
+    mint_route_numbers(conn, groups, stored.map(|s| s.groups))?;
 
-    write_activity_matches(conn, groups, matches)?;
+    let rewritten: Option<HashSet<String>> = stored.map(|stored| {
+        let mut routes = stored.rematched.clone();
+        routes.extend(
+            stored
+                .groups
+                .iter()
+                .map(|g| g.group_id.clone())
+                .filter(|id| !live.contains(id.as_str())),
+        );
+        routes
+    });
+    write_activity_matches(conn, groups, matches, rewritten.as_ref())?;
 
     super::route_identity::write_identity(conn, identity)?;
     stamp_groups_match_rule(conn, match_config)
@@ -1264,7 +1383,7 @@ impl PersistentEngine {
     /// Number any group that has no number yet, then put every group's
     /// shown name on it.
     fn load_route_names(&mut self) -> SqlResult<()> {
-        mint_route_numbers(&self.db, &self.groups)?;
+        mint_route_numbers(&self.db, &self.groups, None)?;
         self.apply_route_names()
     }
 
@@ -1277,6 +1396,33 @@ impl PersistentEngine {
             group.custom_name = names.get(&group.group_id).cloned();
         }
         self.route_names_word = route_word;
+        Ok(())
+    }
+
+    /// Put the shown name on each group `prior` did not hold, the ids a save
+    /// has just numbered. Every other group carries the name it was held
+    /// under, so a change of route word since then names them all again.
+    fn apply_route_names_to_new(&mut self, prior: &[RouteGroup]) -> SqlResult<()> {
+        let route_word = get_route_word();
+        if route_word != self.route_names_word {
+            return self.apply_route_names();
+        }
+        let held: HashSet<&str> = prior.iter().map(|g| g.group_id.as_str()).collect();
+        let fresh: Vec<&str> = self
+            .groups
+            .iter()
+            .map(|g| g.group_id.as_str())
+            .filter(|id| !held.contains(id))
+            .collect();
+        if fresh.is_empty() {
+            return Ok(());
+        }
+        let names = route_display_names_for(&self.db, &route_word, &fresh)?;
+        for group in &mut self.groups {
+            if !held.contains(group.group_id.as_str()) {
+                group.custom_name = names.get(&group.group_id).cloned();
+            }
+        }
         Ok(())
     }
 
@@ -1522,62 +1668,73 @@ impl PersistentEngine {
 
         // Grouping signatures an earlier matcher built would stamp them with
         // the current rule, and nothing would group them again.
+        let rebuilt = signatures_behind_matcher(&self.db);
         if !self.bring_signatures_to_matcher() {
             return;
         }
 
-        // Phase 1: Load all signatures (Arc avoids full clone on cache hit)
-        let sig_start = Instant::now();
-
-        // One statement for the whole library. The signature cache holds 200,
-        // so asking it per activity evicts what the same walk just loaded and
-        // decodes every blob again on any library past that size. The pool is
-        // judged as the background regroup judges it: a refusal keeps the
-        // groups and names held and settles the flag, so the next read does
-        // not regroup the same pool again.
-        let Some(signatures) = super::regroup::usable_signatures(&self.db, "recompute_groups")
-        else {
-            self.set_groups_dirty(false);
-            return;
-        };
-        let arc_sigs: Vec<std::sync::Arc<RouteSignature>> = signatures
-            .into_iter()
-            .filter(|sig| self.activity_metadata.contains_key(&sig.activity_id))
-            .map(std::sync::Arc::new)
-            .collect();
-        let sig_ms = sig_start.elapsed().as_millis();
-
-        log::info!(
-            "[RUST: PERF] Phase 1 - Load signatures: {} from {} activities in {}ms",
-            arc_sigs.len(),
-            self.activity_metadata.len(),
-            sig_ms
-        );
-
-        // Phase 2: Group signatures and capture match info.
-        //
-        // Take the incremental path when we have existing groups AND the
-        // new-to-total ratio is small. `group_incremental` is O(N × M) vs
-        // the full path's O(N²). For 550 activities with 3 new, that's
-        // ~10× less work, and the full path dominates the wall clock
-        // without it (4s of 9s on a full resync).
         let group_start = Instant::now();
-
         let chosen = routes_keeping_representative(&self.db, &self.groups);
         // A changed rule re-evaluates pairs the incremental path never looks at.
         let rule_changed = groups_match_rule_changed(&self.db, &self.match_config);
-        let signatures: Vec<RouteSignature> = arc_sigs.iter().map(|a| a.as_ref().clone()).collect();
-        let (result, _) = super::regroup::group_pool(
-            &signatures,
-            &self.groups,
-            &chosen,
-            rule_changed,
-            &self.match_config,
-        );
+        let moved_tracks: HashSet<String> = self.moved_tracks.keys().cloned().collect();
+
+        // A few new rides are grouped from the signatures they can reach, the
+        // rest of the catalogue staying as it is held. Anything else reads the
+        // whole pool in one statement: the signature cache holds 200, so asking
+        // it per activity evicts what the same walk just loaded and decodes
+        // every blob again on any library past that size. The pool is judged
+        // as the background regroup judges it: a refusal keeps the groups and
+        // names held and settles the flag, so the next read does not regroup
+        // the same pool again. A rebuilt pool or a changed rule moves routes no
+        // new ride reaches, and they group the whole pool.
+        let near = if rebuilt || rule_changed {
+            None
+        } else {
+            let live: HashSet<&str> = self.activity_metadata.keys().map(String::as_str).collect();
+            super::regroup::near_pool(
+                &self.db,
+                &self.groups,
+                &live,
+                |signature| {
+                    super::activities::activities_near(
+                        &self.spatial_index,
+                        &signature.points,
+                        super::regroup::reach_metres(&self.match_config),
+                    )
+                },
+                &moved_tracks,
+            )
+            .map(|pool| super::regroup::group_near(pool, &chosen, &self.match_config))
+        };
+        let near_grouped = near.is_some();
+        let result = match near {
+            Some(result) => result,
+            None => {
+                let Some(signatures) =
+                    super::regroup::usable_signatures(&self.db, "recompute_groups")
+                else {
+                    self.set_groups_dirty(false);
+                    return;
+                };
+                let signatures: Vec<RouteSignature> = signatures
+                    .into_iter()
+                    .filter(|sig| self.activity_metadata.contains_key(&sig.activity_id))
+                    .collect();
+                super::regroup::group_pool(
+                    &signatures,
+                    &self.groups,
+                    &chosen,
+                    rule_changed,
+                    &self.match_config,
+                )
+                .0
+            }
+        };
 
         let group_ms = group_start.elapsed().as_millis();
         log::info!(
-            "[RUST: PERF] Phase 2 - Group signatures: {} groups in {}ms (uses simplified signatures)",
+            "[RUST: PERF] Group signatures: {} groups in {}ms",
             result.groups.len(),
             group_ms
         );
@@ -1596,14 +1753,20 @@ impl PersistentEngine {
         // A regroup rebuilds the in-memory groups from geometry; the names and
         // numbers live in `route_names` and `route_numbers` and ride back onto
         // the ids that survived.
-        let names = self.get_all_route_names();
+        // An id the prior catalogue held carries its name over; one it did not
+        // is named once the save has numbered it.
+        let held_names: HashMap<&str, &Option<String>> = prior_groups
+            .iter()
+            .map(|group| (group.group_id.as_str(), &group.custom_name))
+            .collect();
         for group in &mut self.groups {
-            group.custom_name = names.get(&group.group_id).cloned();
+            group.custom_name = held_names
+                .get(group.group_id.as_str())
+                .and_then(|name| (*name).clone());
         }
         // Only the routes whose members, representative or member tracks moved
         // are measured again; every other route keeps the rows it holds.
         let measured_against: &[RouteGroup] = if rule_changed { &[] } else { &prior_groups };
-        let moved_tracks: HashSet<String> = self.moved_tracks.keys().cloned().collect();
         let owed = groups_owing_measurement(
             measured_against,
             &self.groups,
@@ -1671,9 +1834,17 @@ impl PersistentEngine {
 
         // Phase 4: Save to database
         let save_start = Instant::now();
-        // `save_groups` writes the route registry blob in its own transaction
+        // The save writes the route registry blob in its own transaction
         // (mint counter + seniority), atomic with the groups it describes.
-        if let Err(e) = self.save_groups() {
+        // After a near grouping it reads and writes the rows of the routes
+        // that moved and leaves every other route's as they are stored; a
+        // whole regroup compares every row.
+        let stored = StoredCatalogue {
+            groups: &prior_groups,
+            rematched: &owed,
+            redrawn: &moved_tracks,
+        };
+        if let Err(e) = self.save_catalogue(near_grouped.then_some(&stored)) {
             log::error!("veloqrs: Failed to save groups to database: {}", e);
             self.groups = prior_groups;
             self.activity_matches = prior_matches;
@@ -1698,9 +1869,8 @@ impl PersistentEngine {
         let total_ms = total_start.elapsed().as_millis();
         log::info!("[RUST: PERF] Phase 4 - Save groups: {}ms", save_ms);
         log::info!(
-            "[RUST: PERF] recompute_groups TOTAL: {}ms (signatures={}ms + grouping={}ms + AMD_recalc=see_above + save={}ms)",
+            "[RUST: PERF] recompute_groups TOTAL: {}ms (grouping={}ms + AMD_recalc=see_above + save={}ms)",
             total_ms,
-            sig_ms,
             group_ms,
             save_ms
         );
@@ -1783,7 +1953,17 @@ impl PersistentEngine {
         Ok(updated)
     }
 
+    /// Write the whole catalogue from memory, every row compared with the one
+    /// stored.
+    #[cfg(test)]
     pub(super) fn save_groups(&mut self) -> SqlResult<()> {
+        self.save_catalogue(None)
+    }
+
+    /// Write the catalogue from memory. With `stored`, only the rows of the
+    /// routes that differ from it are read and written, and the route-line
+    /// layer is patched rather than drawn again.
+    fn save_catalogue(&mut self, stored: Option<&StoredCatalogue<'_>>) -> SqlResult<()> {
         // The catalogue write below must be atomic: a failure mid-way would
         // otherwise leave the groups and their match rows disagreeing.
         super::begin_write_txn(&self.db)?;
@@ -1795,14 +1975,23 @@ impl PersistentEngine {
                 &self.route_identity,
                 &self.activity_matches,
                 &self.match_config,
+                stored,
             )?;
 
             // Advanced without a compare: this write replaces the whole
             // catalogue from memory, so a background commit landing since the
             // engine last followed is overwritten along with its generation,
             // and memory and the database agree again.
+            let before = super::route_identity::read_group_generation(&self.db)?;
             let generation = super::route_identity::advance_group_generation(&self.db)?;
-            super::route_lines::rebuild(&self.db)?;
+            match stored {
+                Some(stored) => {
+                    super::route_lines::patch(&self.db, before, &self.groups, stored.redrawn)?
+                }
+                None => {
+                    super::route_lines::rebuild(&self.db)?;
+                }
+            }
             Ok(generation)
         })();
 
@@ -1838,7 +2027,11 @@ impl PersistentEngine {
                 self.activity_matches = held;
                 // A group this save numbered is shown under that number at once,
                 // not only after the next load. The save has committed either way.
-                if let Err(error) = self.apply_route_names() {
+                let named = match stored {
+                    Some(stored) => self.apply_route_names_to_new(stored.groups),
+                    None => self.apply_route_names(),
+                };
+                if let Err(error) = named {
                     log::warn!("[save_groups] route names: {error}");
                 }
                 Ok(())
@@ -1948,7 +2141,9 @@ impl PersistentEngine {
         Ok(())
     }
 
-    /// The name every route is shown under, keyed by route.
+    /// The name every route is shown under, keyed by route. Test accessor:
+    /// the regroup names only the routes it numbered.
+    #[doc(hidden)]
     pub fn get_all_route_names(&self) -> HashMap<String, String> {
         pooled::all_route_names(&self.db)
     }
