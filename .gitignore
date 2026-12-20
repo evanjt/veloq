@@ -139,6 +139,7 @@ widget-captures/
 .worktrees/
 .claude
 *.md
+/docs/
 # The one README the link examples are documented in.
 !modules/veloqrs/rust/veloqrs/examples/link/README.md
 !python/veloq/README.md
