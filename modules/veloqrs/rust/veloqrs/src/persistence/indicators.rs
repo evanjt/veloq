@@ -32,6 +32,24 @@ pub(crate) fn take_sections_rewritten() -> u64 {
     SECTIONS_REWRITTEN.with(|n| n.replace(0))
 }
 
+/// `schema_info.key` of the stamp every write that can move the name a
+/// section's badges carry sets afresh (`ensure_shown_names_stamp`).
+pub(crate) const SHOWN_NAMES_STAMP_KEY: &str = "shown_names_stamp";
+
+/// `schema_info.key` of the stamp and the section word the badges' names were
+/// last compared under.
+const BADGE_NAMES_CHECKED_KEY: &str = "badge_names_checked";
+
+/// Move the shown-names stamp, for a write that moves a name where no trigger
+/// sees it.
+pub(crate) fn move_shown_names_stamp(conn: &rusqlite::Connection) -> SqlResult<()> {
+    conn.execute(
+        "UPDATE schema_info SET value = hex(randomblob(8)) WHERE key = ?",
+        params![SHOWN_NAMES_STAMP_KEY],
+    )
+    .map(|_| ())
+}
+
 /// The sections a write marked, held by this connection until their badges
 /// are rewritten. The ranking refresh clears its marks as a write commits, so
 /// the badge pass that follows a detection or a regroup would otherwise find
@@ -82,7 +100,9 @@ impl PersistentEngine {
     /// A section is owed when a write marked it for the ranking (the marks
     /// the ranking refresh drains into `indicator_owed`, and any still
     /// standing), when the name its badges carry is not the name it shows now,
-    /// or when badges stand for a section no longer visible. The result equals
+    /// or when badges stand for a section no longer visible. The names are
+    /// compared only when the shown-names stamp or the section word has moved
+    /// since the last comparison, since nothing else moves one. The result equals
     /// a whole pass: a record and a trend are earned inside one
     /// `(section, direction, sport)` group, so a section nothing touched keeps
     /// the rows it has. Laps still untimed are timed first, library-wide, as
@@ -109,7 +129,13 @@ impl PersistentEngine {
                 owed.insert(id?);
             }
         }
-        {
+        // Read before the names, so a write landing during the comparison
+        // leaves a stamp this pass did not record.
+        let names_at = schema_info::get(&self.db, SHOWN_NAMES_STAMP_KEY)?
+            .map(|stamp| format!("{stamp} {}", super::name_words::get_section_word()));
+        let names_moved =
+            names_at.is_none() || schema_info::get(&self.db, BADGE_NAMES_CHECKED_KEY)? != names_at;
+        if names_moved {
             let stored: Vec<(String, String)> = self
                 .db
                 .prepare("SELECT DISTINCT target_id, target_name FROM activity_indicators")?
@@ -127,6 +153,9 @@ impl PersistentEngine {
             self.rewrite_indicators(Some(id))?;
         }
         self.db.execute("DELETE FROM temp.indicator_owed", [])?;
+        if names_moved && let Some(names_at) = names_at {
+            schema_info::set(&self.db, BADGE_NAMES_CHECKED_KEY, &names_at)?;
+        }
         Ok(())
     }
 

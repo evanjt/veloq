@@ -603,6 +603,7 @@ impl PersistentEngine {
         Self::ensure_section_rank_triggers(conn)?;
         Self::ensure_store_path_marks(conn)?;
         Self::ensure_catalogue_write_bounds(conn)?;
+        Self::ensure_shown_names_stamp(conn)?;
         Self::ensure_route_list_counts(conn)?;
         // After every rebuild of `sections`, which drops the trigger, and
         // before the fill, so a start stored from here on follows its line.
@@ -1474,6 +1475,72 @@ END;"#,
 
              CREATE TRIGGER IF NOT EXISTS durable_sections_stamp_ad
              AFTER DELETE ON sections WHEN {old}
+             BEGIN {stamp} END;
+
+             INSERT OR IGNORE INTO schema_info (key, value)
+             VALUES ('{STAMP}', hex(randomblob(8)));"
+        ))
+    }
+
+    /// The stamp every write that can move the name a section's badges carry
+    /// sets afresh: a row name or its disabled flag, a number of a section
+    /// holding badges, a corridor name, the deletion of a section holding
+    /// badges, and, while a corridor is named, a line or a section that could
+    /// take or lose that name. The owed-badge pass compares the badges' names
+    /// only once the stamp has moved since it last did.
+    ///
+    /// The catalogue write takes and writes again the sections that changed,
+    /// whose badges are owed by their passes, so its own inserts and deletes
+    /// leave the stamp alone under the bulk key it holds, and it moves the
+    /// stamp itself when it moves a corridor name. Made on every open, as the
+    /// rank triggers are, because the rebuilds of `sections` drop them.
+    fn ensure_shown_names_stamp(conn: &Connection) -> SqlResult<()> {
+        use crate::persistence::indicators::SHOWN_NAMES_STAMP_KEY as STAMP;
+        let stamp =
+            format!("UPDATE schema_info SET value = hex(randomblob(8)) WHERE key = '{STAMP}';");
+        let named = "EXISTS (SELECT 1 FROM section_intents WHERE kind = 'named')";
+        let unbulked = "NOT EXISTS (SELECT 1 FROM schema_info WHERE key = 'section_summary_bulk')";
+        let badged =
+            |id: &str| format!("EXISTS (SELECT 1 FROM activity_indicators WHERE target_id = {id})");
+        let (old_badged, new_badged) = (badged("OLD.section_id"), badged("NEW.section_id"));
+        let deleted_badged = badged("OLD.id");
+        conn.execute_batch(&format!(
+            "CREATE TRIGGER IF NOT EXISTS shown_names_stamp_sections_au
+             AFTER UPDATE OF name, disabled, polyline_blob ON sections
+             WHEN OLD.name IS NOT NEW.name OR OLD.disabled IS NOT NEW.disabled
+                  OR (OLD.polyline_blob IS NOT NEW.polyline_blob AND {named})
+             BEGIN {stamp} END;
+
+             CREATE TRIGGER IF NOT EXISTS shown_names_stamp_sections_ai
+             AFTER INSERT ON sections WHEN {unbulked} AND {named}
+             BEGIN {stamp} END;
+
+             CREATE TRIGGER IF NOT EXISTS shown_names_stamp_sections_ad
+             AFTER DELETE ON sections WHEN {unbulked} AND ({deleted_badged} OR {named})
+             BEGIN {stamp} END;
+
+             CREATE TRIGGER IF NOT EXISTS shown_names_stamp_numbers_ai
+             AFTER INSERT ON section_numbers WHEN {new_badged}
+             BEGIN {stamp} END;
+
+             CREATE TRIGGER IF NOT EXISTS shown_names_stamp_numbers_au
+             AFTER UPDATE ON section_numbers WHEN {old_badged} OR {new_badged}
+             BEGIN {stamp} END;
+
+             CREATE TRIGGER IF NOT EXISTS shown_names_stamp_numbers_ad
+             AFTER DELETE ON section_numbers WHEN {old_badged}
+             BEGIN {stamp} END;
+
+             CREATE TRIGGER IF NOT EXISTS shown_names_stamp_intents_ai
+             AFTER INSERT ON section_intents WHEN NEW.kind = 'named'
+             BEGIN {stamp} END;
+
+             CREATE TRIGGER IF NOT EXISTS shown_names_stamp_intents_au
+             AFTER UPDATE ON section_intents WHEN OLD.kind = 'named' OR NEW.kind = 'named'
+             BEGIN {stamp} END;
+
+             CREATE TRIGGER IF NOT EXISTS shown_names_stamp_intents_ad
+             AFTER DELETE ON section_intents WHEN OLD.kind = 'named'
              BEGIN {stamp} END;
 
              INSERT OR IGNORE INTO schema_info (key, value)

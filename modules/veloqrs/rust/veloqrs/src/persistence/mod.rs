@@ -3261,7 +3261,7 @@ mod tests {
     /// in `section_activities` immediately after `apply_sections()` - no lazy
     /// backfill trip on the first `get_section_performances()` call.
     ///
-    /// `save_sections_with_events()` runs the lap backfill, which times each portion
+    /// `save_sections_over()` runs the lap backfill, which times each portion
     /// between the section's gates from the stored track and stream. A stream
     /// that arrives after detection is timed when it lands.
     #[test]

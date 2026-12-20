@@ -189,20 +189,22 @@ impl PersistentEngine {
     /// A detect reads its tracks when it starts and carries lines it cut
     /// before, so a track restated since would otherwise have its old elevation
     /// written back. A line the table already holds byte for byte is settled
-    /// and costs one read. A user-defined section is not among them: the
-    /// catalogue write leaves its row as it stands, so its line is not this
-    /// save's to restate.
-    pub(super) fn restate_unsaved_lines(&mut self) -> SqlResult<()> {
+    /// and costs one read. A user-defined section is not among them, nor one
+    /// in `stored`, a payload the table already holds: the catalogue write
+    /// leaves either row as it stands, so its line is not this save's to
+    /// restate.
+    pub(super) fn restate_unsaved_lines(&mut self, stored: &HashSet<String>) -> SqlResult<()> {
         let mut by_track: HashMap<String, Vec<usize>> = HashMap::new();
         {
-            let mut stored = self
+            let mut same_line = self
                 .db
                 .prepare_cached("SELECT 1 FROM sections WHERE id = ?1 AND polyline_blob = ?2")?;
             for (idx, section) in self.sections.iter().enumerate() {
                 if section.is_user_defined
+                    || stored.contains(&section.id)
                     || section.representative_range.is_none()
                     || section.representative_activity_id.is_empty()
-                    || stored.exists(params![
+                    || same_line.exists(params![
                         section.id,
                         codec::serialize_track_points(&section.polyline)
                     ])?

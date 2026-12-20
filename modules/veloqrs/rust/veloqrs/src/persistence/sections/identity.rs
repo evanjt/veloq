@@ -1021,7 +1021,7 @@ impl PersistentEngine {
     }
 
     /// The whole section registry as a version-tagged serde blob, or None if
-    /// serialisation fails. Written INSIDE the `save_sections_with_events` transaction (via
+    /// serialisation fails. Written INSIDE the `save_sections_over` transaction (via
     /// `write_identity_state`) so the registry and the catalogue it describes
     /// commit atomically, a crash cannot leave the blob ahead of the DB. The
     /// leading byte is [`SECTION_IDENTITY_BLOB_VERSION`]; a mismatch on restore

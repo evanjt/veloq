@@ -19,7 +19,7 @@
 //! (`write_activity_streams`), and one dropped leaves them, since a pruned
 //! ride's means cannot be worked out again.
 
-use super::DERIVED_SECTION_PREDICATE;
+use super::REWRITTEN_SECTION_PREDICATE;
 use rusqlite::{Connection, Result as SqlResult, params};
 use std::collections::{HashMap, HashSet};
 use std::hash::{Hash, Hasher};
@@ -109,7 +109,8 @@ pub(super) struct CarriedMeasures {
 }
 
 impl CarriedMeasures {
-    /// Only the wipe's own sections carry a measure across it, and a span's
+    /// Only the wipe's own sections, the ones the catalogue write put in its
+    /// rewrite table, carry a measure across it, and a span's
     /// means are asked for only for an activity whose passes are written, so
     /// the passes of the sections the wipe spares and of every other activity
     /// are not read.
@@ -119,10 +120,11 @@ impl CarriedMeasures {
             "SELECT id, representative_activity_id, rep_start_index, rep_end_index,
                     rep_reversed, distance_meters, polyline_blob
              FROM sections
-             WHERE {DERIVED_SECTION_PREDICATE}
-               AND id IN (SELECT section_id FROM section_activities
-                          WHERE coverage IS NOT NULL OR coverage_empty = 1
-                             OR lap_time IS NOT NULL OR time_empty = 1)"
+             WHERE {REWRITTEN_SECTION_PREDICATE}
+               AND EXISTS (SELECT 1 FROM section_activities
+                           WHERE section_id = sections.id
+                             AND (coverage IS NOT NULL OR coverage_empty = 1
+                                  OR lap_time IS NOT NULL OR time_empty = 1))"
         ))?;
         let rows = lines.query_map([], |row| {
             let id: String = row.get(0)?;
@@ -159,7 +161,7 @@ impl CarriedMeasures {
                     distance_meters, coverage, coverage_empty, lap_time, lap_pace,
                     projected_m, time_empty
              FROM section_activities
-             WHERE section_id IN (SELECT id FROM sections WHERE {DERIVED_SECTION_PREDICATE})
+             WHERE section_id IN (SELECT id FROM sections WHERE {REWRITTEN_SECTION_PREDICATE})
                AND (coverage IS NOT NULL OR coverage_empty = 1
                     OR lap_time IS NOT NULL OR time_empty = 1)"
         ))?;

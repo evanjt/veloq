@@ -1661,7 +1661,7 @@ impl PersistentEngine {
     /// (`apply_sections_finalize`) so callers that want the UI interactive
     /// can return after `_save` and do the tail on a background thread.
     ///
-    /// If `save_sections_with_events` fails the prior in-memory state is restored -
+    /// If `save_sections_over` fails the prior in-memory state is restored -
     /// the rollback contract is unchanged from the monolithic
     /// `apply_sections`.
     pub fn apply_sections_save(&mut self, sections: Vec<FrequentSection>) -> SqlResult<()> {
@@ -1750,18 +1750,18 @@ impl PersistentEngine {
         // user-defined sections (custom + accepted) already held in memory across
         // the apply so get_sections() keeps mirroring the full visible catalogue -
         // the in-memory matcher must keep seeing custom sections after a detect.
-        // save_sections_with_events skips them (durable rows), so this touches only the view.
+        // save_sections_over skips them (durable rows), so this touches only the view.
         for s in &self.sections {
             if s.is_user_defined && !visible.iter().any(|v| v.id == s.id) {
                 visible.push(s.clone());
             }
         }
         let old_sections = std::mem::replace(&mut self.sections, visible);
-        // Make the trial registry live BEFORE the save: `save_sections_with_events` writes its
+        // Make the trial registry live BEFORE the save: `save_sections_over` writes its
         // blob inside the same transaction as the catalogue, so the two
         // commit atomically and a crash cannot leave the registry ahead of the DB.
         let old_identity = std::mem::replace(&mut self.identity, trial_identity);
-        match self.save_sections_with_events(&events) {
+        match self.save_sections_over(&events, &old_sections) {
             Ok(()) => {
                 // The prior catalogue and registry hold the payloads the new
                 // ones carried over, so they go before any edit below, which

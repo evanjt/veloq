@@ -265,11 +265,57 @@ enum SectionLoad {
     Fresh(Arc<FrequentSection>),
 }
 
+/// Whether `a` and `b` write the same section row and the same passes: every
+/// field the catalogue write binds, compared exactly. The replay hands back a
+/// payload of its own for a section it carried unchanged, so two payloads
+/// that are not one allocation may still store as one.
+fn stored_alike(a: &FrequentSection, b: &FrequentSection) -> bool {
+    let bits = |x: Option<f64>| x.map(f64::to_bits);
+    let rank = |s: &FrequentSection| {
+        s.rank
+            .as_ref()
+            .map(|r| (r.score.to_bits(), r.sport_score.to_bits()))
+    };
+    a.id == b.id
+        && a.name == b.name
+        && a.sport_type == b.sport_type
+        && a.distance_meters.to_bits() == b.distance_meters.to_bits()
+        && a.representative_activity_id == b.representative_activity_id
+        && a.representative_range == b.representative_range
+        && a.representative_reversed == b.representative_reversed
+        && a.confidence.to_bits() == b.confidence.to_bits()
+        && a.observation_count == b.observation_count
+        && a.average_spread.to_bits() == b.average_spread.to_bits()
+        && a.scale == b.scale
+        && a.version == b.version
+        && a.is_user_defined == b.is_user_defined
+        && a.stability.to_bits() == b.stability.to_bits()
+        && a.created_at == b.created_at
+        && a.updated_at == b.updated_at
+        && bits(a.elevation_gain_m) == bits(b.elevation_gain_m)
+        && bits(a.avg_grade_percent) == bits(b.avg_grade_percent)
+        && a.enrichment == b.enrichment
+        && rank(a) == rank(b)
+        && a.point_density == b.point_density
+        && a.polyline == b.polyline
+        && a.activity_portions.len() == b.activity_portions.len()
+        && a.activity_portions
+            .iter()
+            .zip(&b.activity_portions)
+            .all(|(p, q)| {
+                p.activity_id == q.activity_id
+                    && p.start_index == q.start_index
+                    && p.end_index == q.end_index
+                    && p.distance_meters.to_bits() == q.distance_meters.to_bits()
+                    && p.direction == q.direction
+            })
+}
+
 fn outgoing_shapes(conn: &rusqlite::Connection) -> SqlResult<HashMap<String, OutgoingShape>> {
     let mut stmt = conn.prepare(&format!(
         "SELECT id, polyline_blob, polyline_json, representative_activity_id,
                 rep_start_index, rep_end_index, distance_meters, rep_reversed
-         FROM sections WHERE {DERIVED_SECTION_PREDICATE}"
+         FROM sections WHERE {REWRITTEN_SECTION_PREDICATE}"
     ))?;
     let rows = stmt.query_map([], |row| {
         Ok((
@@ -409,6 +455,20 @@ pub(crate) const DERIVED_SECTION_PREDICATE: &str = concat!(
     "section_type = 'auto' AND ",
     no_original_line!(),
     " AND is_user_defined = 0 AND disabled = 0"
+);
+
+/// The rows one catalogue write takes and writes again, held by the
+/// connection for that write's transaction (see `write_catalogue`).
+pub(super) const REWRITE_TABLE: &str = "temp.catalogue_rewrite";
+
+/// The derived rows a catalogue write takes: [`DERIVED_SECTION_PREDICATE`]
+/// narrowed to the ids in [`REWRITE_TABLE`]. The unary `+` keeps the type and
+/// disabled indexes out of the plan, so a read walks the ids the write takes
+/// rather than every auto section.
+pub(super) const REWRITTEN_SECTION_PREDICATE: &str = concat!(
+    "id IN (SELECT id FROM temp.catalogue_rewrite) AND +section_type = 'auto' AND ",
+    no_original_line!(),
+    " AND is_user_defined = 0 AND +disabled = 0"
 );
 
 /// `schema_info.key` of the stamp every write to a section the athlete owns
@@ -717,11 +777,18 @@ impl PersistentEngine {
         pooled::activities_awaiting_detection(&self.db)
     }
 
+    /// Mark `activity_ids` processed. A detect hands back its whole pool, and
+    /// the set in memory holds only ids the table holds (it is filled after
+    /// the insert commits and cleared with the table), so only the ids it does
+    /// not hold yet are written.
     pub fn save_processed_activity_ids(&mut self, activity_ids: &[String]) -> SqlResult<()> {
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         let mut stmt =
             tx.prepare("INSERT OR IGNORE INTO processed_activities (activity_id) VALUES (?)")?;
-        for id in activity_ids {
+        for id in activity_ids
+            .iter()
+            .filter(|id| !self.processed_activity_ids.contains(*id))
+        {
             stmt.execute(params![id])?;
         }
         drop(stmt);
@@ -1054,7 +1121,7 @@ impl PersistentEngine {
 
         // Both auto and custom sections are cached in memory now: the in-memory
         // matcher (index_new_activity) scans get_sections(), so a custom section
-        // must be there for a new activity to join it. save_sections_with_events skips
+        // must be there for a new activity to join it. save_sections_over skips
         // user-defined rows, so caching custom here cannot round-trip into an
         // 'auto' re-insert.
 
@@ -1129,7 +1196,7 @@ impl PersistentEngine {
             representative_range: rep_start_index.zip(rep_end_index),
             representative_reversed: rep_reversed,
             activity_ids,
-            // From the junction table: `save_sections_with_events` writes junction rows
+            // From the junction table: `save_sections_over` writes junction rows
             // FROM this field, so a blank here turns the next save into a
             // wipe of the section's traversals.
             activity_portions: self.get_section_portions(section_id),
@@ -1404,21 +1471,60 @@ impl PersistentEngine {
         codec::decode_stored_series(&self.db, activity_id, "watts", &blob)
     }
 
-    /// Save the catalogue plus the lifecycle events the identity apply fired
-    /// this step: geometry versions and history rows land in the SAME
-    /// transaction as the catalogue and the registry blob, so a
-    /// rolled-back save leaves no orphan narrative behind.
+    /// [`save_sections_over`](Self::save_sections_over) with no prior
+    /// catalogue, which writes every derived section again.
+    #[cfg(test)]
     pub(super) fn save_sections_with_events(
         &mut self,
         events: &[identity::SectionLifecycleEvent],
     ) -> SqlResult<()> {
+        self.save_sections_over(events, &[])
+    }
+
+    /// Save the catalogue plus the lifecycle events the identity apply fired
+    /// this step: geometry versions and history rows land in the SAME
+    /// transaction as the catalogue and the registry blob, so a
+    /// rolled-back save leaves no orphan narrative behind.
+    ///
+    /// `prior` is the catalogue this one replaces, the one memory held, and so
+    /// the table, before it. A derived section memory still holds as `prior`
+    /// held it is stored as it stands: its line is not restated, and the
+    /// write leaves its row and passes alone. A restated line no longer
+    /// matches `prior`, so the set is taken once, before the restate.
+    pub(super) fn save_sections_over(
+        &mut self,
+        events: &[identity::SectionLifecycleEvent],
+        prior: &[Arc<FrequentSection>],
+    ) -> SqlResult<()> {
         self.apply_lift_intents_to_memory()?;
         self.anchor_unranged_sections();
-        self.restate_unsaved_lines()?;
-        let skipped = self.write_catalogue(events, true)?;
+        let unchanged = self.held_since(prior);
+        self.restate_unsaved_lines(&unchanged)?;
+        let skipped = self.write_catalogue(events, true, &unchanged)?;
         self.drop_unwritten(&skipped);
         self.refresh_superseded_ids();
         Ok(())
+    }
+
+    /// The derived sections memory holds as `prior` held them under the same
+    /// id, field for field of what their row and passes are written from.
+    /// `prior` is what memory held before, which the table stores.
+    fn held_since(&self, prior: &[Arc<FrequentSection>]) -> HashSet<String> {
+        let prior: HashMap<&str, &Arc<FrequentSection>> = prior
+            .iter()
+            .filter(|s| !s.is_user_defined)
+            .map(|s| (s.id.as_str(), s))
+            .collect();
+        self.sections
+            .iter()
+            .filter(|s| {
+                !s.is_user_defined
+                    && prior
+                        .get(s.id.as_str())
+                        .is_some_and(|held| Arc::ptr_eq(held, s) || stored_alike(held, s))
+            })
+            .map(|s| s.id.clone())
+            .collect()
     }
 
     /// Give every new derived section that arrives without a reference range
@@ -1466,7 +1572,7 @@ impl PersistentEngine {
         for idx in refused.into_iter().rev() {
             let section = self.sections.remove(idx);
             log::warn!(
-                "veloqrs: [save_sections_with_events] dropping new section {}: no member track covers its line",
+                "veloqrs: [save_sections_over] dropping new section {}: no member track covers its line",
                 section.id
             );
         }
@@ -1490,7 +1596,7 @@ impl PersistentEngine {
         let forced: Vec<(String, String)> = {
             let mut stmt = tx.prepare(&format!(
                 "SELECT section_id, activity_id FROM section_forced_matches
-                 WHERE section_id IN (SELECT id FROM sections WHERE {DERIVED_SECTION_PREDICATE})
+                 WHERE section_id IN (SELECT id FROM sections WHERE {REWRITTEN_SECTION_PREDICATE})
                  ORDER BY section_id, activity_id"
             ))?;
             stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -1549,7 +1655,7 @@ impl PersistentEngine {
         };
         let written: HashSet<String> = {
             let mut stmt = tx.prepare(&format!(
-                "SELECT id FROM sections WHERE {DERIVED_SECTION_PREDICATE}"
+                "SELECT id FROM sections WHERE {REWRITTEN_SECTION_PREDICATE}"
             ))?;
             stmt.query_map([], |row| row.get(0))?
                 .collect::<SqlResult<_>>()?

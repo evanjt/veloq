@@ -1304,3 +1304,140 @@ fn detecting_and_applying_one_stored_activity_costs_the_same_in_a_larger_library
          needs only those the new activity touched."
     );
 }
+
+/// The corridor of `seed`, ridden a metre or two over each time, long enough
+/// for the detector to draw a section along it.
+fn ridden_track(seed: usize) -> Vec<GpsPoint> {
+    let corridor = seed / ACTIVITIES_PER_SECTION;
+    let base_lat = 46.0 + (corridor % 20) as f64 * 0.05;
+    let base_lng =
+        7.0 + (corridor / 20) as f64 * 0.05 + (seed % ACTIVITIES_PER_SECTION) as f64 * 0.000_02;
+    (0..2 * POINTS_PER_TRACK)
+        .map(|i| GpsPoint {
+            latitude: base_lat + i as f64 * 0.0001,
+            longitude: base_lng,
+            elevation: Some(500.0 + i as f64 * 0.5),
+        })
+        .collect()
+}
+
+/// When ride `seed` was ridden: the rides of one corridor weeks apart, since
+/// rides of one ground a few days apart are one occasion and cut no section.
+fn ridden_on(seed: usize) -> i64 {
+    let corridor = (seed / ACTIVITIES_PER_SECTION) as i64;
+    let visit = (seed % ACTIVITIES_PER_SECTION) as i64;
+    NOW - (visit * 100 + corridor) * DAY
+}
+
+/// A library of `activities` rides whose sections the detector draws itself,
+/// with no section created by hand, its catalogue applied once.
+fn seeded_with_a_drawn_catalogue(activities: usize) -> (tempfile::TempDir, PersistentEngine) {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("drawn.db");
+    let mut engine = PersistentEngine::new(path.to_str().expect("path")).expect("engine");
+    for i in 0..activities {
+        let id = format!("a{i}");
+        engine
+            .add_activity(id.clone(), ridden_track(i), "Ride".into())
+            .expect("add activity");
+        engine
+            .update_activity_metadata(
+                &id,
+                Some(ridden_on(i)),
+                Some("ride"),
+                Some(12_345.0),
+                Some(3_600),
+            )
+            .expect("metadata");
+        engine.set_time_streams_flat(std::slice::from_ref(&id), &ridden_times(i), &[0]);
+    }
+    crate::persistence::ride_sources::hold_stored_rides(&engine.db);
+    assert!(
+        !engine.get_groups().is_empty(),
+        "the seed has no route groups"
+    );
+    detect_and_apply(&mut engine);
+    // The ranking marks the apply left are drained and the badges they owe
+    // written, as the library settles between two syncs.
+    engine.refresh_section_rank_inputs();
+    engine
+        .recompute_owed_indicators()
+        .expect("write the owed badges");
+    let count = |sql: &str| -> i64 {
+        engine
+            .db
+            .query_row(sql, [], |row| row.get(0))
+            .expect("count rows")
+    };
+    assert!(
+        count("SELECT COUNT(*) FROM sections WHERE section_type = 'auto'") > 0,
+        "the detector drew no section over the seed"
+    );
+    assert!(
+        count("SELECT COUNT(*) FROM activity_indicators") > 0,
+        "the seed earned no badge"
+    );
+    (dir, engine)
+}
+
+/// The time stream of ride `seed`, each ride of a corridor at its own pace so
+/// a corridor holds a record and a trend.
+fn ridden_times(seed: usize) -> Vec<u32> {
+    let pace = 2 + (seed % ACTIVITIES_PER_SECTION) as u32;
+    (0..2 * POINTS_PER_TRACK as u32).map(|i| i * pace).collect()
+}
+
+/// The steps and the rows written detecting and applying sections take once
+/// one ride is stored on ground the library's drawn catalogue already holds.
+fn drawn_catalogue_cost_of_one_activity(library: usize) -> (usize, u64) {
+    let (_dir, mut engine) = seeded_with_a_drawn_catalogue(library);
+    let id = "new".to_string();
+    engine
+        .add_activity(id.clone(), ridden_track(1), "Ride".into())
+        .expect("add the activity");
+    engine
+        .update_activity_metadata(
+            &id,
+            Some(NOW + DAY),
+            Some("ride"),
+            Some(12_345.0),
+            Some(3_600),
+        )
+        .expect("metadata");
+    engine.set_time_streams_flat(
+        std::slice::from_ref(&id),
+        &(0..2 * POINTS_PER_TRACK as u32).collect::<Vec<_>>(),
+        &[0],
+    );
+    assert!(
+        !engine.get_groups().is_empty(),
+        "no route groups after the store"
+    );
+    let written_before = engine.db.total_changes();
+    let steps = traced_steps_in(&mut engine, detect_and_apply);
+    (steps, engine.db.total_changes() - written_before)
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn detecting_and_applying_one_stored_activity_costs_the_same_over_a_drawn_catalogue() {
+    let _one_at_a_time = COUNTING.lock_recover();
+    let (small_steps, small_rows) = drawn_catalogue_cost_of_one_activity(SMALL);
+    let (large_steps, large_rows) = drawn_catalogue_cost_of_one_activity(LARGE);
+    println!(
+        "detection and apply over a drawn catalogue: {small_steps} steps and {small_rows} rows \
+         against {SMALL} activities, {large_steps} steps and {large_rows} rows against {LARGE}"
+    );
+    assert!(
+        large_rows as f64 <= small_rows as f64 * 1.2,
+        "applying one stored activity's detection wrote {large_rows} rows against {LARGE} \
+         activities and {small_rows} against {SMALL}. It rewrites sections the new activity \
+         did not change."
+    );
+    assert!(
+        large_steps as f64 <= small_steps as f64 * 1.2,
+        "detecting and applying one stored activity took {large_steps} steps against {LARGE} \
+         activities and {small_steps} against {SMALL} over a drawn catalogue. It reads a row of \
+         every section, pass or badge where it needs only those the new activity touched."
+    );
+}

@@ -568,3 +568,46 @@ fn a_regroup_after_a_new_ride_rewrites_only_the_sections_it_crossed() {
     assert_eq!(record_holder(&engine, &ids[0]), vec!["sprint"]);
     assert_current(&engine, "a regroup");
 }
+
+/// Scenario: a writer renames one of twenty badged sections, and another
+/// deletes one, each straight on its row, after the owed pass has compared
+/// every badge's name once.
+/// Expected behaviour: the next owed pass gives the renamed section's badges
+/// its new name and drops the deleted section's badges, works out those two
+/// sections and no others, and the table equals a whole pass. A pass after it,
+/// with nothing renamed, works out none.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_rename_or_a_delete_on_the_row_reaches_the_badges_at_the_next_owed_pass() {
+    use crate::persistence::indicators::take_sections_rewritten as rewritten;
+    let (engine, ids) = twenty_sections();
+    engine.recompute_owed_indicators().unwrap();
+    rewritten();
+
+    engine
+        .db
+        .execute(
+            "UPDATE sections SET name = 'Orchard climb' WHERE id = ?",
+            params![ids[5]],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute("DELETE FROM sections WHERE id = ?", params![ids[9]])
+        .unwrap();
+    engine.recompute_owed_indicators().unwrap();
+
+    assert_eq!(rewritten(), 2);
+    assert!(
+        badges_on(&engine, &ids[5])
+            .iter()
+            .all(|b| b.3 == "Orchard climb"),
+        "the renamed section's badges kept the old name"
+    );
+    assert!(badges_on(&engine, &ids[9]).is_empty());
+    assert_current(&engine, "a rename and a delete");
+
+    rewritten();
+    engine.recompute_owed_indicators().unwrap();
+    assert_eq!(rewritten(), 0);
+}

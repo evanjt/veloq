@@ -7,6 +7,15 @@ use super::*;
 use rusqlite::OptionalExtension;
 
 pub(super) fn capture_auto_exclusions(tx: &rusqlite::Connection) -> SqlResult<CarriedExclusions> {
+    capture_auto_exclusions_where(tx, "1")
+}
+
+/// [`capture_auto_exclusions`] over the sections `within` selects, a clause on
+/// the section row `s`.
+fn capture_auto_exclusions_where(
+    tx: &rusqlite::Connection,
+    within: &str,
+) -> SqlResult<CarriedExclusions> {
     // The common save carries no exclusions at all; one early-exit probe
     // spares the correlated scan below on every detection apply.
     let any: bool = tx
@@ -19,18 +28,21 @@ pub(super) fn capture_auto_exclusions(tx: &rusqlite::Connection) -> SqlResult<Ca
     if !any {
         return Ok(CarriedExclusions::new());
     }
-    let mut stmt = tx.prepare(concat!(
-        "SELECT sa.section_id, sa.activity_id, sa.excluded, sa.start_index
+    let mut stmt = tx.prepare(&format!(
+        concat!(
+            "SELECT sa.section_id, sa.activity_id, sa.excluded, sa.start_index
          FROM section_activities sa
          JOIN sections s ON s.id = sa.section_id
          WHERE s.section_type = 'auto' AND ",
-        no_original_line!(),
-        "
-           AND s.is_user_defined = 0 AND s.disabled = 0
+            no_original_line!(),
+            "
+           AND s.is_user_defined = 0 AND s.disabled = 0 AND {}
            AND EXISTS (SELECT 1 FROM section_activities e
                        WHERE e.section_id = sa.section_id
                          AND e.activity_id = sa.activity_id AND e.excluded = 1)
          ORDER BY sa.section_id, sa.activity_id, sa.start_index",
+        ),
+        within
     ))?;
     let rows: Vec<(String, String, bool, u32)> = stmt
         .query_map([], |row| {
@@ -328,10 +340,17 @@ impl PersistentEngine {
     /// `from_detect` separates a detection apply from the ordinary saves a
     /// mutation makes. Only a detect re-cuts geometry, so only a detect can
     /// carry the catalogue from one detector generation to the next.
+    ///
+    /// `unchanged` names the derived sections memory holds as the table
+    /// stores them. Each one still stored, with a pass to keep, keeps its row
+    /// and passes as they stand. Every other derived row is taken and the
+    /// sections memory holds are written in its place, so what the write
+    /// reads and writes follows the sections that changed, not the catalogue.
     pub(super) fn write_catalogue(
         &mut self,
         events: &[identity::SectionLifecycleEvent],
         from_detect: bool,
+        unchanged: &HashSet<String>,
     ) -> SqlResult<HashSet<String>> {
         let mut skipped = HashSet::new();
         // Immediate, because a detect reads the outgoing catalogue before it
@@ -346,7 +365,12 @@ impl PersistentEngine {
         // the wipe below takes them. The row set is the wipe's own predicate:
         // a custom, accepted or disabled section keeps its line through a
         // detector change and has nothing to explain.
-        if from_detect && let Some((from, to)) = self.detector_generation_change() {
+        let generation_change = if from_detect {
+            self.detector_generation_change()
+        } else {
+            None
+        };
+        if let Some((from, to)) = &generation_change {
             let mut stmt = tx.prepare(&format!(
                 "SELECT id, polyline_blob, polyline_json, representative_activity_id,
                         rep_start_index, rep_end_index, rep_reversed
@@ -384,9 +408,26 @@ impl PersistentEngine {
                 let reference = geometry::reference(rep_id.as_deref(), start, end, reversed);
                 let prior = geometry::line(&tx, blob.as_deref(), json.as_deref(), reference)
                     .unwrap_or_default();
-                history::record_algorithm_change_on(&tx, &id, Some(&prior), Some(&from), &to)?;
+                history::record_algorithm_change_on(&tx, &id, Some(&prior), Some(from), to)?;
             }
         }
+
+        // A detector change re-cuts every line, so nothing is left standing.
+        let stored = stored_derived_ids(&tx)?;
+        let kept = if generation_change.is_some() {
+            HashSet::new()
+        } else {
+            self.rows_left_standing(&stored, unchanged)
+        };
+        fill_rewrite_table(
+            &tx,
+            &stored,
+            &kept,
+            self.sections
+                .iter()
+                .filter(|s| !s.is_user_defined && !kept.contains(&s.id))
+                .map(|s| s.id.as_str()),
+        )?;
 
         // A run of an open ingest replays the rides the run before it
         // replayed, from the same registry, so the ledger rows that run wrote
@@ -420,7 +461,7 @@ impl PersistentEngine {
         let existing_created: HashMap<String, String> = {
             let mut stmt = tx.prepare(&format!(
                 "SELECT id, created_at FROM sections
-                 WHERE {DERIVED_SECTION_PREDICATE} AND created_at IS NOT NULL"
+                 WHERE {REWRITTEN_SECTION_PREDICATE} AND created_at IS NOT NULL"
             ))?;
             stmt.query_map([], |row| {
                 Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
@@ -432,7 +473,7 @@ impl PersistentEngine {
         let held_supersessions = held_supersessions(&tx);
         let existing_superseded: Vec<(String, String)> = {
             let mut stmt = tx.prepare(&format!(
-                "SELECT id, superseded_by FROM sections WHERE {DERIVED_SECTION_PREDICATE}
+                "SELECT id, superseded_by FROM sections WHERE {REWRITTEN_SECTION_PREDICATE}
                  AND superseded_by IS NOT NULL"
             ))?;
             stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -449,21 +490,28 @@ impl PersistentEngine {
         let written_activities: HashSet<&str> = self
             .sections
             .iter()
-            .filter(|s| !s.is_user_defined)
+            .filter(|s| !s.is_user_defined && !kept.contains(&s.id))
             .flat_map(|s| s.activity_portions.iter().map(|p| p.activity_id.as_str()))
             .collect();
         let carried_measures = measures::CarriedMeasures::capture(&tx, &written_activities)?;
         let mut carried_exclusions = held_exclusions.clone();
-        carried_exclusions.extend(capture_auto_exclusions(&tx)?);
+        carried_exclusions.extend(capture_auto_exclusions_where(
+            &tx,
+            &format!("s.id IN (SELECT id FROM {REWRITE_TABLE})"),
+        )?);
 
-        // Clear existing auto sections (keep custom, trimmed, and accepted
-        // sections, and disabled ones, whose row is retained so enable can
-        // restore it with members intact; the disabled corridor is separately
-        // suppressed via section_intents, so sparing the row cannot resurrect it).
+        // Clear the auto sections this write takes (keep custom, trimmed, and
+        // accepted sections, and disabled ones, whose row is retained so enable
+        // can restore it with members intact; the disabled corridor is
+        // separately suppressed via section_intents, so sparing the row cannot
+        // resurrect it, and keep the ones left standing).
         // Deleting the section cascades its section_activities rows (FK ON DELETE
         // CASCADE), so this needs no separate junction delete.
+        // The bulk key is held from here, so the summary triggers and the
+        // shown-names stamp stay out of the rows this write takes and writes.
+        schema_info::set(&tx, SECTION_SUMMARY_BULK_KEY, "1")?;
         tx.execute(
-            &format!("DELETE FROM sections WHERE {DERIVED_SECTION_PREDICATE}"),
+            &format!("DELETE FROM sections WHERE {REWRITTEN_SECTION_PREDICATE}"),
             [],
         )?;
 
@@ -499,7 +547,7 @@ impl PersistentEngine {
         let mut sorted_sections: Vec<&FrequentSection> = self
             .sections
             .iter()
-            .filter(|s| !s.is_user_defined)
+            .filter(|s| !s.is_user_defined && !kept.contains(&s.id))
             .map(|s| &**s)
             .collect();
         // Section id closes the order: it is unique, so a section new to the
@@ -512,9 +560,9 @@ impl PersistentEngine {
         });
 
         // The insert triggers recount a section's summary on every junction
-        // row, quadratic in the rows a section carries. Suspend them for the
-        // bulk write and recount the saved rows once below.
-        schema_info::set(&tx, SECTION_SUMMARY_BULK_KEY, "1")?;
+        // row, quadratic in the rows a section carries. They are suspended
+        // for the bulk write, from the delete above, and the saved rows are
+        // recounted once below.
 
         // The apply stores sensor means before replacing section rows. A span
         // whose mean the last write stored keeps it, since a changed series
@@ -631,7 +679,7 @@ impl PersistentEngine {
                 .collect();
             if surviving.is_empty() && !pinned.contains(&section.id) {
                 log::warn!(
-                    "veloqrs: [save_sections_with_events] skipping section {} - {} activity_ids, {} \
+                    "veloqrs: [save_sections_over] skipping section {} - {} activity_ids, {} \
                      portions, none of them pooled",
                     section.id,
                     section.activity_ids.len(),
@@ -820,7 +868,7 @@ impl PersistentEngine {
         pending.extend(existing_superseded);
         place_held_supersessions(&tx, pending)?;
 
-        recount_section_summaries(&tx, DERIVED_SECTION_PREDICATE)?;
+        recount_section_summaries(&tx, REWRITTEN_SECTION_PREDICATE)?;
         schema_info::delete(&tx, SECTION_SUMMARY_BULK_KEY)?;
 
         // Sections whose id survived the re-detect get their exclusions
@@ -828,8 +876,26 @@ impl PersistentEngine {
         reapply_auto_exclusions(&tx, &carried_exclusions)?;
         release_placed_auto_exclusions(&tx, held_exclusions)?;
 
+        // A section this write took and did not write again shows no name, so
+        // badges it held no longer carry the name it shows. The bulk key kept
+        // the delete from moving the stamp, so the write moves it here.
+        tx.execute(
+            &format!(
+                "UPDATE schema_info SET value = hex(randomblob(8)) WHERE key = ?
+                 AND EXISTS (SELECT 1 FROM {REWRITE_TABLE} r
+                             WHERE NOT EXISTS (SELECT 1 FROM sections s WHERE s.id = r.id)
+                               AND EXISTS (SELECT 1 FROM activity_indicators a
+                                           WHERE a.target_id = r.id))"
+            ),
+            params![crate::persistence::indicators::SHOWN_NAMES_STAMP_KEY],
+        )?;
+
         if let Some(before) = names_before {
-            history::record_name_moves_on(&tx, &before, &named::compute::compute_overlay(&tx))?;
+            let after = named::compute::compute_overlay(&tx);
+            if before.by_section != after.by_section {
+                crate::persistence::indicators::move_shown_names_stamp(&tx)?;
+            }
+            history::record_name_moves_on(&tx, &before, &after)?;
         }
 
         // A restore that is still landing the rides its record was cut from
@@ -923,8 +989,68 @@ impl PersistentEngine {
             }
         }
 
+        tx.execute(&format!("DELETE FROM {REWRITE_TABLE}"), [])?;
         tx.commit()?;
 
         Ok(skipped)
     }
+
+    /// The sections of `unchanged` whose row `stored` names, every pass of a
+    /// pooled activity. A section holding a pass of an activity the pool no
+    /// longer holds is written as any other is, which drops that pass, or the
+    /// section with its last one.
+    fn rows_left_standing(
+        &self,
+        stored: &HashSet<String>,
+        unchanged: &HashSet<String>,
+    ) -> HashSet<String> {
+        self.sections
+            .iter()
+            .filter(|s| {
+                !s.is_user_defined
+                    && unchanged.contains(&s.id)
+                    && stored.contains(&s.id)
+                    && s.activity_portions
+                        .iter()
+                        .all(|p| self.activity_metadata.contains_key(&p.activity_id))
+            })
+            .map(|s| s.id.clone())
+            .collect()
+    }
+}
+
+/// The ids of the derived rows the table holds.
+fn stored_derived_ids(tx: &rusqlite::Connection) -> SqlResult<HashSet<String>> {
+    tx.prepare(&format!(
+        "SELECT id FROM sections WHERE {DERIVED_SECTION_PREDICATE}"
+    ))?
+    .query_map([], |row| row.get(0))?
+    .collect()
+}
+
+/// Fill [`REWRITE_TABLE`] with the rows a catalogue write takes: every derived
+/// row `stored` names but the ones `kept` leaves standing, and every id
+/// `written` names.
+fn fill_rewrite_table<'a>(
+    tx: &rusqlite::Connection,
+    stored: &'a HashSet<String>,
+    kept: &HashSet<String>,
+    written: impl Iterator<Item = &'a str>,
+) -> SqlResult<()> {
+    tx.execute_batch(&format!(
+        "CREATE TEMP TABLE IF NOT EXISTS catalogue_rewrite (id TEXT PRIMARY KEY);
+         DELETE FROM {REWRITE_TABLE};"
+    ))?;
+    let mut add = tx.prepare(&format!(
+        "INSERT OR IGNORE INTO {REWRITE_TABLE} (id) VALUES (?)"
+    ))?;
+    for id in stored
+        .iter()
+        .map(String::as_str)
+        .filter(|id| !kept.contains(*id))
+        .chain(written)
+    {
+        add.execute([id])?;
+    }
+    Ok(())
 }

@@ -28,7 +28,7 @@ fn a_detect_write_waits_out_a_writer_that_commits_under_it() {
         writer.execute_batch("COMMIT").expect("commit");
     });
 
-    let written = engine.write_catalogue(&[], true);
+    let written = engine.write_catalogue(&[], true, &std::collections::HashSet::new());
     committer.join().unwrap();
 
     written.expect("the catalogue write");

@@ -489,7 +489,7 @@ pub(super) fn arrival_portions<'a>(
 /// only those. Never removes a member and never adopts the batch's
 /// re-clustered set, so a carried section is monotone across an add, the
 /// property the strict single-add gates assert. New laps bump `visit_count` in
-/// step with the junction rows `save_sections_with_events` will write. The payload is
+/// step with the junction rows `save_sections_over` will write. The payload is
 /// copied only when an arrival joins it, so a carry that gains nothing stays
 /// the allocation the visible catalogue shares.
 pub(super) fn fold_new_activities(
@@ -524,7 +524,7 @@ pub(super) fn fold_new_activities(
 /// stays out: the member-loss guard has already held the adoption back as a
 /// debounced re-cut, and a re-cut that fires is the cut's verdict holding.
 /// Portions are computed against the NEW geometry so the junction rows
-/// `save_sections_with_events` writes stay coherent; a member whose track genuinely left
+/// `save_sections_over` writes stay coherent; a member whose track genuinely left
 /// the adopted ground stays dropped.
 pub(super) fn graft_prior_members(
     conn: &Connection,
