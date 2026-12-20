@@ -392,10 +392,11 @@ export function surfaceRuntimeScript(config: MapSurfaceHtmlConfig): string {
     // The athlete's own gesture, as opposed to a camera move the page made.
     var _athleteMoved = window._veloqPinnedCamera === true;
 
-    // Every vertex of the lines in a geojson source's data, or null when the
-    // data is a URL the page has not read.
-    function _subjectCoordinates(sourceId) {
-      var source = window._veloq.sources[sourceId];
+    // Every vertex of the subject line: the points the spec carries, else the lines in its
+    // geojson source's data, or null when the data is a URL the page has not read.
+    function _subjectCoordinates(spec) {
+      if (spec.subjectPoints && spec.subjectPoints.length > 1) return spec.subjectPoints;
+      var source = window._veloq.sources[spec.subjectSource];
       var data = source && source.data;
       if (!data || typeof data === 'string') return null;
       var out = [];
@@ -429,7 +430,7 @@ export function surfaceRuntimeScript(config: MapSurfaceHtmlConfig): string {
       if (!window._veloq.terrain || window._veloq.terrain !== spec) return false;
       if (spec.cameraPinned || _athleteMoved || !window._pickUnhiddenCamera) return false;
       try {
-        var coordinates = _subjectCoordinates(spec.subjectSource);
+        var coordinates = _subjectCoordinates(spec);
         if (!coordinates || coordinates.length < 2) return false;
         var west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
         coordinates.forEach(function(c) {
@@ -470,6 +471,14 @@ export function surfaceRuntimeScript(config: MapSurfaceHtmlConfig): string {
       }
     }
 
+    // What names a subject line, so a page handed another one checks it again.
+    function _subjectKey(spec) {
+      if (!spec || !spec.subjectSource) return '';
+      var points = _subjectCoordinates(spec) || [];
+      var last = points.length ? points[points.length - 1] : [];
+      return [spec.subjectSource, points.length, points.length ? points[0].join() : '', last.join()].join('|');
+    }
+
     function _applyTerrain(spec) {
       var map = window.map;
       var previous = window._veloq.terrain;
@@ -496,7 +505,10 @@ export function surfaceRuntimeScript(config: MapSurfaceHtmlConfig): string {
       if (pitchSettled && (!previous !== !spec || (spec && previous.pitch !== spec.pitch))) {
         map.easeTo({ pitch: pitch, freezeElevation: true, duration: ${motionDurationExpression(cameraMove.move)} });
       }
-      if (spec && !previous) {
+      var newSubject = !previous || (spec && spec.subjectSource && _subjectKey(previous) !== _subjectKey(spec));
+      if (spec && newSubject) {
+        // Another subject is another view: a gesture on the last one says nothing about it.
+        if (previous) _athleteMoved = window._veloqPinnedCamera === true;
         map.once('idle', function() {
           if (spec.subjectSource && _turnSubjectCamera(spec)) return;
           _refitSubject(spec);

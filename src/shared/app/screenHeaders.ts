@@ -131,6 +131,7 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'map-settings': { titleKey: 'settings.maps', largeTitle: true },
   'map-overrides': { titleKey: 'settings.customiseByActivity' },
   'named-corridors': { titleKey: 'namedCorridors.title', largeTitle: true },
+  'notification-faster': { titleKey: 'notifications.settings.fasterThanUsual' },
   'notification-milestones': { titleKey: 'notifications.settings.fitnessMilestone' },
   'notification-records': { titleKey: 'notifications.settings.recordsFrom' },
   'notification-settings': { titleKey: 'notifications.settings.title', largeTitle: true },

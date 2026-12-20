@@ -157,6 +157,11 @@ export interface MapTerrainSpec {
   exaggeration: number;
   pitch: number;
   subjectSource?: string | undefined;
+  /**
+   * The subject line's vertices as `[lng, lat]`, for a source whose data is a URL
+   * the page has not read. Without them such a subject is never checked.
+   */
+  subjectPoints?: [number, number][] | undefined;
   cameraPinned?: boolean | undefined;
 }
 

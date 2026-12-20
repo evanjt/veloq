@@ -34,6 +34,11 @@ class VeloqPushModule : Module() {
       ActivityChannels.isBlocked(context, type)
     }
 
+    AsyncFunction("openActivityChannelSettings") { type: String ->
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      ActivityChannels.openSettings(context, type)
+    }
+
     AsyncFunction("cancelQueuedActivityPushes") {
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
       GarminCheckWorker.forget(context)

@@ -122,6 +122,8 @@ export function notificationKindFor(category: string): keyof NotificationTypes |
 }
 
 /** Whether a page opens from the row of this kind. */
-export function kindHasPage(kind: string): kind is 'sectionPr' | 'fitnessMilestone' {
-  return kind === 'sectionPr' || kind === 'fitnessMilestone';
+export function kindHasPage(
+  kind: string
+): kind is 'sectionPr' | 'fitnessMilestone' | 'fasterThanUsual' {
+  return kind === 'sectionPr' || kind === 'fitnessMilestone' || kind === 'fasterThanUsual';
 }

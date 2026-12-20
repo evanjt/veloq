@@ -2,10 +2,12 @@ import React from 'react';
 import { fireEvent, render, act } from '@testing-library/react-native';
 import { NotificationSection } from '@/features/settings/components/NotificationSection';
 import { NotificationRecordsPage } from '@/features/settings/components/NotificationRecordsPage';
+import { NotificationFasterPage } from '@/features/settings/components/NotificationFasterPage';
 import { NotificationMilestonesPage } from '@/features/settings/components/NotificationMilestonesPage';
 import { NotificationKindLink } from '@/features/settings/components/NotificationKindLink';
 import { InsightCategoryPage } from '@/features/settings/components/InsightCategoryPage';
 import {
+  kindHasPage,
   milestoneFamilyRows,
   notificationKindFor,
   sportFamilyRows,
@@ -35,6 +37,16 @@ import {
   type FfiSportFamilyChoice,
 } from 'veloqrs';
 import { sourceFor } from '@/shared/app/source';
+import {
+  isActivityChannelBlocked,
+  openActivityChannelSettings,
+} from '@/features/settings/lib/notifications/activityChannels';
+
+jest.mock('@/features/settings/lib/notifications/activityChannels', () => ({
+  ...jest.requireActual('@/features/settings/lib/notifications/activityChannels'),
+  isActivityChannelBlocked: jest.fn(async () => false),
+  openActivityChannelSettings: jest.fn(),
+}));
 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
 
@@ -342,6 +354,31 @@ describe('NotificationSection', () => {
         expect(getByTestId('settings-notifications-fasterThanUsual')).toBeTruthy();
         expect(getByTestId('settings-notifications-strengthSession')).toBeTruthy();
         expect(getByTestId('settings-notifications-footnote')).toBeTruthy();
+      });
+
+      describe('a kind muted in the system settings', () => {
+        afterEach(() => {
+          jest.mocked(isActivityChannelBlocked).mockResolvedValue(false);
+          jest.mocked(openActivityChannelSettings).mockReset();
+        });
+
+        it('leads with the mute and opens that kind\'s channel page', async () => {
+          givenPreferences(true, { sectionPr: true, fitnessMilestone: true });
+          jest.mocked(isActivityChannelBlocked).mockImplementation(async (id) => id === 'sectionPr');
+          const { getByTestId, queryByTestId, getByText } = await render(<NotificationSection />);
+          await act(async () => {});
+          expect(getByText('notifications.settings.offInSystem')).toBeTruthy();
+          expect(queryByTestId('settings-notifications-fitnessMilestone-system-off')).toBeNull();
+          await fireEvent.press(getByTestId('settings-notifications-sectionPr-system-off'));
+          expect(openActivityChannelSettings).toHaveBeenCalledWith('sectionPr');
+        });
+
+        it('draws no lead for a kind whose channel is enabled', async () => {
+          givenPreferences(true, { sectionPr: true, fitnessMilestone: true });
+          const { queryByTestId } = await render(<NotificationSection />);
+          await act(async () => {});
+          expect(queryByTestId('settings-notifications-sectionPr-system-off')).toBeNull();
+        });
       });
 
       it('writes the faster-than-usual and strength-session flags on their own', async () => {
@@ -1343,6 +1380,77 @@ describe('the notification kind pages', () => {
         { family: FfiSportFamily.Run, labelKey: 'sportFamilies.run', value: true },
         { family: FfiSportFamily.Foot, labelKey: 'sportFamilies.foot', value: false },
       ]);
+    });
+  });
+
+  describe('the Faster than usual page', () => {
+    afterEach(() => {
+      jest.mocked(settings.notificationSportFamilies).mockReset();
+      jest
+        .mocked(settings.notificationSportFamilies)
+        .mockReturnValue({ prSports: [], fasterSports: [] });
+    });
+
+    it('opens from the row of its kind', () => {
+      expect(kindHasPage('fasterThanUsual')).toBe(true);
+      expect(kindHasPage('slowerThanUsual')).toBe(false);
+    });
+
+    it('draws a switch per family in fasterSports, in the state the engine gave', () => {
+      seed();
+      jest.mocked(settings.notificationSportFamilies).mockReturnValue({
+        prSports: [{ family: FfiSportFamily.Ride, on: false }],
+        fasterSports: [
+          { family: FfiSportFamily.Run, on: true },
+          { family: FfiSportFamily.Foot, on: false },
+        ],
+      });
+      const { getByTestId, queryByTestId } = render(<NotificationFasterPage />);
+      expect(getByTestId('notification-faster-sport-run').props.accessibilityState).toEqual(
+        expect.objectContaining({ checked: true })
+      );
+      expect(getByTestId('notification-faster-sport-foot').props.accessibilityState).toEqual(
+        expect.objectContaining({ checked: false })
+      );
+      expect(queryByTestId('notification-faster-sport-ride')).toBeNull();
+    });
+
+    it('writes fasterSports and leaves prSports as it was', () => {
+      const { setOptions } = seed({
+        options: {
+          prSource: PrSource.Both,
+          milestoneFamilies: ALL,
+          significance: SIGNIFICANCE,
+          prSports: [FfiSportFamily.Ride],
+          fasterSports: [],
+        },
+      });
+      jest.mocked(settings.notificationSportFamilies).mockReturnValue({
+        prSports: [],
+        fasterSports: [
+          { family: FfiSportFamily.Run, on: true },
+          { family: FfiSportFamily.Foot, on: true },
+        ],
+      });
+      const { getByTestId } = render(<NotificationFasterPage />);
+      fireEvent.press(getByTestId('notification-faster-sport-foot'));
+      expect(setOptions).toHaveBeenCalledWith({
+        prSource: PrSource.Both,
+        milestoneFamilies: ALL,
+        significance: SIGNIFICANCE,
+        prSports: [FfiSportFamily.Ride],
+        fasterSports: [FfiSportFamily.Foot],
+      });
+    });
+
+    it('draws no sports section for a library with one family', () => {
+      seed();
+      jest.mocked(settings.notificationSportFamilies).mockReturnValue({
+        prSports: [],
+        fasterSports: [{ family: FfiSportFamily.Run, on: true }],
+      });
+      const { queryByTestId } = render(<NotificationFasterPage />);
+      expect(queryByTestId('notification-faster-sport-run')).toBeNull();
     });
   });
 

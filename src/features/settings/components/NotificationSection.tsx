@@ -32,8 +32,10 @@ import {
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { confirmAction } from '@/shared/ui/dialog';
-import { openAppSettings } from '@/shared/app/permissions/openAppSettings';
-import { isActivityChannelBlocked } from '@/features/settings/lib/notifications/activityChannels';
+import {
+  isActivityChannelBlocked,
+  openActivityChannelSettings,
+} from '@/features/settings/lib/notifications/activityChannels';
 import { openExternal } from '@/shared/app/openExternal';
 import { navigateTo } from '@/shared/app/navigation';
 import { VELOQ_PRIVACY_URL } from '@/shared/app/supportLinks';
@@ -79,7 +81,7 @@ function KindRow({ children, id }: { children: React.ReactNode; id: string }) {
         // press-area: a link row
         <PressTarget
           accessibilityRole="link"
-          onPress={openAppSettings}
+          onPress={() => openActivityChannelSettings(id)}
           testID={`settings-notifications-${id}-system-off`}
         >
           <Txt tone="secondary" style={styles.privacyText}>
@@ -192,6 +194,7 @@ function SignificanceRow({ id }: { id: string }) {
 const KIND_PAGES = {
   sectionPr: '/notification-records',
   fitnessMilestone: '/notification-milestones',
+  fasterThanUsual: '/notification-faster',
 } as const;
 
 /**

@@ -3,6 +3,8 @@ package com.veloq
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.Intent
+import android.provider.Settings
 
 /**
  * One notification channel per kind of activity entry, so the system's own
@@ -89,6 +91,16 @@ object ActivityChannels {
   fun isBlocked(context: Context, type: String): Boolean {
     val manager = context.getSystemService(NotificationManager::class.java)
     return manager.getNotificationChannel(channelFor(type))?.importance == NotificationManager.IMPORTANCE_NONE
+  }
+
+  /** Open the system settings page of this kind's channel. */
+  @JvmStatic
+  fun openSettings(context: Context, type: String) {
+    val intent = Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+      .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+      .putExtra(Settings.EXTRA_CHANNEL_ID, channelFor(type))
+      .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    context.startActivity(intent)
   }
 
   /**

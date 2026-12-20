@@ -1359,6 +1359,7 @@ describe('ActivityMapView', () => {
             exaggeration: TERRAIN_3D_CONFIG.defaultExaggeration,
             pitch: CAMERA_3D.pitch,
             subjectSource: 'route',
+            subjectPoints: expect.any(Array),
             cameraPinned: false,
           });
         });
@@ -1382,6 +1383,7 @@ describe('ActivityMapView', () => {
             exaggeration: TERRAIN_3D_CONFIG.defaultExaggeration,
             pitch: TERRAIN_3D_CONFIG.defaultPitch,
             subjectSource: 'route',
+            subjectPoints: expect.any(Array),
             cameraPinned: false,
           });
           expect(mockPatches.slice(sentBefore).some((patch) => patch.sources)).toBe(false);

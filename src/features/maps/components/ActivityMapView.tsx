@@ -33,6 +33,7 @@ import { Icon } from '@/shared/ui/Icon';
 import { Spinner } from '@/shared/ui/Spinner';
 import {
   featureCollection,
+  lngLatFromLatLng,
   lngLatFromLatLngPoint,
   pointFeature,
 } from '@/features/maps/lib/coordinates';
@@ -613,10 +614,11 @@ export const ActivityMapView = memo(function ActivityMapView({
     if (!terrainOn) return null;
     return buildSubjectTerrain({
       subjectSource: 'route',
+      subjectPoints: terrainPinned ? undefined : lngLatFromLatLng(validCoordinates),
       pitch: terrainPitch,
       pinned: terrainPinned,
     });
-  }, [terrainOn, terrainPitch, terrainPinned]);
+  }, [terrainOn, terrainPitch, terrainPinned, validCoordinates]);
   const is3DLoading = terrainOn && !surfaceReady;
   const detailLayers = useDetailLayers('activity', mapStyle, isDark, { terrain: terrainOn });
   // The fullscreen modal covers the hero, so its hidden column keeps its reserve and the hero text

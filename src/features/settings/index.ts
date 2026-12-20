@@ -106,6 +106,7 @@ export {
   MapOverrideChoices,
   ExploreMapStyleChoices,
   NotificationSection,
+  NotificationFasterPage,
   NotificationRecordsPage,
   NotificationMilestonesPage,
   NotificationKindLink,

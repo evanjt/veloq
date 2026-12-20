@@ -262,9 +262,15 @@ export function terrainVisibilityScript(): string {
         var pitch = cam.pitch * rad, bear = cam.bearing * rad;
         var cz = height(cam.center[0], cam.center[1]);
         var horiz = dist * Math.sin(pitch);
+        // The page draws the centre in the middle of the part its padding leaves, so the eye,
+        // which sits over the middle of the whole frame, is off the centre by the difference.
+        var pad = cam.padding || (map.getPadding ? map.getPadding() : null) || {};
+        var shiftX = ((pad.left || 0) - (pad.right || 0)) / 2 * mpp;
+        var shiftY = ((pad.top || 0) - (pad.bottom || 0)) / 2 * mpp / Math.max(Math.cos(pitch), 0.2);
+        var fwdE = Math.sin(bear), fwdN = Math.cos(bear);
         return {
-          e: (cam.center[0] - origin[0]) * mPerDegLng - Math.sin(bear) * horiz,
-          n: (cam.center[1] - origin[1]) * mPerDegLat - Math.cos(bear) * horiz,
+          e: (cam.center[0] - origin[0]) * mPerDegLng - fwdE * horiz + fwdE * shiftY - fwdN * shiftX,
+          n: (cam.center[1] - origin[1]) * mPerDegLat - fwdN * horiz + fwdN * shiftY + fwdE * shiftX,
           z: (cz === null ? 0 : cz) + dist * Math.cos(pitch)
         };
       }

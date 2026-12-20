@@ -1,5 +1,6 @@
 import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
+import { openAppSettings } from '@/shared/app/permissions/openAppSettings';
 import { debug } from '@/shared/debug/debug';
 
 const log = debug.create('Notification');
@@ -7,6 +8,7 @@ const log = debug.create('Notification');
 interface VeloqPushChannels {
   ensureActivityChannels(names: Record<string, string>): Promise<void>;
   activityChannelBlocked(type: string): Promise<boolean>;
+  openActivityChannelSettings(type: string): Promise<void>;
 }
 
 const channels = (): VeloqPushChannels | null =>
@@ -47,4 +49,17 @@ export async function isActivityChannelBlocked(type: string): Promise<boolean> {
   } catch {
     return false;
   }
+}
+
+/**
+ * Open the system settings page of the kind's channel, where its mute changes.
+ * Where the page cannot be opened, the app's own page opens instead.
+ */
+export function openActivityChannelSettings(type: string): void {
+  const native = channels();
+  if (!native) return openAppSettings();
+  native.openActivityChannelSettings(type).catch((e: unknown) => {
+    log.warn('could not open the channel settings', e);
+    openAppSettings();
+  });
 }

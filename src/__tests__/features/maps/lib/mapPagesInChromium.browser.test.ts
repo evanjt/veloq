@@ -504,6 +504,77 @@ describe('the map pages in a headless Chromium', () => {
     );
 
     it(
+      'asks for a pick when the subject line is a URL the page has not read',
+      async () => {
+        const url = `data:application/json,${encodeURIComponent(
+          JSON.stringify({
+            type: 'Feature',
+            properties: {},
+            geometry: { type: 'LineString', coordinates: ROUTE },
+          })
+        )}`;
+        const urlSpec: MapSurfaceSpec = {
+          ...RIDE_SPEC,
+          sources: { ride: { kind: 'geojson', data: url } },
+        };
+        const page = await openSurface(browser, undefined, urlSpec);
+        try {
+          await page.evaluate(STUB_PICK);
+          await page.evaluate(
+            buildApplyScript({
+              terrain: {
+                ...TILTED,
+                ...buildSubjectTerrain({ subjectSource: 'ride', subjectPoints: ROUTE }),
+              },
+            })
+          );
+          await page.evaluate(`window.__settle('terrain on')`);
+          await page.evaluate(`window.__settle('camera turned')`);
+          const picks = await page.evaluate<{ coords: number }[]>('window.__picks');
+          expect(picks).toHaveLength(1);
+          expect(picks[0].coords).toBe(ROUTE.length);
+          expect(await page.evaluate<number>('window.map.getBearing()')).toBeCloseTo(180, 0);
+        } finally {
+          await page.close();
+        }
+      },
+      PAGE_TIMEOUT_MS
+    );
+
+    it(
+      'checks a second subject handed to a page that already shows terrain',
+      async () => {
+        const other: [number, number][] = ROUTE.map(([lng, lat]) => [lng + 0.02, lat + 0.01]);
+        const page = await openSurface(browser);
+        try {
+          await page.evaluate(STUB_PICK);
+          await page.evaluate(
+            buildApplyScript({
+              terrain: { ...TILTED, ...buildSubjectTerrain({ subjectSource: 'ride' }) },
+            })
+          );
+          await page.evaluate(`window.__settle('terrain on')`);
+          await page.evaluate(`window.__settle('camera turned')`);
+          await page.evaluate(
+            buildApplyScript({
+              terrain: {
+                ...TILTED,
+                ...buildSubjectTerrain({ subjectSource: 'ride', subjectPoints: other }),
+              },
+            })
+          );
+          await page.evaluate(`window.__settle('second subject')`);
+          await page.evaluate(`window.__settle('second camera turned')`);
+          const picks = await page.evaluate<unknown[]>('window.__picks');
+          expect(picks).toHaveLength(2);
+        } finally {
+          await page.close();
+        }
+      },
+      PAGE_TIMEOUT_MS
+    );
+
+    it(
       'refits the turned camera so a tall route stays inside the frame',
       async () => {
         const tall: [number, number][] = [

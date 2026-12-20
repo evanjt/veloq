@@ -29,6 +29,7 @@ export { MapOverridesSection } from './MapOverridesSection';
 export { MapOverrideChoices } from './MapOverrideChoices';
 export { ExploreMapStyleChoices } from './ExploreMapStyleChoices';
 export { NotificationSection } from './NotificationSection';
+export { NotificationFasterPage } from './NotificationFasterPage';
 export { NotificationRecordsPage } from './NotificationRecordsPage';
 export { NotificationMilestonesPage } from './NotificationMilestonesPage';
 export { NotificationKindLink } from './NotificationKindLink';
