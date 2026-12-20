@@ -409,15 +409,28 @@ export function surfaceRuntimeScript(config: MapSurfaceHtmlConfig): string {
       return out;
     }
 
+    // Fits the subject bounds again once the terrain has drawn and tilted the camera: the fit made
+    // when the page opened was flat and ran before any terrain existed. A gesture, or a camera
+    // the athlete restored, is left where it is.
+    function _refitSubject(spec) {
+      if (window._veloq.terrain !== spec) return;
+      if (spec.cameraPinned || _athleteMoved || !window._routeBounds || !window._veloqFitInset) return;
+      try {
+        window._veloqFitInset(window._routeBounds, window._veloqInset, 0);
+      } catch (e) {
+        window._rn_log('subject refit failed: ' + e.message);
+      }
+    }
+
     // Once the terrain has drawn, turns the camera off a ridge that hides the
-    // subject line, as the 3D page does for its route.
+    // subject line, as the 3D page does for its route. Answers whether it turned.
     function _turnSubjectCamera(spec) {
       var map = window.map;
-      if (!window._veloq.terrain || window._veloq.terrain !== spec) return;
-      if (spec.cameraPinned || _athleteMoved || !window._pickUnhiddenCamera) return;
+      if (!window._veloq.terrain || window._veloq.terrain !== spec) return false;
+      if (spec.cameraPinned || _athleteMoved || !window._pickUnhiddenCamera) return false;
       try {
         var coordinates = _subjectCoordinates(spec.subjectSource);
-        if (!coordinates || coordinates.length < 2) return;
+        if (!coordinates || coordinates.length < 2) return false;
         var west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
         coordinates.forEach(function(c) {
           west = Math.min(west, c[0]); east = Math.max(east, c[0]);
@@ -440,7 +453,7 @@ export function surfaceRuntimeScript(config: MapSurfaceHtmlConfig): string {
           map, opening, coordinates, [east - west, north - south],
           window._veloqFitInset ? fitCandidate : undefined
         );
-        if (picked === opening) return;
+        if (picked === opening) return false;
         window._rn_log('Terrain hides the subject, turning to bearing ' + picked.bearing + ' pitch ' + picked.pitch);
         var refit = function() {
           if (window._veloq.terrain === spec && window._veloqFitInset) window._veloqFitInset(coordinates, inset, 0);
@@ -450,8 +463,10 @@ export function surfaceRuntimeScript(config: MapSurfaceHtmlConfig): string {
           map.once('moveend', refit);
           map.easeTo({ center: picked.center, zoom: picked.zoom, bearing: picked.bearing, pitch: picked.pitch, freezeElevation: true, duration: ${motionDurationExpression(cameraMove.move)} });
         }
+        return true;
       } catch (e) {
         window._rn_log('subject camera check failed: ' + e.message);
+        return false;
       }
     }
 
@@ -481,8 +496,11 @@ export function surfaceRuntimeScript(config: MapSurfaceHtmlConfig): string {
       if (pitchSettled && (!previous !== !spec || (spec && previous.pitch !== spec.pitch))) {
         map.easeTo({ pitch: pitch, freezeElevation: true, duration: ${motionDurationExpression(cameraMove.move)} });
       }
-      if (spec && !previous && spec.subjectSource) {
-        map.once('idle', function() { _turnSubjectCamera(spec); });
+      if (spec && !previous) {
+        map.once('idle', function() {
+          if (spec.subjectSource && _turnSubjectCamera(spec)) return;
+          _refitSubject(spec);
+        });
       }
     }
 

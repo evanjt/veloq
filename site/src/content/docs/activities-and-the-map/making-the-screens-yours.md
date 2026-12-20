@@ -32,6 +32,8 @@ What can be edited:
 - **Feed card**: distance, duration and elevation. Duration always shows.
 - **Insights**: which categories appear. They can be hidden but not reordered.
 
+A category that carries a sport (records, trends, routes, efficiency trends, stale records and section changes) opens a page with a Sports section. It has one switch for each sport family in your library, all on to begin with. Turning a family off drops its rows from that category, and from the Insights widget. A library with one family shows no switches.
+
 ## The summary card
 
 The card at the top of the feed has its own page, **{{label settings.summaryCard}}**: whether to show it, whether to show its sparkline, and which figures it carries. See [the feed](../the-feed/).

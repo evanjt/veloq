@@ -404,8 +404,8 @@ export const SectionMapView = memo(function SectionMapView({
   // mode change, so it leaves the viewport alone too.
   const { markMoved, markFramed } = useSettleCamera(fitPadding, surfaceRef, mapReady);
   const handleRegionChanging = useCallback(
-    (state: MapCameraState) => {
-      markMoved();
+    (state: MapCameraState, isUserInteraction: boolean) => {
+      markMoved(isUserInteraction);
       reportCamera(state);
     },
     [markMoved, reportCamera]

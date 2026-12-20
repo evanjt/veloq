@@ -1,0 +1,50 @@
+import { requireOptionalNativeModule } from 'expo';
+import { Platform } from 'react-native';
+import { debug } from '@/shared/debug/debug';
+
+const log = debug.create('Notification');
+
+interface VeloqPushChannels {
+  ensureActivityChannels(names: Record<string, string>): Promise<void>;
+  activityChannelBlocked(type: string): Promise<boolean>;
+}
+
+const channels = (): VeloqPushChannels | null =>
+  Platform.OS === 'android' ? requireOptionalNativeModule<VeloqPushChannels>('VeloqPush') : null;
+
+/**
+ * The channel an entry the app posts itself lands on. The engine names the
+ * kind of a pushed entry and the native poster picks that kind's channel, but
+ * an entry posted from JavaScript carries no kind, so it reads as recorded.
+ */
+export const RECORDED_CHANNEL_ID = 'veloq-activity-recorded';
+
+/** Each kind's channel name: the title of its row in the settings, and the recorded entry's title. */
+export const ACTIVITY_CHANNEL_NAME_KEYS: Record<string, string> = {
+  sectionPr: 'notifications.settings.sectionPr',
+  fasterThanUsual: 'notifications.settings.fasterThanUsual',
+  fitnessMilestone: 'notifications.settings.fitnessMilestone',
+  slowerThanUsual: 'notifications.settings.slowerThanUsual',
+  strengthSession: 'notifications.settings.strengthSession',
+  recorded: 'notifications.activityRecorded.title',
+};
+
+/**
+ * Create the per-kind channels, named by `names`, and delete the single one
+ * they replace. Creating a channel again renames it and keeps what the athlete
+ * set, so this runs again when the language changes.
+ */
+export function ensureActivityChannels(names: Record<string, string>): void {
+  channels()
+    ?.ensureActivityChannels(names)
+    .catch((e: unknown) => log.warn('could not create the activity channels', e));
+}
+
+/** Whether the system's settings have the kind's channel muted. False where there are no channels. */
+export async function isActivityChannelBlocked(type: string): Promise<boolean> {
+  try {
+    return (await channels()?.activityChannelBlocked(type)) ?? false;
+  } catch {
+    return false;
+  }
+}

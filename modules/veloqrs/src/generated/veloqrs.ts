@@ -54593,6 +54593,70 @@ const FfiConverterTypeFfiNextTurn = (() => {
 })();
 
 /**
+ * The sport families the Personal bests and Faster than usual pages draw a
+ * switch for: each family the library holds, in the engine's family order,
+ * with whether that kind keeps it.
+ */
+export type FfiNotificationSportFamilies = {
+  prSports: Array<FfiSportFamilyChoice>;
+  fasterSports: Array<FfiSportFamilyChoice>;
+};
+
+/**
+ * Generated factory for {@link FfiNotificationSportFamilies} record objects.
+ */
+export const FfiNotificationSportFamilies = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiNotificationSportFamilies,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () =>
+      Object.freeze(defaults()) as Partial<FfiNotificationSportFamilies>,
+  });
+})();
+
+const FfiConverterTypeFfiNotificationSportFamilies = (() => {
+  type TypeName = FfiNotificationSportFamilies;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        prSports:
+          FfiConverterSequenceTypeFfiSportFamilyChoice.readFromCursor(c),
+        fasterSports:
+          FfiConverterSequenceTypeFfiSportFamilyChoice.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterSequenceTypeFfiSportFamilyChoice.writeIntoCursor(
+        value.prSports,
+        c,
+      );
+      FfiConverterSequenceTypeFfiSportFamilyChoice.writeIntoCursor(
+        value.fasterSports,
+        c,
+      );
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterSequenceTypeFfiSportFamilyChoice.allocationSize(
+          value.prSports,
+        ) +
+        FfiConverterSequenceTypeFfiSportFamilyChoice.allocationSize(
+          value.fasterSports,
+        )
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * One kind as the settings screen lists it.
  */
 export type FfiNotificationType = {
@@ -59208,6 +59272,17 @@ export enum FfiSectionSort {
    * Most recent attempt first.
    */
   Last,
+  /**
+   * The most climbed first, on the figure the row prints
+   * (`FfiSectionWithPolyline::elevation_m`): the loss for a descent. A
+   * section with none sorts last.
+   */
+  Gain,
+  /**
+   * The steepest average grade first, signed, so a climb leads and a descent
+   * trails. A section with no grade sorts last.
+   */
+  Grade,
 }
 
 const FfiConverterTypeFfiSectionSort = (() => {
@@ -59229,6 +59304,10 @@ const FfiConverterTypeFfiSectionSort = (() => {
           return FfiSectionSort.Best;
         case 7:
           return FfiSectionSort.Last;
+        case 8:
+          return FfiSectionSort.Gain;
+        case 9:
+          return FfiSectionSort.Grade;
         default:
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
@@ -59249,6 +59328,46 @@ const FfiConverterTypeFfiSectionSort = (() => {
           return c.writeI32(6);
         case FfiSectionSort.Last:
           return c.writeI32(7);
+        case FfiSectionSort.Gain:
+          return c.writeI32(8);
+        case FfiSectionSort.Grade:
+          return c.writeI32(9);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * The kind of section the list is narrowed to, as the engine classes it.
+ */
+export enum FfiSectionKind {
+  Climb,
+  Descent,
+}
+
+const FfiConverterTypeFfiSectionKind = (() => {
+  type TypeName = FfiSectionKind;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiSectionKind.Climb;
+        case 2:
+          return FfiSectionKind.Descent;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiSectionKind.Climb:
+          return c.writeI32(1);
+        case FfiSectionKind.Descent:
+          return c.writeI32(2);
       }
     }
     allocationSize(value: TypeName): number {
@@ -59352,6 +59471,10 @@ export type FfiSectionFilters = {
    * Unit: percent.
    */
   maxGradePercent?: number;
+  /**
+   * Keeps only the sections of this kind. A section with no class fails.
+   */
+  kind?: FfiSectionKind;
 };
 
 /**
@@ -59395,6 +59518,7 @@ const FfiConverterTypeFfiSectionFilters = (() => {
         maxClimbM: FfiConverterOptionalFloat64.readFromCursor(c),
         minGradePercent: FfiConverterOptionalFloat64.readFromCursor(c),
         maxGradePercent: FfiConverterOptionalFloat64.readFromCursor(c),
+        kind: FfiConverterOptionalTypeFfiSectionKind.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -59417,6 +59541,7 @@ const FfiConverterTypeFfiSectionFilters = (() => {
       FfiConverterOptionalFloat64.writeIntoCursor(value.maxClimbM, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.minGradePercent, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.maxGradePercent, c);
+      FfiConverterOptionalTypeFfiSectionKind.writeIntoCursor(value.kind, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -59438,7 +59563,8 @@ const FfiConverterTypeFfiSectionFilters = (() => {
         FfiConverterOptionalFloat64.allocationSize(value.minClimbM) +
         FfiConverterOptionalFloat64.allocationSize(value.maxClimbM) +
         FfiConverterOptionalFloat64.allocationSize(value.minGradePercent) +
-        FfiConverterOptionalFloat64.allocationSize(value.maxGradePercent)
+        FfiConverterOptionalFloat64.allocationSize(value.maxGradePercent) +
+        FfiConverterOptionalTypeFfiSectionKind.allocationSize(value.kind)
       );
     }
   }
@@ -82731,6 +82857,12 @@ export interface SettingsManagerLike {
    */
   notificationPreferences() /*throws*/ : NotificationPreferences | undefined;
   /**
+   * The sport families the library holds, each with whether the Personal
+   * bests and Faster than usual kinds keep it. Answered even with no row
+   * stored, since every family the library holds is on then.
+   */
+  notificationSportFamilies() /*throws*/ : FfiNotificationSportFamilies;
+  /**
    * Every kind of entry the athlete can turn off on its own, in the order
    * the settings screen lists them, with the keys of its title and its
    * description.
@@ -82789,6 +82921,16 @@ export interface SettingsManagerLike {
    * backup, so a choice for it is refused.
    */
   setBackupScope(scope: FfiBackupScope, on: boolean) /*throws*/ : void;
+  /**
+   * Store the sport families an Insights category switches off, replacing its
+   * list. An empty list switches every family back on. A category that
+   * carries no sport stores nothing. The next read of the Insights layout
+   * returns the families with their new state.
+   */
+  setInsightsSportFamilies(
+    category: string,
+    off: Array<FfiSportFamily>,
+  ) /*throws*/ : void;
   /**
    * Store the athlete's notification choices, and answer what was stored.
    */
@@ -83881,6 +84023,31 @@ export class SettingsManager
   }
 
   /**
+   * The sport families the library holds, each with whether the Personal
+   * bests and Faster than usual kinds keep it. Answered even with no row
+   * stored, since every family the library holds is on then.
+   */
+  notificationSportFamilies(): FfiNotificationSportFamilies /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_settingsmanager_notification_sport_families(
+          uniffiTypeSettingsManagerObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterTypeFfiNotificationSportFamilies.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
    * Every kind of entry the athlete can turn off on its own, in the order
    * the settings screen lists them, with the keys of its title and its
    * description.
@@ -84135,6 +84302,35 @@ export class SettingsManager
             nativeModule().rustbuffer_alloc,
           ),
           FfiConverterBool.lower(on, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+  }
+
+  /**
+   * Store the sport families an Insights category switches off, replacing its
+   * list. An empty list switches every family back on. A category that
+   * carries no sport stores nothing. The next read of the Insights layout
+   * returns the families with their new state.
+   */
+  setInsightsSportFamilies(
+    category: string,
+    off: Array<FfiSportFamily>,
+  ): void /*throws*/ {
+    uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        nativeModule().ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_insights_sport_families(
+          uniffiTypeSettingsManagerObjectFactory.clonePointer(this),
+          FfiConverterString.lower(category, nativeModule().rustbuffer_alloc),
+          FfiConverterSequenceTypeFfiSportFamily.lower(
+            off,
+            nativeModule().rustbuffer_alloc,
+          ),
           callStatus,
         );
       },
@@ -91895,6 +92091,11 @@ const FfiConverterSequenceTypeFfiGroupWithPolyline = new FfiConverterArray(
 const FfiConverterOptionalTypeFfiCatalogueEmptyReason =
   new FfiConverterOptional(FfiConverterTypeFfiCatalogueEmptyReason);
 
+// FfiConverter for FfiSectionKind | undefined
+const FfiConverterOptionalTypeFfiSectionKind = new FfiConverterOptional(
+  FfiConverterTypeFfiSectionKind,
+);
+
 // FfiConverter for FfiDetectionProgress | undefined
 const FfiConverterOptionalTypeFfiDetectionProgress = new FfiConverterOptional(
   FfiConverterTypeFfiDetectionProgress,
@@ -94682,6 +94883,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_notification_sport_families() !==
+    49918
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_settingsmanager_notification_sport_families",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_notification_types() !==
     30336
   ) {
@@ -94767,6 +94976,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_settingsmanager_set_backup_scope",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_insights_sport_families() !==
+    55601
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_settingsmanager_set_insights_sport_families",
     );
   }
   if (
@@ -96517,6 +96734,7 @@ export default Object.freeze({
     FfiConverterTypeFfiNearbyPlace,
     FfiConverterTypeFfiNextTurn,
     FfiConverterTypeFfiNotificationClaim,
+    FfiConverterTypeFfiNotificationSportFamilies,
     FfiConverterTypeFfiNotificationType,
     FfiConverterTypeFfiNotifyTiming,
     FfiConverterTypeFfiOffScale,
@@ -96653,6 +96871,7 @@ export default Object.freeze({
     FfiConverterTypeFfiSectionFilters,
     FfiConverterTypeFfiSectionGeometryVersion,
     FfiConverterTypeFfiSectionHistoryEvent,
+    FfiConverterTypeFfiSectionKind,
     FfiConverterTypeFfiSectionLap,
     FfiConverterTypeFfiSectionLapCurves,
     FfiConverterTypeFfiSectionLink,

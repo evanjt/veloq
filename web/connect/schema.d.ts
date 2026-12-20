@@ -13107,6 +13107,10 @@ export type FfiSectionFilters = {
    * Unit: percent.
    */
   maxGradePercent: number | null;
+  /**
+   * Keeps only the sections of this kind. A section with no class fails.
+   */
+  kind: FfiSectionKind | null;
 };
 
 /**
@@ -13245,6 +13249,11 @@ export type FfiSectionItem = {
   klass: string | null;
   isLift: boolean;
 };
+
+/**
+ * The kind of section the list is narrowed to, as the engine classes it.
+ */
+export type FfiSectionKind = 'climb' | 'descent';
 
 /**
  * A single lap of a section.
@@ -13666,7 +13675,7 @@ export type FfiSectionRetirement = {
  * interestingness percentile, pooled or within one sport.
  */
 export type FfiSectionSort =
-  'nearby' | 'signature' | 'visits' | 'distance' | 'name' | 'best' | 'last';
+  'nearby' | 'signature' | 'visits' | 'distance' | 'name' | 'best' | 'last' | 'gain' | 'grade';
 
 /**
  * How many traversals of a section one sport made over the chosen range.

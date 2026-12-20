@@ -4,7 +4,7 @@ const path = require('path');
 /**
  * The text native code compiles in and shows before the app has written any
  * snapshot: the widget gallery, the empty widget, the Control, the App Intents
- * and their Siri phrases, and the Android notification channel. A snapshot
+ * and their Siri phrases, and the names of the Android notification channels. A snapshot
  * cannot carry it because none exists yet when it is read, so prebuild
  * generates each platform's catalogue from the app's own locale bundles and the
  * translation stays in one place.
@@ -238,11 +238,24 @@ const ANDROID_STRINGS = [
     name: 'widget_insight_kind_section_changed',
     path: 'systemSurfaces.insightKind.sectionChanged',
   },
-  { name: 'notification_channel_insights_name', path: 'notifications.channel.insightsName' },
+  { name: 'notification_channel_sectionPr_name', path: 'notifications.settings.sectionPr' },
   {
-    name: 'notification_channel_insights_description',
-    path: 'notifications.channel.insightsDescription',
+    name: 'notification_channel_fasterThanUsual_name',
+    path: 'notifications.settings.fasterThanUsual',
   },
+  {
+    name: 'notification_channel_fitnessMilestone_name',
+    path: 'notifications.settings.fitnessMilestone',
+  },
+  {
+    name: 'notification_channel_slowerThanUsual_name',
+    path: 'notifications.settings.slowerThanUsual',
+  },
+  {
+    name: 'notification_channel_strengthSession_name',
+    path: 'notifications.settings.strengthSession',
+  },
+  { name: 'notification_channel_recorded_name', path: 'notifications.activityRecorded.title' },
 ];
 
 const LOCALIZABLE_FILE = 'Localizable.xcstrings';

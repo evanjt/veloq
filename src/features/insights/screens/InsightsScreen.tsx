@@ -268,13 +268,20 @@ function InsightsScreenContent() {
     }, [markAsSeen])
   );
 
-  // A category hidden from a card's sheet changes the layout while this screen is behind it.
+  // A category or sport family switched off from a card's sheet or a category page changes the
+  // layout while this screen is behind it.
   useFocusEffect(
     useCallback(() => {
       const next = settings.screenLayout('insights');
       setLayoutBlocks((prev) => {
         const same =
-          prev.length === next.length && prev.every((b, i) => b.shown === next[i]?.shown);
+          prev.length === next.length &&
+          prev.every(
+            (b, i) =>
+              b.shown === next[i]?.shown &&
+              b.sportFamilies.length === next[i]?.sportFamilies.length &&
+              b.sportFamilies.every((f, j) => f.on === next[i]?.sportFamilies[j]?.on)
+          );
         if (!same) retry();
         return same ? prev : next;
       });

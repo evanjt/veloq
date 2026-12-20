@@ -1,3 +1,4 @@
+import { FitnessSourceChangeNotice } from '../components/FitnessSourceChangeNotice';
 import { useTabFirstFrame } from '@/shared/debug/tabSwitchTiming';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -257,6 +258,7 @@ function FitnessScreenContent() {
     error,
     refetch,
     hasNewBestEfforts,
+    fitnessSourceChange,
   } = useFitnessScreenData({ timeRange, sportMode, place });
 
   // Until the athlete picks a sport, it follows what the library is mostly
@@ -491,6 +493,7 @@ function FitnessScreenContent() {
     <StagedPage last={WELLNESS_STAGE}>
       {(stage) => (
         <>
+          <FitnessSourceChangeNotice change={fitnessSourceChange} />
           {fitnessBlocksOnPage(blocks, 'fitness', { wellness: hasWellnessSource }).map((id) =>
             fitnessCards[id as keyof typeof fitnessCards](stage)
           )}

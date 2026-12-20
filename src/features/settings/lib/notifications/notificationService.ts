@@ -12,19 +12,23 @@ import {
   requestNotificationPermissionOutcome,
 } from '@/shared/app/permissions/notifications';
 import { i18n } from '@/i18n';
+import {
+  ACTIVITY_CHANNEL_NAME_KEYS,
+  RECORDED_CHANNEL_ID,
+  ensureActivityChannels,
+} from './activityChannels';
 import type { PermissionOutcome } from '@/shared/app/permissions';
 
 const log = debug.create('Notification');
 /**
- * A ride's PRs and milestones are informational, so their channel is at
- * default importance: it sounds and sits in the tray rather than dropping a
- * heads-up banner over whatever app is open. Android keeps a channel's
- * importance once created, so the quieter channel has its own id and the
- * high-importance one it replaces is deleted. The native poster in
- * `modules/veloqrs` creates the same channel when a push beats the launch.
+ * A ride's PRs and milestones are informational, so their channels are at
+ * default importance: they sound and sit in the tray rather than dropping a
+ * heads-up banner over whatever app is open. Each kind of entry has its own
+ * channel, created by the native module in `modules/veloqrs`, which also
+ * creates them when a push beats the launch and deletes the single channel
+ * and the high-importance one they replace.
  */
-const CHANNEL_ID = 'veloq-activity';
-const RETIRED_CHANNEL_ID = 'veloq-insights';
+const CHANNEL_ID = RECORDED_CHANNEL_ID;
 
 /** The channel a linked browser's fallback notification posts on, named in the app's language. */
 const LINK_CHANNEL_ID = 'veloq-link';
@@ -85,12 +89,9 @@ export function initialiseNotifications(): void {
   });
 
   if (Platform.OS === 'android') {
-    Notifications.deleteNotificationChannelAsync(RETIRED_CHANNEL_ID).catch((e: unknown) =>
-      log.warn('could not delete the retired insights channel', e)
-    );
-    nameInsightsChannel();
-    i18n.off('languageChanged', nameInsightsChannel);
-    i18n.on('languageChanged', nameInsightsChannel);
+    nameActivityChannels();
+    i18n.off('languageChanged', nameActivityChannels);
+    i18n.on('languageChanged', nameActivityChannels);
     nameLinkChannel();
     i18n.off('languageChanged', nameLinkChannel);
     i18n.on('languageChanged', nameLinkChannel);
@@ -112,29 +113,23 @@ function nameLinkChannel(): void {
   }).catch((e: unknown) => log.warn('could not create the link channel', e));
 }
 
-const CHANNEL_NAME_KEY = 'notifications.channel.insightsName';
-const CHANNEL_DESCRIPTION_KEY = 'notifications.channel.insightsDescription';
-
 /**
- * Create the insights channel, named in the app's language. Android lists the
- * name in the system's notification settings, and creating a channel again
- * renames it without touching what the athlete set, so this runs again when
- * the language changes.
+ * Create the activity channels, named in the app's language. Android lists the
+ * names in the system's notification settings.
  *
  * A name that resolves as its key means the bundles are not loaded yet, which
  * is the case on mount, so nothing is created until they are. Nothing posts on
- * the channel before then: insights wait for the launch, and a push that beats
- * it is posted natively, which creates the channel under the generated strings.
+ * the channels before then: insights wait for the launch, and a push that beats
+ * it is posted natively, which creates them under the generated strings.
  */
-function nameInsightsChannel(): void {
-  const name = i18n.t(CHANNEL_NAME_KEY);
-  if (!name || name === CHANNEL_NAME_KEY) return;
-  Notifications.setNotificationChannelAsync(CHANNEL_ID, {
-    name,
-    description: i18n.t(CHANNEL_DESCRIPTION_KEY),
-    importance: AndroidImportance.DEFAULT,
-    lightColor: nativeColours.notificationAccent,
-  }).catch((e: unknown) => log.warn('could not create the insights channel', e));
+function nameActivityChannels(): void {
+  const names: Record<string, string> = {};
+  for (const [type, key] of Object.entries(ACTIVITY_CHANNEL_NAME_KEYS)) {
+    const name = i18n.t(key as never) as string;
+    if (!name || name === key) return;
+    names[type] = name;
+  }
+  ensureActivityChannels(names);
 }
 
 /**

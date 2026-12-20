@@ -8,6 +8,7 @@ import {
   type NotificationTypes,
 } from 'veloqrs';
 import { getSetting, setSettingThroughEngine } from '@/shared/storage';
+import { sportsMoved } from '@/features/settings/lib/notifications/notificationPages';
 import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 
 /** The settings row the preferences are stored under. */
@@ -396,11 +397,18 @@ export const useNotificationPreferences = create<NotificationPreferencesState>((
 
   setOptions: (options) => {
     const state = get();
-    const updated: NotificationPreferences = { ...getNotificationPreferences(), options };
+    // A sport family switched on or off is a switch moved, as a kind is. The engine settles the
+    // same on the write.
+    const preset = sportsMoved(state.options, options) ? Preset.Custom : state.preset;
+    const updated: NotificationPreferences = {
+      ...getNotificationPreferences(),
+      options,
+      preset,
+    };
     void showWhileStoring(
-      () => set({ options }),
+      () => set({ options, preset }),
       () => persist(updated),
-      () => set({ options: state.options })
+      () => set({ options: state.options, preset: state.preset })
     );
   },
 

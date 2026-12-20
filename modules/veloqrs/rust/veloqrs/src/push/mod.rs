@@ -323,6 +323,7 @@ fn activity_notification_entry(
         title: built.notification.title,
         body: built.notification.body,
         claim,
+        kind: Some(built.kind),
     }))
 }
 
@@ -333,6 +334,9 @@ struct Entry {
     title: String,
     body: String,
     claim: claims::Claim,
+    /// The registry kind that gated the finding, which names the Android
+    /// channel. `None` for a plain entry, which reads `recorded`.
+    kind: Option<&'static str>,
 }
 
 impl Entry {
@@ -359,10 +363,12 @@ impl Entry {
             runs::Placement::Replace => ",\"replace\":true",
         };
         let key = key.map_or_else(String::new, |key| format!(",\"key\":{}", json_string(key)));
+        let kind = self.kind.unwrap_or(crate::notifications::RECORDED_TYPE);
         format!(
-            "{{\"title\":{},\"body\":{}{key}{flag}}}",
+            "{{\"title\":{},\"body\":{},\"type\":{}{key}{flag}}}",
             json_string(&self.title),
-            json_string(&self.body)
+            json_string(&self.body),
+            json_string(kind)
         )
     }
 }
@@ -522,6 +528,7 @@ fn fallback_entry(activity_name: Option<&str>) -> Entry {
         title,
         body: activity_name.unwrap_or_default().to_string(),
         claim: claims::Claim::default(),
+        kind: None,
     }
 }
 
@@ -729,6 +736,7 @@ fn settle_with(
             title,
             body,
             claim: entry.claim,
+            kind: entry.kind,
         };
         let placement = match placement {
             runs::Placement::Withhold => runs::Placement::Post,
@@ -1588,7 +1596,7 @@ mod tests {
 
         assert_eq!(
             json,
-            r#"{"title":"Activity Recorded","body":"Morning Ride"}"#
+            r#"{"title":"Activity Recorded","body":"Morning Ride","type":"recorded"}"#
         );
     }
 
@@ -1609,7 +1617,29 @@ mod tests {
 
         assert_eq!(
             json,
-            format!("{{\"title\":\"{FALLBACK_TITLE}\",\"body\":\"Morning Ride\"}}")
+            format!(
+                "{{\"title\":\"{FALLBACK_TITLE}\",\"body\":\"Morning Ride\",\"type\":\"recorded\"}}"
+            )
+        );
+    }
+
+    #[test]
+    fn an_entry_carries_its_kind_and_a_plain_one_reads_recorded() {
+        let typed = Entry {
+            title: "New PR".into(),
+            body: "Hill".into(),
+            kind: Some("sectionPr"),
+            ..Default::default()
+        };
+        assert!(
+            typed
+                .json(runs::Placement::Post)
+                .contains("\"type\":\"sectionPr\""),
+        );
+        assert!(
+            Entry::default()
+                .json(runs::Placement::Post)
+                .contains("\"type\":\"recorded\""),
         );
     }
 
@@ -2630,7 +2660,7 @@ mod tests {
 
         assert_eq!(
             json,
-            format!("{{\"title\":\"{FALLBACK_TITLE}\",\"body\":\"\"}}")
+            format!("{{\"title\":\"{FALLBACK_TITLE}\",\"body\":\"\",\"type\":\"recorded\"}}")
         );
     }
 

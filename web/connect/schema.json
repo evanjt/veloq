@@ -28280,6 +28280,17 @@
           ],
           "description": "Most average grade kept, inclusive, signed.",
           "unit": "percent"
+        },
+        "kind": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiSectionKind"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Keeps only the sections of this kind. A section with no class fails."
         }
       },
       "required": [
@@ -28301,7 +28312,8 @@
         "minClimbM",
         "maxClimbM",
         "minGradePercent",
-        "maxGradePercent"
+        "maxGradePercent",
+        "kind"
       ],
       "additionalProperties": false,
       "description": "The four kinds the sections list can hide, and the recent-record narrowing.\nEach kind is true when it is hidden, which is how the screen holds them.\n`recent_record_days` above zero keeps only the sections that hold a record\nset inside that many days, judged as the insights read judges its recent\nrecords with `recent_record_min_outings`; zero keeps every section."
@@ -28700,6 +28712,14 @@
       ],
       "additionalProperties": false,
       "description": "Unified section for FFI. Represents both auto-detected and custom sections\nwith the same structure."
+    },
+    "FfiSectionKind": {
+      "type": "string",
+      "enum": [
+        "climb",
+        "descent"
+      ],
+      "description": "The kind of section the list is narrowed to, as the engine classes it."
     },
     "FfiSectionLap": {
       "type": "object",
@@ -29446,7 +29466,9 @@
         "distance",
         "name",
         "best",
-        "last"
+        "last",
+        "gain",
+        "grade"
       ],
       "description": "The order the sections list is in. `Signature` is the engine's\ninterestingness percentile, pooled or within one sport."
     },

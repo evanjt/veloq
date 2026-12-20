@@ -8,6 +8,7 @@ import { InsightCategoryPage } from '@/features/settings/components/InsightCateg
 import {
   milestoneFamilyRows,
   notificationKindFor,
+  sportFamilyRows,
 } from '@/features/settings/lib/notifications/notificationPages';
 import { PrSource } from '@/__tests__/__shared__/veloqrsStub';
 import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
@@ -26,7 +27,13 @@ import {
   notificationAvailability,
   notificationLine,
 } from '@/features/settings/lib/notifications/notificationAvailability';
-import { FfiNotifyTiming, Preset } from 'veloqrs';
+import {
+  FfiNotifyTiming,
+  FfiSportFamily,
+  Preset,
+  settings,
+  type FfiSportFamilyChoice,
+} from 'veloqrs';
 import { sourceFor } from '@/shared/app/source';
 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
@@ -1219,6 +1226,78 @@ describe('the notification kind pages', () => {
   }
 
   describe('the Personal bests page', () => {
+    const readFamilies = (
+      prSports: FfiSportFamilyChoice[],
+      fasterSports: FfiSportFamilyChoice[] = []
+    ) =>
+      jest.mocked(settings.notificationSportFamilies).mockReturnValue({ prSports, fasterSports });
+
+    afterEach(() => {
+      jest.mocked(settings.notificationSportFamilies).mockReset();
+      jest
+        .mocked(settings.notificationSportFamilies)
+        .mockReturnValue({ prSports: [], fasterSports: [] });
+    });
+
+    it('draws a switch per family the library holds, in the state the engine gave', () => {
+      seed();
+      readFamilies([
+        { family: FfiSportFamily.Run, on: true },
+        { family: FfiSportFamily.Foot, on: false },
+      ]);
+      const { getByTestId, getByText } = render(<NotificationRecordsPage />);
+      expect(getByTestId('notification-records-sport-run').props.accessibilityState).toEqual(
+        expect.objectContaining({ checked: true })
+      );
+      expect(getByTestId('notification-records-sport-foot').props.accessibilityState).toEqual(
+        expect.objectContaining({ checked: false })
+      );
+      expect(getByText('notifications.settings.offFootnote')).toBeTruthy();
+    });
+
+    it('draws no sports section for a library with one family', () => {
+      seed();
+      readFamilies([{ family: FfiSportFamily.Run, on: true }]);
+      const { queryByTestId } = render(<NotificationRecordsPage />);
+      expect(queryByTestId('notification-records-sport-run')).toBeNull();
+    });
+
+    it('writes a family off into the list, keeping every other choice', () => {
+      const { setOptions } = seed();
+      readFamilies([
+        { family: FfiSportFamily.Run, on: true },
+        { family: FfiSportFamily.Foot, on: true },
+      ]);
+      const { getByTestId } = render(<NotificationRecordsPage />);
+      fireEvent.press(getByTestId('notification-records-sport-foot'));
+      expect(setOptions).toHaveBeenCalledWith({
+        prSource: PrSource.Both,
+        milestoneFamilies: ALL,
+        significance: SIGNIFICANCE,
+        prSports: [FfiSportFamily.Foot],
+        fasterSports: [],
+      });
+    });
+
+    it('writes a family back on by taking it out of the list', () => {
+      const { setOptions } = seed({
+        options: {
+          prSource: PrSource.Both,
+          milestoneFamilies: ALL,
+          significance: SIGNIFICANCE,
+          prSports: [FfiSportFamily.Foot],
+          fasterSports: [],
+        },
+      });
+      readFamilies([
+        { family: FfiSportFamily.Run, on: true },
+        { family: FfiSportFamily.Foot, on: false },
+      ]);
+      const { getByTestId } = render(<NotificationRecordsPage />);
+      fireEvent.press(getByTestId('notification-records-sport-foot'));
+      expect(setOptions).toHaveBeenCalledWith(expect.objectContaining({ prSports: [] }));
+    });
+
     it('writes the options with the record source the athlete picked, keeping the families', () => {
       const { setOptions } = seed();
       const { getByTestId } = render(<NotificationRecordsPage />);
@@ -1249,6 +1328,21 @@ describe('the notification kind pages', () => {
       expect(getByTestId('notification-records-both').props.accessibilityState).toEqual(
         expect.objectContaining({ selected: false })
       );
+    });
+  });
+
+  describe('the sports rows', () => {
+    it('draws no rows for one family and one per family for two', () => {
+      expect(sportFamilyRows([{ family: FfiSportFamily.Run, on: true }])).toEqual([]);
+      expect(
+        sportFamilyRows([
+          { family: FfiSportFamily.Run, on: true },
+          { family: FfiSportFamily.Foot, on: false },
+        ])
+      ).toEqual([
+        { family: FfiSportFamily.Run, labelKey: 'sportFamilies.run', value: true },
+        { family: FfiSportFamily.Foot, labelKey: 'sportFamilies.foot', value: false },
+      ]);
     });
   });
 
@@ -1338,6 +1432,77 @@ describe('the notification kind pages', () => {
       seed();
       const { queryByTestId } = render(<InsightCategoryPage category="hrv_trend" />);
       expect(queryByTestId('notification-kind-link-hrv_trend')).toBeNull();
+    });
+
+    describe('the Sports section', () => {
+      const layout = (families: [number, boolean][]) => [
+        ...['route', 'section_pr'].map((id) => ({
+          id,
+          shown: true,
+          anchor: false,
+          sportFamilies: families.map(([family, on]) => ({ family, on })),
+        })),
+        { id: 'period_comparison', shown: true, anchor: false, sportFamilies: [] },
+      ];
+
+      beforeEach(() => useVariant('veloqrs', 0));
+
+      function withLayout(blocks: ReturnType<typeof layout>) {
+        const { settings } = require('veloqrs');
+        jest.spyOn(settings, 'screenLayout').mockReturnValue(blocks);
+        return settings;
+      }
+
+      it('draws one switch per family the library holds, each as the engine reports it', () => {
+        seed();
+        const { FfiSportFamily } = require('veloqrs');
+        withLayout(
+          layout([
+            [FfiSportFamily.Ride, true],
+            [FfiSportFamily.Run, false],
+          ])
+        );
+        const { getByTestId, queryByTestId } = render(<InsightCategoryPage category="route" />);
+        expect(getByTestId('insight-sport-family-route-Ride')).toBeChecked();
+        expect(getByTestId('insight-sport-family-route-Run')).not.toBeChecked();
+        expect(queryByTestId('insight-sport-family-route-Water')).toBeNull();
+      });
+
+      it('draws none for a category that carries no sport', () => {
+        seed();
+        const { FfiSportFamily } = require('veloqrs');
+        withLayout(
+          layout([
+            [FfiSportFamily.Ride, true],
+            [FfiSportFamily.Run, true],
+          ])
+        );
+        const { queryByTestId } = render(<InsightCategoryPage category="period_comparison" />);
+        expect(queryByTestId('insight-sport-family-period_comparison-Ride')).toBeNull();
+      });
+
+      it('draws none for a library with one family', () => {
+        seed();
+        const { FfiSportFamily } = require('veloqrs');
+        withLayout(layout([[FfiSportFamily.Ride, true]]));
+        const { queryByTestId } = render(<InsightCategoryPage category="route" />);
+        expect(queryByTestId('insight-sport-family-route-Ride')).toBeNull();
+      });
+
+      it('stores the families switched off when one is turned off', () => {
+        seed();
+        const { FfiSportFamily } = require('veloqrs');
+        const settings = withLayout(
+          layout([
+            [FfiSportFamily.Ride, true],
+            [FfiSportFamily.Run, true],
+          ])
+        );
+        const write = jest.spyOn(settings, 'setInsightsSportFamilies').mockImplementation(() => {});
+        const { getByTestId } = render(<InsightCategoryPage category="route" />);
+        fireEvent(getByTestId('insight-sport-family-route-Run'), 'valueChange', false);
+        expect(write).toHaveBeenCalledWith('route', [FfiSportFamily.Run]);
+      });
     });
   });
 });

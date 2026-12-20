@@ -1090,7 +1090,9 @@
     "noDataCause": "La forme, la fatigue et la fraîcheur viennent d'intervals.icu, qui n'a rien d'enregistré pour cette période.",
     "selectActivity": "Sélectionner l'activité",
     "noDataCauseOwnLoad": "La forme, la fatigue et la fraîcheur ont besoin de la charge d'entraînement, dont Veloq n'a aucune pour cette période.",
-    "noDataCauseFiguresOff": "La forme, la fatigue et la fraîcheur sont ici les chiffres propres à Veloq, et ils sont désactivés dans les Réglages."
+    "noDataCauseFiguresOff": "La forme, la fatigue et la fraîcheur sont ici les chiffres propres à Veloq, et ils sont désactivés dans les Réglages.",
+    "sourceChangeTitle": "La forme vient désormais d'intervals.icu",
+    "sourceChangeDetail": "Du {{first}} au {{last}}, les valeurs propres à Veloq ont été remplacées par celles d'intervals.icu."
   },
   "fitnessScreen": {
     "clearDay": "Effacer le jour sélectionné",
@@ -1798,6 +1800,7 @@
       "strengthSession": "Séances de force",
       "strengthSessionDescription": "Les groupes musculaires travaillés lors d'une séance de force",
       "offFootnote": "Un type désactivé revient à la notification d'activité simple.",
+      "offInSystem": "Désactivé dans les réglages du système. Ouvrir",
       "presetEverything": "Tout",
       "presetBigNewsOnly": "Seulement les grandes nouvelles",
       "presetCustom": "Personnalisé",
@@ -1847,11 +1850,7 @@
       "strengthMonthVolume": "Volume record sur un mois"
     },
     "stillRegisteredTitle": "Les notifications peuvent continuer",
-    "stillRegisteredMessage": "Veloq n'a pas pu joindre le serveur de notifications lors de la déconnexion. Cet appareil peut encore recevoir des notifications pour vos activités pendant 30 jours au maximum.",
-    "channel": {
-      "insightsName": "Analyses d'activité",
-      "insightsDescription": "Notifications sur les records personnels, les étapes de forme et les analyses d'entraînement"
-    }
+    "stillRegisteredMessage": "Veloq n'a pas pu joindre le serveur de notifications lors de la déconnexion. Cet appareil peut encore recevoir des notifications pour vos activités pendant 30 jours au maximum."
   },
   "recording": {
     "notStarted": "Non démarré",
@@ -2896,7 +2895,10 @@
     "developerDashboardDescription": "Statistiques du moteur, performances FFI, mémoire",
     "editProfile": "Modifier le profil",
     "computedFigures": "Chiffres de forme propres à Veloq",
-    "computedFiguresDescription": "Veloq calcule la forme, la fatigue et la fraîcheur pour les sorties qu’intervals.icu ne détient pas, et pour une bibliothèque sans compte intervals.icu. Désactivez cette option pour n’afficher que ce qu’intervals.icu fournit."
+    "computedFiguresDescription": "Veloq calcule la forme, la fatigue et la fraîcheur pour les sorties qu’intervals.icu ne détient pas, et pour une bibliothèque sans compte intervals.icu. Désactivez cette option pour n’afficher que ce qu’intervals.icu fournit.",
+    "insightCategory": {
+      "sports": "Sports"
+    }
   },
   "stats": {
     "activities": "Activités",

@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from 'react';
 import {
   fitness,
   RangeCoverage,
+  type FfiFitnessSourceChange,
   type FfiLayoutBlock,
   type FitnessScreenData,
   type SpanThresholdPaces,
@@ -60,6 +61,8 @@ interface FitnessParts {
   figuresWithheld: boolean;
   /** Whether a best effort is new since the athlete last opened the best-efforts page. */
   hasNewBestEfforts: boolean;
+  /** The recent days whose fitness moved to intervals.icu's figures, until acknowledged. */
+  fitnessSourceChange: FfiFitnessSourceChange | undefined;
 }
 
 /** What the fitness tab paints with that stays fixed while it is mounted. */
@@ -93,6 +96,7 @@ const NO_FITNESS_PARTS: FitnessParts = {
   uncountedImports: 0,
   figuresWithheld: false,
   hasNewBestEfforts: false,
+  fitnessSourceChange: undefined,
 };
 
 function fitnessPartsView(read: FitnessScreenData): FitnessParts {
@@ -137,6 +141,7 @@ function fitnessPartsView(read: FitnessScreenData): FitnessParts {
     uncountedImports: read.uncountedImports,
     figuresWithheld: read.figuresWithheld,
     hasNewBestEfforts: read.hasNewBestEfforts,
+    fitnessSourceChange: read.fitnessSourceChange,
     loadDots: read.loadDots.map((dot) => ({
       id: dot.activityId,
       name: dot.name,

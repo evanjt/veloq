@@ -10,8 +10,9 @@ const OWN_MOVE_GRACE_MS = 250;
 
 /**
  * Moves a padded map to the frame a sheet settle left. An untouched map refits its track, a moved
- * one keeps its centre at the middle of what is visible. Call `markMoved` from the surface's
- * region-changing event and `markFramed` after the view fits a new subject itself. While `ready` is
+ * one keeps its centre at the middle of what is visible. Call `markMoved` with the surface's
+ * region-changing flag (only a camera move the athlete caused marks the map; no argument is an
+ * explicit mark) and `markFramed` after the view fits a new subject itself. While `ready` is
  * false the surface takes no move and its region events are not the athlete's; the insets it
  * misses are sent as one move to the latest when it turns ready.
  */
@@ -28,8 +29,9 @@ export function useSettleCamera(
     readyRef.current = ready;
   }, [ready]);
 
-  const markMoved = useCallback(() => {
-    if (readyRef.current && Date.now() > ownMoveUntil.current) moved.current = true;
+  const markMoved = useCallback((isUserInteraction = true) => {
+    if (isUserInteraction && readyRef.current && Date.now() > ownMoveUntil.current)
+      moved.current = true;
   }, []);
   const markFramed = useCallback(() => {
     moved.current = false;

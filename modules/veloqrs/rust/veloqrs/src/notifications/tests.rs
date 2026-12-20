@@ -215,6 +215,32 @@ fn section_pr(improvement: Option<u32>, estimated: bool) -> Highlight {
 }
 
 #[test]
+fn every_finding_names_the_registry_kind_that_gates_it_or_recorded() {
+    use crate::notifications::preferences::NOTIFICATION_TYPES;
+    assert_eq!(section_pr(Some(3), false).notification_type(), "sectionPr");
+    assert_eq!(
+        Highlight::FasterOnRoute {
+            route_name: "Loop".into(),
+            gain_seconds: Some(4),
+        }
+        .notification_type(),
+        "fasterThanUsual"
+    );
+    assert_eq!(
+        Highlight::SlowerOnRoute {
+            route_name: "Loop".into(),
+            gap_seconds: 4,
+        }
+        .notification_type(),
+        "slowerThanUsual"
+    );
+    assert_eq!(Highlight::None.notification_type(), "recorded");
+    for kind in NOTIFICATION_TYPES {
+        assert_ne!(kind.id(), "recorded");
+    }
+}
+
+#[test]
 fn a_section_gain_measured_on_estimated_laps_is_worded_as_an_estimate() {
     let body = body_of(&section_pr(Some(3), true), "Ride");
     assert!(

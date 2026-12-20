@@ -1147,7 +1147,9 @@
     "noDataCause": "Forma, zmęczenie i świeżość pochodzą z intervals.icu, który nie ma zapisanych danych dla tego okresu.",
     "selectActivity": "Wybierz aktywność",
     "noDataCauseOwnLoad": "Forma, zmęczenie i świeżość wymagają obciążenia treningowego, którego Veloq nie ma dla tego okresu.",
-    "noDataCauseFiguresOff": "Forma, zmęczenie i świeżość to tutaj własne wartości Veloq, wyłączone w Ustawieniach."
+    "noDataCauseFiguresOff": "Forma, zmęczenie i świeżość to tutaj własne wartości Veloq, wyłączone w Ustawieniach.",
+    "sourceChangeTitle": "Sprawność pochodzi teraz z intervals.icu",
+    "sourceChangeDetail": "Dni od {{first}} do {{last}} przeszły z własnych wartości Veloq na wartości z intervals.icu."
   },
   "fitnessScreen": {
     "clearDay": "Wyczyść wybrany dzień",
@@ -1897,6 +1899,7 @@
       "strengthSession": "Treningi siłowe",
       "strengthSessionDescription": "Grupy mięśniowe, które pracowały podczas treningu siłowego",
       "offFootnote": "Wyłączony rodzaj wraca do zwykłego powiadomienia o aktywności.",
+      "offInSystem": "Wyłączone w ustawieniach systemu. Otwórz",
       "presetEverything": "Wszystko",
       "presetBigNewsOnly": "Tylko ważne wiadomości",
       "presetCustom": "Własne",
@@ -1946,11 +1949,7 @@
       "strengthMonthVolume": "Największa objętość w miesiącu"
     },
     "stillRegisteredTitle": "Powiadomienia mogą nadal przychodzić",
-    "stillRegisteredMessage": "Veloq nie mógł połączyć się z serwerem powiadomień podczas wylogowywania. To urządzenie może nadal otrzymywać powiadomienia o Twoich aktywnościach przez maksymalnie 30 dni.",
-    "channel": {
-      "insightsName": "Analizy aktywności",
-      "insightsDescription": "Powiadomienia o rekordach osobistych, kamieniach milowych kondycji i analizach treningu"
-    }
+    "stillRegisteredMessage": "Veloq nie mógł połączyć się z serwerem powiadomień podczas wylogowywania. To urządzenie może nadal otrzymywać powiadomienia o Twoich aktywnościach przez maksymalnie 30 dni."
   },
   "recording": {
     "notStarted": "Nie rozpoczęto",
@@ -3075,7 +3074,10 @@
     "developerDashboardDescription": "Statystyki silnika, wydajność FFI, pamięć",
     "editProfile": "Edytuj profil",
     "computedFigures": "Własne wskaźniki sprawności Veloq",
-    "computedFiguresDescription": "Veloq oblicza sprawność, zmęczenie i formę dla przejazdów, których nie ma w intervals.icu, oraz dla biblioteki bez konta intervals.icu. Wyłącz to, aby pokazywać tylko to, co dostarcza intervals.icu."
+    "computedFiguresDescription": "Veloq oblicza sprawność, zmęczenie i formę dla przejazdów, których nie ma w intervals.icu, oraz dla biblioteki bez konta intervals.icu. Wyłącz to, aby pokazywać tylko to, co dostarcza intervals.icu.",
+    "insightCategory": {
+      "sports": "Sporty"
+    }
   },
   "stats": {
     "activities": "Aktywności",

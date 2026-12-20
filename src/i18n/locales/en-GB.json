@@ -1061,6 +1061,8 @@
     "swimming": "Swimming"
   },
   "fitness": {
+    "sourceChangeTitle": "Fitness now comes from intervals.icu",
+    "sourceChangeDetail": "{{first}} to {{last}} moved from Veloq's own figures to intervals.icu's.",
     "fatigueATL": "Fatigue (ATL)",
     "fitnessCTL": "Fitness (CTL)",
     "noData": "No fitness data available",
@@ -1761,6 +1763,7 @@
       "strengthSession": "Strength sessions",
       "strengthSessionDescription": "The muscle groups a strength session worked",
       "offFootnote": "A kind that is off falls back to the plain activity entry.",
+      "offInSystem": "Off in system settings. Open",
       "presetEverything": "Everything",
       "presetBigNewsOnly": "Big news only",
       "presetCustom": "Custom",
@@ -1810,11 +1813,7 @@
       "strengthMonthVolume": "Most volume in a month"
     },
     "stillRegisteredTitle": "Notifications may continue",
-    "stillRegisteredMessage": "Veloq could not reach the notification server while signing out. This device may still receive notifications for your activities for up to 30 days.",
-    "channel": {
-      "insightsName": "Activity insights",
-      "insightsDescription": "Notifications about personal records, fitness milestones, and training insights"
-    }
+    "stillRegisteredMessage": "Veloq could not reach the notification server while signing out. This device may still receive notifications for your activities for up to 30 days."
   },
   "recording": {
     "notStarted": "Not started",
@@ -2827,7 +2826,10 @@
     "debugMode": "Debug mode",
     "debugModeDescription": "Show internal diagnostics in detail pages",
     "developerDashboardDescription": "Engine stats, FFI performance, memory",
-    "editProfile": "Edit profile"
+    "editProfile": "Edit profile",
+    "insightCategory": {
+      "sports": "Sports"
+    }
   },
   "stats": {
     "activities": "Activities",

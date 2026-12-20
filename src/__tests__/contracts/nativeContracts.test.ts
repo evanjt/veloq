@@ -2115,11 +2115,9 @@ function androidStringReads(): string[] {
   ]
     .map((file) => readAbs(file))
     .flatMap((text) => [...text.matchAll(/(?:R\.string\.|@string\/)(\w+)/g)].map((m) => m[1]));
-  const poster = [
-    ...read(
-      'modules/veloqrs/android/src/main/java/com/veloq/ActivityNotificationPoster.kt'
-    ).matchAll(/appString\(context, "(\w+)"\)/g),
-  ].map((m) => m[1]);
+  const channels = read('modules/veloqrs/android/src/main/java/com/veloq/ActivityChannels.kt');
+  const types = /val TYPES = listOf\(([^)]*)\)/.exec(channels)?.[1] ?? '';
+  const poster = [...types.matchAll(/"(\w+)"/g)].map((m) => `notification_channel_${m[1]}_name`);
   const app: { receiver: { $: Record<string, string> }[] } = { receiver: [] };
   androidWidgetPlugin.applyReceivers(app);
   const manifest = app.receiver.flatMap((r) =>

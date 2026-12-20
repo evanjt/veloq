@@ -96,8 +96,8 @@ class ActivityNotificationPosterTest {
       notification.extras.getCharSequence("android.text").toString()
     )
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-      assertEquals(ActivityNotificationPoster.CHANNEL_ID, notification.channelId)
-      assertNotNull(manager.getNotificationChannel(ActivityNotificationPoster.CHANNEL_ID))
+      assertEquals(ActivityChannels.channelFor("recorded"), notification.channelId)
+      assertNotNull(manager.getNotificationChannel(ActivityChannels.channelFor("recorded")))
     }
     assertNotNull(notification.contentIntent)
   }

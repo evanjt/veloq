@@ -1784,6 +1784,10 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_notification_sport_families(
+    uniffiSelf: bigint,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_notification_types(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -1834,6 +1838,12 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     scope: Uint8Array,
     on: number,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_insights_sport_families(
+    uniffiSelf: bigint,
+    category: Uint8Array,
+    off: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_set_notification_preferences(
@@ -2845,6 +2855,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_library_sources(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_library_state(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_notification_preferences(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_notification_sport_families(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_notification_types(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_parse_equipment_setup_json(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_profile_fields(): number;
@@ -2856,6 +2867,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_screen_layout(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_athlete_profile(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_backup_scope(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_insights_sport_families(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_notification_preferences(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_notification_templates(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_set_profile_field(): number;

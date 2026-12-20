@@ -1090,7 +1090,9 @@
     "noDataCause": "A condição, a fadiga e a forma vêm do intervals.icu, que não tem nada guardado para este período.",
     "selectActivity": "Selecionar atividade",
     "noDataCauseOwnLoad": "A forma, a fadiga e o frescor precisam da carga de treino, da qual o Veloq não tem nada para este período.",
-    "noDataCauseFiguresOff": "A condição, a fadiga e a forma são aqui valores próprios do Veloq e estão desativados nas Definições."
+    "noDataCauseFiguresOff": "A condição, a fadiga e a forma são aqui valores próprios do Veloq e estão desativados nas Definições.",
+    "sourceChangeTitle": "A forma física agora vem do intervals.icu",
+    "sourceChangeDetail": "De {{first}} a {{last}} passou-se dos valores próprios do Veloq para os do intervals.icu."
   },
   "fitnessScreen": {
     "clearDay": "Limpar o dia selecionado",
@@ -1798,6 +1800,7 @@
       "strengthSession": "Sessões de força",
       "strengthSessionDescription": "Os grupos musculares trabalhados numa sessão de força",
       "offFootnote": "Um tipo desativado volta à notificação simples da atividade.",
+      "offInSystem": "Desativado nas definições do sistema. Abrir",
       "presetEverything": "Tudo",
       "presetBigNewsOnly": "Apenas grandes novidades",
       "presetCustom": "Personalizado",
@@ -1847,11 +1850,7 @@
       "strengthMonthVolume": "Maior volume num mês"
     },
     "stillRegisteredTitle": "As notificações podem continuar",
-    "stillRegisteredMessage": "O Veloq não conseguiu contactar o servidor de notificações ao terminar sessão. Este dispositivo pode continuar a receber notificações das suas atividades durante até 30 dias.",
-    "channel": {
-      "insightsName": "Análises de atividade",
-      "insightsDescription": "Notificações sobre recordes pessoais, marcos de forma e análises de treino"
-    }
+    "stillRegisteredMessage": "O Veloq não conseguiu contactar o servidor de notificações ao terminar sessão. Este dispositivo pode continuar a receber notificações das suas atividades durante até 30 dias."
   },
   "recording": {
     "notStarted": "Não iniciada",
@@ -2896,7 +2895,10 @@
     "developerDashboardDescription": "Estatísticas do motor, desempenho FFI, memória",
     "editProfile": "Editar perfil",
     "computedFigures": "Números de forma física próprios do Veloq",
-    "computedFiguresDescription": "O Veloq calcula a forma física, a fadiga e a forma das pedaladas que o intervals.icu não tem, e de uma biblioteca sem conta no intervals.icu. Desative para mostrar apenas o que o intervals.icu disponibiliza."
+    "computedFiguresDescription": "O Veloq calcula a forma física, a fadiga e a forma das pedaladas que o intervals.icu não tem, e de uma biblioteca sem conta no intervals.icu. Desative para mostrar apenas o que o intervals.icu disponibiliza.",
+    "insightCategory": {
+      "sports": "Desportos"
+    }
   },
   "stats": {
     "activities": "Atividades",

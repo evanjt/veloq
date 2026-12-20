@@ -462,8 +462,8 @@ export function RouteMapView({
   // The first fit is the surface's starting view, so only a later inset moves the camera.
   const { markMoved } = useSettleCamera(cameraPadding ?? NO_INSET, surfaceRef, mapReady);
   const handleRegionChanging = useCallback(
-    (state: MapCameraState) => {
-      markMoved();
+    (state: MapCameraState, isUserInteraction: boolean) => {
+      markMoved(isUserInteraction);
       reportCamera(state);
     },
     [markMoved, reportCamera]

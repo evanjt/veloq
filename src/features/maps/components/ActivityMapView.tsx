@@ -307,7 +307,7 @@ export const ActivityMapView = memo(function ActivityMapView({
     bearing: number;
     pitch: number;
   } | null>(null);
-  const markAthleteMovedRef = useRef<() => void>(() => {});
+  const markAthleteMovedRef = useRef<(isUserInteraction?: boolean) => void>(() => {});
   const prev3DModeRef = useRef(false);
   // A page with no elevation tiles is not the athlete choosing the flat map. The
   // caller persists what it is told, ahead of the per-sport and the global
@@ -935,7 +935,7 @@ export const ActivityMapView = memo(function ActivityMapView({
 
   const handleRegionChanging = useCallback(
     (state: MapCameraState, isUserInteraction: boolean) => {
-      markAthleteMoved();
+      markAthleteMoved(isUserInteraction);
       rememberGestureCamera(state, isUserInteraction);
       handleRegionIsChanging(state);
     },

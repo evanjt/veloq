@@ -1,5 +1,5 @@
-import React, { useCallback, useState } from 'react';
-import { View, StyleSheet } from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { AppState, View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { settings, Preset, type NotificationTypes } from 'veloqrs';
 import { useTheme } from '@/shared/app';
@@ -32,6 +32,8 @@ import {
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { confirmAction } from '@/shared/ui/dialog';
+import { openAppSettings } from '@/shared/app/permissions/openAppSettings';
+import { isActivityChannelBlocked } from '@/features/settings/lib/notifications/activityChannels';
 import { openExternal } from '@/shared/app/openExternal';
 import { navigateTo } from '@/shared/app/navigation';
 import { VELOQ_PRIVACY_URL } from '@/shared/app/supportLinks';
@@ -42,6 +44,51 @@ function presetKey(preset: Preset): string {
   if (preset === Preset.BigNewsOnly) return 'bigNewsOnly';
   if (preset === Preset.Custom) return 'custom';
   return 'everything';
+}
+
+/**
+ * Whether the system's settings have this kind's channel muted, read again when
+ * the app returns to the front since the athlete changes it outside the app.
+ */
+function useKindChannelBlocked(id: string): boolean {
+  const [blocked, setBlocked] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const read = () =>
+      void isActivityChannelBlocked(id).then((next) => {
+        if (live) setBlocked(next);
+      });
+    read();
+    const sub = AppState.addEventListener('change', (state) => state === 'active' && read());
+    return () => {
+      live = false;
+      sub.remove();
+    };
+  }, [id]);
+  return blocked;
+}
+
+/** One kind's switch, leading with the system's mute when the channel has one. */
+function KindRow({ children, id }: { children: React.ReactNode; id: string }) {
+  const { t } = useTranslation();
+  const blocked = useKindChannelBlocked(id);
+  return (
+    <>
+      {children}
+      {blocked ? (
+        // press-area: a link row
+        <PressTarget
+          accessibilityRole="link"
+          onPress={openAppSettings}
+          testID={`settings-notifications-${id}-system-off`}
+        >
+          <Txt tone="secondary" style={styles.privacyText}>
+            {t('notifications.settings.offInSystem')}
+          </Txt>
+        </PressTarget>
+      ) : null}
+    </>
+  );
 }
 
 /** Whether the engine's kind is one the stored choices hold a switch for. */
@@ -369,27 +416,29 @@ export function NotificationSection() {
               if (!isCategory(id, categories)) return null;
               return (
                 <React.Fragment key={id}>
-                  <SwitchRow
-                    inset="nested"
-                    title={t(kind.labelKey as never)}
-                    description={t(kind.descriptionKey as never)}
-                    value={categories[id]}
-                    onValueChange={(next) => setCategoryEnabled(id, next)}
-                    accessory={
-                      kindHasPage(id) ? (
-                        <IconButton
-                          accessibilityLabel={t(kind.labelKey as never)}
-                          onPress={() => navigateTo(KIND_PAGES[id])}
-                          compact
-                          testID={`settings-notifications-${id}-page`}
-                        >
-                          <IconButton.Glyph name="chevron-right" size={iconSize.md} />
-                        </IconButton>
-                      ) : undefined
-                    }
-                    disabled={toggling}
-                    testID={`settings-notifications-${id}`}
-                  />
+                  <KindRow id={id}>
+                    <SwitchRow
+                      inset="nested"
+                      title={t(kind.labelKey as never)}
+                      description={t(kind.descriptionKey as never)}
+                      value={categories[id]}
+                      onValueChange={(next) => setCategoryEnabled(id, next)}
+                      accessory={
+                        kindHasPage(id) ? (
+                          <IconButton
+                            accessibilityLabel={t(kind.labelKey as never)}
+                            onPress={() => navigateTo(KIND_PAGES[id])}
+                            compact
+                            testID={`settings-notifications-${id}-page`}
+                          >
+                            <IconButton.Glyph name="chevron-right" size={iconSize.md} />
+                          </IconButton>
+                        ) : undefined
+                      }
+                      disabled={toggling}
+                      testID={`settings-notifications-${id}`}
+                    />
+                  </KindRow>
                   {categories[id] && SIGNIFICANCE[id] ? <SignificanceRow id={id} /> : null}
                 </React.Fragment>
               );

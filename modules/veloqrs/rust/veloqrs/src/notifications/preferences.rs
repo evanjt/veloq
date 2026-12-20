@@ -422,11 +422,16 @@ pub struct NotificationPreferences {
 
 impl NotificationPreferences {
     /// Set the type switches a preset names, and record the preset. A switch
-    /// a preset does not name keeps its value. `Custom` names no switches, so
-    /// it only records that the switches are no longer a preset.
+    /// a preset does not name keeps its value. `Everything` also turns every
+    /// sport family back on. `Custom` names no switches, so it only records
+    /// that the switches are no longer a preset.
     pub fn apply_preset(&mut self, preset: Preset) {
         match preset {
-            Preset::Everything => self.types = NotificationTypes::default(),
+            Preset::Everything => {
+                self.types = NotificationTypes::default();
+                self.options.pr_sports.clear();
+                self.options.faster_sports.clear();
+            }
             Preset::BigNewsOnly => {
                 self.types.section_pr = true;
                 self.types.fitness_milestone = true;
@@ -576,6 +581,39 @@ pub fn read(conn: &rusqlite::Connection) -> rusqlite::Result<Option<Notification
     Ok(row.map(|row| NotificationPreferences::from_row(Some(&row))))
 }
 
+/// The sport families the Personal bests and Faster than usual pages draw a
+/// switch for: each family the library holds, in the engine's family order,
+/// with whether that kind keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiNotificationSportFamilies {
+    pub pr_sports: Vec<crate::FfiSportFamilyChoice>,
+    pub faster_sports: Vec<crate::FfiSportFamilyChoice>,
+}
+
+/// The families the library holds, each with whether the two sport lists keep
+/// it. A family is kept unless the stored row lists it, so a row with no sport
+/// list keeps every family.
+pub fn sport_families(conn: &rusqlite::Connection) -> FfiNotificationSportFamilies {
+    let options = read(conn)
+        .ok()
+        .flatten()
+        .map(|preferences| preferences.options)
+        .unwrap_or_default();
+    let held = crate::persistence::insights_sport_filter::library_families(conn);
+    let choices = |off: &[crate::FfiSportFamily]| {
+        held.iter()
+            .map(|&family| crate::FfiSportFamilyChoice {
+                family,
+                on: !off.contains(&family),
+            })
+            .collect()
+    };
+    FfiNotificationSportFamilies {
+        pr_sports: choices(&options.pr_sports),
+        faster_sports: choices(&options.faster_sports),
+    }
+}
+
 /// Store the choices, and answer what was stored. The significance bounds are
 /// held, and a save that changes a switch without changing the preset it names
 /// reads as Custom.
@@ -608,17 +646,20 @@ pub fn write_preset(
     Ok(preferences)
 }
 
-/// The preset the incoming row reads as. A save that changes a switch while
-/// it names the same preset as the stored row has moved off that preset, so
-/// it is Custom. One that names a different preset, such as a reset, keeps
-/// the preset it names.
+/// The preset the incoming row reads as. A save that changes a switch, or a
+/// sport family on or off, while it names the same preset as the stored row
+/// has moved off that preset, so it is Custom. One that names a different
+/// preset, such as a reset, keeps the preset it names.
 pub fn settle_preset(
     stored: Option<&NotificationPreferences>,
     incoming: NotificationPreferences,
 ) -> NotificationPreferences {
     let mut settled = incoming;
     if let Some(stored) = stored {
-        if settled.types != stored.types && settled.preset == stored.preset {
+        let switches_moved = settled.types != stored.types
+            || settled.options.pr_sports != stored.options.pr_sports
+            || settled.options.faster_sports != stored.options.faster_sports;
+        if switches_moved && settled.preset == stored.preset {
             settled.preset = Preset::Custom;
         }
     }
@@ -784,17 +825,38 @@ mod tests {
         assert!(!preferences.types.slower_than_usual);
     }
 
-    /// Scenario: the athlete picks Everything after Big news only.
+    /// Scenario: the athlete picks Everything after Big news only, with a sport
+    /// family switched off, which is also how the page's reset is written.
     ///
-    /// Expected behaviour: every kind is on again and the row reads as
-    /// Everything.
+    /// Expected behaviour: every kind and every sport family is on again, and
+    /// the row reads as Everything.
     #[test]
     fn everything_turns_every_switch_back_on() {
         let mut preferences = NotificationPreferences::default();
         preferences.apply_preset(Preset::BigNewsOnly);
+        preferences.options.pr_sports = vec![crate::FfiSportFamily::Foot];
+        preferences.options.faster_sports = vec![crate::FfiSportFamily::Ride];
         preferences.apply_preset(Preset::Everything);
         assert_eq!(preferences.types, NotificationTypes::default());
+        assert!(preferences.options.pr_sports.is_empty());
+        assert!(preferences.options.faster_sports.is_empty());
         assert_eq!(preferences.preset, Preset::Everything);
+    }
+
+    /// Scenario: the athlete switches one sport family off for personal bests
+    /// while the row names Everything.
+    ///
+    /// Expected behaviour: the row reads as Custom, as it does for a kind
+    /// switch, and the family the athlete turned off is the one written.
+    #[test]
+    fn switching_a_sport_family_off_reports_custom() {
+        let mut stored = NotificationPreferences::default();
+        stored.preset = Preset::Everything;
+        let mut edited = stored.clone();
+        edited.options.pr_sports = vec![crate::FfiSportFamily::Foot];
+        let settled = settle_preset(Some(&stored), edited);
+        assert_eq!(settled.preset, Preset::Custom);
+        assert_eq!(settled.options.pr_sports, [crate::FfiSportFamily::Foot]);
     }
 
     /// Scenario: the athlete changes one switch after Big news only, which is
@@ -901,6 +963,52 @@ mod tests {
             gate.for_family(Foot)
                 .allows(NotificationType::FasterThanUsual)
         );
+    }
+
+    /// A library with one activity of each sport given, and the tables the
+    /// preferences row and the sport read reach.
+    fn library_holding(sports: &[&str]) -> rusqlite::Connection {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at INTEGER);
+             CREATE TABLE activity_metrics (activity_id TEXT PRIMARY KEY, distance REAL NOT NULL,
+                 moving_time INTEGER NOT NULL, sport_type TEXT NOT NULL);",
+        )
+        .unwrap();
+        for (n, sport) in sports.iter().enumerate() {
+            conn.execute(
+                "INSERT INTO activity_metrics VALUES (?1, 0, 0, ?2)",
+                rusqlite::params![format!("activity-{n}"), sport],
+            )
+            .unwrap();
+        }
+        conn
+    }
+
+    /// Scenario: the library holds a run and a walk, which is the foot family,
+    /// and the athlete has switched foot off for personal bests.
+    ///
+    /// Expected behaviour: the personal bests list has run on and foot off, in
+    /// the engine's family order and no other family. The faster list has both
+    /// on, since it was not changed. With no row stored, every family is on.
+    #[test]
+    fn the_sport_families_read_what_the_library_holds_and_which_are_on() {
+        use crate::FfiSportFamily::{Foot, Run};
+        let conn = library_holding(&["Run", "Walk"]);
+        let mut stored = NotificationPreferences::default();
+        stored.options.pr_sports = vec![Foot];
+        write(&conn, &stored).unwrap();
+
+        let families = sport_families(&conn);
+
+        let choice = |family, on| crate::FfiSportFamilyChoice { family, on };
+        assert_eq!(families.pr_sports, [choice(Run, true), choice(Foot, false)]);
+        assert_eq!(
+            families.faster_sports,
+            [choice(Run, true), choice(Foot, true)]
+        );
+        let fresh = library_holding(&["Run"]);
+        assert_eq!(sport_families(&fresh).pr_sports, [choice(Run, true)]);
     }
 
     #[test]

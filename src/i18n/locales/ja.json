@@ -1067,7 +1067,9 @@
     "noDataCause": "フィットネス、疲労、フォームは intervals.icu から取得します。この期間のデータは intervals.icu に保存されていません。",
     "selectActivity": "アクティビティを選択",
     "noDataCauseOwnLoad": "フィットネス、疲労、フォームにはトレーニング負荷が必要ですが、この期間の負荷は Veloq にありません。",
-    "noDataCauseFiguresOff": "フィットネス、疲労、フォームはここでは Veloq 独自の数値で、設定でオフになっています。"
+    "noDataCauseFiguresOff": "フィットネス、疲労、フォームはここでは Veloq 独自の数値で、設定でオフになっています。",
+    "sourceChangeTitle": "フィットネスは intervals.icu の値になりました",
+    "sourceChangeDetail": "{{first}}〜{{last}} は Veloq 自身の値から intervals.icu の値に切り替わりました。"
   },
   "fitnessScreen": {
     "clearDay": "選択した日を解除",
@@ -1761,6 +1763,7 @@
       "strengthSession": "筋トレセッション",
       "strengthSessionDescription": "筋トレで鍛えた筋肉グループ",
       "offFootnote": "オフにした種類は、通常のアクティビティ通知になります。",
+      "offInSystem": "システム設定でオフ。開く",
       "presetEverything": "すべて",
       "presetBigNewsOnly": "重要なお知らせのみ",
       "presetCustom": "カスタム",
@@ -1810,11 +1813,7 @@
       "strengthMonthVolume": "1か月で最大のボリューム"
     },
     "stillRegisteredTitle": "通知が続く場合があります",
-    "stillRegisteredMessage": "サインアウト中に通知サーバーに接続できませんでした。この端末には、最長30日間、あなたのアクティビティの通知が届く場合があります。",
-    "channel": {
-      "insightsName": "アクティビティのインサイト",
-      "insightsDescription": "自己ベスト、フィットネスの節目、トレーニングのインサイトに関する通知"
-    }
+    "stillRegisteredMessage": "サインアウト中に通知サーバーに接続できませんでした。この端末には、最長30日間、あなたのアクティビティの通知が届く場合があります。"
   },
   "recording": {
     "notStarted": "未開始",
@@ -2827,7 +2826,10 @@
     "developerDashboardDescription": "エンジン統計、FFIパフォーマンス、メモリ",
     "editProfile": "プロフィールを編集",
     "computedFigures": "Veloq独自のフィットネス指標",
-    "computedFiguresDescription": "intervals.icuが保持していないライドや、intervals.icuアカウントのないライブラリについて、Veloqがフィットネス、疲労、フォームを算出します。オフにすると、intervals.icuが提供するデータだけを表示します。"
+    "computedFiguresDescription": "intervals.icuが保持していないライドや、intervals.icuアカウントのないライブラリについて、Veloqがフィットネス、疲労、フォームを算出します。オフにすると、intervals.icuが提供するデータだけを表示します。",
+    "insightCategory": {
+      "sports": "スポーツ"
+    }
   },
   "stats": {
     "activities": "アクティビティ",

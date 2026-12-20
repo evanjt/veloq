@@ -841,6 +841,7 @@ async function emit(event: string) {
 }
 
 const engineFitness = {
+  acknowledgeFitnessSourceChange: jest.fn(),
   subscribe: jest.fn((event: string, cb: () => void) => {
     const set = listeners.get(event) ?? new Set<() => void>();
     set.add(cb);
@@ -1817,6 +1818,41 @@ vaultDescribe('fitness', () => {
 
         expect(engineFitness.getFitnessScreenData).toHaveBeenCalledTimes(1);
         expect(engineFitness.getTrainingScreenData).not.toHaveBeenCalled();
+      });
+
+      it('names the window whose fitness moved to intervals.icu and clears it on dismiss', async () => {
+        (getEngine as jest.MockedFunction<typeof getEngine>).mockReturnValue({
+          ...engineFitness,
+          getFitnessScreenData: fitnessScreenRead({
+            fitnessSourceChange: { first: '2026-03-02', last: '2026-03-09' },
+          }),
+        } as unknown as ReturnType<typeof getEngine>);
+
+        await mountScreenFitnessScreenReads();
+
+        // The pages out of view are hidden from the accessibility tree, not unmounted.
+        const hidden = { includeHiddenElements: true } as const;
+        const notice = screen.getByTestId('fitness-source-change-notice', hidden);
+        expect(
+          within(notice).getByText(new RegExp(formatShortDate('2026-03-02')), hidden)
+        ).toBeTruthy();
+        expect(
+          within(notice).getByText(new RegExp(formatShortDate('2026-03-09')), hidden)
+        ).toBeTruthy();
+        expect(engineFitness.acknowledgeFitnessSourceChange).not.toHaveBeenCalled();
+
+        fireEvent.press(screen.getByTestId('fitness-source-change-notice-dismiss', hidden));
+
+        expect(engineFitness.acknowledgeFitnessSourceChange).toHaveBeenCalledTimes(1);
+        expect(screen.queryByTestId('fitness-source-change-notice', hidden)).toBeNull();
+      });
+
+      it('shows no notice when the read carries no change', async () => {
+        await mountScreenFitnessScreenReads();
+
+        expect(
+          screen.queryByTestId('fitness-source-change-notice', { includeHiddenElements: true })
+        ).toBeNull();
       });
 
       vaultIt('states a partly downloaded range once on Calendar, not on each card', async () => {

@@ -1067,7 +1067,9 @@
     "noDataCause": "Fitheid, vermoeidheid en vorm komen van intervals.icu, waar voor deze periode niets is opgeslagen.",
     "selectActivity": "Activiteit selecteren",
     "noDataCauseOwnLoad": "Fitheid, vermoeidheid en vorm hebben trainingsbelasting nodig, en Veloq heeft die niet voor deze periode.",
-    "noDataCauseFiguresOff": "Fitheid, vermoeidheid en vorm zijn hier Veloqs eigen cijfers, en ze staan uit in Instellingen."
+    "noDataCauseFiguresOff": "Fitheid, vermoeidheid en vorm zijn hier Veloqs eigen cijfers, en ze staan uit in Instellingen.",
+    "sourceChangeTitle": "Fitness komt nu van intervals.icu",
+    "sourceChangeDetail": "{{first}} t/m {{last}} gingen van Veloqs eigen cijfers over op die van intervals.icu."
   },
   "fitnessScreen": {
     "clearDay": "Gekozen dag wissen",
@@ -1761,6 +1763,7 @@
       "strengthSession": "Krachttrainingen",
       "strengthSessionDescription": "De spiergroepen die een krachttraining heeft getraind",
       "offFootnote": "Een uitgeschakeld type valt terug op de gewone activiteitsmelding.",
+      "offInSystem": "Uit in de systeeminstellingen. Openen",
       "presetEverything": "Alles",
       "presetBigNewsOnly": "Alleen belangrijk nieuws",
       "presetCustom": "Aangepast",
@@ -1810,11 +1813,7 @@
       "strengthMonthVolume": "Meeste volume in één maand"
     },
     "stillRegisteredTitle": "Meldingen kunnen doorgaan",
-    "stillRegisteredMessage": "Veloq kon de meldingenserver niet bereiken tijdens het uitloggen. Dit apparaat kan nog tot 30 dagen meldingen over je activiteiten ontvangen.",
-    "channel": {
-      "insightsName": "Activiteitsinzichten",
-      "insightsDescription": "Meldingen over persoonlijke records, fitheidsmijlpalen en trainingsinzichten"
-    }
+    "stillRegisteredMessage": "Veloq kon de meldingenserver niet bereiken tijdens het uitloggen. Dit apparaat kan nog tot 30 dagen meldingen over je activiteiten ontvangen."
   },
   "recording": {
     "notStarted": "Niet gestart",
@@ -2827,7 +2826,10 @@
     "developerDashboardDescription": "Engine-statistieken, FFI-prestaties, geheugen",
     "editProfile": "Profiel bewerken",
     "computedFigures": "Veloqs eigen fitheidscijfers",
-    "computedFiguresDescription": "Veloq berekent fitheid, vermoeidheid en vorm voor ritten die intervals.icu niet heeft, en voor een bibliotheek zonder intervals.icu-account. Zet dit uit om alleen te tonen wat intervals.icu levert."
+    "computedFiguresDescription": "Veloq berekent fitheid, vermoeidheid en vorm voor ritten die intervals.icu niet heeft, en voor een bibliotheek zonder intervals.icu-account. Zet dit uit om alleen te tonen wat intervals.icu levert.",
+    "insightCategory": {
+      "sports": "Sporten"
+    }
   },
   "stats": {
     "activities": "Activiteiten",

@@ -16,6 +16,7 @@ import type {
   SettingPair,
   FfiLayoutBlock,
   FfiLayoutChoice,
+  FfiSportFamily,
   FfiPurposeState,
   FfiSyncErrorReason,
   ExportPrivacyPreview as FfiExportPrivacyPreview,
@@ -50,6 +51,7 @@ import type {
   FfiSourceScheme,
   SummaryPrefs,
   NotificationPreferences,
+  FfiNotificationSportFamilies,
   FfiNotificationType,
   Preset,
 } from '../generated/veloqrs';
@@ -188,6 +190,14 @@ export function acceptHealthBackupNotice(host: DelegateHost, kind: FfiSourceKind
   if (!host.ready) throw new Error('The engine is not open');
   host.timed('acceptHealthBackupNotice', () =>
     host.engine.settings().acceptHealthBackupNotice(kind)
+  );
+}
+
+/** Clear the fitness change the fitness read carries, once the athlete has seen it. */
+export function acknowledgeFitnessSourceChange(host: DelegateHost): void {
+  if (!host.ready) throw new Error('The engine is not open');
+  host.timed('acknowledgeFitnessSourceChange', () =>
+    host.engine.settings().acknowledgeFitnessSourceChange()
   );
 }
 
@@ -597,6 +607,20 @@ export function setScreenLayout(
 }
 
 /**
+ * Store the sport families an Insights category switches off, replacing its list. An empty list
+ * switches every family back on; a category that carries no sport stores nothing.
+ */
+export function setInsightsSportFamilies(
+  host: DelegateHost,
+  category: string,
+  off: FfiSportFamily[]
+): void {
+  host.write('setInsightsSportFamilies', () =>
+    host.engine.settings().setInsightsSportFamilies(category, off)
+  );
+}
+
+/**
  * The purpose preset in force and whether a screen has been edited away from
  * it. Null before the engine opens.
  */
@@ -711,6 +735,17 @@ export function applyNotificationPreset(
 export function notificationTypes(host: DelegateHost): FfiNotificationType[] {
   if (!host.ready) return [];
   return host.timed('notificationTypes', () => host.engine.settings().notificationTypes()) ?? [];
+}
+
+/**
+ * The sport families the library holds, each with whether the Personal bests and
+ * Faster than usual kinds keep it. Empty lists before the engine opens.
+ */
+export function notificationSportFamilies(host: DelegateHost): FfiNotificationSportFamilies {
+  if (!host.ready) return { prSports: [], fasterSports: [] };
+  return host.timed('notificationSportFamilies', () =>
+    host.engine.settings().notificationSportFamilies()
+  );
 }
 
 /**

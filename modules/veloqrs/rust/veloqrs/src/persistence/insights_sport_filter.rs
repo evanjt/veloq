@@ -77,7 +77,6 @@ impl InsightsSportFilter {
         Self { off }
     }
 
-    #[cfg(test)]
     fn encode(&self) -> String {
         serde_json::to_string(&self.off).unwrap_or_default()
     }
@@ -115,12 +114,9 @@ pub fn read(conn: &Connection) -> InsightsSportFilter {
     InsightsSportFilter::decode(stored.as_deref())
 }
 
-/// No engine export calls it yet, so it is built for tests only.
-///
 /// Store the families switched off for `category`, replacing its list. An
 /// empty list switches every family back on. A category with no sport is not
 /// stored.
-#[cfg(test)]
 pub fn write(
     conn: &Connection,
     category: &str,

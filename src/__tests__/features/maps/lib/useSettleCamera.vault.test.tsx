@@ -30,6 +30,20 @@ describe('useSettleCamera', () => {
     expect(settleInset).toHaveBeenCalledWith({ kind: 'ease', padding: raised, from: open });
   });
 
+  it("does not read the page's own camera move as the athlete", () => {
+    const { settleInset, hook } = setup(true);
+    act(() => hook.result.current.markMoved(false));
+    hook.rerender({ inset: raised, isReady: true });
+    expect(settleInset).toHaveBeenCalledWith({ kind: 'refit', padding: raised });
+  });
+
+  it('reads a user-caused move as the athlete', () => {
+    const { settleInset, hook } = setup(true);
+    act(() => hook.result.current.markMoved(true));
+    hook.rerender({ inset: raised, isReady: true });
+    expect(settleInset).toHaveBeenCalledWith({ kind: 'ease', padding: raised, from: open });
+  });
+
   it('sends the settle a booting surface missed once it is ready', () => {
     const { settleInset, hook } = setup(false);
     hook.rerender({ inset: raised, isReady: false });

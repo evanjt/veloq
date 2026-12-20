@@ -423,6 +423,26 @@ describe('NotificationPreferencesStore.engineOwnsTheRow', () => {
     expect(useNotificationPreferences.getState().preset).toBe(Preset.Custom);
   });
 
+  it('shows a sport family switched off as Custom, and writes the family into its list', async () => {
+    const { FfiSportFamily } = require('veloqrs') as typeof import('veloqrs');
+    await useNotificationPreferences.getState().initialise();
+
+    useNotificationPreferences
+      .getState()
+      .setOptions({ ...engineRow.options, prSports: [FfiSportFamily.Foot] });
+    await Promise.resolve();
+
+    const state = useNotificationPreferences.getState();
+    expect(state.preset).toBe(Preset.Custom);
+    expect(state.options.prSports).toEqual([FfiSportFamily.Foot]);
+    expect(settings.setNotificationPreferences).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        preset: Preset.Custom,
+        options: expect.objectContaining({ prSports: [FfiSportFamily.Foot] }),
+      })
+    );
+  });
+
   it('applies a preset through the engine and takes the row it answers', async () => {
     const answered = {
       ...engineRow,

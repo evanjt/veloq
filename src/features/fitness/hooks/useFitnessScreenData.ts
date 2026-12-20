@@ -91,6 +91,7 @@ export function useFitnessScreenData({ timeRange, sportMode, place }: UseFitness
     uncountedImports,
     figuresWithheld,
     hasNewBestEfforts,
+    fitnessSourceChange,
     training,
   } = useFitnessScreenRead([runCurveFetchedAt, swimCurveFetchedAt]);
 
@@ -106,6 +107,7 @@ export function useFitnessScreenData({ timeRange, sportMode, place }: UseFitness
     uncountedImports,
     figuresWithheld,
     hasNewBestEfforts,
+    fitnessSourceChange,
     powerZones,
     hrZones,
     periodCoverage,

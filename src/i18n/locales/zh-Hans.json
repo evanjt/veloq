@@ -1067,7 +1067,9 @@
     "noDataCause": "体能、疲劳和状态来自 intervals.icu，而 intervals.icu 在此时间段内没有保存任何数据。",
     "selectActivity": "选择活动",
     "noDataCauseOwnLoad": "体能、疲劳和状态需要训练负荷，而 Veloq 没有这一时段的训练负荷。",
-    "noDataCauseFiguresOff": "体能、疲劳和状态在此处是 Veloq 自己的数值，已在设置中关闭。"
+    "noDataCauseFiguresOff": "体能、疲劳和状态在此处是 Veloq 自己的数值，已在设置中关闭。",
+    "sourceChangeTitle": "体能数据现在来自 intervals.icu",
+    "sourceChangeDetail": "{{first}} 至 {{last}} 已从 Veloq 自己的数值改为 intervals.icu 的数值。"
   },
   "fitnessScreen": {
     "clearDay": "清除所选日期",
@@ -1761,6 +1763,7 @@
       "strengthSession": "力量训练",
       "strengthSessionDescription": "一次力量训练锻炼的肌肉群",
       "offFootnote": "关闭的类型会退回为普通的活动通知。",
+      "offInSystem": "已在系统设置中关闭。打开",
       "presetEverything": "全部",
       "presetBigNewsOnly": "仅重要动态",
       "presetCustom": "自定义",
@@ -1810,11 +1813,7 @@
       "strengthMonthVolume": "单月最大训练量"
     },
     "stillRegisteredTitle": "通知可能会继续",
-    "stillRegisteredMessage": "退出登录时 Veloq 无法连接到通知服务器。此设备可能在最长 30 天内仍会收到你的活动通知。",
-    "channel": {
-      "insightsName": "活动洞察",
-      "insightsDescription": "关于个人纪录、体能里程碑和训练洞察的通知"
-    }
+    "stillRegisteredMessage": "退出登录时 Veloq 无法连接到通知服务器。此设备可能在最长 30 天内仍会收到你的活动通知。"
   },
   "recording": {
     "notStarted": "未开始",
@@ -2827,7 +2826,10 @@
     "developerDashboardDescription": "引擎统计、FFI 性能、内存",
     "editProfile": "编辑个人资料",
     "computedFigures": "Veloq 自行计算的体能数据",
-    "computedFiguresDescription": "Veloq 为 intervals.icu 没有的骑行，以及没有 intervals.icu 账户的库，计算体能、疲劳和状态。关闭后，仅显示 intervals.icu 提供的数据。"
+    "computedFiguresDescription": "Veloq 为 intervals.icu 没有的骑行，以及没有 intervals.icu 账户的库，计算体能、疲劳和状态。关闭后，仅显示 intervals.icu 提供的数据。",
+    "insightCategory": {
+      "sports": "运动"
+    }
   },
   "stats": {
     "activities": "活动",

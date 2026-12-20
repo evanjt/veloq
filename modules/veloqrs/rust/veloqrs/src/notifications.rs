@@ -159,6 +159,9 @@ pub struct FfiActivityNotification {
     pub sentence: Option<String>,
 }
 
+/// The channel type of an entry no registry kind gates.
+pub const RECORDED_TYPE: &str = "recorded";
+
 /// Which rung the finding came from, and so which title goes with it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Tier {
@@ -322,6 +325,30 @@ impl Highlight {
             Highlight::SlowerOnSection { .. } => "slower_on_section",
             Highlight::NewSection { .. } => "new_section",
             Highlight::None => "none",
+        }
+    }
+
+    /// The id of the registry kind that gates this finding, which names the
+    /// Android channel it posts on, or `recorded` for a finding no kind gates.
+    pub fn notification_type(&self) -> &'static str {
+        use preferences::NotificationType as Kind;
+        match self {
+            Highlight::RoutePr { .. }
+            | Highlight::SectionPr { .. }
+            | Highlight::SectionPrMany { .. }
+            | Highlight::RoutePrUnnamed { .. }
+            | Highlight::StrengthRecord { .. } => Kind::SectionPr.id(),
+            Highlight::FasterOnRoute { .. } | Highlight::SectionSummary(_) => {
+                Kind::FasterThanUsual.id()
+            }
+            Highlight::FtpMilestone { .. } | Highlight::PaceMilestone { .. } => {
+                Kind::FitnessMilestone.id()
+            }
+            Highlight::SlowerOnRoute { .. } | Highlight::SlowerOnSection { .. } => {
+                Kind::SlowerThanUsual.id()
+            }
+            Highlight::StrengthMuscles { .. } => Kind::StrengthSession.id(),
+            Highlight::NewSection { .. } | Highlight::None => RECORDED_TYPE,
         }
     }
 
@@ -541,6 +568,8 @@ pub struct Built {
     pub notification: FfiActivityNotification,
     pub mark: Option<MilestoneMark>,
     pub rung: &'static str,
+    /// [`Highlight::notification_type`] of the finding.
+    pub kind: &'static str,
     pub locale: String,
     pub facts: ClaimFacts,
 }
@@ -2057,6 +2086,7 @@ pub fn build_notification_marked_pooled(
         ),
         mark,
         rung: highlight.rung(),
+        kind: highlight.notification_type(),
         locale: stored.locale,
         facts,
     })

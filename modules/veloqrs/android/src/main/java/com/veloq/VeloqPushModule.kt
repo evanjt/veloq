@@ -24,6 +24,16 @@ class VeloqPushModule : Module() {
       appContext.reactContext?.let { GarminCheckWorker.settleInBackground(it) }
     }
 
+    AsyncFunction("ensureActivityChannels") { names: Map<String, String> ->
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      ActivityChannels.ensure(context, names)
+    }
+
+    AsyncFunction("activityChannelBlocked") { type: String ->
+      val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
+      ActivityChannels.isBlocked(context, type)
+    }
+
     AsyncFunction("cancelQueuedActivityPushes") {
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
       GarminCheckWorker.forget(context)

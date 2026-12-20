@@ -1067,7 +1067,9 @@
     "noDataCause": "Fitness, Ermüdung und Form kommen von intervals.icu, wo für diesen Zeitraum nichts gespeichert ist.",
     "selectActivity": "Aktivität auswählen",
     "noDataCauseOwnLoad": "Fitness, Ermüdung und Form brauchen Trainingsbelastung, die Veloq für diesen Zeitraum nicht hat.",
-    "noDataCauseFiguresOff": "Fitness, Ermüdung und Form sind hier Veloqs eigene Werte und in den Einstellungen ausgeschaltet."
+    "noDataCauseFiguresOff": "Fitness, Ermüdung und Form sind hier Veloqs eigene Werte und in den Einstellungen ausgeschaltet.",
+    "sourceChangeTitle": "Fitness kommt jetzt von intervals.icu",
+    "sourceChangeDetail": "{{first}} bis {{last}} wechselten von Veloqs eigenen Werten zu denen von intervals.icu."
   },
   "fitnessScreen": {
     "clearDay": "Ausgewählten Tag aufheben",
@@ -1761,6 +1763,7 @@
       "strengthSession": "Krafttraining",
       "strengthSessionDescription": "Die Muskelgruppen, die eine Krafteinheit trainiert hat",
       "offFootnote": "Eine ausgeschaltete Art fällt auf die einfache Aktivitätsmeldung zurück.",
+      "offInSystem": "In den Systemeinstellungen aus. Öffnen",
       "presetEverything": "Alles",
       "presetBigNewsOnly": "Nur große Neuigkeiten",
       "presetCustom": "Benutzerdefiniert",
@@ -1810,11 +1813,7 @@
       "strengthMonthVolume": "Höchstes Volumen in einem Monat"
     },
     "stillRegisteredTitle": "Benachrichtigungen könnten weiterlaufen",
-    "stillRegisteredMessage": "Veloq konnte den Benachrichtigungsserver beim Abmelden nicht erreichen. Dieses Gerät erhält möglicherweise noch bis zu 30 Tage lang Benachrichtigungen zu deinen Aktivitäten.",
-    "channel": {
-      "insightsName": "Aktivitäts-Einblicke",
-      "insightsDescription": "Benachrichtigungen über persönliche Bestleistungen, Fitness-Meilensteine und Trainingseinblicke"
-    }
+    "stillRegisteredMessage": "Veloq konnte den Benachrichtigungsserver beim Abmelden nicht erreichen. Dieses Gerät erhält möglicherweise noch bis zu 30 Tage lang Benachrichtigungen zu deinen Aktivitäten."
   },
   "recording": {
     "notStarted": "Nicht gestartet",
@@ -2827,7 +2826,10 @@
     "developerDashboardDescription": "Engine-Statistik, FFI-Leistung, Speicher",
     "editProfile": "Profil bearbeiten",
     "computedFigures": "Veloqs eigene Fitnesswerte",
-    "computedFiguresDescription": "Veloq berechnet Fitness, Ermüdung und Form für Fahrten, die intervals.icu nicht hat, und für eine Bibliothek ohne intervals.icu-Konto. Schalte dies aus, um nur das anzuzeigen, was intervals.icu liefert."
+    "computedFiguresDescription": "Veloq berechnet Fitness, Ermüdung und Form für Fahrten, die intervals.icu nicht hat, und für eine Bibliothek ohne intervals.icu-Konto. Schalte dies aus, um nur das anzuzeigen, was intervals.icu liefert.",
+    "insightCategory": {
+      "sports": "Sportarten"
+    }
   },
   "stats": {
     "activities": "Aktivitäten",

@@ -1,11 +1,11 @@
 import * as Notifications from 'expo-notifications';
-import { AndroidImportance } from 'expo-notifications';
 import { Platform } from 'react-native';
 import { changeLanguage, i18n, initialiseI18n } from '@/i18n';
 import {
   initialiseNotifications,
   presentActivityNotification,
 } from '@/features/settings/lib/notifications/notificationService';
+import { ACTIVITY_CHANNEL_NAME_KEYS } from '@/features/settings/lib/notifications/activityChannels';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('expo-notifications', () =>
@@ -31,6 +31,14 @@ jest.mock('expo-notifications', () =>
   ])
 );
 
+const mockEnsure = jest.fn().mockResolvedValue(undefined);
+
+jest.mock('expo', () => ({
+  ...jest.requireActual('expo'),
+  requireOptionalNativeModule: (name: string) =>
+    name === 'VeloqPush' ? { ensureActivityChannels: (...a: unknown[]) => mockEnsure(...a) } : null,
+}));
+
 jest.mock('@/features/insights', () => jest.requireActual('@/features/insights/lib/pushPayload'));
 
 jest.mock('@/theme', () => ({
@@ -38,12 +46,15 @@ jest.mock('@/theme', () => ({
   nativeColours: { notificationAccent: '#2F6699' },
 }));
 
-const channelsWith = (id = 'veloq-activity') =>
+const channelsWith = (id: string) =>
   (Notifications.setNotificationChannelAsync as jest.Mock).mock.calls
     .filter(([channelId]) => channelId === id)
     .map(([, channel]) => channel);
 
-const channelNames = (id?: string) => channelsWith(id).map((channel) => channel.name);
+const channelNames = (id: string) => channelsWith(id).map((channel) => channel.name);
+
+const ensureActivityChannels = mockEnsure;
+const lastNames = (): Record<string, string> => ensureActivityChannels.mock.calls.at(-1)?.[0];
 
 const originalOS = Platform.OS;
 
@@ -88,62 +99,53 @@ describe('insightsChannelName', () => {
     (Platform as { OS: string }).OS = originalOS;
   });
 
-  describe('the insights channel name', () => {
-    it('waits for the bundles, names the channel in their language, and follows a change', async () => {
+  describe('the activity channel names', () => {
+    it('waits for the bundles, names every kind in their language, and follows a change', async () => {
       expect(i18n.isInitialized).toBeFalsy();
       initialiseNotifications();
-      expect(channelNames()).toEqual([]);
+      expect(ensureActivityChannels).not.toHaveBeenCalled();
 
       await initialiseI18n('de-DE');
-      expect(channelNames().at(-1)).toBe(i18n.t('notifications.channel.insightsName'));
-      expect(channelNames().at(-1)).not.toBe('Activity Insights');
+      expect(Object.keys(lastNames()).sort()).toEqual(
+        Object.keys(ACTIVITY_CHANNEL_NAME_KEYS).sort()
+      );
+      expect(lastNames().sectionPr).toBe(i18n.t('notifications.settings.sectionPr'));
+      expect(lastNames().recorded).toBe(i18n.t('notifications.activityRecorded.title'));
 
       await changeLanguage('fr');
-      expect(channelNames().at(-1)).toBe(i18n.t('notifications.channel.insightsName'));
-      expect(channelNames().at(-1)).not.toBe(
-        i18n.getFixedT('de-DE')('notifications.channel.insightsName')
+      expect(lastNames().sectionPr).toBe(i18n.t('notifications.settings.sectionPr'));
+      expect(lastNames().sectionPr).not.toBe(
+        i18n.getFixedT('de-DE')('notifications.settings.sectionPr')
       );
 
-      for (const name of channelNames()) expect(name).not.toMatch(/^notifications\./);
+      for (const call of ensureActivityChannels.mock.calls) {
+        for (const name of Object.values<string>(call[0]))
+          expect(name).not.toMatch(/^notifications\./);
+      }
     });
 
     it('names the link channel in the same language, once the bundles are loaded', () => {
       expect(channelNames('veloq-link').at(-1)).toBe(i18n.t('remoteLink.wakeChannelName'));
       for (const name of channelNames('veloq-link')) expect(name).not.toMatch(/^remoteLink\./);
     });
-
-    vaultIt('describes the channel in the same language', () => {
-      expect(channelsWith().at(-1)?.description).toBe(
-        i18n.t('notifications.channel.insightsDescription')
-      );
-    });
   });
 
   /**
    * Scenario: a new PR or fitness milestone is informational, and a channel at
    * IMPORTANCE_HIGH turns each one into a heads-up banner over whatever app is
-   * open. Android keeps a channel's importance once it exists, so a quieter
-   * channel needs a new id, and the old one is deleted so it does not linger in
-   * the system's notification settings.
+   * open. The channels are created natively, one per kind, and JavaScript only
+   * names them.
    */
 
-  describe('the activity channel', () => {
+  describe('the activity channels', () => {
     beforeEach(() => jest.clearAllMocks());
 
-    it('is created at default importance under a new id, with no vibration of its own', async () => {
+    it('creates no channel of its own for activity entries', async () => {
       await changeLanguage('en-GB');
 
       const calls = (Notifications.setNotificationChannelAsync as jest.Mock).mock.calls;
-      expect(calls.map(([id]) => id)).toEqual(['veloq-activity', 'veloq-link']);
-      const [, channel] = calls[0];
-      expect(channel.importance).toBe(AndroidImportance.DEFAULT);
-      expect(channel.vibrationPattern).toBeUndefined();
-    });
-
-    it('deletes the high-importance channel it replaces at launch', () => {
-      initialiseNotifications();
-
-      expect(Notifications.deleteNotificationChannelAsync).toHaveBeenCalledWith('veloq-insights');
+      expect(calls.map(([id]) => id)).toEqual(['veloq-link']);
+      expect(ensureActivityChannels).toHaveBeenCalled();
     });
 
     vaultIt('touches no channel on iOS', () => {
@@ -155,7 +157,7 @@ describe('insightsChannelName', () => {
       }
 
       expect(Notifications.setNotificationChannelAsync).not.toHaveBeenCalled();
-      expect(Notifications.deleteNotificationChannelAsync).not.toHaveBeenCalled();
+      expect(ensureActivityChannels).not.toHaveBeenCalled();
     });
   });
 });
@@ -182,7 +184,7 @@ describe('syncNotification', () => {
     vaultIt('sends an activity notification on the activity channel', async () => {
       await onPlatform('android', () => presentActivityNotification('a1', 'Ride', 'Done'));
 
-      expect(lastCall().trigger).toEqual({ channelId: 'veloq-activity' });
+      expect(lastCall().trigger).toEqual({ channelId: 'veloq-activity-recorded' });
     });
 
     it('delays the post by the seconds asked, still on the activity channel', async () => {
@@ -192,7 +194,7 @@ describe('syncNotification', () => {
       expect(lastCall().trigger).toEqual({
         type: 'timeInterval',
         seconds: 20,
-        channelId: 'veloq-activity',
+        channelId: 'veloq-activity-recorded',
       });
 
       await onPlatform('ios', () =>

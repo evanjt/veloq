@@ -1,5 +1,13 @@
-import { PrSource, type NotificationOptions, type NotificationTypes } from 'veloqrs';
+import {
+  PrSource,
+  type FfiSportFamily,
+  type FfiSportFamilyChoice,
+  type NotificationOptions,
+  type NotificationTypes,
+} from 'veloqrs';
 import type { ParseKeys } from 'i18next';
+import { fromEngineSportFamily } from '@/shared/activity/engineSportFamily';
+import { sportFamilyLabel } from '@/shared/activity/sportCategories';
 
 /** The choices on the Personal bests page, in the order they are drawn. */
 export const PR_SOURCE_CHOICES: readonly {
@@ -54,6 +62,49 @@ export function withFamily(
     ...options,
     milestoneFamilies: { ...options.milestoneFamilies, [family]: value },
   };
+}
+
+/** The two lists of sport families the options hold, each the families whose kind is off. */
+export type SportListKey = 'prSports' | 'fasterSports';
+
+export interface SportFamilyRow {
+  family: FfiSportFamily;
+  labelKey: ReturnType<typeof sportFamilyLabel>;
+  value: boolean;
+}
+
+/**
+ * The switches a page's Sports section draws: one per family the library holds, in the engine's
+ * order, each with whether the kind keeps it. A library with one family draws none, since there is
+ * nothing to choose between.
+ */
+export function sportFamilyRows(choices: readonly FfiSportFamilyChoice[]): SportFamilyRow[] {
+  if (choices.length < 2) return [];
+  return choices.map(({ family, on }) => ({
+    family,
+    labelKey: sportFamilyLabel(fromEngineSportFamily(family)),
+    value: on,
+  }));
+}
+
+/** The options with one family's kind switched, every other choice kept. */
+export function withSportFamily(
+  options: NotificationOptions,
+  list: SportListKey,
+  family: FfiSportFamily,
+  on: boolean
+): NotificationOptions {
+  const off = options[list].filter((listed) => listed !== family);
+  const next = on ? off : [...off, family];
+  return list === 'prSports' ? { ...options, prSports: next } : { ...options, fasterSports: next };
+}
+
+/** Whether a save moved a sport family's switch, which makes the row Custom as a kind's does. */
+export function sportsMoved(before: NotificationOptions, after: NotificationOptions): boolean {
+  return (
+    before.prSports.join() !== after.prSports.join() ||
+    before.fasterSports.join() !== after.fasterSports.join()
+  );
 }
 
 /**

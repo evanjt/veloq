@@ -1310,10 +1310,11 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: [],
     where:
-      'the veloq-activity, link wake and veloq-import channels and the background insight task registration',
+      'the per-kind activity, link wake and veloq-import channels and the background insight task registration',
     writers: [
       'src/features/insights/backgroundInsightTask.ts',
       'src/features/settings/lib/notifications/notificationService.ts',
+      'modules/veloqrs/android/src/main/java/com/veloq/ActivityChannels.kt',
       'modules/veloqrs/android/src/main/java/com/veloq/ActivityNotificationPoster.kt',
       'modules/veloqrs/android/src/main/java/com/veloq/ImportService.kt',
     ],

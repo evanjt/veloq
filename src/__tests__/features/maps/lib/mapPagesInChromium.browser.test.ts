@@ -587,6 +587,100 @@ describe('the map pages in a headless Chromium', () => {
     );
   });
 
+  describe('the refit after terrain arrives', () => {
+    const BOUNDS = { sw: [7.6, 45.93] as [number, number], ne: [7.72, 46.02] as [number, number] };
+    const FRAME = { top: 60, right: 40, bottom: 40, left: 40 };
+    const COUNT_FITS = `
+      window.__fits = 0;
+      var inner = window._veloqFitInset;
+      window._veloqFitInset = function() { window.__fits++; return inner.apply(this, arguments); };
+      true;
+    `;
+
+    async function openOnBounds(pinned: boolean) {
+      const html = buildMapSurfaceHtml({
+        style: 'light',
+        camera: { bounds: BOUNDS, padding: FRAME, padCamera: true, pinned },
+        interaction: { scroll: true, zoom: true, rotate: false, pitch: false },
+        devicePixelRatio: 1,
+        reduceMotion: false,
+        regionChangeThrottleMs: 100,
+      });
+      const page = await browser.open({
+        html,
+        url: mapPageBaseUrl(),
+        tileJsonUrls: tileJsonUrls(),
+      });
+      await page.evaluate(HELPERS);
+      await page.evaluate('window.__waitForMap(30000)');
+      await page.evaluate(`window.__settle('first draw')`);
+      await page.evaluate(COUNT_FITS);
+      return page;
+    }
+
+    async function terrainArrives(page: MapPage, gesture: boolean) {
+      await page.evaluate(buildApplyScript({ terrain: TILTED }));
+      if (gesture) {
+        await page.evaluate(`window.map.fire('movestart', { originalEvent: {} }); true;`);
+      }
+      await page.evaluate(`window.__settle('terrain on')`);
+      await page.evaluate(`window.__settle('refitted')`);
+    }
+
+    it(
+      'fits the opening bounds into the frame once terrain has tilted the camera',
+      async () => {
+        const page = await openOnBounds(false);
+        try {
+          await terrainArrives(page, false);
+          expect(await page.evaluate<number>('window.__fits')).toBeGreaterThan(0);
+          const outside = await page.evaluate<number>(`(function() {
+            var box = window.map.getContainer();
+            var b = window._routeBounds;
+            var corners = [[b[0][0], b[0][1]], [b[1][0], b[0][1]], [b[1][0], b[1][1]], [b[0][0], b[1][1]]];
+            return corners.filter(function(c) {
+              var p = window.map.project(c);
+              return p.x < ${FRAME.left} - 1 || p.x > box.clientWidth - ${FRAME.right} + 1
+                || p.y < ${FRAME.top} - 1 || p.y > box.clientHeight - ${FRAME.bottom} + 1;
+            }).length;
+          })()`);
+          expect(outside).toBe(0);
+        } finally {
+          await page.close();
+        }
+      },
+      PAGE_TIMEOUT_MS
+    );
+
+    it(
+      'keeps the camera a pan before the first idle left',
+      async () => {
+        const page = await openOnBounds(false);
+        try {
+          await terrainArrives(page, true);
+          expect(await page.evaluate<number>('window.__fits')).toBe(0);
+        } finally {
+          await page.close();
+        }
+      },
+      PAGE_TIMEOUT_MS
+    );
+
+    it(
+      'leaves a pinned camera where it was restored',
+      async () => {
+        const page = await openOnBounds(true);
+        try {
+          await terrainArrives(page, false);
+          expect(await page.evaluate<number>('window.__fits')).toBe(0);
+        } finally {
+          await page.close();
+        }
+      },
+      PAGE_TIMEOUT_MS
+    );
+  });
+
   describe('a page opened at a centre and zoom with a frame', () => {
     const BOUNDS = { sw: [7.65, 45.97] as [number, number], ne: [7.68, 45.98] as [number, number] };
     const FRAME = { top: 60, right: 40, bottom: 40, left: 40 };

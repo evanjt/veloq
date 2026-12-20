@@ -1011,7 +1011,9 @@
     "noData": "Kei Fitnessdate",
     "noDataCause": "Fitness, Müedigkeit und Form chömed vo intervals.icu, wo für dä Zytruum nüt gspeicheret isch.",
     "selectActivity": "Aktivität uswähle",
-    "noDataCauseOwnLoad": "Fitness, Ermüdung und Form brauchen Trainingsbelastung, die Veloq für diesen Zeitraum nicht hat."
+    "noDataCauseOwnLoad": "Fitness, Ermüdung und Form brauchen Trainingsbelastung, die Veloq für diesen Zeitraum nicht hat.",
+    "sourceChangeTitle": "Fitness kommt jetzt von intervals.icu",
+    "sourceChangeDetail": "{{first}} bis {{last}} wechselten von Veloqs eigenen Werten zu denen von intervals.icu."
   },
   "fitnessScreen": {
     "clearDay": "Usgwählte Tag ufhebe",
@@ -1669,6 +1671,7 @@
       "strengthSession": "Krafttraining",
       "strengthSessionDescription": "Die Muskelgruppen, die eine Krafteinheit trainiert hat",
       "offFootnote": "Eine ausgeschaltete Art fällt auf die einfache Aktivitätsmeldung zurück.",
+      "offInSystem": "In den Systemeinstellungen aus. Öffnen",
       "presetEverything": "Alles",
       "presetBigNewsOnly": "Nur grosse Neuigkeiten",
       "presetCustom": "Benutzerdefiniert",
@@ -1718,11 +1721,7 @@
       "strengthMonthVolume": "Höchstes Volumen in einem Monat"
     },
     "stillRegisteredTitle": "Benachrichtigungen könnten weiterlaufen",
-    "stillRegisteredMessage": "Veloq konnte den Benachrichtigungsserver beim Abmelden nicht erreichen. Dieses Gerät erhält möglicherweise noch bis zu 30 Tage lang Benachrichtigungen zu deinen Aktivitäten.",
-    "channel": {
-      "insightsName": "Aktivitäts-Einblicke",
-      "insightsDescription": "Benachrichtigungen über persönliche Bestleistungen, Fitness-Meilensteine und Trainingseinblicke"
-    }
+    "stillRegisteredMessage": "Veloq konnte den Benachrichtigungsserver beim Abmelden nicht erreichen. Dieses Gerät erhält möglicherweise noch bis zu 30 Tage lang Benachrichtigungen zu deinen Aktivitäten."
   },
   "recording": {
     "notStarted": "Nicht gestartet",
@@ -2562,7 +2561,10 @@
     "storageShareBelow": "< {{percent}}",
     "libraryCounts": "{{activities}}, {{routes}}, {{sections}}",
     "libraryCaption": "{{counts}} · {{range}}",
-    "sectionsBeforeAfter": "Abschnitte vor dem Suchlauf: {{before}}. Danach: {{after}}."
+    "sectionsBeforeAfter": "Abschnitte vor dem Suchlauf: {{before}}. Danach: {{after}}.",
+    "insightCategory": {
+      "sports": "Sportarten"
+    }
   },
   "stats": {
     "activities": "Aktivitäte",

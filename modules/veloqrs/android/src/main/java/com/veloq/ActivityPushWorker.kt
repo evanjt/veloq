@@ -83,7 +83,14 @@ class ActivityPushWorker(context: Context, params: WorkerParameters) : Worker(co
     if (decision.postsWhen { ActivityNotificationPoster.isInTray(applicationContext, key) }) {
       val title = notification.optString("title")
       val body = notification.optString("body")
-      if (ActivityNotificationPoster.post(applicationContext, key, athleteId, title, body)) {
+      if (ActivityNotificationPoster.post(
+          applicationContext,
+          key,
+          athleteId,
+          title,
+          body,
+          notification.optString("type").ifEmpty { null }
+        )) {
         PushBridge.confirmPushPosted(key, title, body)
       } else {
         Log.w(TAG, "the platform refused the entry for $activityId, recording no announcement")

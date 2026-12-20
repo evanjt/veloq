@@ -23,6 +23,8 @@ type Comparisons = FitnessScreenData['comparisons'];
 interface Parts {
   /** Whether a best effort is new since the athlete last opened the best-efforts page. */
   hasNewBestEfforts?: boolean;
+  /** The window of recent days whose fitness moved to intervals.icu's figures. */
+  fitnessSourceChange?: FitnessScreenData['fitnessSourceChange'];
   heatmap?: (firstDay: string, lastDay: string) => HeatmapDay[];
   /**
    * The calendar's first drawn day given the most it may draw, and the older
@@ -236,6 +238,7 @@ export function fitnessScreenRead(parts: Parts) {
     return {
       ...NO_FITNESS_PARTS,
       hasNewBestEfforts: parts.hasNewBestEfforts ?? false,
+      ...(parts.fitnessSourceChange ? { fitnessSourceChange: parts.fitnessSourceChange } : {}),
       blocks: DEFAULT_FITNESS_BLOCKS,
       heatmap: parts.heatmap?.(firstDay, w.heatmapLastDay) ?? [],
       calendarFirstDay: firstDay,

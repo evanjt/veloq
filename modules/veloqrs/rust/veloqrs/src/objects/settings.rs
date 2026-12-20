@@ -632,6 +632,20 @@ impl SettingsManager {
         })
     }
 
+    /// Store the sport families an Insights category switches off, replacing its
+    /// list. An empty list switches every family back on. A category that
+    /// carries no sport stores nothing. The next read of the Insights layout
+    /// returns the families with their new state.
+    fn set_insights_sport_families(
+        &self,
+        category: String,
+        off: Vec<crate::FfiSportFamily>,
+    ) -> Result<(), VeloqError> {
+        with_settings_writer(|conn| {
+            crate::persistence::insights_sport_filter::write(conn, &category, &off)
+        })
+    }
+
     /// The purpose preset in force: the one the athlete chose, else the one the
     /// engine infers from the library, and whether a screen has been edited
     /// away from it.
@@ -716,6 +730,15 @@ impl SettingsManager {
     /// description.
     fn notification_types(&self) -> Vec<crate::notifications::preferences::FfiNotificationType> {
         crate::notifications::preferences::notification_types()
+    }
+
+    /// The sport families the library holds, each with whether the Personal
+    /// bests and Faster than usual kinds keep it. Answered even with no row
+    /// stored, since every family the library holds is on then.
+    fn notification_sport_families(
+        &self,
+    ) -> Result<crate::notifications::preferences::FfiNotificationSportFamilies, VeloqError> {
+        with_reader(crate::notifications::preferences::sport_families)
     }
 
     /// Return a screen to the layout of the purpose in force.
