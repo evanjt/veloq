@@ -3868,7 +3868,15 @@
         "originalFiles": "Télécharge depuis intervals.icu les fichiers d’origine de vos activités.",
         "garminPull": "Récupère les activités enregistrées sur votre appareil Garmin.",
         "collectionImport": "Ajoute à votre bibliothèque les activités d’une collection importée.",
-        "backup": "Copie votre bibliothèque vers les emplacements choisis pour les sauvegardes."
+        "backup": "Copie votre bibliothèque vers les emplacements choisis pour les sauvegardes.",
+        "trackDownload": "Télécharge les tracés des activités de la période choisie qui n'en ont pas encore.",
+        "activityRefetch": "Récupère de nouveau les activités que tu as demandé d'actualiser, pour qu'elles correspondent à intervals.icu.",
+        "recordingUpload": "Envoie les enregistrements faits sur ce téléphone qui n'ont pas encore atteint intervals.icu.",
+        "heatmapTiles": "Dessine la carte de chaleur de tes sorties, pour que la carte montre les endroits où tu es allé.",
+        "newGround": "Mesure le terrain nouveau qu'apporte chaque activité et que tes activités précédentes ne couvraient pas.",
+        "offlineMap": "Télécharge la carte de base autour de tes sorties, pour qu'elle reste affichée sans connexion.",
+        "routeGrouping": "Regroupe de nouveau tes activités en parcours, en arrière-plan, pendant que le reste de l'application continue.",
+        "gpxExport": "Écrit les tracés de ta bibliothèque dans une archive GPX que tu peux garder ou déplacer."
       },
       "more": "Plus",
       "unknown": "Cette version de l’appli ne connaît pas cette tâche.",
@@ -3891,7 +3899,8 @@
       "shareResets": "Réinitialisation {{time}}",
       "waitsBehind": "Attend {{job}}",
       "runs": "Dernières exécutions",
-      "runDuration": "Durée : {{time}}"
+      "runDuration": "Durée : {{time}}",
+      "runUnderSecond": "Moins d'une seconde"
     },
     "errors": {
       "title": "Erreurs",
@@ -3924,6 +3933,14 @@
       "garminPull": "Activités Garmin",
       "collectionImport": "Importation d'une collection",
       "backup": "Sauvegarde",
+      "trackDownload": "Téléchargement des tracés",
+      "activityRefetch": "Nouvelle récupération des activités",
+      "recordingUpload": "Envoi des enregistrements",
+      "heatmapTiles": "Tracé de la carte de chaleur",
+      "newGround": "Mesure du nouveau terrain",
+      "offlineMap": "Téléchargement de la carte hors ligne",
+      "routeGrouping": "Regroupement des parcours",
+      "gpxExport": "Export des tracés",
       "unknown": "Tâche en arrière-plan"
     },
     "row": {

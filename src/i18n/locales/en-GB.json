@@ -3755,6 +3755,14 @@
       "garminPull": "Garmin activities",
       "collectionImport": "Importing a collection",
       "backup": "Backup",
+      "trackDownload": "Downloading tracks",
+      "activityRefetch": "Fetching activities again",
+      "recordingUpload": "Uploading recordings",
+      "heatmapTiles": "Drawing the heatmap",
+      "newGround": "Measuring new ground",
+      "offlineMap": "Downloading the offline map",
+      "routeGrouping": "Grouping routes",
+      "gpxExport": "Exporting tracks",
       "unknown": "Background job"
     },
     "row": {
@@ -3790,7 +3798,7 @@
     "lastRunFailed_other": "{{count}} failed",
     "page": {
       "purpose": {
-        "detection": "Looks through your activities for places you ride or run again and again, and names them as sections.",
+        "detection": "Looks through your activities for places you go again and again, and names them as sections.",
         "elevationBackfill": "Downloads the height readings your activities are missing, so climbs and gradients are right.",
         "streamBackfill": "Downloads the detailed readings for activities that arrived without them, a few at a time within intervals.icu's daily limit.",
         "cutover": "Rebuilds your sections after an update changed how they are found.",
@@ -3803,7 +3811,15 @@
         "originalFiles": "Downloads the original files of your activities from intervals.icu.",
         "garminPull": "Fetches activities recorded on your Garmin device.",
         "collectionImport": "Adds the activities of an imported collection to your library.",
-        "backup": "Copies your library to the places you chose for backups."
+        "backup": "Copies your library to the places you chose for backups.",
+        "trackDownload": "Downloads the tracks of activities in the date range you chose that do not have one yet.",
+        "activityRefetch": "Fetches again the activities you asked to refresh, so they match intervals.icu.",
+        "recordingUpload": "Sends the recordings made on this phone that have not reached intervals.icu yet.",
+        "heatmapTiles": "Draws the heatmap of your rides and runs, so the map can show where you have been.",
+        "newGround": "Measures how much ground each activity adds that your earlier activities did not cover.",
+        "offlineMap": "Downloads the base map around your rides, so the map still shows without a connection.",
+        "routeGrouping": "Groups your activities into routes again, in the background, while the rest of the app carries on.",
+        "gpxExport": "Writes the tracks in your library to a GPX archive you can keep or move elsewhere."
       },
       "more": "More",
       "unknown": "This job is not known to this version of the app.",
@@ -3822,7 +3838,8 @@
       "shareResets": "Resets {{time}}",
       "waitsBehind": "Waits behind {{job}}",
       "runs": "Last runs",
-      "runDuration": "Took {{time}}"
+      "runDuration": "Took {{time}}",
+      "runUnderSecond": "Under a second"
     },
     "errors": {
       "title": "Errors",

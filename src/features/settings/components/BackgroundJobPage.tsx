@@ -46,10 +46,12 @@ import { useGarminAccountShown } from '../lib/experimental';
 import { JOB_ERROR_REASONS, jobErrorToken } from '../lib/jobErrorReasons';
 import { JobControls } from './JobControls';
 import {
-  JOB_ICONS,
   STATE_WORD_KEYS,
+  jobIcon,
   jobPath,
+  jobPurposeKey,
   jobTitle,
+  runGlyph,
   runLine,
   waitLine,
 } from './BackgroundJobsActivityBar';
@@ -58,25 +60,6 @@ import {
 const DISCARDING_CANCEL = {
   detection: 'backgroundJobs.controls.confirm.detection',
   backup: 'backgroundJobs.controls.confirm.backup',
-} as const;
-
-/** The sentence saying what each job the app knows is for. */
-const PURPOSE_KEYS = {
-  detection: 'backgroundJobs.page.purpose.detection',
-  elevationBackfill: 'backgroundJobs.page.purpose.elevationBackfill',
-  streamBackfill: 'backgroundJobs.page.purpose.streamBackfill',
-  cutover: 'backgroundJobs.page.purpose.cutover',
-  passRecount: 'backgroundJobs.page.purpose.passRecount',
-  libraryCheck: 'backgroundJobs.page.purpose.libraryCheck',
-  partRepair: 'backgroundJobs.page.purpose.partRepair',
-  temperatureBackfill: 'backgroundJobs.page.purpose.temperatureBackfill',
-  partRederive: 'backgroundJobs.page.purpose.partRederive',
-  rederive: 'backgroundJobs.page.purpose.partRederive',
-  sync: 'backgroundJobs.page.purpose.sync',
-  originalFiles: 'backgroundJobs.page.purpose.originalFiles',
-  garminPull: 'backgroundJobs.page.purpose.garminPull',
-  collectionImport: 'backgroundJobs.page.purpose.collectionImport',
-  backup: 'backgroundJobs.page.purpose.backup',
 } as const;
 
 /** The time left as the nearest whole unit, from the engine's seconds. */
@@ -190,7 +173,7 @@ function Limits({ detail }: { detail: FfiJobDetail }) {
         <RowGroup inset="edge">
           <Row
             testID="background-job-behind"
-            icon={JOB_ICONS[waitsBehind] ?? 'cog-outline'}
+            icon={jobIcon(waitsBehind)}
             behaviour="navigate"
             accessibilityLabel={t('backgroundJobs.page.waitsBehind', {
               job: jobTitle(t, waitsBehind),
@@ -253,16 +236,19 @@ function RunRow({ job, entry }: { job: string; entry: FfiJobDetailRun }) {
   const { isDark } = useTheme();
   const secondary = { color: (isDark ? darkColors : colors).textSecondary };
   const id = `background-job-run-${entry.run.id}`;
+  const glyph = runGlyph(entry.run.outcome);
 
   return (
-    <Row testID={id}>
+    <Row testID={id} icon={glyph.icon} iconTone={glyph.iconTone}>
       <View style={styles.rowText}>
         <Text style={[styles.detail, secondary]}>{runLine(t, job, entry.run)}</Text>
         {entry.durationMs !== undefined ? (
           <Text style={[styles.detail, secondary]} testID={`${id}-duration`}>
-            {t('backgroundJobs.page.runDuration', {
-              time: formatDuration(entry.durationMs / 1000),
-            })}
+            {entry.durationMs < 1000
+              ? t('backgroundJobs.page.runUnderSecond')
+              : t('backgroundJobs.page.runDuration', {
+                  time: formatDuration(entry.durationMs / 1000),
+                })}
           </Text>
         ) : null}
       </View>
@@ -361,9 +347,7 @@ export function BackgroundJobPage({ job }: { job: string }) {
       onConfirm: () => send(control),
     });
   };
-  const purposeKey = Object.hasOwn(PURPOSE_KEYS, job)
-    ? PURPOSE_KEYS[job as keyof typeof PURPOSE_KEYS]
-    : null;
+  const purposeKey = jobPurposeKey(job);
   const progress = detail?.progress;
   const showProgress =
     detail !== undefined &&
@@ -385,12 +369,6 @@ export function BackgroundJobPage({ job }: { job: string }) {
       <ScreenScrollView
         contentContainerStyle={{ paddingTop: spacing.md, paddingBottom: spacing.xl }}
       >
-        <Text
-          style={{ ...typography.screenTitle, marginHorizontal: layout.screenPadding }}
-          testID="background-job-screen-title"
-        >
-          {title}
-        </Text>
         {purposeKey !== null ? (
           <View style={styles.section}>
             <Text style={styles.value} testID="background-job-purpose">

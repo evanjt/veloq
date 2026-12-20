@@ -47,6 +47,12 @@ function ScreenWidth({ children }: { children: React.ReactNode }) {
   return <View style={{ width }}>{children}</View>;
 }
 
+/** A screen that fills its parent is drawn in a frame, because the stage gives it no height. */
+function ScreenFrame({ children }: { children: React.ReactNode }) {
+  const { width, height } = useWindowDimensions();
+  return <View style={{ width, height: height * 0.7 }}>{children}</View>;
+}
+
 function entry<P>(e: GalleryEntry<P>): GalleryEntry {
   return e as unknown as GalleryEntry;
 }
@@ -474,7 +480,11 @@ export const FEATURE_GALLERY_ENTRIES: readonly GalleryEntry[] = [
     title: 'BackgroundJobsList',
     source: 'src/features/settings/components/BackgroundJobsActivityBar.tsx',
     note: 'One row per state stands in for the engine, which reports every job at once.',
-    render: (props) => <BackgroundJobsList {...props} />,
+    render: (props) => (
+      <ScreenWidth>
+        <BackgroundJobsList {...props} />
+      </ScreenWidth>
+    ),
     variants: [
       {
         name: 'running',
@@ -523,7 +533,11 @@ export const FEATURE_GALLERY_ENTRIES: readonly GalleryEntry[] = [
     title: 'BackgroundJobErrors',
     source: 'src/features/settings/components/BackgroundJobPage.tsx',
     note: 'The failure counts stand in for the engine, which reports them on the job page.',
-    render: (props) => <BackgroundJobErrors {...props} />,
+    render: (props) => (
+      <ScreenWidth>
+        <BackgroundJobErrors {...props} />
+      </ScreenWidth>
+    ),
     variants: [
       {
         name: 'three-reasons',
@@ -543,7 +557,11 @@ export const FEATURE_GALLERY_ENTRIES: readonly GalleryEntry[] = [
     title: 'JobErrorActivityList',
     source: 'src/features/settings/components/JobErrorActivities.tsx',
     note: 'The activities stand in for the engine, which pages them one reason at a time.',
-    render: (props) => <JobErrorActivityList {...props} />,
+    render: (props) => (
+      <ScreenFrame>
+        <JobErrorActivityList {...props} />
+      </ScreenFrame>
+    ),
     variants: [
       {
         name: 'activities',

@@ -72,6 +72,7 @@
     "config:activity-window": "node scripts/generate-activity-window.mjs",
     "config:trend": "npx tsx scripts/generate-trend-table.ts",
     "config:sports": "npx tsx scripts/generate-sport-taxonomy.ts",
+    "config:background-jobs": "node scripts/generate-background-job-tokens.mjs",
     "assets:basemap": "node scripts/fetch-basemap-assets.mjs",
     "i18n:review-sheet": "node scripts/translation-review-sheet.mjs",
     "sensors:peripheral": "python3 scripts/ble-sensor-peripheral.py",

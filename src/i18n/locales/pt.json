@@ -3868,7 +3868,15 @@
         "originalFiles": "Transfere do intervals.icu os ficheiros originais das tuas atividades.",
         "garminPull": "Obtém as atividades gravadas no teu dispositivo Garmin.",
         "collectionImport": "Adiciona à tua biblioteca as atividades de uma coleção importada.",
-        "backup": "Copia a tua biblioteca para os locais que escolheste para as cópias de segurança."
+        "backup": "Copia a tua biblioteca para os locais que escolheste para as cópias de segurança.",
+        "trackDownload": "Transfere os trajetos das atividades do intervalo de datas escolhido que ainda não têm um.",
+        "activityRefetch": "Obtém de novo as atividades que pediste para atualizar, para coincidirem com o intervals.icu.",
+        "recordingUpload": "Envia as gravações feitas neste telemóvel que ainda não chegaram ao intervals.icu.",
+        "heatmapTiles": "Desenha o mapa de calor das tuas voltas e corridas, para o mapa mostrar por onde passaste.",
+        "newGround": "Mede quanto terreno novo acrescenta cada atividade que as tuas atividades anteriores não cobriram.",
+        "offlineMap": "Transfere o mapa base à volta das tuas voltas, para o mapa continuar a mostrar-se sem ligação.",
+        "routeGrouping": "Volta a agrupar as tuas atividades em percursos, em segundo plano, enquanto o resto da app continua.",
+        "gpxExport": "Escreve os trajetos da tua biblioteca num arquivo GPX que podes guardar ou mover."
       },
       "more": "Mais",
       "unknown": "Esta versão da app não conhece esta tarefa.",
@@ -3891,7 +3899,8 @@
       "shareResets": "Repõe {{time}}",
       "waitsBehind": "Aguarda {{job}}",
       "runs": "Últimas execuções",
-      "runDuration": "Demorou {{time}}"
+      "runDuration": "Demorou {{time}}",
+      "runUnderSecond": "Menos de um segundo"
     },
     "errors": {
       "title": "Erros",
@@ -3924,6 +3933,14 @@
       "garminPull": "Atividades Garmin",
       "collectionImport": "A importar uma coleção",
       "backup": "Cópia de segurança",
+      "trackDownload": "A transferir trajetos",
+      "activityRefetch": "A obter atividades de novo",
+      "recordingUpload": "A enviar gravações",
+      "heatmapTiles": "A desenhar o mapa de calor",
+      "newGround": "A medir terreno novo",
+      "offlineMap": "A transferir o mapa offline",
+      "routeGrouping": "A agrupar percursos",
+      "gpxExport": "A exportar trajetos",
       "unknown": "Tarefa em segundo plano"
     },
     "row": {

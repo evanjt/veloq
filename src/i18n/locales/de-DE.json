@@ -3768,7 +3768,15 @@
         "originalFiles": "Lädt die Originaldateien deiner Aktivitäten von intervals.icu herunter.",
         "garminPull": "Holt Aktivitäten, die auf deinem Garmin-Gerät aufgezeichnet wurden.",
         "collectionImport": "Fügt die Aktivitäten einer importierten Sammlung deiner Bibliothek hinzu.",
-        "backup": "Kopiert deine Bibliothek an die Orte, die du für Backups gewählt hast."
+        "backup": "Kopiert deine Bibliothek an die Orte, die du für Backups gewählt hast.",
+        "trackDownload": "Lädt die Tracks der Aktivitäten im gewählten Zeitraum, die noch keinen haben.",
+        "activityRefetch": "Lädt die Aktivitäten, die du zum Aktualisieren gewählt hast, erneut von intervals.icu.",
+        "recordingUpload": "Sendet die auf diesem Telefon gemachten Aufnahmen, die intervals.icu noch nicht erreicht haben.",
+        "heatmapTiles": "Zeichnet die Heatmap deiner Fahrten und Läufe, damit die Karte zeigt, wo du warst.",
+        "newGround": "Misst, wie viel neue Strecke jede Aktivität bringt, die deine früheren nicht abgedeckt haben.",
+        "offlineMap": "Lädt die Basiskarte rund um deine Touren, damit die Karte auch ohne Verbindung funktioniert.",
+        "routeGrouping": "Gruppiert deine Aktivitäten im Hintergrund erneut zu Routen, während die App weiterläuft.",
+        "gpxExport": "Schreibt die Tracks deiner Bibliothek in ein GPX-Archiv, das du behalten oder woanders ablegen kannst."
       },
       "more": "Mehr",
       "unknown": "Diese Aufgabe kennt diese Version der App nicht.",
@@ -3787,7 +3795,8 @@
       "shareResets": "Wird {{time}} zurückgesetzt",
       "waitsBehind": "Wartet auf {{job}}",
       "runs": "Letzte Läufe",
-      "runDuration": "Dauerte {{time}}"
+      "runDuration": "Dauerte {{time}}",
+      "runUnderSecond": "Unter einer Sekunde"
     },
     "errors": {
       "title": "Fehler",
@@ -3820,6 +3829,14 @@
       "garminPull": "Garmin-Aktivitäten",
       "collectionImport": "Sammlung wird importiert",
       "backup": "Sicherung",
+      "trackDownload": "Tracks werden geladen",
+      "activityRefetch": "Aktivitäten werden erneut geladen",
+      "recordingUpload": "Aufnahmen werden hochgeladen",
+      "heatmapTiles": "Heatmap wird gezeichnet",
+      "newGround": "Neue Strecke wird gemessen",
+      "offlineMap": "Offline-Karte wird geladen",
+      "routeGrouping": "Routen werden gruppiert",
+      "gpxExport": "Tracks werden exportiert",
       "unknown": "Hintergrundaufgabe"
     },
     "row": {

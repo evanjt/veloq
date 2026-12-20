@@ -1,6 +1,6 @@
 import React from 'react';
 import { Alert, StyleSheet, View, processColor } from 'react-native';
-import { fireEvent, render, act } from '@testing-library/react-native';
+import { fireEvent, render, act, within } from '@testing-library/react-native';
 import {
   FfiControlReason,
   FfiGarminPullPhase,
@@ -20,7 +20,15 @@ import {
 } from 'veloqrs';
 import { BackgroundJobPage } from '@/features/settings/components/BackgroundJobPage';
 import { JobErrorActivities } from '@/features/settings/components/JobErrorActivities';
-import { BackgroundJobsActivityBar } from '@/features/settings/components/BackgroundJobsActivityBar';
+import {
+  BackgroundJobsActivityBar,
+  JOB_PRESENTATION,
+  jobIcon,
+  jobPurposeKey,
+} from '@/features/settings/components/BackgroundJobsActivityBar';
+import { BACKGROUND_JOB_TOKENS } from '@/shared/native/backgroundJobTokens.generated';
+import { loadableLocales } from '@/i18n/localeBundles';
+import { resolvedLocale } from '@/__tests__/i18n/resolvedLocale';
 import { initialiseI18n, changeLanguage } from '@/i18n';
 import { formatClockOrDate, formatFileSize } from '@/shared/format/format';
 import { routesStatus } from '@/__tests__/__shared__/routesStatusStub';
@@ -35,9 +43,15 @@ import { TabHeaderActions } from '@/shared/ui/TabHeaderActions';
 import { colors, motionPresets } from '@/theme';
 
 let mockFocused = true;
+const mockStackScreen = jest.fn();
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  Stack: { Screen: () => null },
+  Stack: {
+    Screen: (props: unknown) => {
+      mockStackScreen(props);
+      return null;
+    },
+  },
   useIsFocused: () => mockFocused,
 }));
 
@@ -1231,6 +1245,96 @@ describe('BackgroundJobPage', () => {
     expect(tree.getByTestId('background-job-run-1')).toBeTruthy();
   });
 
+  describe('page copy and layout', () => {
+    const cutoverRun = (durationMs?: number) => ({
+      run: {
+        id: 1,
+        job: 'cutover',
+        startedAt: 1_700_000_000_000,
+        finishedAt: 1_700_000_100_000,
+        outcome: 'complete' as never,
+        handled: 0,
+        added: 0,
+        changed: 0,
+        retired: 0,
+        failed: 0,
+      },
+      ...(durationMs === undefined ? {} : { durationMs }),
+    });
+
+    vaultIt.each([
+      'detection',
+      'elevationBackfill',
+      'streamBackfill',
+      'cutover',
+      'passRecount',
+      'libraryCheck',
+      'partRepair',
+      'temperatureBackfill',
+      'partRederive',
+      'sync',
+      'originalFiles',
+      'garminPull',
+      'collectionImport',
+      'backup',
+    ])('keeps the word ride out of the purpose of %s', async (job) => {
+      getJobDetailData.mockReturnValue(detail({ row: { ...detail().row, job } }));
+      const tree = await render(<BackgroundJobPage job={job} />);
+
+      expect(tree.getByTestId('background-job-purpose')).not.toHaveTextContent(/\bride/i);
+    });
+
+    vaultIt('draws the job title once, in the navigation bar', async () => {
+      getJobDetailData.mockReturnValue(detail({ row: { ...detail().row, job: 'cutover' } }));
+      const tree = await render(<BackgroundJobPage job="cutover" />);
+
+      expect(mockStackScreen.mock.lastCall?.[0]).toMatchObject({
+        options: { title: 'Rebuilding sections' },
+      });
+      expect(tree.queryByText('Rebuilding sections')).toBeNull();
+    });
+
+    vaultIt(
+      'draws each run with a glyph, so its text does not start at an empty inset',
+      async () => {
+        getJobDetailData.mockReturnValue(
+          detail({ row: { ...detail().row, job: 'cutover' }, runs: [cutoverRun()] })
+        );
+        const tree = await render(<BackgroundJobPage job="cutover" />);
+
+        expect(
+          within(tree.getByTestId('background-job-run-1')).getByTestId('row-leading', {
+            includeHiddenElements: true,
+          })
+        ).toBeTruthy();
+      }
+    );
+
+    it('says a run that took under a second was under a second, not 0:00', async () => {
+      getJobDetailData.mockReturnValue(
+        detail({
+          row: { ...detail().row, job: 'cutover' },
+          runs: [cutoverRun(400)],
+        })
+      );
+      const tree = await render(<BackgroundJobPage job="cutover" />);
+
+      expect(tree.getByTestId('background-job-run-1-duration')).toHaveTextContent('Under a second');
+    });
+
+    it('counts a run of exactly one second as 0:01', async () => {
+      getJobDetailData.mockReturnValue(
+        detail({
+          row: { ...detail().row, job: 'cutover' },
+          runs: [cutoverRun(1000)],
+        })
+      );
+      const tree = await render(<BackgroundJobPage job="cutover" />);
+
+      expect(tree.getByTestId('background-job-run-1-duration')).toHaveTextContent(/0:01/);
+    });
+  });
+
   describe('controls', () => {
     const jobCommand = jest.mocked(settings.jobCommand);
     const HOLD_MS = 1_700_003_600_000;
@@ -1549,5 +1653,47 @@ describe('BackgroundJobPage', () => {
       const none = await render(<JobErrorActivities job="elevationBackfill" reason="offline" />);
       expect(none.queryByTestId('job-error-retry')).toBeNull();
     });
+  });
+});
+
+describe('engine job presentation', () => {
+  /**
+   * Scenario: a job the engine runs has no title, glyph or purpose in the app, so its
+   * row, its history line and its page read as a generic job.
+   *
+   * Expected behaviour: every token the engine declares has an entry, and each key
+   * the entry names resolves to a string in every locale the app ships.
+   */
+  const resolved = loadableLocales().map((locale) => [locale, resolvedLocale(locale)] as const);
+
+  function stringAt(resource: unknown, dotted: string): unknown {
+    return dotted
+      .split('.')
+      .reduce<unknown>(
+        (node, key) =>
+          node !== null && typeof node === 'object'
+            ? (node as Record<string, unknown>)[key]
+            : undefined,
+        resource
+      );
+  }
+
+  it.each(BACKGROUND_JOB_TOKENS)('%s has a title, a glyph and a purpose', (token) => {
+    const entry = JOB_PRESENTATION[token];
+    expect(entry).toBeDefined();
+    expect(entry?.title).not.toBe('backgroundJobs.jobTitle.unknown');
+    expect(jobIcon(token)).toBe(entry?.icon);
+    expect(jobIcon(token)).not.toBe('cog-outline');
+    expect(jobPurposeKey(token)).toBe(entry?.purpose);
+    for (const [locale, strings] of resolved) {
+      expect({ locale, title: typeof stringAt(strings, entry?.title ?? '') }).toEqual({
+        locale,
+        title: 'string',
+      });
+      expect({ locale, purpose: typeof stringAt(strings, entry?.purpose ?? '') }).toEqual({
+        locale,
+        purpose: 'string',
+      });
+    }
   });
 });

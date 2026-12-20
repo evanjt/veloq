@@ -21,7 +21,7 @@ import { useNetwork } from '@/shared/app/NetworkContext';
 import { usePausedSync } from '@/shared/ui/StatusPills';
 import { Icon } from '@/shared/ui/Icon';
 import { formatClockOrDate, formatDayHeading } from '@/shared/format/format';
-import type { TFunction } from 'i18next';
+import type { ParseKeys, TFunction } from 'i18next';
 import {
   FfiJobState,
   FfiJobWait_Tags,
@@ -31,57 +31,165 @@ import {
   type FfiSourceKind,
 } from 'veloqrs';
 import { useJobsList } from '@/features/settings/hooks/useBackgroundJobs';
+import type { BackgroundJobToken } from '@/shared/native/backgroundJobTokens.generated';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 
 type JobIcon = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
 
-/** The glyph each job the engine runs is drawn with. */
-export const JOB_ICONS: Record<string, JobIcon> = {
-  detection: 'map-marker-path',
-  elevationBackfill: 'terrain',
-  streamBackfill: 'chart-line',
-  cutover: 'autorenew',
-  passRecount: 'counter',
-  libraryCheck: 'database-check-outline',
-  partRepair: 'wrench-outline',
-  temperatureBackfill: 'thermometer',
-  partRederive: 'database-refresh-outline',
-  sync: 'sync',
-  originalFiles: 'folder-download-outline',
-  garminPull: 'watch',
-  collectionImport: 'folder-plus-outline',
-  backup: 'backup-restore',
+/** What a job's row and its page show for that job. */
+export interface JobPresentation {
+  /** The glyph the job is drawn with. */
+  icon: JobIcon;
+  /** The key of the plain title. */
+  title: ParseKeys;
+  /** The key of the sentence its page says the job is for. */
+  purpose: ParseKeys;
+}
+
+/**
+ * Each job the engine runs, keyed on its token. One entry holds all three, so a job
+ * shows the same title, glyph and purpose on its row, its history line and its page.
+ */
+export const JOB_PRESENTATION: Record<BackgroundJobToken, JobPresentation> = {
+  detection: {
+    icon: 'map-marker-path',
+    title: 'backgroundJobs.jobTitle.detection',
+    purpose: 'backgroundJobs.page.purpose.detection',
+  },
+  elevationBackfill: {
+    icon: 'terrain',
+    title: 'backgroundJobs.jobTitle.elevationBackfill',
+    purpose: 'backgroundJobs.page.purpose.elevationBackfill',
+  },
+  streamBackfill: {
+    icon: 'chart-line',
+    title: 'backgroundJobs.jobTitle.streamBackfill',
+    purpose: 'backgroundJobs.page.purpose.streamBackfill',
+  },
+  cutover: {
+    icon: 'autorenew',
+    title: 'backgroundJobs.jobTitle.cutover',
+    purpose: 'backgroundJobs.page.purpose.cutover',
+  },
+  passRecount: {
+    icon: 'counter',
+    title: 'backgroundJobs.jobTitle.passRecount',
+    purpose: 'backgroundJobs.page.purpose.passRecount',
+  },
+  libraryCheck: {
+    icon: 'database-check-outline',
+    title: 'backgroundJobs.jobTitle.libraryCheck',
+    purpose: 'backgroundJobs.page.purpose.libraryCheck',
+  },
+  partRepair: {
+    icon: 'wrench-outline',
+    title: 'backgroundJobs.jobTitle.partRepair',
+    purpose: 'backgroundJobs.page.purpose.partRepair',
+  },
+  temperatureBackfill: {
+    icon: 'thermometer',
+    title: 'backgroundJobs.jobTitle.temperatureBackfill',
+    purpose: 'backgroundJobs.page.purpose.temperatureBackfill',
+  },
+  rederive: {
+    icon: 'database-refresh-outline',
+    title: 'backgroundJobs.jobTitle.partRederive',
+    purpose: 'backgroundJobs.page.purpose.partRederive',
+  },
+  sync: {
+    icon: 'sync',
+    title: 'backgroundJobs.jobTitle.sync',
+    purpose: 'backgroundJobs.page.purpose.sync',
+  },
+  originalFiles: {
+    icon: 'folder-download-outline',
+    title: 'backgroundJobs.jobTitle.originalFiles',
+    purpose: 'backgroundJobs.page.purpose.originalFiles',
+  },
+  garminPull: {
+    icon: 'watch',
+    title: 'backgroundJobs.jobTitle.garminPull',
+    purpose: 'backgroundJobs.page.purpose.garminPull',
+  },
+  collectionImport: {
+    icon: 'folder-plus-outline',
+    title: 'backgroundJobs.jobTitle.collectionImport',
+    purpose: 'backgroundJobs.page.purpose.collectionImport',
+  },
+  backup: {
+    icon: 'backup-restore',
+    title: 'backgroundJobs.jobTitle.backup',
+    purpose: 'backgroundJobs.page.purpose.backup',
+  },
+
+  trackDownload: {
+    icon: 'cloud-download-outline',
+    title: 'backgroundJobs.jobTitle.trackDownload',
+    purpose: 'backgroundJobs.page.purpose.trackDownload',
+  },
+  activityRefetch: {
+    icon: 'refresh',
+    title: 'backgroundJobs.jobTitle.activityRefetch',
+    purpose: 'backgroundJobs.page.purpose.activityRefetch',
+  },
+  recordingUpload: {
+    icon: 'cloud-upload-outline',
+    title: 'backgroundJobs.jobTitle.recordingUpload',
+    purpose: 'backgroundJobs.page.purpose.recordingUpload',
+  },
+  heatmapTiles: {
+    icon: 'fire',
+    title: 'backgroundJobs.jobTitle.heatmapTiles',
+    purpose: 'backgroundJobs.page.purpose.heatmapTiles',
+  },
+  newGround: {
+    icon: 'map-marker-plus-outline',
+    title: 'backgroundJobs.jobTitle.newGround',
+    purpose: 'backgroundJobs.page.purpose.newGround',
+  },
+  offlineMap: {
+    icon: 'map-outline',
+    title: 'backgroundJobs.jobTitle.offlineMap',
+    purpose: 'backgroundJobs.page.purpose.offlineMap',
+  },
+  routeGrouping: {
+    icon: 'sitemap-outline',
+    title: 'backgroundJobs.jobTitle.routeGrouping',
+    purpose: 'backgroundJobs.page.purpose.routeGrouping',
+  },
+  gpxExport: {
+    icon: 'file-export-outline',
+    title: 'backgroundJobs.jobTitle.gpxExport',
+    purpose: 'backgroundJobs.page.purpose.gpxExport',
+  },
 };
 
 const UNKNOWN_ICON: JobIcon = 'cog-outline';
 
-/** The plain title of each job the engine runs. */
-const JOB_TITLE_KEYS = {
-  detection: 'backgroundJobs.jobTitle.detection',
-  elevationBackfill: 'backgroundJobs.jobTitle.elevationBackfill',
-  streamBackfill: 'backgroundJobs.jobTitle.streamBackfill',
-  cutover: 'backgroundJobs.jobTitle.cutover',
-  passRecount: 'backgroundJobs.jobTitle.passRecount',
-  libraryCheck: 'backgroundJobs.jobTitle.libraryCheck',
-  partRepair: 'backgroundJobs.jobTitle.partRepair',
-  temperatureBackfill: 'backgroundJobs.jobTitle.temperatureBackfill',
-  partRederive: 'backgroundJobs.jobTitle.partRederive',
-  rederive: 'backgroundJobs.jobTitle.partRederive',
-  sync: 'backgroundJobs.jobTitle.sync',
-  originalFiles: 'backgroundJobs.jobTitle.originalFiles',
-  garminPull: 'backgroundJobs.jobTitle.garminPull',
-  collectionImport: 'backgroundJobs.jobTitle.collectionImport',
-  backup: 'backgroundJobs.jobTitle.backup',
-} as const;
+/** The table entry for a token, or undefined for one this app does not know. */
+function presentationOf(token: string): JobPresentation | undefined {
+  return Object.hasOwn(JOB_PRESENTATION, token)
+    ? JOB_PRESENTATION[token as BackgroundJobToken]
+    : undefined;
+}
+
+/** The glyph of a job by its token. A token this app does not know gets the generic glyph. */
+export function jobIcon(token: string): JobIcon {
+  return presentationOf(token)?.icon ?? UNKNOWN_ICON;
+}
+
+/** The key of the sentence saying what a job is for, or null for a token this app does not know. */
+export function jobPurposeKey(token: string): ParseKeys | null {
+  return presentationOf(token)?.purpose ?? null;
+}
 
 /**
  * The title of a job by its token. A token this app does not know reads as a
  * generic job, never as the token itself.
  */
 export function jobTitle(t: TFunction, token: string): string {
-  return Object.hasOwn(JOB_TITLE_KEYS, token)
-    ? t(JOB_TITLE_KEYS[token as keyof typeof JOB_TITLE_KEYS])
-    : t('backgroundJobs.jobTitle.unknown');
+  const title = presentationOf(token)?.title;
+  return title === undefined ? t('backgroundJobs.jobTitle.unknown') : t(title);
 }
 
 /** The route of a job's own page. */
@@ -233,7 +341,7 @@ function JobRowView({
   return (
     <Row
       testID={id}
-      icon={JOB_ICONS[row.job] ?? UNKNOWN_ICON}
+      icon={jobIcon(row.job)}
       behaviour="navigate"
       accessibilityLabel={`${title}, ${stateWord}`}
       onPress={() => navigateTo(jobPath(row.job))}
@@ -280,6 +388,16 @@ function endedEarly(outcome: string): boolean {
   return outcome === 'failed' || outcome === 'stopped';
 }
 
+/** The glyph a finished run is drawn with: a check, or a warning when it ended early. */
+export function runGlyph(outcome: string): {
+  icon: 'alert-circle-outline' | 'check-circle-outline';
+  iconTone: 'warning' | undefined;
+} {
+  return endedEarly(outcome)
+    ? { icon: 'alert-circle-outline', iconTone: 'warning' }
+    : { icon: 'check-circle-outline', iconTone: undefined };
+}
+
 /** A row for a state that is not a job: offline, or a paused sync. */
 function NoticeRow({
   testID,
@@ -313,11 +431,12 @@ function HistoryRow({ entry }: { entry: FfiJobRunEntry }) {
   const palette = isDark ? darkColors : colors;
   const stopped = endedEarly(entry.outcome);
   const ink = stopped ? palette.errorText : palette.textSecondary;
+  const glyph = runGlyph(entry.outcome);
   return (
     <Row
       testID={`background-history-${entry.id}`}
-      icon={stopped ? 'alert-circle-outline' : 'check-circle-outline'}
-      iconTone={stopped ? 'warning' : undefined}
+      icon={glyph.icon}
+      iconTone={glyph.iconTone}
       behaviour="navigate"
       accessibilityLabel={`${jobTitle(t, entry.job)}, ${runLine(t, entry.job, entry)}`}
       onPress={() => navigateTo(jobPath(entry.job))}

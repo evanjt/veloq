@@ -3768,7 +3768,15 @@
         "originalFiles": "アクティビティの元ファイルを intervals.icu からダウンロードします。",
         "garminPull": "Garmin デバイスで記録したアクティビティを取得します。",
         "collectionImport": "インポートしたコレクションのアクティビティをライブラリに追加します。",
-        "backup": "ライブラリをバックアップ先に選んだ場所へコピーします。"
+        "backup": "ライブラリをバックアップ先に選んだ場所へコピーします。",
+        "trackDownload": "選んだ期間のアクティビティで、まだトラックがないもののトラックをダウンロードします。",
+        "activityRefetch": "更新するよう選んだアクティビティを取得し直し、intervals.icu と一致させます。",
+        "recordingUpload": "この端末で記録したもののうち、まだ intervals.icu に届いていないものを送信します。",
+        "heatmapTiles": "ライドとランのヒートマップを描画し、地図で行った場所を表示できるようにします。",
+        "newGround": "各アクティビティが、それ以前のアクティビティではカバーされていなかった新しいエリアをどれだけ追加したかを計測します。",
+        "offlineMap": "ライドの周辺のベース地図をダウンロードし、通信がなくても地図を表示できるようにします。",
+        "routeGrouping": "アプリの他の処理と並行して、バックグラウンドでアクティビティをルートに再グループ化します。",
+        "gpxExport": "ライブラリのトラックを、保存や移動ができる GPX アーカイブに書き出します。"
       },
       "more": "詳細",
       "unknown": "このバージョンのアプリはこのジョブを認識しません。",
@@ -3787,7 +3795,8 @@
       "shareResets": "{{time}} にリセット",
       "waitsBehind": "{{job}} の後に待機",
       "runs": "最近の実行",
-      "runDuration": "所要時間 {{time}}"
+      "runDuration": "所要時間 {{time}}",
+      "runUnderSecond": "1秒未満"
     },
     "errors": {
       "title": "エラー",
@@ -3820,6 +3829,14 @@
       "garminPull": "Garmin のアクティビティ",
       "collectionImport": "コレクションを取り込み中",
       "backup": "バックアップ",
+      "trackDownload": "トラックをダウンロード中",
+      "activityRefetch": "アクティビティを再取得中",
+      "recordingUpload": "記録をアップロード中",
+      "heatmapTiles": "ヒートマップを描画中",
+      "newGround": "新しいエリアを計測中",
+      "offlineMap": "オフライン地図をダウンロード中",
+      "routeGrouping": "ルートをグループ化中",
+      "gpxExport": "トラックを書き出し中",
       "unknown": "バックグラウンドジョブ"
     },
     "row": {

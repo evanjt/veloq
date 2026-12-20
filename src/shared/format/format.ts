@@ -702,7 +702,8 @@ export function formatClockOrDate(epochMs: number, now: Date = new Date()): stri
   const date = new Date(epochMs);
   const locale = getIntlLocale();
   if (date.toDateString() === now.toDateString()) return formatClockAt(date, locale);
-  return formatDateIn(date, { month: 'short', day: 'numeric' }, locale);
+  // A date sits inside a sentence, so its spaces are non-breaking and it wraps as one piece.
+  return formatDateIn(date, { month: 'short', day: 'numeric' }, locale).replace(/ /g, '\u00a0');
 }
 
 /** The day a moment falls on, written out for a heading above that day's rows. */

@@ -59,6 +59,12 @@ appId: ${APP_ID}
                 start: 50%, 75%
                 end: 50%, 30%
                 duration: 400
+      # A debug build's warning toast sits over the foot of the screen and takes a tap
+      # aimed at a button beneath it, so the button is brought clear of it first.
+      - swipe:
+          start: 50%, 75%
+          end: 50%, 30%
+          duration: 400
       - tapOn:
           id: "login-demo-button"
 

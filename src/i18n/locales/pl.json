@@ -4126,7 +4126,15 @@
         "originalFiles": "Pobiera z intervals.icu oryginalne pliki twoich aktywności.",
         "garminPull": "Pobiera aktywności nagrane na twoim urządzeniu Garmin.",
         "collectionImport": "Dodaje do twojej biblioteki aktywności z zaimportowanej kolekcji.",
-        "backup": "Kopiuje twoją bibliotekę do miejsc wybranych na kopie zapasowe."
+        "backup": "Kopiuje twoją bibliotekę do miejsc wybranych na kopie zapasowe.",
+        "trackDownload": "Pobiera trasy aktywności z wybranego zakresu dat, które jeszcze ich nie mają.",
+        "activityRefetch": "Ponownie pobiera aktywności, które wybrano do odświeżenia, aby zgadzały się z intervals.icu.",
+        "recordingUpload": "Wysyła nagrania zrobione na tym telefonie, które jeszcze nie dotarły do intervals.icu.",
+        "heatmapTiles": "Rysuje mapę cieplną twoich przejażdżek i biegów, aby mapa pokazywała, gdzie byłeś.",
+        "newGround": "Mierzy, ile nowego terenu dodaje każda aktywność, którego nie pokryły wcześniejsze aktywności.",
+        "offlineMap": "Pobiera mapę podstawową wokół twoich przejażdżek, aby mapa działała bez połączenia.",
+        "routeGrouping": "Ponownie grupuje twoje aktywności w trasy, w tle, gdy reszta aplikacji działa dalej.",
+        "gpxExport": "Zapisuje trasy z twojej biblioteki w archiwum GPX, które możesz zachować lub przenieść."
       },
       "more": "Więcej",
       "unknown": "Ta wersja aplikacji nie zna tego zadania.",
@@ -4153,7 +4161,8 @@
       "shareResets": "Zerowanie {{time}}",
       "waitsBehind": "Czeka na {{job}}",
       "runs": "Ostatnie uruchomienia",
-      "runDuration": "Trwało {{time}}"
+      "runDuration": "Trwało {{time}}",
+      "runUnderSecond": "Mniej niż sekunda"
     },
     "errors": {
       "title": "Błędy",
@@ -4186,6 +4195,14 @@
       "garminPull": "Aktywności Garmin",
       "collectionImport": "Importowanie kolekcji",
       "backup": "Kopia zapasowa",
+      "trackDownload": "Pobieranie tras",
+      "activityRefetch": "Ponowne pobieranie aktywności",
+      "recordingUpload": "Wysyłanie nagrań",
+      "heatmapTiles": "Rysowanie mapy cieplnej",
+      "newGround": "Pomiar nowego terenu",
+      "offlineMap": "Pobieranie mapy offline",
+      "routeGrouping": "Grupowanie tras",
+      "gpxExport": "Eksport tras",
       "unknown": "Zadanie w tle"
     },
     "row": {

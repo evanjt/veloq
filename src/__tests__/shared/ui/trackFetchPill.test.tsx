@@ -149,7 +149,7 @@ describe('the missing-tracks notice', () => {
 
       const detail = getByTestId('track-fetch-pill-detail').props.children as string;
       expect(detail).toMatch(/intervals\.icu/);
-      expect(detail).toMatch(/2 Jan|Jan 2/);
+      expect(detail).toMatch(/2 Jan|Jan 2/);
       expect(getByTestId('track-fetch-pill-retry')).toBeTruthy();
     });
 

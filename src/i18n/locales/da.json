@@ -3768,7 +3768,15 @@
         "originalFiles": "Henter de originale filer til dine aktiviteter fra intervals.icu.",
         "garminPull": "Henter aktiviteter optaget på din Garmin-enhed.",
         "collectionImport": "Føjer aktiviteterne fra en importeret samling til dit bibliotek.",
-        "backup": "Kopierer dit bibliotek til de steder, du har valgt til sikkerhedskopier."
+        "backup": "Kopierer dit bibliotek til de steder, du har valgt til sikkerhedskopier.",
+        "trackDownload": "Henter sporene til aktiviteter i det valgte datointerval, som endnu ikke har et.",
+        "activityRefetch": "Henter de aktiviteter igen, du bad om at opdatere, så de matcher intervals.icu.",
+        "recordingUpload": "Sender de optagelser, der er lavet på denne telefon, og som endnu ikke er nået til intervals.icu.",
+        "heatmapTiles": "Tegner varmekortet over dine ture og løb, så kortet kan vise, hvor du har været.",
+        "newGround": "Måler hvor meget nyt område hver aktivitet giver, som dine tidligere aktiviteter ikke dækkede.",
+        "offlineMap": "Henter basiskortet omkring dine ture, så kortet stadig virker uden forbindelse.",
+        "routeGrouping": "Grupperer dine aktiviteter i ruter igen i baggrunden, mens resten af appen kører videre.",
+        "gpxExport": "Skriver sporene i dit bibliotek til et GPX-arkiv, du kan gemme eller flytte."
       },
       "more": "Mere",
       "unknown": "Denne version af appen kender ikke opgaven.",
@@ -3787,7 +3795,8 @@
       "shareResets": "Nulstilles {{time}}",
       "waitsBehind": "Venter på {{job}}",
       "runs": "Seneste kørsler",
-      "runDuration": "Tog {{time}}"
+      "runDuration": "Tog {{time}}",
+      "runUnderSecond": "Under et sekund"
     },
     "errors": {
       "title": "Fejl",
@@ -3820,6 +3829,14 @@
       "garminPull": "Garmin-aktiviteter",
       "collectionImport": "Importerer en samling",
       "backup": "Sikkerhedskopi",
+      "trackDownload": "Henter spor",
+      "activityRefetch": "Henter aktiviteter igen",
+      "recordingUpload": "Uploader optagelser",
+      "heatmapTiles": "Tegner varmekortet",
+      "newGround": "Måler nyt område",
+      "offlineMap": "Henter offlinekort",
+      "routeGrouping": "Grupperer ruter",
+      "gpxExport": "Eksporterer spor",
       "unknown": "Baggrundsopgave"
     },
     "row": {

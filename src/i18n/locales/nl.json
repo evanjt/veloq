@@ -3768,7 +3768,15 @@
         "originalFiles": "Downloadt de originele bestanden van je activiteiten van intervals.icu.",
         "garminPull": "Haalt activiteiten op die op je Garmin-apparaat zijn opgenomen.",
         "collectionImport": "Voegt de activiteiten van een geïmporteerde collectie toe aan je bibliotheek.",
-        "backup": "Kopieert je bibliotheek naar de plekken die je voor back-ups hebt gekozen."
+        "backup": "Kopieert je bibliotheek naar de plekken die je voor back-ups hebt gekozen.",
+        "trackDownload": "Downloadt de tracks van activiteiten in het gekozen datumbereik die nog geen track hebben.",
+        "activityRefetch": "Haalt de activiteiten opnieuw op die je wilde verversen, zodat ze overeenkomen met intervals.icu.",
+        "recordingUpload": "Stuurt de opnames die op deze telefoon zijn gemaakt en die intervals.icu nog niet heeft bereikt.",
+        "heatmapTiles": "Tekent de heatmap van je ritten en lopen, zodat de kaart laat zien waar je bent geweest.",
+        "newGround": "Meet hoeveel nieuw gebied elke activiteit toevoegt dat je eerdere activiteiten niet bestreken.",
+        "offlineMap": "Downloadt de basiskaart rond je ritten, zodat de kaart ook zonder verbinding werkt.",
+        "routeGrouping": "Groepeert je activiteiten opnieuw in routes, op de achtergrond, terwijl de rest van de app doorloopt.",
+        "gpxExport": "Schrijft de tracks in je bibliotheek naar een GPX-archief dat je kunt bewaren of verplaatsen."
       },
       "more": "Meer",
       "unknown": "Deze versie van de app kent deze taak niet.",
@@ -3787,7 +3795,8 @@
       "shareResets": "Wordt {{time}} gereset",
       "waitsBehind": "Wacht op {{job}}",
       "runs": "Laatste runs",
-      "runDuration": "Duurde {{time}}"
+      "runDuration": "Duurde {{time}}",
+      "runUnderSecond": "Minder dan een seconde"
     },
     "errors": {
       "title": "Fouten",
@@ -3820,6 +3829,14 @@
       "garminPull": "Garmin-activiteiten",
       "collectionImport": "Een verzameling importeren",
       "backup": "Back-up",
+      "trackDownload": "Tracks downloaden",
+      "activityRefetch": "Activiteiten opnieuw ophalen",
+      "recordingUpload": "Opnames uploaden",
+      "heatmapTiles": "Heatmap tekenen",
+      "newGround": "Nieuw gebied meten",
+      "offlineMap": "Offline kaart downloaden",
+      "routeGrouping": "Routes groeperen",
+      "gpxExport": "Tracks exporteren",
       "unknown": "Achtergrondtaak"
     },
     "row": {

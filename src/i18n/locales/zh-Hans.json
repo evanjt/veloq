@@ -3768,7 +3768,15 @@
         "originalFiles": "从 intervals.icu 下载活动的原始文件。",
         "garminPull": "获取在你的 Garmin 设备上记录的活动。",
         "collectionImport": "将导入合集中的活动添加到你的资料库。",
-        "backup": "将你的资料库复制到你选择的备份位置。"
+        "backup": "将你的资料库复制到你选择的备份位置。",
+        "trackDownload": "下载所选日期范围内仍缺少轨迹的活动的轨迹。",
+        "activityRefetch": "重新获取你选择刷新的活动，使其与 intervals.icu 保持一致。",
+        "recordingUpload": "发送在这部手机上录制、尚未传到 intervals.icu 的录制内容。",
+        "heatmapTiles": "绘制你的骑行和跑步热力图，让地图显示你去过的地方。",
+        "newGround": "测量每项活动相对于之前活动新覆盖的区域。",
+        "offlineMap": "下载你骑行路线周围的基础地图，让地图在没有网络时也能显示。",
+        "routeGrouping": "在后台重新把你的活动分组为路线，应用其余部分照常运行。",
+        "gpxExport": "将资料库中的轨迹写入一个 GPX 存档，供你保存或转移。"
       },
       "more": "更多",
       "unknown": "此版本的应用不认识这项任务。",
@@ -3787,7 +3795,8 @@
       "shareResets": "{{time}} 重置",
       "waitsBehind": "等待 {{job}}",
       "runs": "最近运行",
-      "runDuration": "用时 {{time}}"
+      "runDuration": "用时 {{time}}",
+      "runUnderSecond": "不到1秒"
     },
     "errors": {
       "title": "错误",
@@ -3820,6 +3829,14 @@
       "garminPull": "Garmin 活动",
       "collectionImport": "导入合集",
       "backup": "备份",
+      "trackDownload": "下载轨迹",
+      "activityRefetch": "重新获取活动",
+      "recordingUpload": "上传录制内容",
+      "heatmapTiles": "绘制热力图",
+      "newGround": "测量新覆盖区域",
+      "offlineMap": "下载离线地图",
+      "routeGrouping": "分组路线",
+      "gpxExport": "导出轨迹",
       "unknown": "后台任务"
     },
     "row": {

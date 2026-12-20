@@ -1,6 +1,7 @@
 import { changeLanguage, initialiseI18n } from '@/i18n';
 import {
   formatAxisDate,
+  formatClockOrDate,
   formatDateTime,
   formatRelativeDateTime,
   formatShortDateWithYear,
@@ -676,6 +677,18 @@ describe('format', () => {
 
       it('formats zero rather than dropping it', () => {
         expect(formatDurationOrNull(0)).toBe('0:00');
+      });
+    });
+
+    describe('formatClockOrDate', () => {
+      vaultIt('keeps the month and the day of a date together in one unbreakable run', () => {
+        const label = formatClockOrDate(
+          new Date(2030, 2, 6, 12).getTime(),
+          new Date(2030, 0, 1, 12)
+        );
+        expect(label).toMatch(/6/);
+        expect(label).toMatch(/ /);
+        expect(label).not.toMatch(/ /);
       });
     });
 

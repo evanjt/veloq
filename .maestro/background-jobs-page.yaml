@@ -1,0 +1,62 @@
+# Background jobs list and a job's page
+# Opens the list from Settings, checks it holds one row shape and none of the
+# earlier per-job rows, opens the first job's page and a history line.
+
+appId: ${APP_ID}
+tags:
+  - tier1
+  - pack-settings
+---
+- runFlow:
+    file: helpers/setup-demo-mode.yaml
+
+- runFlow:
+    file: helpers/navigate-to-settings.yaml
+
+# The mark grows a one-line bar, and the bar opens the list.
+- tapOn: { id: "background-jobs-header-item" }
+- extendedWaitUntil:
+    visible: { id: "background-jobs-header-bar-line" }
+    timeout: 5000
+- tapOn: { id: "background-jobs-header-bar-line" }
+- extendedWaitUntil:
+    visible: { id: "background-jobs-screen" }
+    timeout: 10000
+- assertVisible: { id: "background-jobs-activity" }
+- takeScreenshot: "screenshots/background-jobs-list"
+
+# A job's row is named by its title and its state word.
+- tapOn: { text: "Finding sections, (Done|Not running|Running|Waiting|Paused|Failed|Held)" }
+- extendedWaitUntil:
+    visible: { id: "background-job-screen" }
+    timeout: 10000
+- assertVisible: { id: "background-job-purpose" }
+- assertVisible: { id: "background-job-controls" }
+- takeScreenshot: "screenshots/background-job-page"
+- runFlow: helpers/go-back.yaml
+
+- extendedWaitUntil:
+    visible: { id: "background-jobs-screen" }
+    timeout: 10000
+- scrollUntilVisible:
+    element: { id: "background-jobs-history" }
+    direction: DOWN
+    timeout: 20000
+# A debug build raises warning toasts over the foot of the screen, one above the other, and each
+# is cleared at the lower one's place.
+- runFlow:
+    when:
+      visible: "\\[RN-IAP\\].*"
+    commands:
+      - tapOn: { point: "92%,92%" }
+- runFlow:
+    when:
+      visible: "Open debugger to view warnings."
+    commands:
+      - tapOn: { point: "92%,92%" }
+# A history row is named by its job and its run line, which no list row's name carries.
+- tapOn: { text: "Finding sections, .*activities.*" }
+- extendedWaitUntil:
+    visible: { id: "background-job-screen" }
+    timeout: 10000
+- takeScreenshot: "screenshots/background-job-page-from-history"

@@ -478,6 +478,13 @@ const GUARDS = [
     catches: 'a generated file a fresh clone cannot regenerate going untracked',
   },
   {
+    name: 'check:background-job-tokens',
+    kind: 'correctness',
+    cmd: node('generate-background-job-tokens.mjs', '--check'),
+    catches:
+      'a job added to the engine with no entry in the app table of titles, icons and purposes',
+  },
+  {
     name: 'check:activity-window',
     kind: 'correctness',
     cmd: node('generate-activity-window.mjs', '--check'),

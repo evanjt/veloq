@@ -3868,7 +3868,15 @@
         "originalFiles": "Scarica da intervals.icu i file originali delle tue attività.",
         "garminPull": "Recupera le attività registrate sul tuo dispositivo Garmin.",
         "collectionImport": "Aggiunge alla tua libreria le attività di una raccolta importata.",
-        "backup": "Copia la tua libreria nei luoghi che hai scelto per i backup."
+        "backup": "Copia la tua libreria nei luoghi che hai scelto per i backup.",
+        "trackDownload": "Scarica i tracciati delle attività nell'intervallo di date scelto che ancora non ne hanno uno.",
+        "activityRefetch": "Recupera di nuovo le attività che hai chiesto di aggiornare, perché corrispondano a intervals.icu.",
+        "recordingUpload": "Invia le registrazioni fatte su questo telefono che non sono ancora arrivate a intervals.icu.",
+        "heatmapTiles": "Disegna la mappa di calore delle tue uscite, così la mappa mostra dove sei stato.",
+        "newGround": "Misura quanto terreno nuovo aggiunge ogni attività che le tue attività precedenti non coprivano.",
+        "offlineMap": "Scarica la mappa di base intorno alle tue uscite, così la mappa resta visibile senza connessione.",
+        "routeGrouping": "Raggruppa di nuovo le tue attività in percorsi, in background, mentre il resto dell'app continua.",
+        "gpxExport": "Scrive i tracciati della tua libreria in un archivio GPX che puoi conservare o spostare."
       },
       "more": "Altro",
       "unknown": "Questa versione dell’app non conosce questa attività di fondo.",
@@ -3891,7 +3899,8 @@
       "shareResets": "Si azzera {{time}}",
       "waitsBehind": "Attende {{job}}",
       "runs": "Ultime esecuzioni",
-      "runDuration": "Durata: {{time}}"
+      "runDuration": "Durata: {{time}}",
+      "runUnderSecond": "Meno di un secondo"
     },
     "errors": {
       "title": "Errori",
@@ -3924,6 +3933,14 @@
       "garminPull": "Attività Garmin",
       "collectionImport": "Importazione di una raccolta",
       "backup": "Backup",
+      "trackDownload": "Download dei tracciati",
+      "activityRefetch": "Recupero di nuovo delle attività",
+      "recordingUpload": "Caricamento delle registrazioni",
+      "heatmapTiles": "Disegno della mappa di calore",
+      "newGround": "Misura del nuovo terreno",
+      "offlineMap": "Download della mappa offline",
+      "routeGrouping": "Raggruppamento dei percorsi",
+      "gpxExport": "Esportazione dei tracciati",
       "unknown": "Attività in background"
     },
     "row": {
