@@ -150,54 +150,122 @@ pub(crate) fn pace_bests(
         .collect()
 }
 
+/// Rows a window's walk in vam order takes before the periods it has not yet
+/// filled are read by date instead. An all-time best is the walk's first row,
+/// and a period of recent days whose best ranks far down the library's is
+/// cheaper read through its own activities.
+const CLIMB_WALK_ROWS: usize = 32;
+
+/// Whether `candidate` beats `held`: a higher vam, or the same vam held by a
+/// lower activity id.
+fn climb_beats(candidate: (f64, &str), held: Option<&(f64, String)>) -> bool {
+    held.is_none_or(|(vam, id)| {
+        candidate.0 > *vam || (candidate.0 == *vam && candidate.1 < id.as_str())
+    })
+}
+
 /// The best window per stored length in each of `sinces`, with the activity
 /// holding it, for one climbing family. Each entry is the period from that
-/// start (all time for `None`) to `until`. The family's rows are read once,
-/// whatever the number of periods, and a tie goes to the lowest activity id.
+/// start (all time for `None`) to `until`, and a tie goes to the lowest
+/// activity id.
+///
+/// The rows carry the family that counts them and whether their elevation is
+/// shown, and each window's shown rows of a family are walked fastest first,
+/// so a period's best is the first row dated inside it and a read costs the
+/// rows above the slowest period's best rather than every row the library
+/// holds. A period the walk has not reached after [`CLIMB_WALK_ROWS`] rows is
+/// read through the activities dated inside it. Only the stored window
+/// lengths, [`CLIMB_WINDOWS_S`], are read.
 pub(crate) fn climb_best_windows(
     conn: &rusqlite::Connection,
     sport: &str,
     sinces: &[Option<i64>],
     until: Option<i64>,
 ) -> rusqlite::Result<Vec<std::collections::HashMap<u32, (f64, String)>>> {
-    let family = crate::sport::climbing_family(sport);
-    let sql = format!(
-        "SELECT b.window_s, b.vam, b.activity_id, a.start_date
-         FROM activity_climb_bests b
-         JOIN activities a ON a.id = b.activity_id
-         LEFT JOIN activity_metrics am ON am.activity_id = a.id
-         JOIN gps_tracks g ON g.activity_id = b.activity_id
-         WHERE {} IN ({}) AND (?1 IS NULL OR a.start_date <= ?1)
-           AND g.elevation_source IN ({}, {}) AND b.window_s != {}
-         ORDER BY b.activity_id",
-        crate::persistence::records::activity_sport_sql(),
-        crate::sport::sql_list(&family),
-        crate::persistence::ELEVATION_SOURCE_DEVICE,
-        crate::persistence::ELEVATION_SOURCE_RECORDED,
-        crate::persistence::climb_bests::NO_WINDOW_S
-    );
-    #[cfg(test)]
-    CLIMB_ROW_READS.with(|count| count.set(count.get() + 1));
+    use crate::metrics::vertical_power::CLIMB_WINDOWS_S;
+
     let mut best: Vec<std::collections::HashMap<u32, (f64, String)>> =
         vec![std::collections::HashMap::new(); sinces.len()];
-    let mut stmt = conn.prepare_cached(&sql)?;
-    let rows = stmt.query_map(rusqlite::params![until], |row| {
-        Ok((
-            row.get::<_, u32>(0)?,
-            row.get::<_, f64>(1)?,
-            row.get::<_, String>(2)?,
-            row.get::<_, Option<i64>>(3)?,
-        ))
-    })?;
-    for row in rows {
-        let (window_s, vam, activity_id, start) = row?;
-        if !vam.is_finite() {
-            continue;
+    let Some(family) = crate::persistence::climb_bests::read_family(sport) else {
+        return Ok(best);
+    };
+    #[cfg(test)]
+    CLIMB_ROW_READS.with(|count| count.set(count.get() + 1));
+    let inside = |since: Option<i64>, start: Option<i64>| {
+        since.is_none_or(|since| start.is_some_and(|start| start >= since))
+            && until.is_none_or(|until| start.is_some_and(|start| start <= until))
+    };
+    // The periods each window's walk left unfilled, read by date below.
+    let mut unreached: Vec<(u32, usize)> = Vec::new();
+    let mut walk = conn.prepare_cached(
+        "SELECT b.vam, b.activity_id, a.start_date
+         FROM activity_climb_bests b INDEXED BY idx_activity_climb_bests_family_window_vam
+         CROSS JOIN activities a ON a.id = b.activity_id
+         WHERE b.family = ?1 AND b.window_s = ?2 AND b.shown = 1
+         ORDER BY b.vam DESC, b.activity_id",
+    )?;
+    for window_s in CLIMB_WINDOWS_S {
+        let mut rows = walk.query(rusqlite::params![family, window_s])?;
+        let mut open: Vec<usize> = (0..sinces.len()).collect();
+        let mut taken = 0;
+        while !open.is_empty() {
+            if taken == CLIMB_WALK_ROWS {
+                unreached.extend(open.iter().map(|&period| (window_s, period)));
+                break;
+            }
+            let Some(row) = rows.next()? else { break };
+            taken += 1;
+            let vam: f64 = row.get(0)?;
+            let start: Option<i64> = row.get(2)?;
+            if !vam.is_finite() {
+                continue;
+            }
+            let mut filled = Vec::new();
+            for &period in &open {
+                if inside(sinces[period], start) {
+                    best[period].insert(window_s, (vam, row.get(1)?));
+                    filled.push(period);
+                }
+            }
+            open.retain(|period| !filled.contains(period));
         }
-        for (since, held) in sinces.iter().zip(best.iter_mut()) {
-            let inside = since.is_none_or(|since| start.is_some_and(|start| start >= since));
-            if inside && held.get(&window_s).is_none_or(|(top, _)| vam > *top) {
-                held.insert(window_s, (vam, activity_id.clone()));
+    }
+    // The unreached periods are read once, from the earliest of their starts.
+    // An unbounded one, which `None` puts first, is unreached only when its
+    // walk met its budget in rows dated after `until`, and is read from the
+    // oldest activity.
+    if !unreached.is_empty() {
+        let earliest = unreached
+            .iter()
+            .map(|&(_, period)| sinces[period])
+            .min()
+            .flatten();
+        let mut dated = conn.prepare_cached(
+            "SELECT b.window_s, b.vam, b.activity_id, a.start_date
+             FROM activities a INDEXED BY idx_activities_start_date
+             CROSS JOIN activity_climb_bests b ON b.activity_id = a.id
+             WHERE a.start_date >= ?1 AND (?2 IS NULL OR a.start_date <= ?2)
+               AND b.family = ?3 AND b.shown = 1",
+        )?;
+        let mut rows = dated.query(rusqlite::params![
+            earliest.unwrap_or(i64::MIN),
+            until,
+            family
+        ])?;
+        while let Some(row) = rows.next()? {
+            let window_s: u32 = row.get(0)?;
+            let vam: f64 = row.get(1)?;
+            if !vam.is_finite() {
+                continue;
+            }
+            let activity_id: String = row.get(2)?;
+            let start: Option<i64> = row.get(3)?;
+            for &(_, period) in unreached.iter().filter(|(w, _)| *w == window_s) {
+                if inside(sinces[period], start)
+                    && climb_beats((vam, &activity_id), best[period].get(&window_s))
+                {
+                    best[period].insert(window_s, (vam, activity_id.clone()));
+                }
             }
         }
     }

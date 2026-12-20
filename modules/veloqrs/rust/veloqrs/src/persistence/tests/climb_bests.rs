@@ -143,7 +143,7 @@ fn test_measure_undecodable_time_stream_logs_and_returns_empty() {
         )
         .unwrap();
 
-    assert!(measure(&engine.db, "garbled-climb").unwrap().is_empty());
+    assert!(measure(&engine.db, "garbled-climb").unwrap().0.is_empty());
     assert_eq!(
         crate::test_log::errors_with("time_streams garbled-climb").len(),
         1

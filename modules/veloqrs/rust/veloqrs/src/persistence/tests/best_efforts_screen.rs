@@ -1474,3 +1474,84 @@ mod seen {
         assert!(target.get_setting(BEST_EFFORTS_SEEN).unwrap().is_none());
     }
 }
+
+/// The SQLite steps one judgement of the Best Efforts seen-state takes over a
+/// library of `rides` climbing rides, one a day back from `NOW`, each newer
+/// one steeper than the last.
+fn judgement_steps(rides: usize) -> usize {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    for i in 0..rides {
+        let rep_m = 40.0 - i as f64 * 0.1;
+        climbed(
+            &mut engine,
+            &format!("ride-{i:03}"),
+            "Ride",
+            rep_m,
+            i as i64,
+        );
+    }
+    let steps = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&steps);
+    engine
+        .db
+        .progress_handler(
+            1,
+            Some(move || {
+                counted.fetch_add(1, Ordering::Relaxed);
+                false
+            }),
+        )
+        .unwrap();
+    crate::persistence::fitness::bests_seen::refresh(&engine.db, clock_at(NOW)).unwrap();
+    engine.db.progress_handler(1, None::<fn() -> bool>).unwrap();
+    steps.load(Ordering::Relaxed)
+}
+
+/// Scenario: a library three times larger stores one more ride, and the Best
+/// Efforts judgement settles once over every period.
+/// Expected behaviour: the judgement reads each family's best per window and
+/// period, not every climb row, so its steps stay within the margin rather
+/// than following the library.
+#[test]
+fn judging_the_climb_bests_costs_the_same_in_a_larger_library() {
+    let _serial = crate::test_globals::serial_global_state();
+    let small = judgement_steps(20);
+    let large = judgement_steps(60);
+    assert!(
+        large as f64 <= small as f64 * 1.2,
+        "the judgement took {large} steps over 60 rides and {small} over 20"
+    );
+}
+
+/// Scenario: forty steep rides months ago and one gentle ride this week, so
+/// the week's best ranks below every older climb.
+/// Expected behaviour: the week names the gentle ride, and all time names the
+/// steepest, the lowest id on a tie.
+#[test]
+fn a_recent_period_names_its_own_climb_when_every_older_one_is_steeper() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    for i in 0..40 {
+        climbed(&mut engine, &format!("steep-{i:02}"), "Ride", 30.0, 100 + i);
+    }
+    climbed(&mut engine, "gentle", "Ride", 5.0, 2);
+
+    let periods =
+        super::climb_best_windows(&engine.db, "Ride", &[Some(NOW - 7 * DAY), None], None).unwrap();
+
+    for window_s in CLIMB_WINDOWS_S {
+        assert_eq!(
+            periods[0].get(&window_s).map(|(_, id)| id.as_str()),
+            Some("gentle"),
+            "the week's {window_s} s best"
+        );
+        assert_eq!(
+            periods[1].get(&window_s).map(|(_, id)| id.as_str()),
+            Some("steep-00"),
+            "the all-time {window_s} s best"
+        );
+    }
+}

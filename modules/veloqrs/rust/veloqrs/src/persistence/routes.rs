@@ -1685,8 +1685,10 @@ impl PersistentEngine {
         self.set_groups_dirty(false);
         self.moved_tracks.clear();
 
-        // Recompute materialised PR/trend indicators with updated route groups
-        if let Err(e) = self.recompute_activity_indicators() {
+        // A route regroup moves no section badge, so only the sections a
+        // write marked since the last pass are rewritten, as the worker's
+        // swap does.
+        if let Err(e) = self.recompute_owed_indicators() {
             log::warn!(
                 "veloqrs: [recompute_groups] Indicator recomputation failed: {}",
                 e

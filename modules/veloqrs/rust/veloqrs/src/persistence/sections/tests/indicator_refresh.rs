@@ -527,3 +527,44 @@ fn a_new_ride_on_two_of_twenty_sections_rewrites_those_two() {
     engine.apply_sections_finalize();
     assert_eq!(rewritten(), 0);
 }
+
+/// Scenario: a ride lands on two of twenty sections, and the route groups it
+/// joins are rebuilt in the caller's thread before any detection runs.
+/// Expected behaviour: the regroup works out the badges of those two sections
+/// and no others, as the worker's regroup does, and the table equals a whole
+/// pass.
+#[test]
+fn a_regroup_after_a_new_ride_rewrites_only_the_sections_it_crossed() {
+    use crate::persistence::indicators::take_sections_rewritten as rewritten;
+    let (mut engine, ids) = twenty_sections();
+    engine
+        .add_activity("late".into(), ride(), "Ride".into())
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE activities SET start_date = ? WHERE id = 'late'",
+            params![1_702_000_000],
+        )
+        .unwrap();
+    for id in [&ids[3], &ids[11]] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_activities (section_id, activity_id, direction,
+                    start_index, end_index, distance_meters, lap_time)
+                 VALUES (?, 'late', 'same', 1, 8, 400.0, 70.0)",
+                params![id],
+            )
+            .unwrap();
+    }
+    engine.refresh_section_rank_inputs();
+    rewritten();
+
+    assert!(!engine.get_groups().is_empty());
+
+    assert_eq!(rewritten(), 2);
+    assert_eq!(record_holder(&engine, &ids[3]), vec!["late"]);
+    assert_eq!(record_holder(&engine, &ids[0]), vec!["sprint"]);
+    assert_current(&engine, "a regroup");
+}

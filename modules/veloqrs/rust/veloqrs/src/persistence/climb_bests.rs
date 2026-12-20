@@ -8,6 +8,13 @@
 //! activity's sport, and every writer of one of those calls it inside the
 //! transaction that moved it. A removal takes the rows by cascade.
 //!
+//! Each row names the climbing read whose family counts the activity's sport,
+//! and whether its track's elevation is one the reads trust: the writer sets
+//! both, and triggers on `gps_tracks` follow a change of source, which is
+//! recorded without the rows being measured again. A read walks one family's
+//! shown rows of a window fastest first, so it takes the best without reading
+//! every row the library holds.
+//!
 //! An activity that was measured and gave no window, a track with no
 //! elevation for one, holds a single row at [`NO_WINDOW_S`], which every read
 //! of the windows leaves out.
@@ -158,7 +165,7 @@ impl PersistentEngine {
 
 fn rewrite(conn: &Connection, activity_id: &str) -> SqlResult<()> {
     REFRESHES.with(|count| count.set(count.get() + 1));
-    let bests = measure(conn, activity_id)?;
+    let (bests, family) = measure(conn, activity_id)?;
     conn.prepare_cached("DELETE FROM activity_climb_bests WHERE activity_id = ?1")?
         .execute(params![activity_id])?;
     if bests.is_empty() && is_owed(conn, activity_id)? {
@@ -170,8 +177,10 @@ fn rewrite(conn: &Connection, activity_id: &str) -> SqlResult<()> {
         return Ok(());
     }
     let mut insert = conn.prepare_cached(
-        "INSERT INTO activity_climb_bests (activity_id, window_s, start_idx, end_idx, vam)
-         VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT INTO activity_climb_bests
+             (activity_id, window_s, start_idx, end_idx, vam, family, shown)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, COALESCE((
+             SELECT elevation_source IN (?7, ?8) FROM gps_tracks WHERE activity_id = ?1), 0))",
     )?;
     for best in bests {
         insert.execute(params![
@@ -179,13 +188,29 @@ fn rewrite(conn: &Connection, activity_id: &str) -> SqlResult<()> {
             best.window_s,
             best.start as i64,
             best.end as i64,
-            best.vam
+            best.vam,
+            family,
+            super::ELEVATION_SOURCE_DEVICE,
+            super::ELEVATION_SOURCE_RECORDED
         ])?;
     }
     Ok(())
 }
 
-fn measure(conn: &Connection, activity_id: &str) -> SqlResult<Vec<ClimbBest>> {
+/// The climbing read whose family counts `sport`: the base sport the Best
+/// Efforts page reads it under, or none for a sport no climbing read takes.
+/// The elevation's source decides separately whether the read shows the rows.
+pub(crate) fn read_family(sport: &str) -> Option<&'static str> {
+    crate::persistence::screens::CLIMB_SPORTS
+        .into_iter()
+        .find(|read| climbing_family(read).contains(&sport))
+}
+
+/// The activity's windows, with the climbing read that counts them.
+fn measure(
+    conn: &Connection,
+    activity_id: &str,
+) -> SqlResult<(Vec<ClimbBest>, Option<&'static str>)> {
     let Some(sport) = conn
         .query_row(
             &format!(
@@ -199,10 +224,10 @@ fn measure(conn: &Connection, activity_id: &str) -> SqlResult<Vec<ClimbBest>> {
         )
         .optional()?
     else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), None));
     };
     if !climbing_family(&sport).contains(&sport.as_str()) {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), None));
     }
     // The stream first: a track stored before its stream is the common
     // case on a first sync, and it is not worth decoding the track for.
@@ -214,29 +239,32 @@ fn measure(conn: &Connection, activity_id: &str) -> SqlResult<Vec<ClimbBest>> {
         )
         .optional()?
     else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), None));
     };
     let times = match codec::deserialize::<Vec<u32>>(&times) {
         Ok(times) => times,
         Err(error) => {
             log::error!("time_streams {activity_id}: times read failed: {error}");
-            return Ok(Vec::new());
+            return Ok((Vec::new(), None));
         }
     };
     let Some(blob) = codec::track_blob(conn, activity_id)? else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), None));
     };
     let TrackRead::Present(points) = TrackRead::of_row(conn, activity_id, &blob) else {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), None));
     };
     if times.len() != points.len() || super::activities::elevation_is_owed(conn, activity_id)? {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), None));
     }
     let elevation: Vec<Option<f64>> = points.iter().map(|p| p.elevation).collect();
-    Ok(best_climb_windows(&times, &elevation, &CLIMB_WINDOWS_S)
-        .into_iter()
-        .flatten()
-        .collect())
+    Ok((
+        best_climb_windows(&times, &elevation, &CLIMB_WINDOWS_S)
+            .into_iter()
+            .flatten()
+            .collect(),
+        read_family(&sport),
+    ))
 }
 
 /// What a measurable activity looks like before it has rows: a climbing sport

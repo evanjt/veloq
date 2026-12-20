@@ -19,7 +19,7 @@ pub(super) mod template;
 /// pass and read by the post-migration hooks. `PRAGMA user_version` is the
 /// other record, the one `rusqlite_migration` skips on, and it ends one for
 /// one with the migration list.
-pub const SUPPORTED_SCHEMA_VERSION: i32 = 186;
+pub const SUPPORTED_SCHEMA_VERSION: i32 = 187;
 
 /// The number of migrations applied once `013_wellness_raw_body.sql` has run.
 const WELLNESS_RAW_MIGRATION: i64 = 13;
@@ -214,6 +214,7 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/m20261220_131634_pack_state_stamp.sql"),
     include_str!("../migrations/m20261220_140000_section_history_activity.sql"),
     include_str!("../migrations/m20261220_153000_settings_link_owed_mark.sql"),
+    include_str!("../migrations/m20261220_162948_climb_bests_family.sql"),
 ];
 
 const _: () = assert!(
