@@ -336,8 +336,10 @@ struct ReplayContext {
     intent_grounds: Vec<Vec<GpsPoint>>,
     intent_ids: BTreeSet<String>,
     accepted_bounds: Vec<AcceptedBounds>,
-    /// Every id a mint must avoid, from one scan of the database.
-    stored_ids: BTreeSet<String>,
+    /// The ids a restore recorded, which a mint avoids even once nothing
+    /// stored names them. Every other id a mint avoids is looked up as it is
+    /// tried ([`section_id_stored`]).
+    kept_ids: BTreeSet<String>,
     /// The ids the open ingest's earlier runs minted and this run supersedes,
     /// which a mint may take again (see `superseded_section_ids`).
     superseded_ids: BTreeSet<String>,
@@ -872,7 +874,7 @@ impl PersistentEngine {
         stmt.query_map([], |row| row.get::<_, String>(0))?.collect()
     }
 
-    /// Read accessor for tests: every id a mint has to avoid.
+    /// Read accessor for tests: every id a mint has to avoid, as a scan.
     #[doc(hidden)]
     pub fn section_ids_a_mint_must_avoid(&self) -> SqlResult<BTreeSet<String>> {
         self.stored_section_ids()
@@ -1623,6 +1625,20 @@ impl PersistentEngine {
     }
 }
 
+/// Whether the database holds or has held `id`, by the reads
+/// [`PersistentEngine::stored_section_ids`] scans, each looked up by its key.
+/// A read that fails counts the id as held, so a mint moves on to the next.
+fn section_id_stored(conn: &Connection, id: &str) -> bool {
+    conn.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM sections WHERE id = ?1)
+             OR EXISTS (SELECT 1 FROM section_history WHERE section_id = ?1)
+             OR EXISTS (SELECT 1 FROM section_geometry WHERE section_id = ?1)
+             OR EXISTS (SELECT 1 FROM section_pins WHERE section_id = ?1)",
+    )
+    .and_then(|mut stmt| stmt.query_row([id], |row| row.get::<_, bool>(0)))
+    .unwrap_or(true)
+}
+
 impl ReplayContext {
     fn capture(engine: &PersistentEngine, run_pool: Option<&HashSet<String>>) -> SqlResult<Self> {
         let config = engine.section_config.clone();
@@ -1635,18 +1651,15 @@ impl ReplayContext {
                 .collect()
         });
         let superseded_ids = engine.superseded_section_ids();
-        let mut stored_ids = engine.stored_section_ids()?;
-        stored_ids.retain(|id| !superseded_ids.contains(id));
         // Every id a restore recorded stays out of an ordinary mint, even once
         // its ground has gone: a saved view or a link still names it.
-        let kept = crate::persistence::kept_ids::kept_ids(&engine.db)?.sections;
+        let kept_ids = crate::persistence::kept_ids::kept_ids(&engine.db)?.sections;
         let kept_lines = engine
             .sections
             .iter()
-            .filter(|s| !s.is_user_defined && kept.contains(&s.id))
+            .filter(|s| !s.is_user_defined && kept_ids.contains(&s.id))
             .map(|s| (s.id.clone(), s.polyline.clone()))
             .collect();
-        stored_ids.extend(kept);
         let pool: BTreeSet<String> = engine.activity_metadata.keys().cloned().collect();
         let arrivable = match run_pool {
             Some(run_pool) => pool
@@ -1661,7 +1674,7 @@ impl ReplayContext {
             intent_grounds,
             intent_ids,
             accepted_bounds: engine.accepted_section_bounds(),
-            stored_ids,
+            kept_ids,
             superseded_ids,
             kept_lines,
             pool,
@@ -2105,7 +2118,9 @@ impl ReplaySource<'_> {
                 // Every id the database holds or has held, the rows the
                 // view hides (disabled, superseded, accepted) and the
                 // retired included: a mint must never land on one of them.
-                let mut taken: BTreeSet<String> = ctx.stored_ids.clone();
+                // The stored ones are looked up by the id tried, since a scan
+                // of them all costs a step for every section ever held.
+                let mut taken: BTreeSet<String> = ctx.kept_ids.clone();
                 taken.extend(
                     source
                         .section_ids
@@ -2127,7 +2142,15 @@ impl ReplaySource<'_> {
                     .collect();
                 let real_id =
                     kept_id_on(&section.polyline, &ctx.kept_lines, &held).unwrap_or_else(|| {
-                        mint_content_id(&section.polyline, &taken, &mut identity.mint_seq)
+                        mint_content_id(
+                            &section.polyline,
+                            |id| {
+                                taken.contains(id)
+                                    || (!ctx.superseded_ids.contains(id)
+                                        && section_id_stored(source.conn, id))
+                            },
+                            &mut identity.mint_seq,
+                        )
                     });
                 section.id = real_id.clone();
                 // Birth is stamped on the payload at mint so it rides the
@@ -2507,14 +2530,14 @@ impl PersistentEngine {
         taken.extend(self.identity.real_ids().map(str::to_string));
         let mut seq = 0;
         for row in identity.rows.values_mut() {
-            let real_id = mint_content_id(&row.section.polyline, &taken, &mut seq);
+            let real_id = mint_content_id(&row.section.polyline, |id| taken.contains(id), &mut seq);
             taken.insert(real_id.clone());
             Arc::make_mut(&mut row.section).id.clone_from(&real_id);
             row.real_id = real_id;
         }
         for (pid, grave) in &mut identity.graves {
             let ground = identity.hysteresis.tombstone_ground_of(pid).unwrap_or(&[]);
-            let real_id = mint_content_id(ground, &taken, &mut seq);
+            let real_id = mint_content_id(ground, |id| taken.contains(id), &mut seq);
             taken.insert(real_id.clone());
             grave.real_id = real_id;
         }

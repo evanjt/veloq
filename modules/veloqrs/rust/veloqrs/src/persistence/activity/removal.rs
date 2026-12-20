@@ -222,6 +222,7 @@ pub(super) const ACTIVITY_KEYED_TABLES: &[&str] = &[
     "eftp_changes",
     "section_forced_matches",
     "section_rank_dirty_activity",
+    "lap_backfill_owed",
     // What a notification claimed about the activity describes its data, so
     // it goes with it.
     "push_claims",
@@ -940,6 +941,7 @@ impl PersistentEngine {
              DELETE FROM section_rank_measures;
              DELETE FROM section_rank_dirty;
              DELETE FROM section_rank_dirty_activity;
+             DELETE FROM lap_backfill_owed;
              DELETE FROM section_list_counts;
              DELETE FROM retired_ground_lines;
              DELETE FROM retired_ground_pairs;

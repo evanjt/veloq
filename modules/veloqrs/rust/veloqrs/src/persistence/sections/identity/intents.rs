@@ -490,15 +490,26 @@ pub(super) fn graft_prior_members(
 /// collides. An id minted with a sport term before is kept, never re-keyed:
 /// the record tables key on it.
 pub fn content_id_for(polyline: &[GpsPoint], taken: &BTreeSet<String>) -> Option<String> {
+    content_id_where(polyline, |id| taken.contains(id))
+}
+
+/// [`content_id_for`], asking `taken` of each id it tries, so a caller can
+/// look an id up rather than hold every id the library has held. The ordinals
+/// stop at `u16::MAX`, so a `taken` that holds every id ends in `None` rather
+/// than a search that never does.
+pub(crate) fn content_id_where(
+    polyline: &[GpsPoint],
+    mut taken: impl FnMut(&str) -> bool,
+) -> Option<String> {
     let heart = tracematch::section_heart(polyline)?;
     let (lat, lng) = tracematch::earth_cell(&heart);
     let base = format!("s_{lat}_{lng}");
-    if !taken.contains(&base) {
+    if !taken(&base) {
         return Some(base);
     }
-    (2u32..)
+    (2..=u32::from(u16::MAX))
         .map(|n| format!("{base}_{n}"))
-        .find(|id| !taken.contains(id))
+        .find(|id| !taken(id))
 }
 
 /// The recorded id a mint on `polyline` takes back: the kept section whose
@@ -531,10 +542,10 @@ pub(super) fn kept_id_on(
 
 pub(super) fn mint_content_id(
     polyline: &[GpsPoint],
-    taken: &BTreeSet<String>,
+    taken: impl FnMut(&str) -> bool,
     seq: &mut u64,
 ) -> String {
-    if let Some(id) = content_id_for(polyline, taken) {
+    if let Some(id) = content_id_where(polyline, taken) {
         return id;
     }
     let ts = SystemTime::now()

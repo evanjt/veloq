@@ -203,9 +203,11 @@ impl PersistentEngine {
                         sport_rank_score = ?
                  WHERE id = ?"
             ))?;
+            // A section deleted since the plan was taken has no measure to
+            // keep: its measure left with it.
             let mut keep_measure = tx.prepare(
                 "INSERT OR REPLACE INTO section_rank_measures (section_id, inputs, apex, converge)
-                 VALUES (?, ?, ?, ?)",
+                 SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM sections WHERE id = ?1)",
             )?;
             for r in ranked {
                 // A measure stands on the inputs its digest names, so one taken
@@ -257,10 +259,6 @@ impl PersistentEngine {
                 applied.push((idx, RankedSection { enrichment, ..r }));
             }
         }
-        tx.execute(
-            "DELETE FROM section_rank_measures WHERE section_id NOT IN (SELECT id FROM sections)",
-            [],
-        )?;
         tx.commit()?;
         let ranked: HashMap<usize, RankedSection> = applied.into_iter().collect();
         let indices: Vec<usize> = ranked.keys().copied().collect();

@@ -1385,6 +1385,8 @@ pub(super) const STORED_HERE: &str = "when this device stored the row: a pack ca
 pub(super) const DETECTED_HERE: &str = "when and how this library's own detect ran, which a restored \
     library records for its own runs; nothing shows it";
 pub(super) const HANDSET: &str = "this handset's own, which a backup never carries";
+pub(super) const LAPS_OWED_HERE: &str = "the rides whose laps this library's lap backfill has \
+    still to look at, which the restored library's own pass has looked at";
 
 /// The settings a backup leaves out, each a key or a key prefix with the
 /// reason. A key in none of them and not carried is compared, so a new
@@ -1548,6 +1550,7 @@ const ALLOWED: &[Allowed] = &[
          lives: the restored library holds the marker that one was chosen in its place",
     ),
     ("processed_activities", "processed_at", DETECTED_HERE),
+    ("lap_backfill_owed", ROWS, LAPS_OWED_HERE),
     ("activity_indicators", "computed_at", DETECTED_HERE),
     ("evidence_cache", "cache", DETECTED_HERE),
     ("evidence_cache", "updated_at", DETECTED_HERE),

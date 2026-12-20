@@ -768,6 +768,11 @@ static TABLES: &[Table] = &[
         "the activities whose sections' stored ranking inputs are owed a recompute",
     ).feeds_none(),
     t(
+        "lap_backfill_owed",
+        Derived,
+        "the activities whose laps the lap backfill owes a look, marked by every lap written and every stream stored",
+    ).feeds_none(),
+    t(
         "section_rank_measures",
         Derived,
         "what the catalogue ranking measured of each section from its riders' tracks, measured again from them",

@@ -22,9 +22,9 @@ use tracematch::GpsPoint;
 use super::PersistentEngine;
 use super::archive_import::{ArchiveKey, prepare};
 use super::full_backup_tests::{
-    ATHLETE, Allowed, DAY, DETECTED_HERE, Difference, HANDSET, ROAD_RIDES, ROWS, STORED_HERE,
-    STRENGTH, SWIM, WIDE_RIDE, athlete_work, derive_now, every_kept_table_holds_a_row, files_read,
-    keep_lap_means, road, row_differences, shown_numbers, wide_road,
+    ATHLETE, Allowed, DAY, DETECTED_HERE, Difference, HANDSET, LAPS_OWED_HERE, ROAD_RIDES, ROWS,
+    STORED_HERE, STRENGTH, SWIM, WIDE_RIDE, athlete_work, derive_now, every_kept_table_holds_a_row,
+    files_read, keep_lap_means, road, row_differences, shown_numbers, wide_road,
 };
 use super::origin::rides_intervals_does_not_hold;
 
@@ -644,6 +644,7 @@ const ALLOWED: &[Allowed] = &[
     ("library_sources", "scheme", SIGNED_IN_HERE),
     ("kept_lap_means", ROWS, REFILLED_BY_SYNC),
     ("processed_activities", "processed_at", DETECTED_HERE),
+    ("lap_backfill_owed", ROWS, LAPS_OWED_HERE),
     ("evidence_cache", "cache", DETECTED_HERE),
     ("evidence_cache", "updated_at", DETECTED_HERE),
     ("job_runs", "finished_at", DETECTED_HERE),

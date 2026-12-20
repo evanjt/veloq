@@ -1651,8 +1651,8 @@ fn storing_one_activity_costs_the_same_in_a_larger_library() {
          not change."
     );
     // The reads still take a row of every activity: the regroup reads every
-    // signature, and the section passes, the untimed laps and the ranking's
-    // norms are each read whole, so the steps follow the library. A loop
+    // signature, and the section passes and the ranking's norms are each read
+    // whole, so the steps follow the library. A loop
     // inside a loop over the activities would take nine times as many. Set
     // STEP_TRACE to print the statements the steps are charged to.
     let ceiling = LARGE as f64 / SMALL as f64 * MARGIN;

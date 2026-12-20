@@ -561,14 +561,43 @@ impl PersistentEngine {
     ///
     /// Missing lap times remain eligible for later streams. Missing sensor means
     /// are eligible when their series exists. Returns the number of rows updated.
+    ///
+    /// Only the activities in `lap_backfill_owed` are read, and the pass clears
+    /// their marks: a lap it could not fill waits for the write or the stream
+    /// that marks its activity again, so a pass costs the same whatever the
+    /// size of the library.
     fn backfill_null_lap_times(&self) -> SqlResult<usize> {
+        let owed: Vec<String> = self
+            .db
+            .prepare_cached("SELECT activity_id FROM lap_backfill_owed")?
+            .query_map([], |row| row.get(0))?
+            .collect::<SqlResult<_>>()?;
+        if owed.is_empty() {
+            return Ok(0);
+        }
         // One commit for the pass: each row on its own is its own fsync under
-        // the engine write lock, and a library has thousands of them. A pass
-        // that changes nothing drops the transaction instead.
+        // the engine write lock, and a library has thousands of them.
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
+        let updated = self.backfill_owed_laps(&tx)?;
+        // The pass's own writes mark the activities it read again, so the
+        // marks are cleared after them.
+        {
+            let mut clear =
+                tx.prepare_cached("DELETE FROM lap_backfill_owed WHERE activity_id = ?")?;
+            for activity_id in &owed {
+                clear.execute([activity_id])?;
+            }
+        }
+        tx.commit()?;
+        Ok(updated)
+    }
+
+    /// The backfill of the laps of the activities marked owed, inside the
+    /// pass's transaction.
+    fn backfill_owed_laps(&self, tx: &rusqlite::Connection) -> SqlResult<usize> {
         // A lap whose series a retention prune removed takes the means kept
         // before it.
-        let restored = tx.execute(
+        tx.execute(
             "UPDATE section_activities SET
                 avg_hr = COALESCE(avg_hr, (SELECT k.avg_hr FROM kept_lap_means k
                     WHERE k.activity_id = section_activities.activity_id
@@ -580,7 +609,8 @@ impl PersistentEngine {
                       AND k.direction = section_activities.direction
                       AND k.start_index = section_activities.start_index
                       AND k.end_index = section_activities.end_index))
-             WHERE (avg_hr IS NULL OR avg_power IS NULL)
+             WHERE activity_id IN (SELECT activity_id FROM lap_backfill_owed)
+               AND (avg_hr IS NULL OR avg_power IS NULL)
                AND EXISTS (SELECT 1 FROM kept_lap_means k
                     WHERE k.activity_id = section_activities.activity_id
                       AND k.direction = section_activities.direction
@@ -599,8 +629,7 @@ impl PersistentEngine {
             avg_hr: Option<f64>,
             avg_power: Option<f64>,
         }
-        let portions: Vec<PortionRow> = self
-            .db
+        let portions: Vec<PortionRow> = tx
             .prepare(
                 "SELECT sa.section_id, sa.activity_id, sa.direction, sa.start_index, sa.end_index,
                         sa.distance_meters, sa.lap_time, sa.avg_hr, sa.avg_power
@@ -610,7 +639,8 @@ impl PersistentEngine {
                  -- defaults leave behind, `(0, 0)`, and the half-open end
                  -- already refuses it: a start-index floor refused every lap
                  -- that began at 0 along with it.
-                 WHERE ((sa.lap_time IS NULL AND sa.time_empty = 0) OR (sa.avg_hr IS NULL AND sa.hr_empty = 0 AND EXISTS (
+                 WHERE sa.activity_id IN (SELECT activity_id FROM lap_backfill_owed)
+                   AND ((sa.lap_time IS NULL AND sa.time_empty = 0) OR (sa.avg_hr IS NULL AND sa.hr_empty = 0 AND EXISTS (
                      SELECT 1 FROM activity_streams s
                      WHERE s.activity_id = sa.activity_id AND s.kind = 'heartrate'
                  )) OR (sa.avg_power IS NULL AND sa.power_empty = 0 AND EXISTS (
@@ -638,9 +668,6 @@ impl PersistentEngine {
             .collect();
 
         if portions.is_empty() {
-            if restored > 0 {
-                tx.commit()?;
-            }
             return Ok(0);
         }
 
@@ -698,9 +725,6 @@ impl PersistentEngine {
         }
 
         if time_streams.is_empty() && heart_rates.is_empty() && power_series.is_empty() {
-            if restored > 0 {
-                tx.commit()?;
-            }
             return Ok(0);
         }
 
@@ -808,8 +832,6 @@ impl PersistentEngine {
                 }
             }
         }
-        tx.commit()?;
-
         Ok(updated)
     }
 }

@@ -19,7 +19,7 @@ pub(super) mod template;
 /// pass and read by the post-migration hooks. `PRAGMA user_version` is the
 /// other record, the one `rusqlite_migration` skips on, and it ends one for
 /// one with the migration list.
-pub const SUPPORTED_SCHEMA_VERSION: i32 = 187;
+pub const SUPPORTED_SCHEMA_VERSION: i32 = 189;
 
 /// The number of migrations applied once `013_wellness_raw_body.sql` has run.
 const WELLNESS_RAW_MIGRATION: i64 = 13;
@@ -215,6 +215,8 @@ const MIGRATION_SQL: &[&str] = &[
     include_str!("../migrations/m20261220_140000_section_history_activity.sql"),
     include_str!("../migrations/m20261220_153000_settings_link_owed_mark.sql"),
     include_str!("../migrations/m20261220_162948_climb_bests_family.sql"),
+    include_str!("../migrations/m20261220_172853_lap_backfill_owed.sql"),
+    include_str!("../migrations/m20261220_172854_rank_measure_orphans.sql"),
 ];
 
 const _: () = assert!(
@@ -599,6 +601,7 @@ impl PersistentEngine {
         // Below 47 the rows carry the labels a build before numbers minted.
         sections::numbers::ensure_section_numbers(conn, current_version < 47)?;
         Self::ensure_section_rank_triggers(conn)?;
+        Self::ensure_store_path_marks(conn)?;
         Self::ensure_route_list_counts(conn)?;
         // After every rebuild of `sections`, which drops the trigger, and
         // before the fill, so a start stored from here on follows its line.
@@ -1327,6 +1330,87 @@ END;
 CREATE TRIGGER IF NOT EXISTS section_rank_dirty_activities_au AFTER UPDATE OF sport_type ON activities BEGIN
     INSERT INTO section_rank_dirty_activity (activity_id) VALUES (NEW.id) ON CONFLICT DO NOTHING;
 END;"#,
+        )
+    }
+
+    /// The marks and indexes that keep storing one activity from reading the
+    /// whole library: the lap backfill's owed mark on every lap written and
+    /// every time stream, series or kept mean stored, a rank measure leaving
+    /// with its section, and indexes holding only the
+    /// excluded passes and the superseded sections, which two probes on the
+    /// store path ask for.
+    ///
+    /// Made on every open, like the ranking triggers, because a rebuild of a
+    /// table drops the triggers and indexes on it. A mark is inserted when it is not there rather than with
+    /// `OR IGNORE`, whose policy the statement firing the trigger overrides.
+    fn ensure_store_path_marks(conn: &Connection) -> SqlResult<()> {
+        conn.execute_batch(
+            "CREATE TRIGGER IF NOT EXISTS lap_backfill_owed_lap_ai AFTER INSERT ON section_activities
+             WHEN NEW.end_index > NEW.start_index
+               AND (NEW.lap_time IS NULL OR NEW.avg_hr IS NULL OR NEW.avg_power IS NULL)
+             BEGIN
+                 INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id
+                 WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id);
+             END;
+
+             CREATE TRIGGER IF NOT EXISTS lap_backfill_owed_lap_au
+             AFTER UPDATE OF activity_id, start_index, end_index, lap_time, avg_hr, avg_power,
+                 time_empty, hr_empty, power_empty ON section_activities
+             WHEN NEW.end_index > NEW.start_index
+               AND (NEW.lap_time IS NULL OR NEW.avg_hr IS NULL OR NEW.avg_power IS NULL)
+             BEGIN
+                 INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id
+                 WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id);
+             END;
+
+             CREATE TRIGGER IF NOT EXISTS lap_backfill_owed_times_ai AFTER INSERT ON time_streams
+             BEGIN
+                 INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id
+                 WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id);
+             END;
+
+             CREATE TRIGGER IF NOT EXISTS lap_backfill_owed_times_au AFTER UPDATE ON time_streams
+             BEGIN
+                 INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id
+                 WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id);
+             END;
+
+             CREATE TRIGGER IF NOT EXISTS lap_backfill_owed_series_ai AFTER INSERT ON activity_streams
+             WHEN NEW.kind IN ('heartrate', 'watts')
+             BEGIN
+                 INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id
+                 WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id);
+             END;
+
+             CREATE TRIGGER IF NOT EXISTS lap_backfill_owed_series_au AFTER UPDATE ON activity_streams
+             WHEN NEW.kind IN ('heartrate', 'watts')
+             BEGIN
+                 INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id
+                 WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id);
+             END;
+
+             CREATE TRIGGER IF NOT EXISTS lap_backfill_owed_kept_ai AFTER INSERT ON kept_lap_means
+             BEGIN
+                 INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id
+                 WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id);
+             END;
+
+             CREATE TRIGGER IF NOT EXISTS lap_backfill_owed_kept_au AFTER UPDATE ON kept_lap_means
+             BEGIN
+                 INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id
+                 WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id);
+             END;
+
+             CREATE TRIGGER IF NOT EXISTS section_rank_measures_sections_ad
+             AFTER DELETE ON sections BEGIN
+                 DELETE FROM section_rank_measures WHERE section_id = OLD.id;
+             END;
+
+             CREATE INDEX IF NOT EXISTS idx_section_activities_excluded
+                 ON section_activities (section_id) WHERE excluded = 1;
+
+             CREATE INDEX IF NOT EXISTS idx_sections_superseded_only
+                 ON sections (superseded_by) WHERE superseded_by IS NOT NULL;",
         )
     }
 
