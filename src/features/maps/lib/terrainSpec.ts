@@ -42,9 +42,7 @@ export function buildSubjectTerrain({
     exaggeration: TERRAIN_3D_CONFIG.defaultExaggeration,
     pitch,
     subjectSource,
-    ...(subjectPoints && subjectPoints.length > 1
-      ? { subjectPoints: thin(subjectPoints) }
-      : {}),
+    ...(subjectPoints && subjectPoints.length > 1 ? { subjectPoints: thin(subjectPoints) } : {}),
     cameraPinned: pinned,
   };
 }

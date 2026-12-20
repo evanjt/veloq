@@ -362,9 +362,11 @@ describe('NotificationSection', () => {
           jest.mocked(openActivityChannelSettings).mockReset();
         });
 
-        it('leads with the mute and opens that kind\'s channel page', async () => {
+        it("leads with the mute and opens that kind's channel page", async () => {
           givenPreferences(true, { sectionPr: true, fitnessMilestone: true });
-          jest.mocked(isActivityChannelBlocked).mockImplementation(async (id) => id === 'sectionPr');
+          jest
+            .mocked(isActivityChannelBlocked)
+            .mockImplementation(async (id) => id === 'sectionPr');
           const { getByTestId, queryByTestId, getByText } = await render(<NotificationSection />);
           await act(async () => {});
           expect(getByText('notifications.settings.offInSystem')).toBeTruthy();
